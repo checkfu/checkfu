@@ -24,6 +24,9 @@ const resourceNouns = {
 export const unavailableInStep = (noun: string) =>
 	`The ${noun} of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.`
 
+export const reconnectInStep = (credentialId: string) =>
+	`Credential ${credentialId} needs to be reconnected: its sign-in no longer works. Sign in again or replace its tokens, then run again.`
+
 export const workflowResourceUnavailable = ({ type }: Pick<WorkflowResource, "type">) =>
 	refuseWorkflowResource("workflow_resource_unavailable", unavailableInStep(resourceNouns[type]))
 

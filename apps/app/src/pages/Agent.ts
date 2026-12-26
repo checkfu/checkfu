@@ -6,7 +6,7 @@ import { Button, Callout } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Head, Mount, Router, UiSchema } from "effect/ui"
+import { Command, Component, Head, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage } from "../api.ts"
@@ -32,7 +32,7 @@ import {
 	archiveFailureNotice,
 } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { DraftDiscard, RetryDiscardedNavigation } from "../effect-ui/DraftNavigation.ts"
+import { AfterSave } from "../effect-ui/DraftGuard.ts"
 import {
 	artifactPath,
 	hrefWith,
@@ -58,8 +58,8 @@ const AgentExperiment = Component.lazy("AgentExperiment", () =>
 	import("./AgentExperiment.ts").then(({ AgentExperiment }) => AgentExperiment),
 )
 
-const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
-	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
+const CloseQuestion = Component.lazy("CloseQuestion", () =>
+	import("../effect-ui/DraftQuestion.ts").then((module) => module.CloseQuestion),
 )
 
 const AgentEditor = Component.lazy("AgentEditor", () =>
@@ -112,11 +112,9 @@ const Message = UiSchema.TaggedEnum({
 	Edit: {},
 	Authenticated: {},
 	CancelEdit: { confirmed: Schema.Boolean },
-	SavedEdit: { testHref: Schema.optionalKey(Schema.String) },
+	FinishedEdit: {},
 	ChangedDraft: { dirty: Schema.Boolean, pending: Schema.Boolean, signedOut: Schema.Boolean },
-	ReviewNavigation: { attempt: Router.Attempt },
 	KeepEditing: {},
-	ResumeNavigation: { attempt: Router.Attempt },
 	ToggleExamples: {},
 	ToggleHistory: {},
 	ToggleYaml: { open: Schema.Boolean },
@@ -142,12 +140,14 @@ const Events = UiSchema.TaggedEnum({
 type Message = typeof Message.Type
 type Agent = typeof Agent.Type
 
-// The form releases its navigation guard when it unmounts.
-const ResumeAgentNavigation = Mount.make(
-	"dashboard/RetryDiscardedAgentNavigation",
-	{ args: { attempt: Router.Attempt } },
-	(_element: HTMLElement, { attempt }) => Effect.succeed(Message.ResumeNavigation({ attempt })),
-)
+const closedEdit = {
+	editing: false,
+	editAccess: null,
+	editDirty: false,
+	editSignedOut: false,
+	editPending: false,
+	closing: false,
+} as const
 
 class ShowYaml extends Command.Service<ShowYaml>()("dashboard/ShowSavedAgentYaml", {
 	args: Agent,
@@ -258,8 +258,7 @@ const model = Schema.Struct({
 	editPending: Schema.Boolean,
 	/** The form asks for the key itself after a rejected save, so the page does not ask again. */
 	editSignedOut: Schema.Boolean,
-	discard: DraftDiscard,
-	resumeNavigation: Schema.NullOr(Router.Attempt),
+	closing: Schema.Boolean,
 	editAccess: Schema.NullOr(Schema.Literals(["sign-in", "checking", "retry"])),
 	examples: Schema.Boolean,
 	showYaml: Schema.Boolean,
@@ -402,8 +401,7 @@ const AgentDetail = Html.component({
 			editDirty: false,
 			editPending: false,
 			editSignedOut: false,
-			discard: null,
-			resumeNavigation: null,
+			closing: false,
 			editAccess: null,
 			examples: false,
 			showYaml: false,
@@ -479,61 +477,31 @@ const AgentDetail = Html.component({
 							.run(RefreshAgent.make(agentKey($.props)))
 					: changed
 			},
-			ReviewNavigation: ($, { attempt }) => $.evolve({ discard: attempt }),
-			KeepEditing: ($) => $.evolve({ discard: null }),
+			KeepEditing: ($) => $.evolve({ closing: false }),
 			CancelEdit: ($, { confirmed }) => {
-				const { editDirty, editPending, discard } = $.model
+				const { editDirty, editPending } = $.model
 				if (editPending) {
 					return $.model
 				}
 				if (editDirty && !confirmed) {
-					return $.evolve({ discard: "close" })
+					return $.evolve({ closing: true })
 				}
-				const cancelled = $.evolve({
-					editing: false,
-					editAccess: null,
-					editDirty: false,
-					editSignedOut: false,
-					discard: null,
-				}).emit(Events.ChangedEdit({ pending: false }))
-				if (discard !== null && discard !== "close") {
-					return cancelled.evolve({ resumeNavigation: discard })
-				}
-				return $.props.connection === undefined
-					? cancelled.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
-					: cancelled.evolve({
-							resumeNavigation: {
-								_tag: "Navigate",
-								href: agentPath({ ...agentKey($.props), from: $.props.from }),
-								replace: true,
-							},
-						})
-			},
-			ResumeNavigation: ($, { attempt }) =>
-				$.evolve({ resumeNavigation: null }).run(
-					RetryDiscardedNavigation.make({ attempt }).pipe(Command.asNoop),
-				),
-			SavedEdit: ($, { testHref }) => {
+				const closed = $.evolve(closedEdit).emit(Events.ChangedEdit({ pending: false }))
 				const key = agentKey($.props)
-				const saved = $.evolve({
-					editing: false,
-					editAccess: null,
-					editDirty: false,
-					editSignedOut: false,
-					editPending: false,
-					discard: null,
-				})
-					.emit(Events.ChangedEdit({ pending: false }))
-					.run(RefreshAgent.make(key))
-				if (testHref !== undefined) {
-					return saved.run(Navigate.make({ href: testHref }))
-				}
 				return $.props.connection === undefined
-					? saved.run(focusWhenLost(EditTrigger))
-					: saved.run(
-							Navigate.make({ href: agentPath({ ...key, from: $.props.from }), replace: true }),
+					? closed.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
+					: closed.run(
+							AfterSave.make({
+								key: key.id,
+								href: agentPath({ ...key, from: $.props.from }),
+								replace: true,
+							}),
 						)
 			},
+			FinishedEdit: ($) =>
+				$.evolve(closedEdit)
+					.emit(Events.ChangedEdit({ pending: false }))
+					.run(RefreshAgent.make(agentKey($.props)), focusWhenLost(EditTrigger)),
 			ToggleExamples: ($) => $.evolve({ examples: !$.model.examples }),
 			ToggleHistory: ($) => {
 				const { compare, versions } = $.props
@@ -752,25 +720,16 @@ const AgentDetail = Html.component({
 									readOnly ? null : sectionLink(suggestionsPath, "Suggestions", showingSuggestions),
 								),
 				),
-				state.resumeNavigation === null
-					? null
-					: h.span
-							.attr("hidden", "")
-							.onMount(ResumeAgentNavigation({ attempt: state.resumeNavigation })),
-				state.discard === null
-					? null
-					: DraftDiscardDialog(h, {
-							props: {
-								resource: "agent",
-								closing: state.discard === "close",
-								pending: state.editPending,
-							},
+				state.closing
+					? CloseQuestion(h, {
+							props: { resource: "agent", saving: state.editPending },
 							onEmit: {
 								KeepEditing: () => Message.KeepEditing(),
 								Discard: () => Message.CancelEdit({ confirmed: true }),
 							},
 							fallback: (result) => deferred(result, h, "Loading draft review…"),
-						}),
+						})
+					: null,
 				(agent.warnings ?? []).length === 0
 					? null
 					: Callout(
@@ -836,15 +795,16 @@ const AgentDetail = Html.component({
 											current: agent,
 											...(h.props.connection === undefined
 												? {}
-												: { connection: h.props.connection }),
+												: {
+														connection: h.props.connection,
+														returnTo: agentPath({ ...agentKey(h.props), from }),
+													}),
 										},
 										onEmit: {
-											Saved: ({ testHref }) =>
-												Message.SavedEdit(testHref === undefined ? {} : { testHref }),
+											Finished: () => Message.FinishedEdit(),
 											Cancelled: () => Message.CancelEdit({ confirmed: false }),
 											ChangedCreate: () => undefined,
 											ChangedEdit: Message.ChangedDraft,
-											ReviewNavigation: Message.ReviewNavigation,
 										},
 										fallback: (result) => deferred(result, h, "Loading editor…"),
 									}),
@@ -892,7 +852,7 @@ const AgentDetail = Html.component({
 			ShowYaml.layer,
 			ExportAgent.layer,
 			ArchiveAgent.layer,
-			RetryDiscardedNavigation.layer,
+			AfterSave.layer,
 		]),
 	)
 

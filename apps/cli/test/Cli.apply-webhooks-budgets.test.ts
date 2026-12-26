@@ -351,7 +351,9 @@ it("refuses to create a second one of the same name when the lock file is missin
 				Object.fromEntries(
 					created.map(({ file, id }) => [
 						file,
-						id === old ? ["create", undefined] : ["blocked", `NAME already exists as ${id}.`],
+						id === old
+							? ["create", expect.stringContaining("does not list the model")]
+							: ["blocked", `NAME already exists as ${id}.`],
 					]),
 				),
 			)

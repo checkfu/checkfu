@@ -1528,7 +1528,7 @@ const agentsRollbackCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRollbackCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
+		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -1605,7 +1605,7 @@ const agentsSuggestInstructionsCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsSuggestInstructionsCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first.",
+		"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -2471,7 +2471,7 @@ const artifactsDeleteCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsDeleteCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Permanently delete an artifact and every version of its files, and send an artifact.deleted event.",
+		"Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it.",
 	),
 )
 
@@ -4062,7 +4062,7 @@ const automationsCalibrationCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
+		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`.",
 	),
 )
 
@@ -4363,7 +4363,7 @@ const automationsCreateCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
+				"Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -4376,7 +4376,9 @@ const automationsCreateCommand = CommandMake(
 		),
 		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Millionths of one US dollar"),
+			FlagWithDescription(
+				"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+			),
 			FlagOptional,
 		),
 		platformTriggers: FlagString("platform-triggers").pipe(
@@ -4402,7 +4404,7 @@ const automationsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. To keep a human in the loop, such as to ask a person for approval before a payment, put an approve node before that step. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -4762,7 +4764,11 @@ const automationsRetrieveCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(automationsRetrieveCommandSpec, flags),
-).pipe(CommandWithDescription("Retrieve an automation by ID"))
+).pipe(
+	CommandWithDescription(
+		"Retrieve an automation by ID, with its steps, its schedule and when it runs next (upcoming_runs_at).",
+	),
+)
 
 const automationsRetrieveDraftCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations retrieve-draft",
@@ -4935,7 +4941,7 @@ const automationsRunCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRunCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
+		"Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. A run whose last step only opens a session stays started: its first_turn says how the agent's turn ended. Retrying with the same Idempotency-Key returns the same run.",
 	),
 	CommandWithExamples([
 		{
@@ -5166,7 +5172,9 @@ const automationsTestCommand = CommandMake(
 		),
 		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Millionths of one US dollar"),
+			FlagWithDescription(
+				"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+			),
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
@@ -5178,7 +5186,7 @@ const automationsTestCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
+				"Required. Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -5270,7 +5278,9 @@ const automationsTestToolsCommand = CommandMake(
 		),
 		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Millionths of one US dollar"),
+			FlagWithDescription(
+				"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+			),
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
@@ -5282,7 +5292,7 @@ const automationsTestToolsCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
+				"Required. Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -5621,7 +5631,7 @@ const automationsUpdateCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
+				"Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -7429,7 +7439,7 @@ const evalRunsCompareCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsCompareCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+		"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -7575,7 +7585,7 @@ const evalRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops.",
+		"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -7890,7 +7900,7 @@ const evalSetsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalSetsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+		"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -12633,7 +12643,9 @@ const runsBatchCommand = CommandMake(
 		),
 		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Millionths of one US dollar"),
+			FlagWithDescription(
+				"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(

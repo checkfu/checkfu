@@ -35,6 +35,7 @@ type TenantAlarmCall =
 	| "createArtifactV2"
 	| "addArtifactVersionV2"
 	| "deleteArtifactV2"
+	| "deleteUnusedArtifact"
 	| "createMemoryStoreV2"
 	| "writeMemoryV2"
 	| "commitConsolidation"
@@ -101,6 +102,8 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	recordExperimentSession: (...args) => Effect.sync(() => s().recordExperimentSession(...args)),
 	experimentGoals: (...args) => Effect.sync(() => s().experimentGoals(...args)),
 	agentProfiles: (...args) => Effect.sync(() => s().agentProfiles(...args)),
+	skillUsers: (workspaceId, artifactId) =>
+		Effect.sync(() => s().skillUsers(workspaceId, artifactId)),
 	saveAgentProfile: (...args) => Effect.sync(() => s().saveAgentProfile(...args)),
 	oauthGrant: (...args) => Effect.sync(() => s().oauthGrant(...args)),
 	createGoal: (...args) => Effect.sync(() => s().createGoal(...args)),
@@ -495,6 +498,10 @@ export const tenantCallsWithoutAlarms = (s: () => TenantStore): TenantObjectShap
 		),
 	deleteArtifactV2: (id) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteArtifactV2(id, nowMs)),
+	deleteUnusedArtifact: (workspaceId, id) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			s().deleteUnusedArtifact(workspaceId, id, nowMs),
+		),
 	createMemoryStoreV2: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().createMemoryStoreV2({ ...input, now_ms: nowMs }),

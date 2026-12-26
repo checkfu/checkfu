@@ -22,6 +22,7 @@ import {
 	scheduleFromPublic,
 } from "@checkfu/domain/Automation"
 import { AgentId, AutomationId, VaultId } from "@checkfu/sdk/Schemas"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import type { AutomationNode } from "@checkfu/sdk/Schemas"
 import {
 	looksLikeProjectPath as looksLikePath,
@@ -85,7 +86,15 @@ export const decodeDefinition = (kind: ResourceKind, body: unknown, label: strin
 			)
 		case "webhook":
 			return decode(CreateWebhookBody, body, label).pipe(
-				Effect.map((body): Definition => ({ kind, body })),
+				Effect.flatMap((body) =>
+					parsePublicHttpsWebhookUrl(body.url) === null
+						? Effect.fail(
+								usageError(
+									`${label}: url must be a public HTTPS URL without embedded credentials or fragments.`,
+								),
+							)
+						: Effect.succeed<Definition>({ kind, body }),
+				),
 			)
 		case "budget":
 			return decode(CreateBudgetBody, body, label).pipe(
@@ -739,6 +748,27 @@ export interface ProjectChannel {
 		readonly field: "agent" | "environment"
 		readonly target: string
 	}>
+}
+
+const pin = (field: string, version: number | undefined) =>
+	version === undefined ? undefined : { field, version }
+
+/** The Agent version a reference pins, and the field that pins it. */
+export const pinnedVersion = ({ definition }: ProjectResource, reference: Reference) => {
+	if (reference.field === "node_agent") {
+		return pin(`nodes.${reference.node}.agent`, reference.version)
+	}
+	if (reference.field === "subagent" && definition.kind === "agent") {
+		return pin(
+			`subagents.agents[${reference.index}]`,
+			definition.body.subagents?.agents?.[reference.index]?.version,
+		)
+	}
+	if (reference.field === "agent" && definition.kind === "automation") {
+		const { agent } = definition.body
+		return pin("agent", typeof agent === "object" ? agent.version : undefined)
+	}
+	return undefined
 }
 
 export interface AppliedReference {

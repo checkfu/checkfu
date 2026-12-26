@@ -25,7 +25,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { unavailableInStep } from "./WorkflowResourceAccess.ts"
+import { reconnectInStep, unavailableInStep } from "./WorkflowResourceAccess.ts"
 import { ApiAnswer, buildRequest } from "@checkfu/pi/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type { SessionHostShape } from "../Harness/SessionHost.ts"
@@ -112,6 +112,9 @@ const failed = refusal(
 )
 const networkFailure = WorkflowToolRefused.make({ ...failed, retryable: true })
 
+const reconnect = (credentialId: string) =>
+	refusal("tool_credential_reconnect_required", reconnectInStep(credentialId))
+
 type McpTarget = Extract<AutomationToolNode["target"], { type: "mcp" }>
 type ToolCredential = Pick<WorkflowToolRequest, "vault_id" | "credential_id">
 
@@ -136,7 +139,12 @@ export const readAutomationToolCatalog = (harness: Pick<SessionHostShape, "mcpLi
 			),
 		).pipe(Effect.mapError(() => networkFailure))
 		const catalog = Option.getOrUndefined(decodeTools(listing))
-		return catalog?.ok === true ? (catalog.tools ?? []) : yield* Effect.fail(unavailable)
+		if (catalog?.ok === true) {
+			return catalog.tools ?? []
+		}
+		return yield* Effect.fail(
+			catalog?.reconnect === true ? reconnect(credential.credential_id) : unavailable,
+		)
 	})
 
 export const AutomationToolCatalog = Context.Reference<ReturnType<
@@ -303,7 +311,15 @@ export const makeAutomationTool = (
 		}
 		const answer = Option.getOrUndefined(decodeOpenApi(response))
 		if (answer?.ok !== true) {
-			return yield* Effect.fail(answer?.too_large === true ? oversized(outputLimit) : failed)
+			return yield* Effect.fail(
+				answer?.reconnect === true
+					? reconnect(request.credential_id)
+					: answer?.too_large === true
+						? oversized(outputLimit)
+						: answer?.no_effect === true
+							? WorkflowToolRefused.make({ ...networkFailure, message: answer.message })
+							: failed,
+			)
 		}
 		if (answer.status < 200 || answer.status >= 300) {
 			return yield* Effect.fail(

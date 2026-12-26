@@ -196,8 +196,7 @@ export const makeRunRecovery = ({
 						...(progress.inherited_steps ?? []),
 						...progress.steps.slice(0, Math.max(0, recoveryPosition - 1)),
 					],
-					overrideGraphJson: sourceMeta.graphJson,
-					overrideRevision: sourceDetails.automation_version,
+					source: { trigger: sourceTrigger, graphJson: sourceMeta.graphJson },
 				},
 			)
 			// A resume cut before it was recorded answers here as a duplicate of the run it started.
