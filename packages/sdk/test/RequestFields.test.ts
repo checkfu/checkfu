@@ -81,7 +81,7 @@ it("describes only the union member that has every field that was sent", () => {
 	const message = (file: unknown) =>
 		requestSchemaMessage(Effect.runSync(Effect.flip(decode([file]))))
 	expect(message({ path: "../up.txt", content: "x" })).toBe(
-		"Expected a relative path without a leading /, empty segments, . or .. segments, \\ or control characters\n  at [0].path",
+		"Expected a relative path without a leading /, empty segments, . or ..\n  at [0].path",
 	)
 	expect(message({ path: "a.txt", content: "x", encoding: "hex" })).toBe(
 		'Expected "utf8" | "base64"\n  at [0].encoding',

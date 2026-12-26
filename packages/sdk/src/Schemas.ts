@@ -3311,7 +3311,7 @@ export const ArtifactName = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_ARTIFACT_NAME_LENGTH),
 )
 
-const PATH_EXPECTED = String.raw`a relative path without a leading /, empty segments, . or .. segments, \ or control characters`
+const PATH_EXPECTED = "a relative path without a leading /, empty segments, . or .."
 
 export const ArtifactPath = Schema.String.check(
 	Schema.isMinLength(1),
