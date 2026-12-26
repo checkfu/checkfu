@@ -4,8 +4,8 @@ If you have one server and one app that creates sessions, sends messages and rea
 
 - **Before the deploy:** decide what a turn may cost (step 2), check the settings (step 3), export again those that a deploy does not save (step 4), and see whether your agents run on a model named in step 9. There is no way back to 0.0.9, so try the upgrade on a separate stage first if you can (step 1).
 - **In the app, also before:** pass `allowUnknownEventTypes` (step 5), remove `harness` (step 6), and look for the requests in step 13. Steps 7 and 8 count if it filters by time or interrupts turns.
-- **Deploy the server.**
-- **At once after it:** upgrade the app if it imports `@checkfu/sdk/effect` (the Effect client) or calls `runWithLocalTools`, and every other installed `checkfu` command.
+- **Deploy the server,** before you upgrade the app.
+- **At once after it:** upgrade the app if it imports `@checkfu/sdk/effect` (the Effect client) or calls `runWithLocalTools`, and every other installed `checkfu` command except a runner's (step 17). To keep the old limit on tool calls, set `max_tool_calls_per_turn: 64` on the agent.
 - **When it suits you:** upgrade an app on the Promise client, imported from `@checkfu/sdk` (step 18), or on the Python client (step 19).
 
 Read these too if you have:
