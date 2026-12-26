@@ -8,6 +8,6 @@
 
 The Python client's note about a change that may have been made now also appears when only an earlier attempt got no clear answer.
 
-A call that passed its own idempotency key to a TypeScript client does not get the sentence: repeating it with that key is safe.
+A call that passed its own idempotency key to a TypeScript client does not get the sentence: repeating it with that key is safe. The CLI says to try again with the same key when the command was given its own `--idempotency-key`.
 
 Config changes: none.
