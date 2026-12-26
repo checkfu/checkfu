@@ -21152,9 +21152,7 @@
 												"properties": {
 													"actor": {
 														"type": "string",
-														"minLength": 1,
-														"maxLength": 200,
-														"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+														"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 													},
 													"runs": {
 														"type": "integer",

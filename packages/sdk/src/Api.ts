@@ -9945,7 +9945,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			query: { limit: Schema.optionalKey(ListLimitFromString), page: Schema.optionalKey(NextPage) },
 			success: listResponse(
 				Schema.Struct({
-					actor: Actor,
+					actor: RecordedActor,
 					runs: NonNegativeInt,
 					first_seen_at: Schema.DateTimeUtc,
 					last_seen_at: Schema.DateTimeUtc,

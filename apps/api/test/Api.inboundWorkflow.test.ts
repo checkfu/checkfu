@@ -6709,6 +6709,8 @@ const pendingSlackFixture =
 			/** The next message a session takes loses its receipt, and the channel tries again after the time to send it. */
 			readonly loseNextReceipt: () => { readonly lost: () => boolean }
 			readonly turnActor: (session: string, turn: number) => Effect.Effect<string | null>
+			/** Writes a session's settled runs to the workspace's run index. */
+			readonly flushRuns: (session: string) => Effect.Effect<void>
 			readonly posts: ReadonlyArray<{
 				readonly space: string
 				readonly thread: string | null
@@ -6919,6 +6921,7 @@ const pendingSlackFixture =
 					return { lost: () => receipt === "lost" }
 				},
 				turnActor: (session, turn) => sessions.forSession(session).getTurnActor(turn),
+				flushRuns: (session) => Effect.asVoid(sessions.forSession(session).flushTenantOutbox()),
 				sendFromTurn: (session, { prompt, actor, text, conversation, takeReplies }) =>
 					Effect.gen(function* () {
 						const done = Promise.withResolvers<SentChannelMessage>()
@@ -7782,6 +7785,13 @@ it(
 			expect(run).toBeDefined()
 			const single = yield* api("GET", `/v1/sessions/${inPrivate.session}/runs/${run?.id}`)
 			expect(yield* json(single)).toMatchObject({ actor: long })
+			yield* slack.flushRuns(inPrivate.session)
+			const people = yield* api("GET", "/v1/people")
+			expect(people.status).toBe(200)
+			const listedPeople = yield* json<{ data: ReadonlyArray<{ actor: string; runs: number }> }>(
+				people,
+			)
+			expect(listedPeople.data).toContainEqual(expect.objectContaining({ actor: long, runs: 1 }))
 			expect(yield* heard(inPrivate.session)).toContainEqual([long, "A long name"])
 
 			const senders = { type: "listed", ids: ["UHUMAN", "UCOLLEAGUE"] }
