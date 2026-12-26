@@ -5633,7 +5633,7 @@ export class WebhooksDeliveriesResource {
 				method: "GET",
 				path: "/v1/webhooks/{webhook_id}/deliveries",
 				safety: "idempotent",
-				query: ["page", "limit"],
+				query: ["status", "page", "limit"],
 			},
 			{ path: { webhook_id: webhookId }, query: params },
 			options,
@@ -19342,7 +19342,11 @@ export interface PromiseOperationTypes {
 	}
 	"webhooks.deliveries.list": {
 		readonly path: { readonly webhook_id: string }
-		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly query: {
+			readonly status?: "pending" | "succeeded" | "failed" | "skipped" | undefined
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+		}
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{

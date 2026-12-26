@@ -73,6 +73,13 @@ const countsOf = (message: AssistantMessage | null) => {
 	}
 }
 
+/**
+ * Whether a provider answered a request with an error status, for which it charges nothing. A 504 or a 524 comes from a
+ * gateway that stopped waiting: the model may have answered behind it, so what that request cost stays unknown.
+ */
+export const isRefusedUncharged = (status: number): boolean =>
+	status >= 400 && status !== 504 && status !== 524
+
 const failed = (
 	model: Model<Api>,
 	errorMessage = "Model usage could not be recorded. The request was stopped.",
@@ -181,6 +188,7 @@ export const recordModelRequests = (
 			let rejection: Promise<FailedResponse> | undefined
 			let resendRefused = false
 			let transport: Promise<void> = Promise.resolve()
+			const costsNothing = () => !dispatched || (status !== undefined && isRefusedUncharged(status))
 			const observe: ProviderRequestObserver = (send) => {
 				const sent = transport.then(async () => {
 					if (accountingFailed) {
@@ -259,7 +267,7 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							...(event.type === "error" && !dispatched
+							...(event.type === "error" && !counts.usage_known && costsNothing()
 								? cancelledRequest
 								: {
 										...counts,
@@ -289,7 +297,7 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							...(dispatched || accountingFailed ? unknownRequest : cancelledRequest),
+							...(costsNothing() && !accountingFailed ? cancelledRequest : unknownRequest),
 						})
 					} catch {
 						/* Keep the pending receipt visible. */

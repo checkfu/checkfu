@@ -42,6 +42,9 @@ export const MODEL_RETRY_POLICY: ModelRetryPolicy = {
 /** Retries before a backup model takes over: waiting minutes for the first model would defeat having a second. */
 const RETRIES_BEFORE_BACKUP = 2
 
+/** The longest `Retry-After` waited for while a backup model is left. */
+const MAX_WAIT_BEFORE_BACKUP_MS = 10_000
+
 /** The backup models of the running turn. A turn that moved to one stays on it. */
 export interface BackupModels {
 	/** The model a request for `model` goes to now. */
@@ -228,6 +231,10 @@ export const retryTransientModelFailures = (
 											: {
 													...policy,
 													maxRetries: Math.min(policy.maxRetries, RETRIES_BEFORE_BACKUP),
+													maxRetryAfterMs: Math.min(
+														policy.maxRetryAfterMs,
+														MAX_WAIT_BEFORE_BACKUP_MS,
+													),
 												},
 										answered,
 										!silent && available === undefined,

@@ -80,6 +80,37 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("names the Environment file an automation lacks and creates nothing", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					yield* fs.makeDirectory(path.join(root, "agents"))
+					yield* fs.makeDirectory(path.join(root, "automations"))
+					yield* fs.writeFileString(
+						path.join(root, "agents", "reporter.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(
+						path.join(root, "automations", "report.md"),
+						"---\nname: Report\nagent: ../agents/reporter.yaml\n---\n\nWrite it.\n",
+					)
+					const refused = yield* cli.run(
+						["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--yes", root],
+						{ fileSystem: NodeFileSystem.layer },
+					)
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("environment_id: ../environments/cloud.yaml")
+					expect(refused.stderr).not.toContain("--environment-id")
+					const agents = yield* cli.run(["agents", "list", "--transform", "data.#.name"])
+					expect(JSON.parse(agents.stdout)).not.toContain("Reporter")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it.each([
 		["name: &agent Review\ndescription: *agent", "alias"],
 		["name: Review\nmetadata:\n  2026: year", "Quote"],

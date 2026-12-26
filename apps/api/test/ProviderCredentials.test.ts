@@ -541,6 +541,24 @@ it("replays a keyed create, patches metadata, and rotates the key in place", asy
 	}
 })
 
+it("answers as a gateway that stopped waiting when a sent request got no reply", async () => {
+	const db = makeCustodyDatabase()
+	const store = makeProviderCredentials(
+		db.sql,
+		() => Promise.reject(new Error("Network connection lost.")),
+		() => 0,
+		encryption,
+	)
+	try {
+		store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
+		const response = await store.dispatch(first, "openai", request())
+		expect(response.status).toBe(504)
+		expect(await response.text()).toContain("could not be reached")
+	} finally {
+		db.close()
+	}
+})
+
 it("does not follow or expose the location of a redirect", async () => {
 	const db = makeCustodyDatabase()
 	const network = vi.fn<typeof fetch>(

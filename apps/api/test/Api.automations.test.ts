@@ -6383,7 +6383,7 @@ it("refuses to save or publish a draft whose polling credential is no longer ava
 	))
 
 it("validates one-time schedules and records scheduled runs", () => {
-	const now = Date.parse(NOW)
+	let now = Date.parse(NOW)
 	const at = new Date(now + 60_000).toISOString()
 	const past = new Date(now - 60_000).toISOString()
 	return run(
@@ -6467,9 +6467,72 @@ it("validates one-time schedules and records scheduled runs", () => {
 				})
 				expect(movedBack.status).toBe(400)
 				expect(movedBack.body.error.message).toContain("is in the past")
-				expect((yield* call(apiFetch, "POST", path, { name: "Once, renamed" })).status).toBe(200)
+				now += 120_000
+				const resent = { name: "Once, renamed", schedule: { type: "once", at } }
+				expect((yield* call(apiFetch, "POST", path, resent)).body).toMatchObject(resent)
 			}),
 		() => now,
+	)
+})
+
+it("starts the run of a cron slot whose first start failed", () => {
+	const at = "2026-01-05T13:00:00.000Z"
+	const slot = Date.parse(at)
+	let now = slot
+	let offline = true
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Hourly",
+					start: "end",
+					nodes: { end: { type: "end", result: "hourly" } },
+					schedule: { type: "cron", expression: "0 * * * *", timezone: "UTC" },
+				})
+				expect(created.status).toBe(201)
+				const fire = fireScheduleTick((yield* AutomationRunExecutor).startRun)({
+					automationId: created.body.id,
+					workspaceId: DEFAULT_WORKSPACE_ID,
+					status: "active",
+					scheduleJson: JSON.stringify({
+						type: "cron",
+						expression: "0 * * * *",
+						timezone: "UTC",
+					}),
+					scheduledAt: slot,
+				})
+				expect(yield* fire).toEqual({ type: "arm", dueAt: slot + 60_000, scheduledAt: slot })
+				offline = false
+				now = slot + 60_000
+				const next = slot + 3_600_000
+				expect(yield* fire).toEqual({ type: "arm", dueAt: next, scheduledAt: next })
+				const runs = yield* settledRuns(apiFetch, created.body.id, 1)
+				expect(runs.body.data).toMatchObject([
+					{
+						status: "succeeded",
+						trigger: { type: "schedule", scheduled_at: at },
+					},
+				])
+			}),
+		() => now,
+		undefined,
+		undefined,
+		undefined,
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => {
+					const automation = client.forAutomation(id)
+					return {
+						...automation,
+						admitRun: (input) =>
+							Effect.suspend(() =>
+								offline ? Effect.die(new Error("Offline")) : automation.admitRun(input),
+							),
+					}
+				},
+			}),
+		},
 	)
 })
 

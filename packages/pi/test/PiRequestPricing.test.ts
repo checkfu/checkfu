@@ -99,6 +99,11 @@ describe("PiRequestPricing usage accounting", () => {
 		expect(requestCost(listed, cached(200_000)).micro_usd).toBe(1_206_000)
 		expect(possibleRequestCost(listed, 1000, 0)).toBe(3000)
 		expect(requestCost(priced("operator"), cached(1000)).micro_usd).toBe(0)
+		const equal = snapshotRequestPricing(
+			{ cost: { ...cost, cacheWrite: 3, tiers: [] } },
+			{ type: "catalog", source: "operator", explicitlyFree: false },
+		)
+		expect(possibleRequestCost(equal, 1000, 0)).toBe(6000)
 	})
 
 	it("snapshots catalog pricing immutably and rejects unpriced or invalid rate tables", () => {

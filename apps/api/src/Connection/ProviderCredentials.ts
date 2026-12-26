@@ -293,7 +293,10 @@ export const makeProviderCredentials = (
 		const result = await call(new Request(request, { headers }), "binary")
 		if ("refused" in result) {
 			return {
-				response: new Response(result.refused, { status: result.status }),
+				// A 502 here comes after the request was sent, and what the provider did with it is not known: 504 says so.
+				response: new Response(result.refused, {
+					status: result.status === 502 ? 504 : result.status,
+				}),
 				...(result.outcome_unconfirmed === true ? { outcome_unconfirmed: true } : {}),
 			}
 		}

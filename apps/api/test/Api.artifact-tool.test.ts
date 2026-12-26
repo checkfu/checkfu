@@ -1364,7 +1364,7 @@ describe("An artifact the agent saves", () => {
 				const session = yield* createSessionWith([{ type: "artifact", artifact_id: id }])
 				workspaceFiles(session.id).set("/workspace/out/content.md", "# Report")
 				expect(yield* save(session.id, "Report", "/workspace/out", "/mnt/artifacts/template")).toBe(
-					`An artifact holds 1 to ${MAX_TOOL_ARTIFACT_FILES} files.`,
+					`Nothing was saved. The artifact would hold ${MAX_TOOL_ARTIFACT_FILES + 1} files, and save_artifact saves at most ${MAX_TOOL_ARTIFACT_FILES}. An artifact with more is saved through the API.`,
 				)
 				const ids = yield* captureIds(
 					session.id,
@@ -1375,6 +1375,33 @@ describe("An artifact the agent saves", () => {
 				)
 				expect((yield* request(apiFetch, "GET", `/v1/files/${ids.file}`)).status).toBe(404)
 				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${ids.artifact}`)).status).toBe(404)
+			}),
+		))
+
+	it("says how many files a mounted artifact holds when that is more than the tool saves", () =>
+		withSessions((apiFetch, { createSessionWith, workspaceFiles, saveTo }) =>
+			Effect.gen(function* () {
+				const count = MAX_TOOL_ARTIFACT_FILES + 44
+				const { id } = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/artifacts", {
+						name: "notes",
+						files: Array.from({ length: count }, (_, index) => ({
+							path: `file-${index}.txt`,
+							content: "note",
+						})),
+					}),
+				)
+				const session = yield* createSessionWith([
+					{ type: "artifact", artifact_id: id, access: "read_write" },
+				])
+				workspaceFiles(session.id).set("/workspace/out/file-0.txt", "changed")
+				expect(yield* saveTo(session.id, "/workspace/out")).toBe(
+					`Nothing was saved. The artifact would hold ${count} files, and save_artifact saves at most ${MAX_TOOL_ARTIFACT_FILES}. An artifact with more is saved through the API.`,
+				)
+				const kept = yield* json<{ version: number }>(
+					yield* request(apiFetch, "GET", `/v1/artifacts/${id}`),
+				)
+				expect(kept.version).toBe(1)
 			}),
 		))
 

@@ -16,6 +16,7 @@ import { maxProjectSourceBytes, projectKinds } from "@checkfu/authoring/project"
 import type { ProjectKind, ResourceKind } from "@checkfu/authoring/project"
 import {
 	automationScheduleProblem,
+	DEFAULT_GRAPH,
 	encodeGraph,
 	graphProblems,
 	scheduleFromPublic,
@@ -110,12 +111,25 @@ export const decodeDefinition = (kind: ResourceKind, body: unknown, label: strin
 									nodes: body.nodes,
 									...(body.connections === undefined ? {} : { connections: body.connections }),
 								}
+					const startingText = body.initial_events
+						?.flatMap(({ content }) => content)
+						.map(({ text }) => text)
+						.join("\n")
 					const scheduleProblem = automationScheduleProblem(
 						scheduleFromPublic(body.schedule ?? null),
 						graph === undefined ? undefined : encodeGraph(graph),
 					)
+					const nodeProblems = graphProblems(graph ?? DEFAULT_GRAPH, startingText, {
+						agent_id: body.agent === undefined ? null : "named",
+						environment_id: body.environment_id ?? null,
+					})
 					const problems = [
-						...(graph === undefined ? [] : graphProblems(graph)),
+						...nodeProblems,
+						...(nodeProblems.some((problem) => problem.includes("choose an Environment"))
+							? [
+									'An Environment is a file of its own, such as environments/cloud.yaml with the line "name: Cloud". Name it here as environment_id: ../environments/cloud.yaml.',
+								]
+							: []),
 						...(scheduleProblem === null ? [] : [scheduleProblem]),
 					]
 					return problems.length === 0
@@ -1170,8 +1184,13 @@ export const loadProject = (
 										? `memory_stores[${reference.index}].memory_store_id`
 										: reference.field
 				if (targetKey === undefined || (yield* fileType(target)) !== "File") {
+					const fromRoot = path.resolve(root, reference.target)
+					const meant =
+						keyOf(fromRoot) !== undefined && (yield* fileType(fromRoot)) === "File"
+							? ` A path starts at the folder of the file it is in. Did you mean ${path.relative(path.dirname(file), fromRoot)}?`
+							: ""
 					return yield* usageError(
-						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
+						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).${meant}`,
 					)
 				}
 				yield* load(target, "explicit", reference.kind, `${key}: ${field}`)
