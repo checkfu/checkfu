@@ -732,6 +732,8 @@ it("admits an Agent on a catalog provider and takes its turn to the saved creden
 					// This in-memory host has no credential store. The turn reaches the saved
 					// credential without asking for a deployment key.
 					expect(withKey).toContain("model_credential_unavailable")
+					expect(withKey).toContain(`Model credential ${credential} is no longer available`)
+					expect(withKey).toContain("agent_version in POST /v1/sessions/{session_id}")
 					expect(withKey).not.toContain("missing_api_key_error")
 
 					const cleared = yield* post(`/v1/agents/${(bound.body as { readonly id: string }).id}`, {
