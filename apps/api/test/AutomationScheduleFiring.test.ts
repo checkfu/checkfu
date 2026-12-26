@@ -4,11 +4,15 @@ import type {
 	StartAutomationRunInput,
 	StartAutomationRunResult,
 } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
+import { encodeAutomationScheduleJson } from "../src/Workflow/AutomationRunRecords.ts"
 import {
 	fireScheduleTick,
 	scheduleRearm,
 	scheduleTick,
 } from "../src/Workflow/AutomationScheduleFiring.ts"
+import { makeAutomationStore, scheduleJob } from "../src/Workflow/AutomationStore.ts"
+import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const DUE = Date.UTC(2026, 0, 5, 14, 0, 0)
 const HOUR = 3_600_000
@@ -192,4 +196,70 @@ describe("firing a schedule alarm", () => {
 		const cron = fire(hourly, () => Effect.die(new Error("unavailable")))
 		expect(cron.rearm).toMatchObject({ type: "arm" })
 	})
+})
+
+it("keeps a due run that waits to start through an edit and an unpause that leave its schedule", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const due = Date.UTC(2026, 0, 5, 14)
+		const hour = 3_600_000
+		let now = due - 60_000
+		const store = makeAutomationStore(sql, () => now)
+		const alarms = makeAlarmJobs(sql, { setAlarm: () => {} })
+		const armed = () => alarms.list().map(({ dueAt, payloadJson }) => [dueAt, payloadJson])
+		const slot = (at: number) => JSON.stringify({ scheduledAt: at })
+		const definition = (name: string, expression: string) => ({
+			name,
+			description: null,
+			agent_id: "",
+			agent_version: 0,
+			environment_id: "",
+			text: "",
+			schedule_json: encodeAutomationScheduleJson({ type: "cron", expression, timezone: "UTC" }),
+			graph_json: "",
+			polling_json: null,
+			platform_config_json: null,
+			session_inputs_json: "{}",
+		})
+		const hourly = "0 * * * *"
+		store.create({
+			automationId: "auto_kept",
+			workspace: "ws_acme",
+			parentSessionId: null,
+			scheduleCron: hourly,
+			metadata: "{}",
+			definition: definition("Hourly", hourly),
+			marks: {},
+		})
+		expect(armed()).toEqual([[due, slot(due)]])
+		const edit = (revision: number, name: string, expression: string) =>
+			expect(
+				store.publishRevision({
+					workspace: "ws_acme",
+					revision,
+					scheduleCron: expression,
+					allowArchived: true,
+					definition: definition(name, expression),
+				}).kind,
+			).toBe("committed")
+
+		// The Automation is at its limit of runs, so the slot is asked again a little later.
+		now = due + 1000
+		await alarms.schedule(scheduleJob(now + 5000, due))
+		edit(1, "Renamed", hourly)
+		store.setPauseReason(null)
+		expect(armed()).toEqual([[now + 5000, slot(due)]])
+
+		edit(2, "Renamed", "30 * * * *")
+		expect(armed()).toEqual([[due + hour / 2, slot(due + hour / 2)]])
+		await alarms.cancel("automation:schedule-tick")
+		edit(3, "Renamed again", "30 * * * *")
+		expect(armed()).toEqual([[due + hour / 2, slot(due + hour / 2)]])
+		store.setPauseReason("manual")
+		now = due + hour
+		store.setPauseReason(null)
+		expect(armed()).toEqual([[due + 1.5 * hour, slot(due + 1.5 * hour)]])
+	} finally {
+		close()
+	}
 })
