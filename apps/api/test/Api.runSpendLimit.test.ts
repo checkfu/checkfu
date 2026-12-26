@@ -17,7 +17,7 @@ import { ToolEventsPollInterval } from "../src/Harness/SessionHarness.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
-import type { SessionObjectShape } from "../src/Session/SessionDoDef.ts"
+import type { SessionStub } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import {
@@ -137,7 +137,7 @@ const delegating = async (
 		readonly parent: string
 		readonly first: string
 		readonly second: string
-		readonly holder: SessionObjectShape
+		readonly holder: SessionStub
 		readonly post: (path: string, body: unknown) => Effect.Effect<Response>
 		readonly begin: (
 			session: string,

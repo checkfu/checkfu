@@ -1381,7 +1381,6 @@ export const makeSessionStore = (
 		return decodeMeta(row)
 	}
 
-	/** The model spend settled so far, 0 for a session that was never opened. */
 	/** What the session settled before its code reported it to the session that started it. */
 	const getUnreportedSpend = (): number => {
 		const row = sqlOne(sql, "SELECT unreported_micro_usd AS spent FROM session_meta WHERE id = 1")
