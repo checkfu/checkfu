@@ -1,0 +1,6503 @@
+[
+	{
+		"method": "POST",
+		"path": "/v1/inbound_channels",
+		"body": {
+			"type": "chatapp",
+			"agent_id": "agent_host_1",
+			"environment_id": "thing_1",
+			"application_id": "A0APP",
+			"team_id": "T0TEAM",
+			"credential": {
+				"vault_id": "vlt_1",
+				"credential_id": "vcrd_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"signing_secret": "example-credential-for-tests-only",
+			"senders": {
+				"type": "listed",
+				"ids": ["U0BEN"]
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/models",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/provider_credentials",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults",
+		"keyed": true,
+		"body": {
+			"display_name": "demo bot: Max",
+			"metadata": {
+				"demo_bot": "agent_1"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/vaults/thing_1/credentials",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/thing_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "demo door",
+			"auth": {
+				"type": "static_secret",
+				"scope": {
+					"match": "exact",
+					"targets": ["https://door.example.com/bot/mcp"]
+				},
+				"send": {
+					"type": "header",
+					"name": "Authorization",
+					"value": "Bearer {token}"
+				},
+				"token": "example-credential-for-tests-only"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/auth/verify"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents",
+		"keyed": true,
+		"body": {
+			"name": "Max",
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef"
+			},
+			"system": "Example message.",
+			"metadata": {
+				"demo": "bot",
+				"demo_bot": "agent_1"
+			},
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "demo",
+					"url": "https://door.example.com/bot/mcp"
+				}
+			],
+			"tools": [
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "demo",
+					"default_config": {
+						"permission_policy": {
+							"type": "always_allow"
+						}
+					}
+				},
+				{
+					"type": "browser_toolset",
+					"configs": [
+						{
+							"name": "request_browser_handoff",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "web_search",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "web_fetch",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults",
+		"keyed": true,
+		"body": {
+			"display_name": "demo bot: Max, a teammate's key",
+			"metadata": {
+				"demo_bot": "agent_1",
+				"demo_key": "life_1"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/vaults/vlt_1/credentials",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "demo door",
+			"auth": {
+				"type": "static_secret",
+				"scope": {
+					"match": "exact",
+					"targets": ["https://door.example.com/bot/mcp"]
+				},
+				"send": {
+					"type": "header",
+					"name": "Authorization",
+					"value": "Bearer {token}"
+				},
+				"token": "example-credential-for-tests-only"
+			}
+		}
+	},
+	{
+		"method": "DELETE",
+		"path": "/v1/vaults/vlt_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/memory_stores",
+		"keyed": true,
+		"body": {
+			"name": "kept",
+			"description": "Example message.",
+			"metadata": {
+				"demo": "bot_folder"
+			}
+		}
+	},
+	{
+		"method": "DELETE",
+		"path": "/v1/memory_stores/memstore_1"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/outputs"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/memory_stores/memstore_1/memories",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/memory_stores/memstore_1/memories/mem_1"
+	},
+	{
+		"method": "DELETE",
+		"path": "/v1/memory_stores/memstore_1/memories/mem_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults",
+		"keyed": true,
+		"body": {
+			"display_name": "demo automation secret: Pager",
+			"metadata": {
+				"demo": "automation_secret"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/thing_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "Pager",
+			"auth": {
+				"type": "static_secret",
+				"scope": {
+					"match": "prefix",
+					"targets": ["https://api.example.com/v1"]
+				},
+				"send": {
+					"type": "header",
+					"name": "Authorization",
+					"value": "Bearer {token}"
+				},
+				"token": "example-credential-for-tests-only"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/credentials/vcrd_1",
+		"body": {
+			"token": "example-credential-for-tests-only"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "Key for https://mcp.example.com/v1",
+			"metadata": {
+				"demo_key": "connection",
+				"demo_connection": "c1",
+				"demo_set_by": "Ada"
+			},
+			"auth": {
+				"type": "static_secret",
+				"scope": {
+					"match": "exact",
+					"targets": ["https://mcp.example.com/v1"]
+				},
+				"send": {
+					"type": "header",
+					"name": "Authorization",
+					"value": "Bearer {token}"
+				},
+				"token": "example-credential-for-tests-only"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/credentials/vcrd_1/archive"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "Sign-in for https://mcp.example.com/mcp",
+			"metadata": {
+				"demo_key": "oauth",
+				"demo_connection": "c1",
+				"demo_set_by": "Ada"
+			},
+			"auth": {
+				"type": "mcp_oauth",
+				"mcp_server_url": "https://mcp.example.com/mcp",
+				"access_token": "example-credential-for-tests-only",
+				"expires_at": "2026-12-16T00:00:00.000Z",
+				"refresh": {
+					"refresh_token": "example-credential-for-tests-only",
+					"token_endpoint": "https://auth.example.com/token",
+					"client_id": "client_demo_1",
+					"token_endpoint_auth": "none",
+					"scope": null,
+					"resource": "https://mcp.example.com/mcp"
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/catalog_credentials",
+		"keyed": true,
+		"body": {
+			"service": "chatapp",
+			"credential": "bot_token",
+			"token": "example-credential-for-tests-only",
+			"metadata": {
+				"demo_key": "chat_app",
+				"demo_set_by": "Ada"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/environments",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/environments",
+		"keyed": true,
+		"body": {
+			"name": "demo-bots",
+			"config": {
+				"type": "cloud",
+				"browser": {
+					"type": "cloud"
+				}
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/agents",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents",
+		"keyed": true,
+		"body": {
+			"name": "demo Code (anthropic)",
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef"
+			},
+			"system": "Example message.",
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			],
+			"metadata": {
+				"demo": "code",
+				"demo_harness": "pi",
+				"demo_provider": "anthropic",
+				"demo_plan": "2"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/environments",
+		"keyed": true,
+		"body": {
+			"name": "demo-code"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/vaults",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/inbound_channels",
+		"body": {
+			"type": "chatapp",
+			"agent_id": "thing_1",
+			"environment_id": "thing_1",
+			"application_id": "A0APP",
+			"team_id": "T0TEAM",
+			"credential": {
+				"vault_id": "vlt_1",
+				"credential_id": "vcrd_1"
+			},
+			"vault_ids": ["vlt_1", "vlt_2"],
+			"signing_secret": "example-credential-for-tests-only",
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api"
+				}
+			],
+			"senders": {
+				"type": "listed",
+				"ids": ["U0BEN"]
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults",
+		"keyed": true,
+		"body": {
+			"display_name": "demo chat app: proj_1",
+			"metadata": {
+				"demo": "chat_app_vault",
+				"demo_project": "proj_1"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/inbound_channels/inc_0123456789abcdef01234567"
+	},
+	{
+		"method": "DELETE",
+		"path": "/v1/inbound_channels/inc_0123456789abcdef01234567"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/inbound_channels/inc_0123456789abcdef01234567",
+		"body": {
+			"senders": {
+				"type": "listed",
+				"ids": ["U0BEN"]
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/inbound_channels/inc_0123456789abcdef01234567",
+		"body": {
+			"senders": {
+				"type": "linked"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/inbound_channels/inc_0123456789abcdef01234567/conversations",
+		"query": {
+			"limit": "20"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/agents/agent_host_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents/agent_host_1",
+		"body": {
+			"version": 1,
+			"name": "Max",
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef",
+				"effort": null
+			},
+			"system": "Example message.",
+			"tools": [
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "demo",
+					"default_config": {
+						"permission_policy": {
+							"type": "always_allow"
+						}
+					}
+				},
+				{
+					"type": "browser_toolset",
+					"configs": [
+						{
+							"name": "request_browser_handoff",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "web_search",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "web_fetch",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents/agent_host_1",
+		"body": {
+			"version": 1,
+			"system": "Example message.",
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "demo",
+					"url": "https://door.example.com/bot/mcp"
+				},
+				{
+					"type": "url",
+					"name": "app_1",
+					"url": "https://mcp.example.com/v1"
+				}
+			],
+			"tools": [
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "demo",
+					"default_config": {
+						"permission_policy": {
+							"type": "always_allow"
+						}
+					}
+				},
+				{
+					"type": "browser_toolset",
+					"configs": [
+						{
+							"name": "request_browser_handoff",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "web_search",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "web_fetch",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				},
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "app_1",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "search",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "send",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents/agent_host_1",
+		"body": {
+			"version": 1,
+			"name": "Max",
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef",
+				"effort": null
+			},
+			"system": "Example message.",
+			"skills": [
+				{
+					"type": "skill",
+					"artifact_id": "artifact_1",
+					"version": 2
+				}
+			],
+			"tools": [
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "demo",
+					"default_config": {
+						"permission_policy": {
+							"type": "always_allow"
+						}
+					}
+				},
+				{
+					"type": "browser_toolset",
+					"configs": [
+						{
+							"name": "request_browser_handoff",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "web_search",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "web_fetch",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/artifacts",
+		"keyed": true,
+		"body": {
+			"name": "weekly-report",
+			"files": [
+				{
+					"path": "SKILL.md",
+					"content": "---\n---\n"
+				},
+				{
+					"path": "scripts/count.sh",
+					"encoding": "utf8",
+					"content": "ls | wc -l"
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/artifacts/artifact_1/versions",
+		"body": {
+			"version": 1,
+			"files": [
+				{
+					"path": "SKILL.md",
+					"content": "---\n---\n"
+				},
+				{
+					"path": "scripts/count.sh",
+					"encoding": "utf8",
+					"content": "ls | wc -l"
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sesn_1/fork",
+		"keyed": true,
+		"body": {
+			"title": "What is that flag?"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/thing_1",
+		"body": {
+			"tools": [
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "demo",
+					"default_config": {
+						"permission_policy": {
+							"type": "always_allow"
+						}
+					},
+					"configs": [
+						{
+							"name": "act",
+							"enabled": false
+						},
+						{
+							"name": "act_many",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "web_search",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "web_fetch",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						},
+						{
+							"name": "read",
+							"enabled": true
+						},
+						{
+							"name": "ls",
+							"enabled": true
+						},
+						{
+							"name": "find",
+							"enabled": true
+						},
+						{
+							"name": "grep",
+							"enabled": true
+						}
+					]
+				}
+			],
+			"metadata": {
+				"demo_chat": "chat_aside"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/thing_1/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["system.message"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/thing_1/events",
+		"query": {
+			"order": "desc",
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/thing_1/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["user.message", "system.message"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/thing_1/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["user.message", "user.interrupt", "session.status_idle", "session.error"]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/thing_1/events",
+		"keyed": true,
+		"body": {
+			"events": [
+				{
+					"type": "system.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": "agent_host_1",
+			"environment_id": "thing_1",
+			"title": "Hi",
+			"metadata": {
+				"demo_chat": "chat_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"resources": [
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "chat/notes.txt"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_host_1",
+				"overrides": {
+					"model": "house/b"
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Hi",
+			"metadata": {
+				"demo_chat": "chat_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"resources": [
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "chat/notes.txt"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_host_1",
+				"overrides": {
+					"mcp_servers": [
+						{
+							"type": "url",
+							"name": "demo",
+							"url": "https://door.example.com/bot/mcp"
+						}
+					],
+					"tools": [
+						{
+							"type": "mcp_toolset",
+							"mcp_server_name": "demo",
+							"default_config": {
+								"permission_policy": {
+									"type": "always_allow"
+								}
+							}
+						},
+						{
+							"type": "browser_toolset",
+							"configs": [
+								{
+									"name": "request_browser_handoff",
+									"enabled": true
+								}
+							]
+						},
+						{
+							"type": "agent_toolset",
+							"configs": [
+								{
+									"name": "web_search",
+									"enabled": true,
+									"permission_policy": {
+										"type": "always_allow"
+									}
+								},
+								{
+									"name": "web_fetch",
+									"enabled": true,
+									"permission_policy": {
+										"type": "always_allow"
+									}
+								},
+								{
+									"name": "send_channel_message",
+									"enabled": false
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						}
+					]
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Hi",
+			"metadata": {
+				"demo_chat": "chat_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"resources": [
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "chat/notes.txt"
+				},
+				{
+					"type": "memory_store",
+					"memory_store_id": "memstore_1",
+					"access": "read_write",
+					"instructions": "Example message."
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations",
+		"keyed": true,
+		"body": {
+			"name": "Watch",
+			"environment_id": "thing_1",
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			],
+			"metadata": {
+				"demo_automation": "automation_1"
+			},
+			"agent": "thing_1",
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations/auto_1",
+		"body": {
+			"name": "Watch",
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations",
+		"keyed": true,
+		"body": {
+			"name": "Watch",
+			"environment_id": "thing_1",
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			],
+			"metadata": {
+				"demo_automation": "automation_1"
+			},
+			"agent": "agent_host_1",
+			"vault_ids": ["vlt_1"],
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations/auto_1",
+		"body": {
+			"name": "Watch",
+			"agent": "agent_host_1",
+			"vault_ids": ["vlt_1"],
+			"environment_id": "thing_1",
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations/auto_1/run_with_input",
+		"keyed": true,
+		"body": {
+			"input": {
+				"body": {
+					"service": "api"
+				}
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/automation_runs/arun_1/signal_token"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automation_runs/arun_1/resume",
+		"body": {
+			"node": "wait",
+			"visit": 1,
+			"token": "example-credential-for-tests-only"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions",
+		"query": {
+			"automation_id": "auto_1",
+			"created_at[gte]": "2026-12-15T00:00:00Z",
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions",
+		"query": {
+			"metadata": ["demo_session=code_1"],
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations/auto_1/archive"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/automation_runs/arun_1"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/automation_runs/arun_1/steps/1/output"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/automation_runs/arun_1/steps/2/output",
+		"query": {
+			"branch_id": "wfbranch_1"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents/agent_host_1/archive"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents",
+		"keyed": true,
+		"body": {
+			"name": "demo decisions (anthropic/claude-sonnet-5-5)",
+			"system": "Example message.",
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					}
+				}
+			],
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef"
+			},
+			"metadata": {
+				"demo": "decider",
+				"demo_model": "anthropic/claude-sonnet-5-5"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/agents/thing_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents",
+		"keyed": true,
+		"body": {
+			"name": "demo asks (anthropic/claude-sonnet-5-5)",
+			"replies_only": true,
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef"
+			},
+			"metadata": {
+				"demo": "asker",
+				"demo_model": "anthropic/claude-sonnet-5-5"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/runs",
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "thing_1",
+				"overrides": {
+					"system": "Example message."
+				}
+			},
+			"prompt": "Example message.",
+			"timeout_ms": 30000
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/runs",
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_1",
+				"overrides": {
+					"system": "Example message.",
+					"tools": [],
+					"mcp_servers": []
+				}
+			},
+			"environment_id": "thing_1",
+			"prompt": "Example message.",
+			"timeout_ms": 30000
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/usage",
+		"query": {
+			"session_id": "sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+			"limit": "1"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations/test_tools",
+		"body": {
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automation_runs/arun_1/cancel"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automation_runs/arun_1/approval",
+		"body": {
+			"node": "ask",
+			"visit": 1,
+			"resolution": "approved"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "thing_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5"
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "thing_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5"
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						},
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "thing_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5",
+					"effort": "high",
+					"tools": [
+						{
+							"type": "agent_toolset",
+							"default_config": {
+								"enabled": false
+							},
+							"configs": [
+								{
+									"name": "read",
+									"enabled": true
+								},
+								{
+									"name": "ls",
+									"enabled": true
+								},
+								{
+									"name": "find",
+									"enabled": true
+								},
+								{
+									"name": "grep",
+									"enabled": true
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "set_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"text": {
+													"type": "string",
+													"description": "Example message."
+												},
+												"state": {
+													"type": "string",
+													"enum": ["todo", "doing", "done"]
+												}
+											},
+											"required": ["text", "state"]
+										}
+									}
+								},
+								"required": ["steps"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "propose_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"plan": {
+										"type": "string",
+										"description": "Example message."
+									}
+								},
+								"required": ["plan"]
+							}
+						}
+					]
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"model_spend_limit_micro_usd": 5000000,
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api",
+					"checkout": {
+						"type": "branch",
+						"name": "main"
+					}
+				},
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "a/notes.txt"
+				}
+			],
+			"vault_ids": ["vlt_2"],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents",
+		"keyed": true,
+		"body": {
+			"name": "demo Code (anthropic, asks, browser)",
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef"
+			},
+			"system": "Example message.",
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						},
+						{
+							"name": "bash",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "write",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "edit",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "delete",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "copy_file",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				},
+				{
+					"type": "browser_toolset",
+					"configs": [
+						{
+							"name": "request_browser_handoff",
+							"enabled": true
+						}
+					]
+				}
+			],
+			"metadata": {
+				"demo": "code",
+				"demo_harness": "pi",
+				"demo_provider": "anthropic",
+				"demo_plan": "2",
+				"demo_asks": "commands_and_files",
+				"demo_browser": "1"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "thing_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5",
+					"mcp_servers": [
+						{
+							"type": "url",
+							"name": "errors",
+							"url": "https://mcp.errors.example/v1"
+						}
+					],
+					"tools": [
+						{
+							"type": "agent_toolset",
+							"configs": [
+								{
+									"name": "send_channel_message",
+									"enabled": false
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "set_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"text": {
+													"type": "string",
+													"description": "Example message."
+												},
+												"state": {
+													"type": "string",
+													"enum": ["todo", "doing", "done"]
+												}
+											},
+											"required": ["text", "state"]
+										}
+									}
+								},
+								"required": ["steps"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						},
+						{
+							"type": "mcp_toolset",
+							"mcp_server_name": "errors",
+							"default_config": {
+								"enabled": false
+							},
+							"configs": [
+								{
+									"name": "find_errors",
+									"enabled": true,
+									"permission_policy": {
+										"type": "always_allow"
+									}
+								}
+							]
+						}
+					]
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "thing_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5",
+					"tools": [
+						{
+							"type": "agent_toolset",
+							"default_config": {
+								"enabled": false
+							},
+							"configs": [
+								{
+									"name": "read",
+									"enabled": true
+								},
+								{
+									"name": "ls",
+									"enabled": true
+								},
+								{
+									"name": "find",
+									"enabled": true
+								},
+								{
+									"name": "grep",
+									"enabled": true
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "set_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"text": {
+													"type": "string",
+													"description": "Example message."
+												},
+												"state": {
+													"type": "string",
+													"enum": ["todo", "doing", "done"]
+												}
+											},
+											"required": ["text", "state"]
+										}
+									}
+								},
+								"required": ["steps"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						}
+					]
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api",
+					"access": "read_only"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "thing_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5"
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/web"
+				},
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api",
+					"mount_path": "/workspace/api",
+					"checkout": {
+						"type": "branch",
+						"name": "next"
+					}
+				},
+				{
+					"type": "github_repository",
+					"url": "https://github.com/other/web",
+					"mount_path": "/workspace/other-web"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults",
+		"keyed": true,
+		"body": {
+			"display_name": "demo workspace vault",
+			"metadata": {
+				"demo_workspace": "workspace"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/thing_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "demo door",
+			"auth": {
+				"type": "static_secret",
+				"scope": {
+					"match": "exact",
+					"targets": ["https://door.example.com"]
+				},
+				"send": {
+					"type": "header",
+					"name": "Authorization",
+					"value": "Bearer {token}"
+				},
+				"token": "example-credential-for-tests-only"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/provider_credentials",
+		"keyed": true,
+		"body": {
+			"provider": "openai",
+			"display_name": "demo · OpenAI",
+			"key": "example-credential-for-tests-only",
+			"metadata": {
+				"demo": "model_key",
+				"demo_set_by": "Ada"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/provider_credentials/pcrd_1",
+		"body": {
+			"key": "example-credential-for-tests-only",
+			"metadata": {
+				"demo_set_by": "Ada"
+			}
+		}
+	},
+	{
+		"method": "DELETE",
+		"path": "/v1/provider_credentials/pcrd_1"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "50",
+			"types": [
+				"agent.message",
+				"user.interrupt",
+				"session.status_running",
+				"session.status_idle",
+				"session.status_terminated"
+			]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["user.message", "user.interrupt", "agent.message", "session.status_idle"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["agent.custom_tool_use", "user.custom_tool_result"]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/environments",
+		"keyed": true,
+		"body": {
+			"name": "demo-code-project_1",
+			"config": {
+				"type": "cloud",
+				"machine": {
+					"instance_type": "standard-1",
+					"idle_timeout_seconds": 600
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/environments",
+		"keyed": true,
+		"body": {
+			"name": "demo-code-project_1",
+			"config": {
+				"type": "cloud",
+				"networking": {
+					"type": "limited",
+					"allow_mcp_servers": false,
+					"allow_package_managers": true,
+					"allowed_hosts": ["api.example.com"]
+				},
+				"packages": {
+					"apt": ["jq"],
+					"npm": ["tsx"],
+					"pip": ["ruff"]
+				},
+				"setup": {
+					"script": "echo ready"
+				},
+				"browser": {
+					"type": "cloud"
+				},
+				"machine": {
+					"instance_type": "standard-1",
+					"idle_timeout_seconds": 600
+				}
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/catalog_entries",
+		"query": {
+			"kind": "mcp",
+			"limit": "30",
+			"query": "mail",
+			"page": "p2"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/catalog_entries/mail"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/catalog_entries/mail/openapi_document"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations/test",
+		"body": {
+			"start": "step_1",
+			"nodes": {
+				"step_1": {
+					"type": "agent"
+				}
+			},
+			"trigger": {
+				"body": null
+			},
+			"step": {
+				"node": "step_1",
+				"samples": {
+					"step_1": {
+						"output": "hi"
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults",
+		"keyed": true,
+		"body": {
+			"display_name": "demo project: project_1",
+			"metadata": {
+				"demo": "project_vault",
+				"demo_project": "project_1"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "Access to https://github.com/acme/api",
+			"metadata": {
+				"demo_key": "repository",
+				"demo_project": "project_1",
+				"demo_set_by": "Ada"
+			},
+			"auth": {
+				"type": "static_secret",
+				"scope": {
+					"match": "prefix",
+					"targets": ["https://github.com/acme/api"]
+				},
+				"send": {
+					"type": "header",
+					"name": "Authorization",
+					"value": "Bearer {token}"
+				},
+				"token": "example-credential-for-tests-only"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/vlt_1/credentials",
+		"keyed": true,
+		"body": {
+			"display_name": "API_KEY",
+			"metadata": {
+				"demo_key": "bot_secret",
+				"demo_bot": "agent_1",
+				"demo_set_by": "Ada"
+			},
+			"auth": {
+				"type": "environment_variable",
+				"name": "API_KEY",
+				"allowed_hosts": ["api.example.com"],
+				"send": {
+					"type": "header",
+					"name": "X-Api-Key",
+					"value": "{token}"
+				},
+				"token": "example-credential-for-tests-only"
+			}
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "6",
+			"types": ["session.error", "session.status_idle"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/budgets",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/budgets",
+		"body": {
+			"name": "Max in demo",
+			"scope_kind": "agent",
+			"scope_resource_id": "agent_1",
+			"metric": "total_spend_micro_usd",
+			"window_kind": "monthly",
+			"hard_limit": 5000000,
+			"soft_limit": 4000000,
+			"action": "block"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/budgets/bdg_1",
+		"body": {
+			"hard_limit": 9000000,
+			"soft_limit": 7200000,
+			"action": "block"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/budgets/bdg_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/budgets/bdg_1/archive"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"model_spend_limit_micro_usd": 5000000
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"model_spend_limit_micro_usd": null
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["user.message", "user.interrupt", "session.status_idle", "session.error"]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"keyed": true,
+		"body": {
+			"events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						},
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/usage"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/usage/requests",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/usage/requests",
+		"query": {
+			"order": "desc",
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"limit": "100",
+			"types": ["agent.mcp_tool_use"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "asc",
+			"limit": "100",
+			"types": ["agent.tool_use", "agent.tool_result"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["user.message", "agent.message"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": ["user.message", "system.message"]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"keyed": true,
+		"body": {
+			"events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						},
+						{
+							"type": "image",
+							"source": {
+								"type": "base64",
+								"media_type": "image/png",
+								"data": "iVBORw0KGgo="
+							}
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"body": {
+			"events": [
+				{
+					"type": "user.message",
+					"while_running": "steer",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"body": {
+			"events": [
+				{
+					"type": "user.message",
+					"while_running": "queue",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"body": {
+			"events": [
+				{
+					"type": "user.interrupt"
+				}
+			]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "5",
+			"types": ["agent.tool_use", "agent.mcp_tool_use"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": [
+				"session.status_running",
+				"session.status_idle",
+				"session.status_terminated",
+				"agent.tool_use",
+				"agent.mcp_tool_use",
+				"agent.custom_tool_use",
+				"user.tool_confirmation",
+				"user.custom_tool_result"
+			]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"query": {
+			"order": "desc",
+			"limit": "100",
+			"types": [
+				"user.message",
+				"agent.message",
+				"session.status_running",
+				"session.status_idle",
+				"session.status_terminated"
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"keyed": true,
+		"body": {
+			"events": [
+				{
+					"type": "user.tool_confirmation",
+					"tool_use_id": "sevt_1",
+					"result": "allow"
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"keyed": true,
+		"body": {
+			"events": [
+				{
+					"type": "user.tool_confirmation",
+					"tool_use_id": "sevt_1",
+					"result": "deny",
+					"deny_message": "Not now"
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/workspace/restore",
+		"body": {
+			"commit_id": "wcmt_1"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"keyed": true,
+		"body": {
+			"events": [
+				{
+					"type": "system.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/agents/agent_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				},
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "errors",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "find_errors",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						}
+					]
+				}
+			],
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "errors",
+					"url": "https://mcp.errors.example/v1"
+				}
+			],
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						},
+						{
+							"name": "bash",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "write",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "edit",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "delete",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						},
+						{
+							"name": "copy_file",
+							"permission_policy": {
+								"type": "always_ask"
+							}
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			],
+			"mcp_servers": []
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "read",
+							"enabled": true
+						},
+						{
+							"name": "ls",
+							"enabled": true
+						},
+						{
+							"name": "find",
+							"enabled": true
+						},
+						{
+							"name": "grep",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "propose_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"plan": {
+								"type": "string",
+								"description": "Example message."
+							}
+						},
+						"required": ["plan"]
+					}
+				}
+			],
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "errors",
+					"url": "https://mcp.errors.example/v1"
+				}
+			],
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "read",
+							"enabled": true
+						},
+						{
+							"name": "ls",
+							"enabled": true
+						},
+						{
+							"name": "find",
+							"enabled": true
+						},
+						{
+							"name": "grep",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "propose_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"plan": {
+								"type": "string",
+								"description": "Example message."
+							}
+						},
+						"required": ["plan"]
+					}
+				}
+			],
+			"mcp_servers": []
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "read",
+							"enabled": true
+						},
+						{
+							"name": "ls",
+							"enabled": true
+						},
+						{
+							"name": "find",
+							"enabled": true
+						},
+						{
+							"name": "grep",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			],
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "errors",
+					"url": "https://mcp.errors.example/v1"
+				}
+			],
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "read",
+							"enabled": true
+						},
+						{
+							"name": "ls",
+							"enabled": true
+						},
+						{
+							"name": "find",
+							"enabled": true
+						},
+						{
+							"name": "grep",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			],
+			"mcp_servers": []
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/runtime",
+		"body": {
+			"model": "claude-sonnet-5"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/compact",
+		"body": {}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events",
+		"keyed": true,
+		"body": {
+			"events": [
+				{
+					"type": "user.custom_tool_result",
+					"custom_tool_use_id": "sevt_1",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/runs",
+		"query": {
+			"order": "asc",
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/runs/run_1/diff"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/workspace/files/content",
+		"query": {
+			"path": "README.md"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/workspace/files",
+		"query": {
+			"path": "src",
+			"limit": "100",
+			"page": "p2"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/workspace/search",
+		"query": {
+			"query": "todo",
+			"path": "src",
+			"limit": "10"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/outputs/history",
+		"query": {
+			"order": "desc",
+			"limit": "10",
+			"page": "2"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/resources",
+		"query": {
+			"limit": "100"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/files/file_1/content"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/files",
+		"query": {
+			"filename": "a.txt",
+			"content_type": "text/plain",
+			"expires_in_seconds": "7776000"
+		},
+		"keyed": true
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/resources",
+		"body": {
+			"type": "file",
+			"file_id": "thing_1",
+			"mount_path": "f1/a.txt"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/webhooks",
+		"keyed": true,
+		"body": {
+			"url": "https://door.example.com/api/host",
+			"event_types": ["session.status_idled"],
+			"description": "Example message."
+		}
+	},
+	{
+		"method": "DELETE",
+		"path": "/v1/webhooks/wh_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/fork",
+		"keyed": true,
+		"body": {
+			"at_seq": 4,
+			"title": "Again"
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/thing_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/thing_1",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"configs": [
+						{
+							"name": "send_channel_message",
+							"enabled": false
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				},
+				{
+					"type": "mcp_toolset",
+					"mcp_server_name": "errors",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "find_errors",
+							"enabled": true,
+							"permission_policy": {
+								"type": "always_allow"
+							}
+						}
+					]
+				}
+			],
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "errors",
+					"url": "https://mcp.errors.example/v1"
+				}
+			],
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			],
+			"metadata": {
+				"demo_session": "code_2"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/thing_1",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "read",
+							"enabled": true
+						},
+						{
+							"name": "ls",
+							"enabled": true
+						},
+						{
+							"name": "find",
+							"enabled": true
+						},
+						{
+							"name": "grep",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "propose_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"plan": {
+								"type": "string",
+								"description": "Example message."
+							}
+						},
+						"required": ["plan"]
+					}
+				}
+			],
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "errors",
+					"url": "https://mcp.errors.example/v1"
+				}
+			],
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			],
+			"metadata": {
+				"demo_session": "code_2"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/thing_1",
+		"body": {
+			"tools": [
+				{
+					"type": "agent_toolset",
+					"default_config": {
+						"enabled": false
+					},
+					"configs": [
+						{
+							"name": "read",
+							"enabled": true
+						},
+						{
+							"name": "ls",
+							"enabled": true
+						},
+						{
+							"name": "find",
+							"enabled": true
+						},
+						{
+							"name": "grep",
+							"enabled": true
+						}
+					]
+				},
+				{
+					"type": "custom",
+					"name": "set_plan",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"text": {
+											"type": "string",
+											"description": "Example message."
+										},
+										"state": {
+											"type": "string",
+											"enum": ["todo", "doing", "done"]
+										}
+									},
+									"required": ["text", "state"]
+								}
+							}
+						},
+						"required": ["steps"]
+					}
+				},
+				{
+					"type": "custom",
+					"name": "ask",
+					"description": "Example message.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"question": {
+								"type": "string",
+								"description": "Example message."
+							},
+							"choices": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Example message."
+							},
+							"many": {
+								"type": "boolean",
+								"description": "Example message."
+							}
+						},
+						"required": ["question"]
+					}
+				}
+			],
+			"mcp_servers": [
+				{
+					"type": "url",
+					"name": "errors",
+					"url": "https://mcp.errors.example/v1"
+				}
+			],
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			],
+			"metadata": {
+				"demo_session": "code_2"
+			}
+		}
+	},
+	{
+		"method": "DELETE",
+		"path": "/v1/files/file_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/browser/live_view"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/archive"
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events/stream",
+		"query": {
+			"after": "0",
+			"event_deltas[]": ["agent.message"]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/sessions/sess_01hzy3v9k8q4w2m6n7p5r1t0xa/events/stream",
+		"query": {
+			"after": "0",
+			"event_deltas[]": ["agent.message", "agent.thinking"]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/vaults/thing_1/credentials/vcrd_1",
+		"body": {
+			"token": "example-credential-for-tests-only"
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/environments/env_1",
+		"body": {
+			"config": {
+				"type": "cloud",
+				"browser": {
+					"type": "cloud"
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/inbound_channels",
+		"body": {
+			"type": "chatapp",
+			"agent_id": "agent_host_1",
+			"environment_id": "env_1",
+			"application_id": "A0APP",
+			"team_id": "T0TEAM",
+			"credential": {
+				"vault_id": "vlt_1",
+				"credential_id": "vcrd_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"signing_secret": "example-credential-for-tests-only",
+			"senders": {
+				"type": "listed",
+				"ids": ["U0BEN"]
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/agents/agent_code_1",
+		"body": {
+			"version": 3,
+			"model": {
+				"id": "anthropic/claude-sonnet-5-5",
+				"provider_credential_id": "pcrd_0123456789abcdef0123456789abcdef"
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/inbound_channels",
+		"body": {
+			"type": "chatapp",
+			"agent_id": "agent_code_1",
+			"environment_id": "thing_1",
+			"application_id": "A0APP",
+			"team_id": "T0TEAM",
+			"credential": {
+				"vault_id": "vlt_1",
+				"credential_id": "vcrd_1"
+			},
+			"vault_ids": ["vlt_1", "vlt_2"],
+			"signing_secret": "example-credential-for-tests-only",
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api"
+				}
+			],
+			"senders": {
+				"type": "listed",
+				"ids": ["U0BEN"]
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": "agent_host_1",
+			"environment_id": "env_1",
+			"title": "Hi",
+			"metadata": {
+				"demo_chat": "chat_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"resources": [
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "chat/notes.txt"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_host_1",
+				"overrides": {
+					"model": "house/b"
+				}
+			},
+			"environment_id": "env_1",
+			"title": "Hi",
+			"metadata": {
+				"demo_chat": "chat_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"resources": [
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "chat/notes.txt"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_host_1",
+				"overrides": {
+					"mcp_servers": [
+						{
+							"type": "url",
+							"name": "demo",
+							"url": "https://door.example.com/bot/mcp"
+						}
+					],
+					"tools": [
+						{
+							"type": "mcp_toolset",
+							"mcp_server_name": "demo",
+							"default_config": {
+								"permission_policy": {
+									"type": "always_allow"
+								}
+							}
+						},
+						{
+							"type": "browser_toolset",
+							"configs": [
+								{
+									"name": "request_browser_handoff",
+									"enabled": true
+								}
+							]
+						},
+						{
+							"type": "agent_toolset",
+							"configs": [
+								{
+									"name": "web_search",
+									"enabled": true,
+									"permission_policy": {
+										"type": "always_allow"
+									}
+								},
+								{
+									"name": "web_fetch",
+									"enabled": true,
+									"permission_policy": {
+										"type": "always_allow"
+									}
+								},
+								{
+									"name": "send_channel_message",
+									"enabled": false
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						}
+					]
+				}
+			},
+			"environment_id": "env_1",
+			"title": "Hi",
+			"metadata": {
+				"demo_chat": "chat_1"
+			},
+			"vault_ids": ["vlt_1"],
+			"resources": [
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "chat/notes.txt"
+				},
+				{
+					"type": "memory_store",
+					"memory_store_id": "memstore_1",
+					"access": "read_write",
+					"instructions": "Example message."
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations",
+		"keyed": true,
+		"body": {
+			"name": "Watch",
+			"environment_id": "thing_1",
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			],
+			"metadata": {
+				"demo_automation": "automation_1"
+			},
+			"agent": "agent_code_1",
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations",
+		"keyed": true,
+		"body": {
+			"name": "Watch",
+			"environment_id": "env_1",
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			],
+			"metadata": {
+				"demo_automation": "automation_1"
+			},
+			"agent": "agent_host_1",
+			"vault_ids": ["vlt_1"],
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/automations/auto_1",
+		"body": {
+			"name": "Watch",
+			"agent": "agent_host_1",
+			"vault_ids": ["vlt_1"],
+			"environment_id": "env_1",
+			"start": "fetch",
+			"nodes": {
+				"fetch": {
+					"type": "http",
+					"method": "POST",
+					"url": "https://status.example.com/{{trigger.body.service}}",
+					"headers": {
+						"x-team": "ops",
+						"Idempotency-Key": "demo-{{trigger.body.run}}-fetch"
+					},
+					"body": "{{trigger.body}}",
+					"then": {
+						"out": "check",
+						"error": "done"
+					}
+				},
+				"check": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"any": [
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": true
+									},
+									{
+										"value": "{{nodes.fetch.output.down}}",
+										"op": "equals",
+										"to": "true"
+									}
+								]
+							},
+							"then": "tell"
+						}
+					],
+					"else": "pick__judge"
+				},
+				"tell": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": "pause",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pause": {
+					"type": "wait",
+					"for": 60,
+					"then": {
+						"out": "ask"
+					}
+				},
+				"ask": {
+					"type": "approve",
+					"message": "Page the on-call?",
+					"then": {
+						"approved": "pick__judge",
+						"declined": null,
+						"timed_out": null
+					}
+				},
+				"pick__judge": {
+					"type": "agent",
+					"agent": {
+						"type": "agent",
+						"id": "demo-decider",
+						"version": 1
+					},
+					"vault_ids": [],
+					"prompt": "Example message.",
+					"then": {
+						"done": "pick",
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"pick": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "pick__way",
+						"error": null
+					}
+				},
+				"pick__way": {
+					"type": "if",
+					"cases": [
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": ""
+									}
+								]
+							},
+							"then": "pick__judge"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "yes"
+									}
+								]
+							},
+							"then": "shape"
+						},
+						{
+							"when": {
+								"all": [
+									{
+										"value": "{{nodes.pick.output.answer}}",
+										"op": "equals",
+										"to": "no"
+									}
+								]
+							},
+							"then": "done"
+						}
+					],
+					"else": null,
+					"repeat": {
+						"exit": "case_1",
+						"max_attempts": 2,
+						"exhausted": null
+					}
+				},
+				"shape": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "count",
+						"error": null
+					}
+				},
+				"count": {
+					"type": "code",
+					"script": "return 1",
+					"then": {
+						"out": "each",
+						"error": null
+					}
+				},
+				"each": {
+					"type": "each",
+					"items": "{{nodes.fetch.output.items}}",
+					"max_items": 5,
+					"do": {
+						"type": "http",
+						"method": "GET",
+						"url": "https://status.example.com/{{trigger.item}}"
+					},
+					"then": {
+						"out": "both",
+						"error": null
+					}
+				},
+				"both": {
+					"type": "parallel",
+					"branches": {
+						"left": {
+							"type": "inline",
+							"start": "left"
+						},
+						"right": {
+							"type": "inline",
+							"start": "right"
+						}
+					},
+					"then": {
+						"out": "other",
+						"error": null
+					}
+				},
+				"left": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"right": {
+					"type": "agent",
+					"prompt": "Example message.",
+					"then": {
+						"done": null,
+						"needs_action": null,
+						"error": null
+					}
+				},
+				"other": {
+					"type": "wait",
+					"until": {
+						"signal": "other",
+						"timeout": 86400
+					},
+					"then": {
+						"out": "done",
+						"timed_out": null
+					}
+				},
+				"done": {
+					"type": "end",
+					"result": "{{nodes.fetch.output}}"
+				},
+				"app": {
+					"type": "tool",
+					"target": {
+						"type": "mcp",
+						"url": "https://mcp.example.com/v1",
+						"name": "search"
+					},
+					"vault_id": "vlt_1",
+					"credential_id": "vcrd_1",
+					"arguments": {
+						"query": "{{trigger.body.service}}"
+					},
+					"then": {
+						"out": null,
+						"error": null
+					}
+				}
+			}
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/runs",
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_1",
+				"overrides": {
+					"system": "Example message.",
+					"tools": [],
+					"mcp_servers": []
+				}
+			},
+			"environment_id": "env_1",
+			"prompt": "Example message.",
+			"timeout_ms": 30000
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_code_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5"
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_code_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5"
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						},
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				},
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_code_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5",
+					"effort": "high",
+					"tools": [
+						{
+							"type": "agent_toolset",
+							"default_config": {
+								"enabled": false
+							},
+							"configs": [
+								{
+									"name": "read",
+									"enabled": true
+								},
+								{
+									"name": "ls",
+									"enabled": true
+								},
+								{
+									"name": "find",
+									"enabled": true
+								},
+								{
+									"name": "grep",
+									"enabled": true
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "set_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"text": {
+													"type": "string",
+													"description": "Example message."
+												},
+												"state": {
+													"type": "string",
+													"enum": ["todo", "doing", "done"]
+												}
+											},
+											"required": ["text", "state"]
+										}
+									}
+								},
+								"required": ["steps"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "propose_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"plan": {
+										"type": "string",
+										"description": "Example message."
+									}
+								},
+								"required": ["plan"]
+							}
+						}
+					]
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"model_spend_limit_micro_usd": 5000000,
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api",
+					"checkout": {
+						"type": "branch",
+						"name": "main"
+					}
+				},
+				{
+					"type": "file",
+					"file_id": "file_1",
+					"mount_path": "a/notes.txt"
+				}
+			],
+			"vault_ids": ["vlt_2"],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "GET",
+		"path": "/v1/agents/agent_code_1"
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_code_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5",
+					"mcp_servers": [
+						{
+							"type": "url",
+							"name": "errors",
+							"url": "https://mcp.errors.example/v1"
+						}
+					],
+					"tools": [
+						{
+							"type": "agent_toolset",
+							"configs": [
+								{
+									"name": "send_channel_message",
+									"enabled": false
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "set_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"text": {
+													"type": "string",
+													"description": "Example message."
+												},
+												"state": {
+													"type": "string",
+													"enum": ["todo", "doing", "done"]
+												}
+											},
+											"required": ["text", "state"]
+										}
+									}
+								},
+								"required": ["steps"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						},
+						{
+							"type": "mcp_toolset",
+							"mcp_server_name": "errors",
+							"default_config": {
+								"enabled": false
+							},
+							"configs": [
+								{
+									"name": "find_errors",
+									"enabled": true,
+									"permission_policy": {
+										"type": "always_allow"
+									}
+								}
+							]
+						}
+					]
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"mcp_server_credentials": [
+				{
+					"mcp_server_name": "errors",
+					"credential_id": "vcrd_1"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_code_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5",
+					"tools": [
+						{
+							"type": "agent_toolset",
+							"default_config": {
+								"enabled": false
+							},
+							"configs": [
+								{
+									"name": "read",
+									"enabled": true
+								},
+								{
+									"name": "ls",
+									"enabled": true
+								},
+								{
+									"name": "find",
+									"enabled": true
+								},
+								{
+									"name": "grep",
+									"enabled": true
+								}
+							]
+						},
+						{
+							"type": "custom",
+							"name": "set_plan",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"text": {
+													"type": "string",
+													"description": "Example message."
+												},
+												"state": {
+													"type": "string",
+													"enum": ["todo", "doing", "done"]
+												}
+											},
+											"required": ["text", "state"]
+										}
+									}
+								},
+								"required": ["steps"]
+							}
+						},
+						{
+							"type": "custom",
+							"name": "ask",
+							"description": "Example message.",
+							"input_schema": {
+								"type": "object",
+								"properties": {
+									"question": {
+										"type": "string",
+										"description": "Example message."
+									},
+									"choices": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Example message."
+									},
+									"many": {
+										"type": "boolean",
+										"description": "Example message."
+									}
+								},
+								"required": ["question"]
+							}
+						}
+					]
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api",
+					"access": "read_only"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		"method": "POST",
+		"path": "/v1/sessions",
+		"keyed": true,
+		"body": {
+			"agent": {
+				"type": "agent",
+				"id": "agent_code_1",
+				"overrides": {
+					"model": "anthropic/claude-sonnet-5-5"
+				}
+			},
+			"environment_id": "thing_1",
+			"title": "Fix it",
+			"metadata": {
+				"demo_session": "code_1"
+			},
+			"resources": [
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/web"
+				},
+				{
+					"type": "github_repository",
+					"url": "https://github.com/acme/api",
+					"mount_path": "/workspace/api",
+					"checkout": {
+						"type": "branch",
+						"name": "next"
+					}
+				},
+				{
+					"type": "github_repository",
+					"url": "https://github.com/other/web",
+					"mount_path": "/workspace/other-web"
+				}
+			],
+			"initial_events": [
+				{
+					"type": "user.message",
+					"content": [
+						{
+							"type": "text",
+							"text": "Example message."
+						}
+					]
+				}
+			]
+		}
+	}
+]
