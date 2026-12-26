@@ -19,6 +19,10 @@ class Answer extends Command.Service<Answer>()("dashboard/AnswerDraftQuestion", 
 				hold.release()
 				hold.discard()
 			}
+			// Back and Forward are held only when they leave the page, and the browser moves later.
+			if (held.current?.attempt._tag === "Go") {
+				return goOn
+			}
 			// A form that is still there, as after a move within its page, holds again.
 			return Effect.uninterruptible(
 				Effect.andThen(
