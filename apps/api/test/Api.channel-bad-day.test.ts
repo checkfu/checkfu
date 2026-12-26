@@ -83,12 +83,17 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 					},
 				),
 			/** `user` presses Approve under the approval request that was sent `nth`. */
-			approve: (nth: number, user = "UONE", room?: string) =>
+			approve: (nth: number, user = "UONE", room?: string, again = 0) =>
 				Effect.map(
 					world.deliver(
 						channel.path,
 						secret,
-						press(user, world.platform.buttons[nth]?.[0] ?? "", `1760000009.0000${10 + nth}`, room),
+						press(
+							user,
+							world.platform.buttons[nth]?.[0] ?? "",
+							`176000000${9 - again}.0000${10 + nth}`,
+							room,
+						),
 					),
 					(status) => {
 						expect(status).toBe(200)
@@ -133,6 +138,11 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status).toBe(200)
 					},
 				),
+			/** Everything the channel stores, as text. */
+			held: world.host.held(channel.id),
+			deleteSession: Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
+				call("DELETE", `/v1/sessions/${data[0]?.session_id}`, undefined, workspace),
+			),
 			/** Lets time go by while the channel does nothing. */
 			skip: (hours: number) =>
 				Effect.sync(() => {
@@ -565,6 +575,56 @@ it(
 				expect(world.replies.slice(1)).toEqual([
 					`${request}This request expired: nobody answered it here within 24 hours. Someone with access to this workspace can still approve or deny it.`,
 				])
+			}),
+		),
+)
+
+it(
+	"keeps nothing of what was asked, so a press after the session was deleted cannot show it",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, deleteSession, held, pass } = yield* openChannel(world)
+				const secretNote = "the-word-of-the-day"
+				world.platform.asks = 1
+				world.platform.input = { note: secretNote }
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([expect.stringContaining(secretNote)])
+				expect(yield* held).toContain("approval:")
+				expect(yield* held).not.toContain(secretNote)
+				yield* deleteSession
+				yield* approve(0)
+				expect(yield* held).not.toContain(secretNote)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual(["This request can no longer be answered."])
+				expect(yield* held).not.toContain(secretNote)
+			}),
+		),
+)
+
+it(
+	"repeats the request and its answer at a second press, until the session is deleted",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { mention, approve, deleteSession, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				yield* mention("1")
+				yield* pass(1)
+				yield* approve(0, "UTWO", "CROOM")
+				yield* pass(1)
+				const answer = `${request}Approved by <@UTWO>.`
+				expect(world.replies.slice(1)).toEqual([answer, "ok"])
+				yield* approve(0, "UONE", "CROOM", 1)
+				yield* pass(1)
+				expect(world.replies.slice(3)).toEqual([answer])
+				yield* deleteSession
+				yield* approve(0, "UONE", "CROOM", 2)
+				yield* pass(1)
+				expect(world.replies.slice(4)).toEqual(["This request can no longer be answered."])
 			}),
 		),
 )
