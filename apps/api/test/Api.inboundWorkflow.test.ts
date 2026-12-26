@@ -6367,7 +6367,9 @@ it(
 			const [prompt] = prompts
 			expect(prompt).toMatchObject({
 				space: "654321",
-				text: 'I need approval to use publish before I can continue. Answer within 1 minute. A message to me here, even "yes", cancels this request.\n{"title":"Q3 report"}',
+				text: expect.stringMatching(
+					/^I need approval to use publish before I can continue\. Answer by \d{1,2} [A-Z][a-z]+, \d\d:\d\d UTC\. A message to me here, even "yes", cancels this request\.\n\{"title":"Q3 report"\}$/u,
+				),
 			})
 			expect(prompt?.actions.map(({ label }) => label)).toEqual(["Approve", "Deny"])
 			const [approve, deny] = (prompt?.actions ?? []).map(({ id }) => id)

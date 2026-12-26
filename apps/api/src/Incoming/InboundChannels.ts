@@ -615,7 +615,7 @@ const PROMPT_TOKEN = "a"
 /** A call waiting on a person, as the session lists it. */
 type ApprovalAsk = Pick<
 	SessionToolConfirmationRecord,
-	"tool_use_id" | "tool_name" | "server_name" | "input_json" | "created_at" | "expires_at"
+	"tool_use_id" | "tool_name" | "server_name" | "input_json" | "expires_at"
 >
 const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const inputOf = (json: string): Schema.Json => Option.getOrNull(decodeInput(json))
@@ -627,22 +627,19 @@ const summaryOf = (pending: ApprovalAsk) =>
 		server: pending.server_name,
 		input: inputOf(pending.input_json),
 	})
-/** How long a request made at `from` can be answered. Both times are stored, so a request sent again says the same. */
-const answerWithin = (from: number, until: number) => {
-	const minutes = Math.max(1, Math.round((until - from) / 60_000))
-	const hours = Math.round(minutes / 60)
-	const [count, unit] =
-		minutes < 120
-			? [minutes, "minute"]
-			: hours < 48
-				? [hours, "hour"]
-				: [Math.round(hours / 24), "day"]
-	return `Answer within ${count} ${unit}${count === 1 ? "" : "s"}.`
-}
+const answerTime = new Intl.DateTimeFormat("en-GB", {
+	timeZone: "UTC",
+	day: "numeric",
+	month: "short",
+	hour: "2-digit",
+	minute: "2-digit",
+})
+/** The moment a request ends, cut to the minute. A message can arrive late or twice, so it names no time that is left. */
+const answerBy = (until: number) => `Answer by ${answerTime.format(until)} UTC.`
 const actionPrompt = (pending: ApprovalAsk, buttonsEnd: number) => {
 	const summary = summaryOf(pending)
 	const until = Math.min(buttonsEnd, pending.expires_at ?? buttonsEnd)
-	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${answerWithin(pending.created_at, until)} ${TYPED_ANSWER_CANCELS}`
+	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${answerBy(until)} ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
 }
 /** The request with its two buttons; null where the vendor's limits do not hold them. */
@@ -696,11 +693,8 @@ const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAdd
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
 const approvalNotice = (calls: ReadonlyArray<ApprovalAsk>, only?: ApprovalAsk) => {
 	const tools = [...new Set(calls.map(({ tool_name }) => tool_name))].slice(0, 5).join(", ")
-	const [first] = calls
-	const until =
-		first === undefined || first.expires_at === null
-			? ""
-			: ` ${answerWithin(first.created_at, first.expires_at)}`
+	const ends = calls.flatMap(({ expires_at }) => expires_at ?? [])
+	const until = ends.length === 0 ? "" : ` ${answerBy(Math.min(...ends))}`
 	const notice = `I need approval to use ${tools} before I can continue. Someone with access to this workspace can approve or deny it.${until} ${TYPED_ANSWER_CANCELS}`
 	const summary = only === undefined ? null : summaryOf(only)
 	return summary === null ? notice : `${notice}\n${summary}`
