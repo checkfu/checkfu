@@ -46748,6 +46748,12 @@
 						},
 						"description": "Trace IDs for inline branches, indexed by branch name."
 					},
+					"child_run_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256,
+						"description": "The run that a `run` step started in the other automation, also when it failed. Left out when none was started, and on steps recorded before this field existed."
+					},
 					"reused_branches": {
 						"type": "array",
 						"items": {

@@ -7333,6 +7333,7 @@ export type JsonAutomationRunStep = {
 	readonly item_exits?: ReadonlyArray<"out" | "missing" | "conflict" | "none" | "error">
 	readonly branch_exits?: { readonly [key: string]: "out" | "error" }
 	readonly branch_runs?: { readonly [key: string]: string }
+	readonly child_run_id?: string
 	readonly reused_branches?: ReadonlyArray<string>
 	readonly tool_calls?: number
 	readonly session_id?: string
