@@ -132,9 +132,9 @@ A Workspace's stored bytes are counted once a day: its files, the current versio
 
 `GET /v1/usage?actor=user_42` answers what one person's turns used, for up to 400 days. Machine and agent time are not kept per person and are 0 in it, and `group_by=model` cannot be combined with `actor`. Usage recorded before v0.0.9 names no person and is not in this answer; `group_by=actor` shows it under the `null` key.
 
-What [subagents](/concepts/agents#subagents) used is not counted for the person whose turn started them; it is under the `null` key. The same holds for every turn whose opening message named no person.
+What a [subagent](/concepts/agents#subagents) used counts for the person whose turn sent it the message. When messages from the turns of two people wait for one busy subagent, they can share a turn, which counts for the first of them. Turns whose opening message named no person are under the `null` key.
 
-With more than 100 people, or for a report that must name each of them, add up the runs instead: `GET /v1/runs` pages through every run of the last 90 days, with its `actor` and known cost. A subagent's runs have `actor: null`, so the sum below also puts them under `null` and not under the person.
+With more than 100 people, or for a report that must name each of them, add up the runs instead: `GET /v1/runs` pages through every run of the last 90 days, with its `actor` and known cost. A subagent's runs have `actor: null`, because no person wrote its message, so the sum below puts them under `null`: a person's sum is lower than their usage when their turns used subagents.
 
 <CodeGroup>
 
