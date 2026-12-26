@@ -1,6 +1,5 @@
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
 import {
-	MAX_FILE_NAME_LENGTH,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_MULTIPART_FILE_BYTES,
 	MAX_PART_UPLOAD_FILE_BYTES,
@@ -24,7 +23,14 @@ import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hoo
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
 
-const USABLE_FILE_NAME = String.raw`one name of at most ${MAX_FILE_NAME_LENGTH} characters, without /, \ or control characters, not . or ..`
+const USABLE_FILE_NAME = String.raw`one name, without /, \ or control characters, not . or ..`
+
+/** Every request of an upload in parts is safe to repeat. */
+const SEND_AGAIN = {
+	while: isTransientClientError,
+	times: 3,
+	schedule: Schedule.exponential("500 millis"),
+}
 
 const uploadCommand = Command.make(
 	"upload",
@@ -142,7 +148,7 @@ const uploadCommand = Command.make(
 							...(expiresInSeconds === undefined ? {} : { expires_in_seconds: expiresInSeconds }),
 						},
 					})
-					.pipe(Effect.mapError(formatClientError))
+					.pipe(Effect.retry(SEND_AGAIN), Effect.mapError(formatClientError))
 				const hash = createHash("sha256")
 				for (let part = 1; part <= upload.parts; part++) {
 					const start = (part - 1) * upload.part_size
@@ -150,21 +156,14 @@ const uploadCommand = Command.make(
 					hash.update(bytes)
 					yield* client.api.files
 						.uploadPart({ params: { file_id: upload.id, part_number: part }, payload: bytes })
-						.pipe(
-							Effect.retry({
-								while: isTransientClientError,
-								times: 3,
-								schedule: Schedule.exponential("500 millis"),
-							}),
-							Effect.mapError(formatClientError),
-						)
+						.pipe(Effect.retry(SEND_AGAIN), Effect.mapError(formatClientError))
 				}
 				const file = yield* client.api.files
 					.completeUpload({
 						params: { file_id: upload.id },
 						payload: { sha256: hash.digest("hex") },
 					})
-					.pipe(Effect.mapError(formatClientError))
+					.pipe(Effect.retry(SEND_AGAIN), Effect.mapError(formatClientError))
 				return yield* renderOutput(file)
 			}
 			const bytes = yield* readRange(0, size)

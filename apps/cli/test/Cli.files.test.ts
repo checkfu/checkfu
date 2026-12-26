@@ -193,55 +193,60 @@ describe("CLI files", () => {
 		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 	)
 
-	it.live("sends a file over 16 MiB in parts read from disk, retrying a failed part", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
-				const path = yield* Path.Path
-				const root = yield* fs.makeTempDirectoryScoped()
-				const source = path.join(root, "large.bin")
-				const bytes = new Uint8Array(MAX_MULTIPART_FILE_BYTES + 5)
-				for (let index = 0; index < bytes.length; index += 4093) {
-					bytes[index] = index % 251
-				}
-				yield* fs.writeFile(source, bytes)
-				const cli = yield* makeTestServer()
-				const requests: Array<string> = []
-				let failedOnce = false
-				const result = yield* cli.run(["files", "upload", source], {
-					fileSystem: NodeFileSystem.layer,
-					interceptFetch: (next, request) => {
-						const url = new URL(request.url)
-						requests.push(`${request.method} ${url.pathname.replace(/file_[^/]+/u, "{id}")}`)
-						if (!failedOnce && url.pathname.endsWith("/parts/2")) {
-							failedOnce = true
-							return Promise.resolve(new Response("busy", { status: 503 }))
-						}
-						return next(request)
-					},
-				})
-				expect(result.exitCode, result.stderr).toBe(0)
-				const uploaded = JSON.parse(result.stdout) as Uploaded & { readonly sha256: string }
-				expect(uploaded.size).toBe(bytes.length)
-				expect(uploaded.sha256).toBe(createHash("sha256").update(bytes).digest("hex"))
-				expect(requests).toEqual([
-					"POST /v1/files/uploads",
-					"PUT /v1/files/{id}/parts/1",
-					"PUT /v1/files/{id}/parts/2",
-					"PUT /v1/files/{id}/parts/2",
-					"PUT /v1/files/{id}/parts/3",
-					"POST /v1/files/{id}/complete",
-				])
-				const target = path.join(root, "back.bin")
-				const download = yield* cli.run(
-					["files", "download", "--file-id", uploaded.id, "--output", target],
-					{ fileSystem: NodeFileSystem.layer },
-				)
-				expect(download.exitCode, download.stderr).toBe(0)
-				const back = yield* fs.readFile(target)
-				expect(createHash("sha256").update(back).digest("hex")).toBe(uploaded.sha256)
-			}),
-		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+	it.live(
+		"sends a file over 16 MiB in parts read from disk, repeating each request that fails",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const source = path.join(root, "large.bin")
+					const bytes = new Uint8Array(MAX_MULTIPART_FILE_BYTES + 5)
+					for (let index = 0; index < bytes.length; index += 4093) {
+						bytes[index] = index % 251
+					}
+					yield* fs.writeFile(source, bytes)
+					const cli = yield* makeTestServer()
+					const requests: Array<string> = []
+					const failed = new Set<string>()
+					const result = yield* cli.run(["files", "upload", source], {
+						fileSystem: NodeFileSystem.layer,
+						interceptFetch: (next, request) => {
+							const url = new URL(request.url)
+							requests.push(`${request.method} ${url.pathname.replace(/file_[^/]+/u, "{id}")}`)
+							const step = /\/(uploads|parts\/2|complete)$/u.exec(url.pathname)?.[1]
+							if (step !== undefined && !failed.has(step)) {
+								failed.add(step)
+								return Promise.resolve(new Response("busy", { status: 503 }))
+							}
+							return next(request)
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					const uploaded = JSON.parse(result.stdout) as Uploaded & { readonly sha256: string }
+					expect(uploaded.size).toBe(bytes.length)
+					expect(uploaded.sha256).toBe(createHash("sha256").update(bytes).digest("hex"))
+					expect(requests).toEqual([
+						"POST /v1/files/uploads",
+						"POST /v1/files/uploads",
+						"PUT /v1/files/{id}/parts/1",
+						"PUT /v1/files/{id}/parts/2",
+						"PUT /v1/files/{id}/parts/2",
+						"PUT /v1/files/{id}/parts/3",
+						"POST /v1/files/{id}/complete",
+						"POST /v1/files/{id}/complete",
+					])
+					const target = path.join(root, "back.bin")
+					const download = yield* cli.run(
+						["files", "download", "--file-id", uploaded.id, "--output", target],
+						{ fileSystem: NodeFileSystem.layer },
+					)
+					expect(download.exitCode, download.stderr).toBe(0)
+					const back = yield* fs.readFile(target)
+					expect(createHash("sha256").update(back).digest("hex")).toBe(uploaded.sha256)
+				}),
+			).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 	)
 
 	it.live("asks once for a part the API refuses, and reports the refusal", () =>
@@ -612,7 +617,7 @@ describe("CLI files", () => {
 						const refused = yield* run("files", "upload", source, "--filename", named)
 						expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
 						expect(refused.errorMessage).toContain(
-							`--filename "${named}" is not a usable file name: one name of at most 255 characters, without /, \\ or control characters, not . or ..`,
+							`--filename "${named}" is not a usable file name: one name, without /, \\ or control characters, not . or ..`,
 						)
 					}
 

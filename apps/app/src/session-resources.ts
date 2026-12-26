@@ -1,9 +1,5 @@
 import { ARTIFACT_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
-import {
-	REPOSITORY_COMMIT,
-	canonicalRepositoryUrl,
-	isRepositoryBranch,
-} from "@checkfu/sdk/Repository"
+import { REPOSITORY_COMMIT, isRepositoryBranch } from "@checkfu/sdk/Repository"
 import type { RepositoryCheckout } from "@checkfu/sdk/Schemas"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
 
@@ -79,7 +75,11 @@ export const checkoutError = (draft: ResourceDraft): string | undefined => {
 	return "error" in parsed ? parsed.error : undefined
 }
 
-export const repositoryUrlOf = (text: string): string => canonicalRepositoryUrl(text.trim())
+export const repositoryUrlOf = (text: string): string =>
+	text
+		.trim()
+		.replace(/\/$/u, "")
+		.replace(/\.git$/u, "")
 
 export const RESOURCE_LABELS: Readonly<Record<ResourceType, string>> = {
 	github_repository: "Repository",

@@ -43,6 +43,12 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "Both releases send the URL in its stored form, which each of them accepts.",
+		changes: [
+			'AutomationRepositoryParams.url was Schema.String.check( Schema.isMaxLength(MAX_MOUNT_PATH_LE..., is Schema.String.annotate({ description: "Repository URL, ht...',
+		],
+	},
+	{
 		reason: "A session is opened by its own object, or in an object that no release has used yet.",
 		changes: [
 			"SessionDO.init answer.opened is new",
