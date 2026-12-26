@@ -658,6 +658,29 @@ describe("CLI files", () => {
 						`${target} already exists; choose another --output path or remove the file.`,
 					)
 
+					const folder = path.join(root, "folder")
+					yield* fs.makeDirectory(folder)
+					const inFolder = yield* run("files", "download", "--file-id", file.id, "-o", folder)
+					expect(JSON.parse(inFolder.stdout)).toEqual({
+						id: file.id,
+						path: path.join(folder, "report.csv"),
+						size: 300_000,
+					})
+					expect(new Uint8Array(yield* fs.readFile(path.join(folder, "report.csv")))).toEqual(data)
+					for (const [output, says] of [
+						[folder, `${path.join(folder, "report.csv")} already exists`],
+						[
+							path.join(root, "none", "a.csv"),
+							`the folder ${path.join(root, "none")} does not exist or cannot be opened.`,
+						],
+						["-", "--output takes a file or a folder, not - for standard output."],
+					] as const) {
+						const refused = yield* run("files", "download", "--file-id", file.id, "-o", output)
+						expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(refused.errorMessage).toContain(says)
+					}
+					yield* fs.remove(folder, { recursive: true })
+
 					const raced = path.join(root, "raced.csv")
 					const racedDownload = yield* cli.run(
 						["files", "download", "--file-id", file.id, "--output", raced],

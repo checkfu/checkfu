@@ -733,7 +733,7 @@ it("stops every session a blocking budget covers after one of them makes a reque
 	}
 })
 
-it("puts what a turn cost, and how full its context is, on its idle event", async () => {
+it("puts what a turn cost, and how full its context is, on its idle event and its run", async () => {
 	const recorded = Promise.withResolvers<void>()
 	const world = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
@@ -790,13 +790,14 @@ it("puts what a turn cost, and how full its context is, on its idle event", asyn
 				recorded.resolve()
 				yield* waitForSession(fetch, session.id, (view) => view.status === "idle")
 				const cost = { micro_usd: 108, unpriced_requests: 0, settled: false }
+				const context = { used_tokens: 14, compacted: true }
 				expect(
 					(yield* get<{ readonly data: ReadonlyArray<unknown> }>(
 						"events?types=session.status_idle",
 					)).data,
-				).toMatchObject([{ cost, context: { used_tokens: 14, compacted: true } }])
+				).toMatchObject([{ cost, context }])
 				expect((yield* get<{ readonly data: ReadonlyArray<unknown> }>("runs")).data).toMatchObject([
-					{ cost },
+					{ cost, context },
 				])
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)

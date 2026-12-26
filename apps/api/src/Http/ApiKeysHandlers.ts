@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
-import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { auditSavedChange } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantNamedApiKeyRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi, namedKeyScopes } from "./Api.ts"
@@ -106,10 +106,11 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 							expires_at: expires ?? null,
 							scopes: payload.scopes === undefined ? null : [...new Set(payload.scopes)],
 						})
-						yield* appendWorkspaceAudit({
+						yield* auditSavedChange({
 							workspace_id: scopedWorkspace ?? DEFAULT_WORKSPACE_ID,
 							action: "api_key.created",
 							resource_id: id,
+							change: "created",
 							detail: {
 								name,
 								workspace_id: scopedWorkspace ?? null,
@@ -151,13 +152,14 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 						if (before?.status === "archived") {
 							return apiKeyResource(archived)
 						}
-						yield* appendWorkspaceAudit({
+						yield* auditSavedChange({
 							workspace_id:
 								archived.workspace_id === ""
 									? DEFAULT_WORKSPACE_ID
 									: WorkspaceId.make(archived.workspace_id),
 							action: "api_key.archived",
 							resource_id: archived.id,
+							change: "archived",
 							detail: { name: archived.name },
 						})
 						return apiKeyResource(archived)

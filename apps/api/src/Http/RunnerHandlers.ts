@@ -30,7 +30,7 @@ import { handled, reject, rejectEnded } from "./HttpHelpers.ts"
 import { RunnerKeyVerifier } from "../RunnerKey.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { INLINE_WORK_BYTES } from "../SelfHosted/WorkQueue.ts"
-import type { WorkResult } from "../SelfHosted/WorkQueue.ts"
+import type { WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
 
 const MAX_WORK_JSON_BYTES = 2 * INLINE_WORK_BYTES + 64 * 1024
 
@@ -105,6 +105,26 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 			<A, E, R>(work: Effect.Effect<A, E, R>) =>
 				Effect.andThen(authorized(environmentId), work)
 
+		/** The key may be replaced while a lease waits: its work then goes to the next runner. */
+		const stillAuthorized = (
+			environmentId: EnvironmentId,
+			runner: string,
+			items: ReadonlyArray<WorkItem>,
+		) =>
+			authorized(environmentId).pipe(
+				Effect.tapCause(() =>
+					Effect.ignore(
+						work.heartbeat(
+							environmentId,
+							runner,
+							[],
+							false,
+							items.map(({ id }) => id),
+						),
+					),
+				),
+			)
+
 		const leasedItem = (environmentId: EnvironmentId, itemId: string) =>
 			work.leased(environmentId, itemId).pipe(
 				Effect.catchTag("HarnessCallFailed", unavailable),
@@ -142,18 +162,25 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 
 		return handlers
 			.handle("leaseWork", ({ params, payload }) =>
-				Effect.gen(function* () {
-					const items = yield* work
-						.lease(
-							params.environment_id,
-							payload.runner_id,
-							payload.capacity ?? 1,
-							(payload.wait_seconds ?? 25) * 1000,
-							payload.mounts,
-						)
-						.pipe(Effect.catchTag("HarnessCallFailed", unavailable))
-					return { type: "work_lease" as const, items }
-				}).pipe(handled, guarded(params.environment_id)),
+				work
+					.lease(
+						params.environment_id,
+						payload.runner_id,
+						payload.capacity ?? 1,
+						(payload.wait_seconds ?? 25) * 1000,
+						payload.mounts,
+					)
+					.pipe(
+						Effect.catchTag("HarnessCallFailed", unavailable),
+						handled,
+						Effect.tap((items) =>
+							items.length === 0
+								? Effect.void
+								: stillAuthorized(params.environment_id, payload.runner_id, items),
+						),
+						Effect.map((items) => ({ type: "work_lease" as const, items })),
+						guarded(params.environment_id),
+					),
 			)
 			.handle("heartbeatWork", ({ params, payload }) =>
 				Effect.gen(function* () {

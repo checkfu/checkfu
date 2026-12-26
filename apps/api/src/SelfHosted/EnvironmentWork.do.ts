@@ -25,8 +25,12 @@ export class EnvironmentWork extends Cloudflare.DurableObject<EnvironmentWork>()
 					Effect.andThen(heard, queue.lease(runner, capacity, waitMs, mounts)),
 				runner: (session?: string) => queue.runner(session),
 				silence: () => Effect.map(Clock.currentTimeMillis, contact.silence),
-				heartbeat: (runner: string, leased: ReadonlyArray<string>, stopping?: boolean) =>
-					Effect.andThen(heard, queue.heartbeat(runner, leased, stopping)),
+				heartbeat: (
+					runner: string,
+					leased: ReadonlyArray<string>,
+					stopping?: boolean,
+					notReceived?: ReadonlyArray<string>,
+				) => Effect.andThen(heard, queue.heartbeat(runner, leased, stopping, notReceived)),
 				leased: (item: string) => queue.leased(item),
 				result: (runner: string, item: string, result: WorkResult) =>
 					Effect.andThen(heard, queue.result(runner, item, result)),

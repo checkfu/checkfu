@@ -1089,10 +1089,12 @@ export default OutboxCrashWorker.make(
 					const dstState = yield* dstStub.getState()
 					const dstEvents = yield* dstStub.listEvents({ limit: 50 })
 					const firstEvt = dstEvents.data[0]
+					// The event list gives the content back in full. A read that names the type gives the kept reference.
+					const [stored] = yield* dstStub.readTurnEvents(1, ["agent.tool_result"])
 					const stubKey =
-						firstEvt === undefined
+						stored === undefined
 							? null
-							: ((JSON.parse(firstEvt.payloadJson) as { readonly spillover_r2_key?: string })
+							: ((JSON.parse(stored.payloadJson) as { readonly spillover_r2_key?: string })
 									.spillover_r2_key ?? null)
 					return HttpServerResponse.jsonUnsafe({
 						status: "ok",

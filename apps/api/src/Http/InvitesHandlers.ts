@@ -8,7 +8,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStore } from "../Tenant/TenantStore.ts"
-import { AuditActor, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { AuditActor, auditSavedChange } from "../Audit/AuditStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { apiKeyResource } from "./ApiKeysHandlers.ts"
 import { hashApiKey, apiKeyIdOf, NAMED_KEY_PREFIX } from "./ApiKeyAuth.ts"
@@ -59,10 +59,11 @@ export const InvitesLive = HttpApiBuilder.group(CheckfuApi, "workspace_invites",
 							`${payload.identifier.toLowerCase()} is already a member or invited, or the workspace has 100 members and pending invitations.`,
 						)
 					}
-					yield* appendWorkspaceAudit({
+					yield* auditSavedChange({
 						workspace_id: workspace,
 						action: "invite.created",
 						resource_id: id,
+						change: "created",
 						detail: { role: row.role },
 					})
 					return { ...resource(row), token, accept_url: origin + "/v1/invites/accept#" + token }
@@ -86,10 +87,11 @@ export const InvitesLive = HttpApiBuilder.group(CheckfuApi, "workspace_invites",
 					if (!(yield* directory.revokeInvite(workspace_id, invite_id))) {
 						return yield* reject(404, "Pending invitation not found.")
 					}
-					yield* appendWorkspaceAudit({
+					yield* auditSavedChange({
 						workspace_id,
 						action: "invite.revoked",
 						resource_id: invite_id,
+						change: "revoked",
 					})
 					return { id: invite_id, deleted: true }
 				}).pipe(handled),
@@ -118,11 +120,12 @@ export const InvitationLive = HttpApiBuilder.group(CheckfuApi, "invitation", (ha
 				if (!result) {
 					return yield* reject(404, "This invitation is unavailable. Request a new link.")
 				}
-				yield* appendWorkspaceAudit({
+				yield* auditSavedChange({
 					workspace_id: WorkspaceId.make(result.key.workspace_id),
 					actor_id: result.member.id,
 					action: "invite.accepted",
 					resource_id: result.id,
+					change: "accepted",
 					detail: { key_id: result.key.id },
 				})
 				return {

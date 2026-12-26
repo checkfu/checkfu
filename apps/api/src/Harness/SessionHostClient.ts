@@ -353,12 +353,14 @@ export const RunnerWorkLive = Layer.effect(
 				),
 			runner: (environmentId) =>
 				harnessCall(Effect.suspend(() => harness.environmentRunner(environmentId))),
-			heartbeat: (environmentId, runner, leased, stopping = false) =>
+			heartbeat: (environmentId, runner, leased, stopping = false, notReceived) =>
 				harnessCall(
 					Effect.suspend(() =>
-						stopping
-							? harness.heartbeatWork(environmentId, runner, leased, stopping)
-							: harness.heartbeatWork(environmentId, runner, leased),
+						notReceived !== undefined
+							? harness.heartbeatWork(environmentId, runner, leased, stopping, notReceived)
+							: stopping
+								? harness.heartbeatWork(environmentId, runner, leased, stopping)
+								: harness.heartbeatWork(environmentId, runner, leased),
 					),
 				),
 			leased: (environmentId, item) =>
