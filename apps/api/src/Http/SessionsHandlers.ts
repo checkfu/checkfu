@@ -6560,6 +6560,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`Turn ${payload.turn} did not start from a message of its own, so it cannot be replayed.`,
 						)
 					}
+					if (recorded.missing_result) {
+						return yield* reject(
+							409,
+							`A tool result of turn ${payload.turn} cannot be read, so the turn cannot be replayed.`,
+						)
+					}
 					if (
 						new TextEncoder().encode(JSON.stringify(recorded.calls)).length > MAX_REPLAY_CALLS_BYTES
 					) {

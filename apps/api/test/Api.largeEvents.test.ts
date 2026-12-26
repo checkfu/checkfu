@@ -25,7 +25,7 @@ const RESULT = "字".repeat(100_000)
 it("lists, streams, forks and replays a large system message and tool result in any script", async () => {
 	const systems: Array<string> = []
 	const results: Array<string> = []
-	const { layer, closeAll } = makePiDurableTestLayer(
+	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
 		async (model, context) => {
 			systems.push(extractSystemText(context))
 			const reply = makeAssistantReply(model, null, "Done", 1, 1)
@@ -146,6 +146,20 @@ it("lists, streams, forks and replays a large system message and tool result in 
 				expect(yield* Effect.promise(() => refused.text())).toContain(
 					"Turn 2's tool results are over 1048576 bytes, too many to replay.",
 				)
+
+				const sessions = Effect.gen(function* () {
+					const res = yield* call("GET", "/v1/sessions")
+					const page = yield* Effect.promise(() => res.json())
+					return (page as { readonly data: ReadonlyArray<unknown> }).data.length
+				})
+				const before = yield* sessions
+				sessionClient.spilloverObjects.clear()
+				const missing = yield* call("POST", `/v1/sessions/${id}/replay`, { turn: 1 })
+				expect(missing.status).toBe(409)
+				expect(yield* Effect.promise(() => missing.text())).toContain(
+					"A tool result of turn 1 cannot be read, so the turn cannot be replayed.",
+				)
+				expect(yield* sessions).toBe(before)
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
