@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs"
-import { ChannelEvent } from "@checkfu/sdk/Api"
+import { ChannelEvent, CheckfuApi } from "@checkfu/sdk/Api"
 import { BUILTIN_TOOL_NAMES } from "@checkfu/pi/session-protocol"
 import { AUTOMATION_PLATFORM_EVENTS } from "@checkfu/sdk/AutomationTriggers"
 import { AutomationComparison, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
+import * as HttpApi from "effect/http-api/HttpApi"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { PACKAGE_REGISTRY_HOSTS } from "../../packages/authoring/src/EnvironmentSetup.ts"
@@ -74,6 +75,36 @@ it("gives every built-in tool a row in the Tools page's table", () => {
 		),
 	)
 	expect(BUILTIN_TOOL_NAMES.filter((name) => !listed.has(name))).toEqual([])
+})
+
+it("gives one size to all requests that share a body limit, and to no other", () => {
+	const sizes = new Map(
+		rowsUnder("apps/docs/reference/limits.mdx", "## Request bodies").flatMap((row) => {
+			const [, requests = "", size = ""] = row.split("|")
+			return captures(requests, /`([A-Z]+ [^`]+)`/gu).map((request) => [request, size.trim()])
+		}),
+	)
+	const shared = new Map<string, Array<string>>()
+	HttpApi.reflect(CheckfuApi, {
+		onGroup: () => undefined,
+		onEndpoint: ({ endpoint, middleware }) => {
+			const request = `${endpoint.method} ${endpoint.path.replaceAll(/:(\w+)/gu, "{$1}")}`
+			for (const { key } of middleware) {
+				if (/\/(?:Agent|Artifact|EventBatch|Memory|Session)BodyLimit$/u.test(key)) {
+					shared.set(key, [...(shared.get(key) ?? []), request])
+				}
+			}
+		},
+	})
+	expect(shared.size).toBe(5)
+	for (const requests of shared.values()) {
+		const size = sizes.get(requests[0] ?? "")
+		expect(
+			[...sizes]
+				.flatMap(([request, other]) => (other === size ? [request] : []))
+				.sort(alphabetical),
+		).toEqual(requests.sort(alphabetical))
+	}
 })
 
 it("lists the package registry hosts that allow_package_managers opens as the machine's egress has them", () => {

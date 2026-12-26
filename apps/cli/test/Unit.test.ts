@@ -167,7 +167,7 @@ describe("normalizeApiUrl", () => {
 						monotonicTimeNanos: Effect.sync(() => nowNanos + connectionAgeNanos),
 						sleep: (duration) => {
 							const ms = Duration.toMillis(duration)
-							if (ms > 5000) {
+							if (ms > 32_000) {
 								return liveClock.sleep(duration)
 							}
 							return Effect.sync(() => {
@@ -775,9 +775,9 @@ describe("normalizeApiUrl", () => {
 					Effect.provide(makeLayer(immediateResetFetch)),
 					Effect.provideService(Clock.Clock, immediateClock.clock),
 				)
-				expect(immediateResetCalls).toBe(6)
-				expect(immediateResetLastIds).toEqual([null, "4", "4", "4", "4", "4"])
-				expect(immediateClock.sleepsMs).toEqual([250, 500, 1000, 2000, 4000])
+				expect(immediateResetCalls).toBe(9)
+				expect(immediateResetLastIds).toEqual([null, "4", "4", "4", "4", "4", "4", "4", "4"])
+				expect(immediateClock.sleepsMs).toEqual([250, 500, 1000, 2000, 4000, 8000, 16_000, 32_000])
 				expect(immediateResetErr._tag).toBe("CliFailure")
 
 				let truncatedCalls = 0
@@ -860,9 +860,11 @@ describe("normalizeApiUrl", () => {
 					Effect.provide(makeLayer(stalledResetFetch)),
 					Effect.provideService(Clock.Clock, stalledResetClock.clock),
 				)
-				expect(stalledResetCalls).toBe(6)
-				expect(stalledResetLastIds).toEqual([null, "7", "7", "7", "7", "7"])
-				expect(stalledResetClock.sleepsMs).toEqual([250, 500, 1000, 2000, 4000])
+				expect(stalledResetCalls).toBe(9)
+				expect(stalledResetLastIds).toEqual([null, "7", "7", "7", "7", "7", "7", "7", "7"])
+				expect(stalledResetClock.sleepsMs).toEqual([
+					250, 500, 1000, 2000, 4000, 8000, 16_000, 32_000,
+				])
 				expect(stalledResetErr._tag).toBe("CliFailure")
 
 				let stalled503Canceled = false

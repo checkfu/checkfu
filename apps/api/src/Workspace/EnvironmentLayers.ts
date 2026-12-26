@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema"
 import { sha256Hex } from "../Sha256Hex.ts"
 import { ENVIRONMENT_LAYER_ROOT } from "../Artifacts/ArtifactBucket.ts"
 import type { Sandbox, MachineBoot } from "../Sandbox/Sandboxes.ts"
-import { SETUP_STATE, runSetup } from "./MachineSetup.ts"
+import { SETUP_STATE, hideValues, runSetup } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome, SetupStepName } from "./MachineSetup.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 
@@ -257,13 +257,7 @@ export const layerStatus = async (
 }
 
 const logTail = (text: string, env: Readonly<Record<string, string>>) => {
-	let clean = text
-	for (const value of Object.values(env)) {
-		if (value.length > 0) {
-			clean = clean.replaceAll(value, "[redacted]")
-		}
-	}
-	const bytes = new TextEncoder().encode(clean)
+	const bytes = new TextEncoder().encode(hideValues(text, env))
 	let start = Math.max(0, bytes.length - TAIL_LENGTH)
 	while (((bytes[start] ?? 0) & 0xc0) === 0x80) {
 		start += 1

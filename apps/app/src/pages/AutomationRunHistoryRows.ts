@@ -166,7 +166,7 @@ export const AutomationRunHistoryRows = Html.component({
 							}),
 				)
 			}
-			const waitingControls = ({ id, run, wait, status }: RunRow) => {
+			const waitingControls = ({ id, run, wait, branch_waits, status }: RunRow) => {
 				const decide = (resolution: typeof WaitResolution.Type, label: string) =>
 					Button(h, { size: "sm", variant: "outline" })
 						.attr("aria-label", `${label}${resolution === "cancelled" ? "" : " run"} #${run}`)
@@ -182,6 +182,13 @@ export const AutomationRunHistoryRows = Html.component({
 							}),
 						)
 						.children(label)
+				if (branch_waits !== undefined) {
+					const count = branch_waits.length
+					const href = links.run(run, filter, pageForRun(run))
+					return routeLink(h, href, Event.Link({ href }))
+						.attrs(sx(ui.underlined))
+						.children(count === 1 ? "Waiting in a branch" : `Waiting in ${count} branches`)
+				}
 				if (wait === undefined) {
 					return runIsInProgress(status) ? decide("cancelled", "Cancel run") : null
 				}

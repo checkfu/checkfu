@@ -1,7 +1,6 @@
 import {
 	AgentGitIdentity,
 	AgentDescription,
-	AgentHarness,
 	AgentMemoryStores,
 	AgentName,
 	AgentSystem,
@@ -22,7 +21,7 @@ import { AgentSkills } from "./AgentSkills.ts"
 import { AgentSubagents } from "./AgentSubagents.ts"
 import { AgentVersionId } from "./AgentVersion.id.ts"
 
-export const AgentMetadata = Schema.String.pipe(
+const AgentMetadata = Schema.String.pipe(
 	Schema.withConstructorDefault(Effect.succeed(EMPTY_RESOURCE_METADATA)),
 )
 
@@ -36,14 +35,6 @@ export const AgentModel = Schema.Struct({
 	fallbacks: Schema.optionalKey(ModelFallbacks),
 })
 export type AgentModel = typeof AgentModel.Type
-
-export const AgentVersionLookupId = Schema.String.check(Schema.isMinLength(1)).pipe(
-	Schema.brand("AgentVersionLookupId"),
-)
-export type AgentVersionLookupId = typeof AgentVersionLookupId.Type
-
-export const agentVersionLookupKey = (agentId: string, version: number): AgentVersionLookupId =>
-	AgentVersionLookupId.make(`${agentId}@${version}`)
 
 export const AgentVersionSnapshot = Schema.Struct({
 	id: AgentVersionId,
@@ -74,15 +65,4 @@ export const AgentVersionSnapshot = Schema.Struct({
 })
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
 
-export {
-	AgentDescription,
-	AgentHarness,
-	AgentName,
-	AgentSystem,
-	MAX_AGENT_DESCRIPTION_LENGTH,
-	MAX_AGENT_NAME_LENGTH,
-	MAX_AGENT_SYSTEM_LENGTH,
-	NonEmptyString,
-	NonNegativeInt,
-	PositiveInt,
-}
+export { MAX_AGENT_DESCRIPTION_LENGTH, MAX_AGENT_NAME_LENGTH, MAX_AGENT_SYSTEM_LENGTH }

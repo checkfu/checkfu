@@ -30,7 +30,7 @@ import {
 	steerPiDurableTurn,
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
-import { makeSessionMcp } from "@checkfu/pi/mcp"
+import { makeSessionMcp, vaultsOver } from "@checkfu/pi/mcp"
 import { makeModelUsageRecorder } from "@checkfu/pi/usage"
 import { canonicalSessionOf, decodeAgentTools } from "@checkfu/pi/session-protocol"
 import type {
@@ -145,7 +145,7 @@ import type { PassthroughMount } from "@cloudflare/computer"
 import { makeMemoryMount } from "../../src/Workspace/MemoryMount.ts"
 import { makeSessionMemory } from "../../src/Workspace/SessionMemory.ts"
 import type { SessionMemory, SessionMemoryCalls } from "../../src/Workspace/SessionMemory.ts"
-import { repositoryTokenGate } from "../../src/Workspace/Repositories.ts"
+import { REPOSITORY_TOKEN_MISSING, repositoryTokenGate } from "../../src/Workspace/Repositories.ts"
 import { restoreWorkspace } from "../../src/Workspace/WorkspaceRestore.ts"
 import { pinWorkspaceEnvironment } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WORKSPACE_COMMIT_STEP } from "../../src/Session/SessionStore.ts"
@@ -525,6 +525,7 @@ export const makePiDurableTestLayer = (
 		abortGrace = AbortGrace.defaultValue(),
 		interruptTimeout = "50 millis",
 		mcpTools,
+		sessionVault,
 		builtinTools,
 		webhookSender,
 		webhookAutoDrain,
@@ -558,6 +559,8 @@ export const makePiDurableTestLayer = (
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
+		/** The vaults a session's own calls go through, over the network of `mcpTools`; without it, a call through one fails. */
+		readonly sessionVault?: (network: typeof fetch) => Parameters<typeof vaultsOver>[0]
 		readonly builtinTools?: Parameters<Registry["install"]>[0]
 		readonly webhookSender?: WebhookHttpSender
 		readonly webhookAutoDrain?: boolean
@@ -600,7 +603,10 @@ export const makePiDurableTestLayer = (
 		const mcp = makeSessionMcp({
 			session: "ses_test",
 			kv: { get: (key) => state.kv.get(key), put: (key, value) => state.kv.set(key, value) },
-			vaults: { list: unexpectedVault, call: unexpectedVault, api: unexpectedVault },
+			vaults:
+				sessionVault === undefined
+					? { list: unexpectedVault, call: unexpectedVault, api: unexpectedVault }
+					: vaultsOver(sessionVault(fetchMcp), sessionId, async () => "held"),
 			admittedTurn: () => state.turn,
 			agentTools: declared,
 			fetch: fetchMcp,
@@ -1064,12 +1070,12 @@ export const makePiDurableTestLayer = (
 		read: (name, path) => run((access) => access.memoryRead(sessionId, name, path)),
 		readRange: (name, path, range) =>
 			run((access) => access.memoryReadRange(sessionId, name, path, range)),
-		write: (name, path, content, exclusive) =>
-			run((access) => access.memoryWrite(sessionId, name, path, content, exclusive)),
-		replace: (name, path, content, expected) =>
-			run((access) => access.memoryReplace(sessionId, name, path, content, expected)),
-		remove: (name, path, expected) =>
-			run((access) => access.memoryRemove(sessionId, name, path, expected)),
+		write: (name, path, content, exclusive, storeId) =>
+			run((access) => access.memoryWrite(sessionId, name, path, content, exclusive, storeId)),
+		replace: (name, path, content, expected, storeId) =>
+			run((access) => access.memoryReplace(sessionId, name, path, content, expected, storeId)),
+		remove: (name, path, expected, storeId) =>
+			run((access) => access.memoryRemove(sessionId, name, path, expected, storeId)),
 	})
 	const sessionMemoryOf = (sessionId: string): SessionMemory =>
 		makeSessionMemory(sessionMemoryCalls(sessionId))
@@ -1205,6 +1211,13 @@ export const makePiDurableTestLayer = (
 			environmentBuild: (id, config, action) =>
 				Effect.sync(() => {
 					const key = JSON.stringify([id, config])
+					if (action === "rebuild" && config.setup?.script === "sleep 60") {
+						return {
+							state: "pending" as const,
+							started_at: "2026-01-01T00:00:00.000Z",
+							finished_at: null,
+						}
+					}
 					if (action === "rebuild") {
 						const now = "2026-01-01T00:00:00.000Z"
 						builds.set(
@@ -1252,7 +1265,7 @@ export const makePiDurableTestLayer = (
 							return {
 								ok: false,
 								resource_id: repository.id,
-								message: "Repository token was not stored.",
+								message: REPOSITORY_TOKEN_MISSING,
 							}
 						}
 					}

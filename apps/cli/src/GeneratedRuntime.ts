@@ -26,6 +26,7 @@ import type * as SchemaIssue from "effect/SchemaIssue"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import { endWithCheck } from "./AutomationChecks.ts"
+import { followedBy } from "./Client.ts"
 import type { CheckfuClient } from "./Client.ts"
 import { COMMAND } from "./Invocation.ts"
 import { sweepCustody } from "./Commands/Custody.ts"
@@ -72,6 +73,8 @@ interface GeneratedFlagDescriptor {
 	readonly required: boolean
 	readonly min?: number
 	readonly max?: number
+	/** One object of the list this flag takes, inside its list. */
+	readonly listExample?: string
 }
 
 export interface GeneratedOperationDescriptor {
@@ -239,6 +242,11 @@ const listForm = (
 	const value = flag === undefined ? undefined : flags[flag.wireName]
 	if (flag === undefined || value === undefined || Array.isArray(value)) {
 		return Effect.undefined
+	}
+	if (typeof value === "string" && flag.listExample !== undefined) {
+		return Effect.succeed(
+			`--${flag.flagName} takes a list of objects. Write it like --${flag.flagName} '${flag.listExample}'.`,
+		)
 	}
 	const entries =
 		typeof value === "string" ? value.split(",").map((entry) => entry.trim()) : [value]
@@ -782,7 +790,10 @@ export const invokeGeneratedStream = (
 					},
 					Object.keys(parts.headers).length > 0 ? { headers: parts.headers } : undefined,
 				)
-				.pipe(Stream.runForEach((event) => renderOutput(eventAsSent(event), { streaming: true })))
+				.pipe(
+					followedBy("sessions:events stream"),
+					Stream.runForEach((event) => renderOutput(eventAsSent(event), { streaming: true })),
+				)
 			return
 		}
 

@@ -243,9 +243,10 @@ export const formatClientError = (
 			return unexplainedStatus(reason.request, reason.response.status, ownKey)
 		}
 		if (isUnreadWrite(error)) {
+			const why = reason.description === undefined ? "" : `: ${reason.description}`
 			return aboutServer(
 				failure(
-					`The server answered, but not like a Checkfu API (${reason.methodAndUrl}). Check the URL, including its path. ${ownKey ? `Then ${REPEAT_WITH_KEY}` : MAY_BE_DONE}`,
+					`The server answered, but not like a Checkfu API (${reason.methodAndUrl}${why}). Check the URL, including its path, and that this CLI is as new as the deployment. ${ownKey ? `Then ${REPEAT_WITH_KEY}` : MAY_BE_DONE}`,
 				),
 				ownKey ? "address" : "address_of_write",
 			)

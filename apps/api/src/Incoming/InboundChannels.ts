@@ -1119,6 +1119,7 @@ const channelObject = Effect.gen(function* () {
 			let reply: { readonly text: string; readonly failed: boolean } | undefined
 			let pendingReply: string | undefined
 			let settled: "requires_action" | "stopped" | "silent" | undefined
+			let left = false
 			yield* readEvents(
 				sessionId,
 				{
@@ -1128,6 +1129,8 @@ const channelObject = Effect.gen(function* () {
 						"session.status_running",
 						"session.status_idle",
 						"session.status_terminated",
+						"user.message_cancelled",
+						"user.message_steered",
 					],
 				},
 				(event) => {
@@ -1143,8 +1146,14 @@ const channelObject = Effect.gen(function* () {
 								MAX_MESSAGE_TEXT_LENGTH,
 							)
 						}
+					} else if (
+						event.type === "user.message_cancelled" ||
+						event.type === "user.message_steered"
+					) {
+						left = true
 					} else if (event.type === "session.status_running") {
 						settled = undefined
+						left = false
 					} else if (event.type === "session.status_terminated") {
 						settled = "stopped"
 					} else if (event.type === "session.status_idle") {
@@ -1174,6 +1183,16 @@ const channelObject = Effect.gen(function* () {
 			)
 			if (reply !== undefined) {
 				return { type: "reply", ...reply } as const
+			}
+			if (settled === undefined && left) {
+				// A turn that every message left before it began never runs.
+				let holds = false
+				yield* readEvents(
+					sessionId,
+					{ turn: targetTurn, types: ["user.message"] },
+					(event) => (holds = event.turn === targetTurn),
+				)
+				return holds ? undefined : ({ type: "silent" } as const)
 			}
 			return settled === undefined
 				? undefined

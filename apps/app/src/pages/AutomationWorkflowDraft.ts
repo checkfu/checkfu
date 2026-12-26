@@ -284,6 +284,7 @@ export const AutomationWorkflowDraft = Html.component({
 							typeof definition.agent === "object" && definition.agent.version !== undefined
 								? { id: definition.agent.id, version: definition.agent.version }
 								: null,
+						environment: definition.environment_id ?? null,
 						archived: stale,
 						map: true,
 						selected: graph.start,

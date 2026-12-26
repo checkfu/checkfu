@@ -148,7 +148,7 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 	return fingerprint(resolved) === pending.hash ? resolved : undefined
 }
 
-const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
+export const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 	`--prune does not archive a ${kind === "vault" ? "vault" : "memory store"}. If it is no longer needed, run \`checkfu ${
 		kind === "vault"
 			? `vaults archive --vault-id ${id}`

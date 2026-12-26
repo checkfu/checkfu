@@ -39,6 +39,13 @@ export const sharesTarget = (
 			}),
 	)
 
+/** The settings that a service's OAuth addresses are built from, when `settings` lacks one of them. */
+export const signInNeeds = (
+	service: string,
+	settings: Readonly<Record<string, string>>,
+): ReadonlyArray<string> =>
+	apiOAuth(service, settings).flatMap((option) => (option.ready ? [] : option.needs))
+
 export const apiSignIn = (
 	service: string,
 	settings: Readonly<Record<string, string>>,

@@ -23,6 +23,7 @@ import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Duration from "effect/Duration"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -73,6 +74,7 @@ import {
 	githubApiBaseUrl,
 	githubBaseUrl,
 	repositoryEnvironment,
+	REPOSITORY_TOKEN_MISSING,
 	repositoryTokenGate,
 	enforceRepositoryAccess,
 	ownTokenRepository,
@@ -224,6 +226,10 @@ const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 		await fs.mkdir(WORKING_DIRECTORY, { recursive: true })
 	})
 }
+
+/** A store's ID as a call's last argument, which is left out when it is not known. */
+const given = (storeId: string | undefined): readonly [string?] =>
+	storeId === undefined ? [] : [storeId]
 
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
@@ -586,11 +592,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					stat: (name, path) => call(api.memoryStat(sessionId, name, path)),
 					read: (name, path) => call(api.memoryRead(sessionId, name, path)),
 					readRange: (name, path, range) => call(api.memoryReadRange(sessionId, name, path, range)),
-					write: (name, path, content, exclusive) =>
-						call(api.memoryWrite(sessionId, name, path, content, exclusive)),
-					replace: (name, path, content, expected) =>
-						call(api.memoryReplace(sessionId, name, path, content, expected)),
-					remove: (name, path, expected) => call(api.memoryRemove(sessionId, name, path, expected)),
+					write: (name, path, content, exclusive, storeId) =>
+						call(api.memoryWrite(sessionId, name, path, content, exclusive, ...given(storeId))),
+					replace: (name, path, content, expected, storeId) =>
+						call(api.memoryReplace(sessionId, name, path, content, expected, ...given(storeId))),
+					remove: (name, path, expected, storeId) =>
+						call(api.memoryRemove(sessionId, name, path, expected, ...given(storeId))),
 				})
 				const artifacts: SessionArtifacts = {
 					mounts: () => call(api.artifactMounts(sessionId), { signal: callSignal() }),
@@ -857,7 +864,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						await runObject(cloud.remove(key))
 					}
 				}
-				let rebuilding: Promise<unknown> | undefined
+				/** When the running rebuild started. */
+				let rebuilding: string | undefined
 				const buildLayerFor =
 					(
 						environmentId: string,
@@ -1313,7 +1321,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								}
 								unavailable.push({
 									resource_id: repository.id,
-									message: "Repository token was not stored.",
+									message: REPOSITORY_TOKEN_MISSING,
 								})
 								continue
 							}
@@ -1401,6 +1409,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					engaged: machine.engaged,
 					inMachine: machine.inMachine,
 					memory: makeSessionMemoryWriteBack(memory),
+					processes: () => (awakeMachine()?.processes ?? "none") !== "none",
 				})
 
 				const runBash = async (
@@ -2505,7 +2514,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										const starts = call.type === "start"
 										if (starts) {
 											await initializeWorkspace((await workspace()).fs)
-											await machineMounts.ensure(signal)
+											try {
+												await machineMounts.ensure(signal)
+											} catch (error) {
+												signal.throwIfAborted()
+												return (
+													failedProcessCall(error) ?? {
+														type: "unavailable" as const,
+														reason: `The process was not started, because the session's mounts could not be put in place: ${messageOf(error)}`,
+													}
+												)
+											}
 										} else {
 											await runPromise(checkLater)
 										}
@@ -2666,19 +2685,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(() => fence.stopTask(token, taskId)),
 					machineStatus: () => Effect.promise(machineStatus),
 					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
-						Effect.promise(async () => {
+						Effect.promise(async (): Promise<EnvironmentBuild> => {
 							const plan = machineSetupOf(config)
 							if (sessionId !== `build-${id}` || config.type !== "cloud" || !hasSetup(plan)) {
 								throw new Error("Invalid environment build target.")
 							}
 							if (action === "rebuild") {
 								if (rebuilding !== undefined) {
-									throw new Error("An environment rebuild is in progress.")
+									return { state: "pending", started_at: rebuilding, finished_at: null }
 								}
 								storage.kv.put(ENVIRONMENT_CONFIG, { turn: 0, config, environment_id: id })
+								rebuilding = DateTime.formatIso(DateTime.nowUnsafe())
 								try {
-									rebuilding = buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
-									await rebuilding
+									await buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
 								} finally {
 									rebuilding = undefined
 									storage.kv.delete(ENVIRONMENT_CONFIG)

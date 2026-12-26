@@ -114,7 +114,7 @@ it("restores a historical version without changing drafts or pinned sessions", a
 	}
 })
 
-it("refuses to restore a version whose skill, subagent or memory store is gone", async () => {
+it("refuses to restore or pin a version whose skill, subagent or memory store is gone", async () => {
 	const world = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "Done", 1, 1),
 	)
@@ -192,6 +192,20 @@ it("refuses to restore a version whose skill, subagent or memory store is gone",
 					expect(refused.status, names).toBe(400)
 					expect(refused.body.error?.message).toContain(names)
 					expect((yield* call("GET", path)).body.version).toBe(4)
+
+					const pinned = yield* call("POST", `${path}/profiles`, { name: "stable", version: 1 })
+					expect(pinned.status, names).toBe(400)
+					expect(pinned.body.error?.message).toContain(names)
+					expect((yield* call("GET", `${path}/profiles/stable`)).status).toBe(404)
+					expect(
+						(yield* call("POST", `${path}/profiles`, { name: "stable", version: 2 })).status,
+					).toBe(201)
+					const moved = yield* call("POST", `${path}/profiles/stable`, {
+						generation: 1,
+						version: 1,
+					})
+					expect(moved.status, names).toBe(400)
+					expect((yield* call("GET", `${path}/profiles/stable`)).body.version).toBe(2)
 				}
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
@@ -267,5 +281,56 @@ it("restores a version whose subagent runs on a provider that was removed since"
 	} finally {
 		await world.closeAll()
 		saved.close()
+	}
+})
+
+it("restores a version that names an archived memory store which the current version names too", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+						return {
+							status: response.status,
+							body: yield* Effect.promise(
+								async () => (await response.json()) as { readonly id: string },
+							),
+						}
+					})
+				const store = (yield* call("POST", "/v1/memory_stores", { name: "Notes" })).body.id
+				const memory_stores = [{ type: "memory_store", memory_store_id: store }]
+				const { id } = (yield* call("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+					system: "First",
+					memory_stores,
+				})).body
+				const path = `/v1/agents/${id}`
+				yield* call("POST", path, { system: "Second" })
+				expect((yield* call("POST", `/v1/memory_stores/${store}/archive`)).status).toBe(200)
+
+				expect((yield* call("POST", path, { system: "Third" })).body).toMatchObject({ version: 3 })
+				expect((yield* call("POST", path, { memory_stores })).status).toBe(409)
+				const restored = yield* call("POST", `${path}/rollback`, { version: 3, to_version: 1 })
+				expect(restored.body).toMatchObject({ version: 4, system: "First" })
+
+				yield* call("POST", path, { memory_stores: [] })
+				expect(
+					(yield* call("POST", `${path}/rollback`, { version: 5, to_version: 1 })).status,
+				).toBe(400)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
 	}
 })

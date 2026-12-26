@@ -16,18 +16,13 @@ export {
 } from "./Vault/OAuthLifecycle.ts"
 export { VaultId } from "./Vault/Vault.id.ts"
 export {
-	CredentialAuthText,
-	CredentialUrlClaimId,
 	MAX_MCP_SERVER_URL_LENGTH,
 	MAX_VAULT_CREDENTIALS,
 	credentialClaimId,
 	credentialUrlClaimId,
-	credentialUrlClaimIdSync,
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
 	sameCredentialScope,
-	sameCredentialTypeAndScope,
-	sameStoredAuth,
 	encodeCredentialAuth,
 } from "./Vault/VaultTypes.ts"
 export type {
