@@ -846,6 +846,55 @@ class Calls(BothClients):
                         late.cancel()
                     self.assertEqual(asked, [None, "2"])
 
+    async def test_opens_a_stream_again_when_no_answer_comes(self):
+        released = threading.Event()
+        asked = []
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(httpx.URL(self.path).params.get("after"))
+                if len(asked) == 2:
+                    released.wait(20)
+                    return
+                kind = "agent.message" if len(asked) == 1 else "session.archived"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(f"data: {json.dumps({'seq': len(asked), 'type': kind})}\n\n".encode())
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(released.set)
+
+        async def follow(client, config):
+            api = client(base_url=f"http://127.0.0.1:{server.server_port}", api_key="test", **config)
+            events = api.sessions.events.stream("ses_1")
+            if client is AsyncCheckfu:
+                async with api:
+                    return [event["seq"] async for event in events]
+            with api:
+                return await asyncio.to_thread(lambda: [event["seq"] for event in events])
+
+        for limit, config in ((0.8, {}), (0.8, {"timeout": None}), (60, {"timeout": 0.8})):
+            for client in (Checkfu, AsyncCheckfu):
+                with self.subTest(client=client.__name__, **config), patch("checkfu._STREAM_SILENCE_SECONDS", limit):
+                    asked.clear()
+                    released.clear()
+                    # Ends the wait in the server, so a client that never gives up on it fails here.
+                    late = threading.Timer(6, released.set)
+                    late.start()
+                    try:
+                        self.assertEqual(await follow(client, config), [1, 3])
+                        self.assertFalse(released.is_set(), "the client waited for the server to close")
+                    finally:
+                        late.cancel()
+                    self.assertEqual(asked, [None, "1", "1"])
+
     async def test_names_the_failure_of_an_upload_whose_file_was_closed(self):
         class Closing(io.BytesIO):
             def read(self, size=-1):
