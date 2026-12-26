@@ -26,7 +26,8 @@ export {
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
 	sameCredentialScope,
-	sameCredentialService,
+	sameCredentialTypeAndScope,
+	sameStoredAuth,
 	encodeCredentialAuth,
 } from "./Vault/VaultTypes.ts"
 export type {

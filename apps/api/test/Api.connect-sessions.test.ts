@@ -31,7 +31,7 @@ const service = vi.fn<typeof fetch>(async (input) =>
 	[TOKEN, NEXT].some(
 		(token) => new Request(input).headers.get("authorization") === "Bearer " + token,
 	)
-		? Response.json({ object: "account", id: "acct_fixture" })
+		? Response.json({ ok: true, object: "account", id: "acct_fixture", user: "ana", team: "acme" })
 		: Response.json({ error: { message: "Invalid API key " + WRONG } }, { status: 401 }),
 )
 
@@ -424,6 +424,42 @@ describe("Connect pages", () => {
 					expect(secretOf(id)).toBe(TOKEN)
 				}
 				expect((yield* stored(send, vault)).map(({ id }) => id)).toEqual(held)
+			}),
+		)
+	})
+
+	it("leaves a key alone that was entered by hand, or is another of the service's kinds", async () => {
+		await world((send, secretOf) =>
+			Effect.gen(function* () {
+				const connect = (vault: string, service: string, credential: string, token: string) =>
+					Effect.gen(function* () {
+						const path = pathOf(yield* created(send, vault, { services: [service] }))
+						const form = new URLSearchParams({ service, credential, token })
+						expect((yield* page(send, path, form)).status).toBe(200)
+						return (yield* stored(send, vault)).map(({ id }) => id)
+					})
+				const byHand = yield* vaultOf(send)
+				const entered = yield* send("POST", `/v1/vaults/${byHand}/credentials`, {
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: ["https://api.stripe.com/"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: TOKEN,
+					},
+				})
+				expect(entered.status).toBe(201)
+				const { id } = yield* json<{ readonly id: string }>(entered)
+				const both = yield* connect(byHand, "stripe", "api_key", NEXT)
+				expect(both).toHaveLength(2)
+				expect(secretOf(id)).toBe(TOKEN)
+				expect(yield* connect(byHand, "stripe", "api_key", TOKEN)).toEqual(both)
+
+				const kinds = yield* vaultOf(send)
+				const [bot] = yield* connect(kinds, "slack", "bot_token", TOKEN)
+				expect(yield* connect(kinds, "slack", "token", NEXT)).toHaveLength(2)
+				expect(secretOf(bot ?? "")).toBe(TOKEN)
+				expect(yield* connect(kinds, "slack", "bot_token", NEXT)).toHaveLength(2)
+				expect(secretOf(bot ?? "")).toBe(NEXT)
 			}),
 		)
 	})

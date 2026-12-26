@@ -67,11 +67,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 	},
 	{
 		reason:
-			"Only a connect link sends `unless_same_service`, and only then can the answer be `same_service`. A tenant on the previous release ignores both fields: it adds a credential, or keeps the row's earlier refresh settings until the next connect. The secret itself is replaced either way.",
+			"Only a connect link sends `connect`, and only then can the answer be `same_service` or `channel_credential`. A tenant on the previous release ignores these fields: it adds a credential and keeps no service with it, or keeps the row's earlier refresh settings until the next connect. It never replaces the credential of another service.",
 		changes: [
+			'TenantCredentialCreateResult may now be status="channel_credential"',
 			'TenantCredentialCreateResult may now be status="same_service"',
-			"TenantDO.createCredential argument 1.unless_same_service is new and optional",
+			"TenantDO.createCredential argument 1.catalog is new and optional",
+			"TenantDO.createCredential argument 1.connect is new and optional",
 			"TenantDO.rotateCredential argument 1.auth_json is new and optional",
+			"TenantDO.rotateCredential argument 1.catalog is new and optional",
 		],
 	},
 	{

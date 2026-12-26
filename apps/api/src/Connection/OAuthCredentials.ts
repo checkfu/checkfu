@@ -17,16 +17,22 @@ export { REFRESH_MARGIN_MS }
 
 const AUTHORIZE = "This connection needs authorization. Reconnect it from the dashboard."
 const ROTATE =
+	"This credential's OAuth tokens no longer work. Update the credential with new tokens through the API."
+const CONNECT =
 	"This credential's OAuth tokens no longer work. Sign in again from a connect link, or update the credential with new tokens through the API."
 
 const reauthorize = (grant: StoredOAuthGrant | null): string =>
-	grant?.profile?.supplied === true ? ROTATE : AUTHORIZE
+	grant?.profile?.connect_link === true
+		? CONNECT
+		: grant?.profile?.supplied === true
+			? ROTATE
+			: AUTHORIZE
 const CHANGED = "The connection changed before the request could be sent. Try again."
 const RETRY_REFRESH = "The connection could not be refreshed. Try again."
 const REJECTED = "The server rejected a fresh token. Try again shortly."
 const UNCHECKED = "The connection could not be checked. Try again."
 const credentialRefused = (refused: string) =>
-	refusedWith(refused, refused === AUTHORIZE || refused === ROTATE)
+	refusedWith(refused, refused === AUTHORIZE || refused === ROTATE || refused === CONNECT)
 export const REJECTION_REFRESH_INTERVAL_MS = 30_000
 
 const waiting = <A>(promise: Promise<A>, signal?: AbortSignal): Promise<A> => {

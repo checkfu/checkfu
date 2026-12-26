@@ -125,7 +125,7 @@ export const sameCredentialScope = (one: CredentialAuth, other: CredentialAuth) 
 	one.scope.targets.every((target, index) => target === other.scope.targets[index])
 
 /** Whether two stored authorizations are of one type and scope, whatever they send or refresh with. */
-export const sameCredentialService = (one: string, other: string) => {
+export const sameCredentialTypeAndScope = (one: string, other: string) => {
 	const first = Option.getOrNull(decodeStoredCredentialAuth(one))
 	const second = Option.getOrNull(decodeStoredCredentialAuth(other))
 	return (
@@ -133,5 +133,16 @@ export const sameCredentialService = (one: string, other: string) => {
 		second !== null &&
 		first.type === second.type &&
 		sameCredentialScope(bindingOf(first), bindingOf(second))
+	)
+}
+
+/** Whether two stored authorizations are the same in every field, refresh settings included. */
+export const sameStoredAuth = (one: string, other: string) => {
+	const first = Option.getOrNull(decodeStoredCredentialAuth(one))
+	const second = Option.getOrNull(decodeStoredCredentialAuth(other))
+	return (
+		first !== null &&
+		second !== null &&
+		encodeCredentialAuth(first) === encodeCredentialAuth(second)
 	)
 }

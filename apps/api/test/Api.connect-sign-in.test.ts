@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto"
 import github from "@checkfu/integrations/services/github"
 import gitlab from "@checkfu/integrations/services/gitlab"
+import gmail from "@checkfu/integrations/services/gmail"
+import googleCalendar from "@checkfu/integrations/services/google-calendar"
+import googleDrive from "@checkfu/integrations/services/google-drive"
 import ringcentral from "@checkfu/integrations/services/ringcentral"
 import { fakeService } from "@checkfu/integrations/testing"
 import { VaultId } from "@checkfu/domain/Vault"
@@ -43,6 +46,7 @@ const world = async <A, E>(
 		vendor: ReturnType<typeof fakeService>,
 		sent: ReadonlyArray<Request>,
 		grantOf: ReturnType<typeof makeVaultsTestLayer>["grantOf"],
+		serve: (next: Parameters<typeof fakeService>[0]) => ReturnType<typeof fakeService>,
 	) => Effect.Effect<A, E>,
 	definition: Parameters<typeof fakeService>[0] = github,
 	credential = "app",
@@ -50,10 +54,11 @@ const world = async <A, E>(
 	calls: Partial<ReturnType<typeof makeOAuthClientTestStore>["registry"]> = {},
 	client = CLIENT,
 ) => {
-	const vendor = fakeService(definition, {
-		credentials: {},
-		oauth: { [credential]: client },
-	})
+	const serviceOf = (next: Parameters<typeof fakeService>[0]) =>
+		fakeService(next, { credentials: {}, oauth: { [credential]: client } })
+	const vendor = serviceOf(definition)
+	const served = new Map([[definition, vendor]])
+	let current = vendor
 	const sent: Array<Request> = []
 	const store = makeOAuthClientTestStore()
 	const transcript: Array<string> = []
@@ -73,7 +78,7 @@ const world = async <A, E>(
 					Effect.provideService(CatalogCredentialNetwork, (input, init) => {
 						const request = new Request(input, init)
 						sent.push(request.clone())
-						return vendor(request)
+						return current(request)
 					}),
 				)
 				return yield* body(
@@ -107,6 +112,11 @@ const world = async <A, E>(
 					vendor,
 					sent,
 					vaults.grantOf,
+					(next) => {
+						current = served.get(next) ?? serviceOf(next)
+						served.set(next, current)
+						return current
+					},
 				)
 			}).pipe(
 				Effect.scoped,
@@ -489,42 +499,110 @@ describe("Connect page OAuth sign-in", () => {
 		)
 	})
 
-	it("gives a credential held without refresh settings those of the sign-in", async () => {
+	const finished = (
+		send: Send,
+		vendor: ReturnType<typeof fakeService>,
+		path: string,
+		service: string,
+	) =>
+		Effect.gen(function* () {
+			const authorization = yield* signIn(send, path, service)
+			const callback = new URL(
+				vendor.authorize("api_sign_in", authorization.searchParams).redirectUrl ?? "",
+			)
+			const done = yield* html(send, "GET", `${callback.pathname}${callback.search}`)
+			expect(done.status).toBe(200)
+		})
+
+	it("keeps the sign-ins of two services at one address apart, also with one OAuth client", async () => {
 		await world(
-			(send, vendor, _sent, grantOf) =>
+			(send, calendar, _sent, grantOf, serve) =>
 				Effect.gen(function* () {
-					yield* registerClient(send, "gitlab", ["api"])
-					const { vault, path } = yield* setup(send, ["gitlab"])
-					const held = yield* send("POST", `/v1/vaults/${vault}/credentials`, {
-						display_name: "Alice's GitLab",
-						auth: {
-							type: "api_oauth",
-							scope: { match: "prefix", targets: ["https://gitlab.com/"] },
-							access_token: "gitlab-SECRET-do-not-leak-11d0",
-						},
-					})
-					expect(held.status).toBe(201)
-					const { id } = yield* json<{ id: string }>(held)
-					const authorization = yield* signIn(send, path, "gitlab")
-					const callback = new URL(
-						vendor.authorize("app", authorization.searchParams).redirectUrl ?? "",
+					yield* registerClient(send, "google-calendar", null)
+					yield* registerClient(send, "google-drive", null)
+					const { vault, path } = yield* setup(send, ["google-calendar", "google-drive"])
+					const accessOf = (id: string) => {
+						const current = grantOf(id)
+						return current?.type === "held" ? current.grant.access_token : null
+					}
+					yield* finished(send, calendar, path, "google-calendar")
+					const [first] = yield* credentialsOf(send, vault)
+					const id = first?.id ?? ""
+					const access = accessOf(id)
+					expect(access).toEqual(expect.any(String))
+					yield* finished(send, serve(googleDrive), path, "google-drive")
+					const both = yield* credentialsOf(send, vault)
+					expect(both).toHaveLength(2)
+					expect(accessOf(id)).toBe(access)
+					yield* finished(send, serve(googleCalendar), path, "google-calendar")
+					expect((yield* credentialsOf(send, vault)).map((held) => held.id).toSorted()).toEqual(
+						both.map((held) => held.id).toSorted(),
 					)
-					const done = yield* html(send, "GET", `${callback.pathname}${callback.search}`)
-					expect(done.status).toBe(200)
-					expect(yield* credentialsOf(send, vault)).toMatchObject([
-						{
-							id,
-							display_name: "Alice's GitLab",
-							auth: { refresh: { client_id: CLIENT.clientId } },
-						},
-					])
-					expect(grantOf(id)).toMatchObject({
-						grant: { refresh_token: expect.any(String), profile: { client_id: CLIENT.clientId } },
-					})
+					expect(accessOf(id)).not.toBe(access)
 				}),
-			gitlab,
+			googleCalendar,
+			"api_sign_in",
 		)
 	})
+
+	it.each([
+		{
+			service: "gmail",
+			definition: gmail,
+			target: "https://gmail.googleapis.com/",
+			replaced: true,
+		},
+		{
+			service: "google-calendar",
+			definition: googleCalendar,
+			target: "https://www.googleapis.com/",
+			replaced: false,
+		},
+	])(
+		"takes over an equal sign-in of unknown service only at an address of one service: $service",
+		async ({ service, definition, target, replaced }) => {
+			await world(
+				(send, vendor) =>
+					Effect.gen(function* () {
+						yield* registerClient(send, service, null)
+						const seen = yield* setup(send, [service])
+						yield* finished(send, vendor, seen.path, service)
+						const [signedIn] = yield* credentialsOf(send, seen.vault)
+						const refresh = signedIn?.auth.refresh
+						const { vault, path } = yield* setup(send, [service])
+						const plain = yield* send("POST", `/v1/vaults/${vault}/credentials`, {
+							auth: {
+								type: "api_oauth",
+								scope: { match: "prefix", targets: [target] },
+								access_token: "entered-SECRET-do-not-leak-11d0",
+							},
+						})
+						expect(plain.status).toBe(201)
+						yield* finished(send, vendor, path, service)
+						expect(yield* credentialsOf(send, vault)).toHaveLength(2)
+
+						const equal = yield* setup(send, [service])
+						const entered = yield* send("POST", `/v1/vaults/${equal.vault}/credentials`, {
+							auth: {
+								type: "api_oauth",
+								scope: { match: "prefix", targets: [target] },
+								access_token: "entered-SECRET-do-not-leak-11d0",
+								refresh: {
+									...(refresh as object),
+									refresh_token: "entered-SECRET-do-not-leak-22e1",
+									client_secret: CLIENT.clientSecret,
+								},
+							},
+						})
+						expect(entered.status).toBe(201)
+						yield* finished(send, vendor, equal.path, service)
+						expect(yield* credentialsOf(send, equal.vault)).toHaveLength(replaced ? 1 : 2)
+					}),
+				definition,
+				"api_sign_in",
+			)
+		},
+	)
 
 	it("returns a denied sign-in once to the app without exchanging a code", async () => {
 		await world((send, _vendor, sent) =>

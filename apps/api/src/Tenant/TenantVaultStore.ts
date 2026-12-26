@@ -1,4 +1,4 @@
-import { sameCredentialService } from "@checkfu/domain/Vault"
+import { sameCredentialTypeAndScope, sameStoredAuth } from "@checkfu/domain/Vault"
 import {
 	rowNullableNumber,
 	rowNullableString,
@@ -109,11 +109,26 @@ export type TenantCredentialCreateResult =
 	| { readonly status: "idempotent"; readonly credential: TenantCredentialRecord }
 	| { readonly status: "claim_taken"; readonly holder_id: string }
 	| { readonly status: "same_service"; readonly credential_ids: ReadonlyArray<string> }
+	| { readonly status: "channel_credential"; readonly credential_ids: ReadonlyArray<string> }
 	| { readonly status: "idempotency_conflict" }
 	| { readonly status: "already_exists" }
 	| { readonly status: "vault_not_found" }
 	| { readonly status: "vault_archived" }
 	| { readonly status: "limit_reached" }
+
+/** The catalog service of a credential, and which of the service's keys or sign-ins it is. */
+export interface CredentialCatalogSource {
+	readonly service: string
+	readonly credential: string
+}
+
+/** Which credentials a connect link may replace, besides those of its own service and kind. */
+export interface ConnectMatch {
+	/** Also one whose service is not known, when its whole stored authorization is the same. */
+	readonly same_auth: boolean
+	/** Credentials that a chat channel replies with. These are neither replaced nor doubled. */
+	readonly channel_credential_ids: ReadonlyArray<string>
+}
 
 /** Outcome of updating, rotating, or archiving a vault credential. */
 export type TenantCredentialMutationResult =
@@ -655,8 +670,10 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		readonly url_claim: string
 		readonly metadata_json: string
 		readonly max_credentials: number
-		/** Creates nothing while the vault holds active credentials of this type and scope. */
-		readonly unless_same_service?: true
+		/** The catalog service, and its kind of key or sign-in, that the credential is for. */
+		readonly catalog?: CredentialCatalogSource
+		/** Creates nothing while the vault holds a credential that this one would replace. */
+		readonly connect?: ConnectMatch
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
 		readonly now_ms?: number
@@ -698,12 +715,38 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			if (existingCred !== null) {
 				return { status: "already_exists" as const }
 			}
-			if (input.unless_same_service === true) {
-				const credential_ids = listActiveCredentialsInVault(input.vault_id)
-					.filter((held) => sameCredentialService(held.auth_json, input.auth_json))
-					.map(({ id }) => id)
-				if (credential_ids.length > 0) {
-					return { status: "same_service" as const, credential_ids }
+			if (input.connect !== undefined) {
+				const { same_auth, channel_credential_ids } = input.connect
+				const held = sqlAll(
+					sql,
+					"SELECT id, auth_json, catalog_service, catalog_credential FROM vault_credentials WHERE vault_id = ? AND status = 'active' ORDER BY created_at DESC, id DESC",
+					input.vault_id,
+				)
+					.map((row) => ({
+						id: rowString(row, "id"),
+						auth_json: rowString(row, "auth_json"),
+						service: rowNullableString(row, "catalog_service"),
+						credential: rowNullableString(row, "catalog_credential"),
+					}))
+					.filter(
+						({ auth_json, service, credential }) =>
+							sameCredentialTypeAndScope(auth_json, input.auth_json) &&
+							(service === null ||
+								(service === input.catalog?.service && credential === input.catalog.credential)),
+					)
+				const channel = held.filter(({ id }) => channel_credential_ids.includes(id))
+				if (channel.length > 0) {
+					return {
+						status: "channel_credential" as const,
+						credential_ids: channel.map(({ id }) => id),
+					}
+				}
+				const replaced = held.filter(
+					({ auth_json, service }) =>
+						service !== null || (same_auth && sameStoredAuth(auth_json, input.auth_json)),
+				)
+				if (replaced.length > 0) {
+					return { status: "same_service" as const, credential_ids: replaced.map(({ id }) => id) }
 				}
 			}
 			const activeCount = vault.custody.storing + vault.custody.held
@@ -719,7 +762,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 				return { status: "claim_taken" as const, holder_id: rowString(claimHolder, "id") }
 			}
 			sql.exec(
-				"INSERT INTO vault_credentials (id, workspace_id, vault_id, status, custody, url_claim, auth_json, display_name, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, ?, 'active', 'storing', ?, ?, ?, ?, ?, ?, NULL)",
+				"INSERT INTO vault_credentials (id, workspace_id, vault_id, status, custody, url_claim, auth_json, display_name, metadata_json, created_at, updated_at, archived_at, catalog_service, catalog_credential) VALUES (?, ?, ?, 'active', 'storing', ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
 				input.id,
 				input.workspace_id,
 				input.vault_id,
@@ -729,6 +772,8 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 				input.metadata_json,
 				ts,
 				ts,
+				input.catalog?.service ?? null,
+				input.catalog?.credential ?? null,
 			)
 			if (input.idempotency_key_hash !== undefined) {
 				sql.exec(
@@ -777,6 +822,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		readonly vault_id: string
 		readonly credential_id: string
 		readonly auth_json?: string
+		readonly catalog?: CredentialCatalogSource
 		readonly now_ms?: number
 	}): TenantCredentialMutationResult => {
 		const ts = input.now_ms ?? now()
@@ -796,8 +842,10 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 				return { status: "credential_archived" as const }
 			}
 			sql.exec(
-				"UPDATE vault_credentials SET auth_json = ?, updated_at = ? WHERE id = ?",
+				"UPDATE vault_credentials SET auth_json = ?, catalog_service = COALESCE(?, catalog_service), catalog_credential = COALESCE(?, catalog_credential), updated_at = ? WHERE id = ?",
 				input.auth_json ?? cred.auth_json,
+				input.catalog?.service ?? null,
+				input.catalog?.credential ?? null,
 				ts,
 				input.credential_id,
 			)

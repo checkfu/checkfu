@@ -5281,6 +5281,9 @@ it(
 					)
 					const { fetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+						Effect.provideService(CatalogCredentialNetwork, async () =>
+							Response.json({ object: "account", id: "acct_fixture" }),
+						),
 					)
 					const api = (method: string, path: string, body?: unknown) =>
 						sendRequest(fetch, {
@@ -5305,7 +5308,7 @@ it(
 							auth: {
 								type: "static_secret",
 								token,
-								scope: { match: "prefix", targets: ["https://api.telegram.org/"] },
+								scope: { match: "prefix", targets: ["https://api.stripe.com/"] },
 								send: { type: "header", name: "X-Token", value: "{token}" },
 							},
 						})
@@ -5332,6 +5335,33 @@ it(
 							`Inbound channel ${channel.id} replies with`,
 						)
 					}
+					const heldNow = Effect.gen(function* () {
+						return yield* read<{ data: ReadonlyArray<unknown> }>(
+							yield* api("GET", `/v1/vaults/${vault.id}/credentials`),
+						)
+					})
+					const before = yield* heldNow
+					const session = yield* read<{ url: string }>(
+						yield* api("POST", `/v1/vaults/${vault.id}/connect_sessions`, {
+							services: ["stripe"],
+						}),
+					)
+					const linked = yield* sendRequest(fetch, {
+						method: "POST",
+						path: new URL(session.url).pathname,
+						rawBody: new URLSearchParams({
+							service: "stripe",
+							credential: "api_key",
+							token: "connected-reply-token",
+						}).toString(),
+						headers: { "content-type": "application/x-www-form-urlencoded" },
+					})
+					const answer = yield* Effect.promise(() => linked.text())
+					expect(linked.status).toBe(409)
+					expect(answer).toContain("A chat channel replies with")
+					expect(answer).toContain(credential.id)
+					expect(answer).not.toContain(spare.id)
+					expect(yield* heldNow).toEqual(before)
 					expect(
 						(yield* api("DELETE", `/v1/vaults/${vault.id}/credentials/${spare.id}`)).status,
 					).toBe(200)
