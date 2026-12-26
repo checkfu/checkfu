@@ -68044,7 +68044,7 @@
 							"minLength": 1,
 							"maxLength": 64
 						},
-						"maxProperties": 16
+						"description": "The session's metadata. A fork or replay also holds keys that name its source, beside the 16 pairs a request may set."
 					},
 					"created_at": {
 						"type": "string"
@@ -70948,7 +70948,7 @@
 							"minLength": 1,
 							"maxLength": 64
 						},
-						"maxProperties": 16
+						"description": "The session's metadata. A fork or replay also holds keys that name its source, beside the 16 pairs a request may set."
 					},
 					"created_at": {
 						"type": "string"

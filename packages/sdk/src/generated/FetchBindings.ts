@@ -9726,6 +9726,7 @@ export type JsonMachineCredential = {
 	readonly vault_id: string
 	readonly env: string | null
 }
+export type JsonSessionMetadata = { readonly [key: string]: string }
 export type JsonRepositoryAccess = "read_write" | "read_only"
 export type JsonSessionFileStatus = "available" | "deleted"
 export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
@@ -15828,7 +15829,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -15966,7 +15967,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16116,7 +16117,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16286,7 +16287,7 @@ export interface PromiseOperationTypes {
 				readonly vault_ids: ReadonlyArray<string>
 				readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 				readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-				readonly metadata: JsonResourceMetadata
+				readonly metadata: JsonSessionMetadata
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
@@ -16421,7 +16422,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16559,7 +16560,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16697,7 +16698,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16829,7 +16830,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
