@@ -29,7 +29,7 @@ import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import { describe, expect, it, vi } from "vitest"
 import { ObjectUpdating } from "../src/Placement.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { keyedSessionId } from "../src/Session/SessionKey.ts"
 import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
@@ -291,7 +291,7 @@ const makeIsolatedExecutor = (
 			Layer.provide([
 				sessionMem.layer,
 				tenantMem.layer,
-				SessionEventBusLive,
+				SessionEventBusRemoteLive.pipe(Layer.provide(sessionMem.layer)),
 				Layer.succeed(Harness, harness ?? noopHarness),
 			]),
 		)
