@@ -155,6 +155,12 @@ const stepWithReferences = (
 			return withField(step, "memory_store_id", idReference(step["memory_store_id"], files))
 		case "sessions":
 			return withField(step, "agent_id", idReference(step["agent_id"], files))
+		case "consolidate":
+			return withField(
+				withField(step, "agent_id", idReference(step["agent_id"], files)),
+				"memory_store_id",
+				idReference(step["memory_store_id"], files),
+			)
 		case "each":
 			return isJsonObject(action) ? withField(step, "do", stepWithReferences(action, files)) : step
 		default:
@@ -437,15 +443,19 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				),
 			)
 			for (const channel of channels) {
-				const { credential, id, type, agent_id, environment_id } = channel
+				const { credential, id, type, agent_id, environment_id, registration } = channel
+				const requirements = yield* requirementsOf(type)
+				const unfinished = credential === null && registration?.status === "pending"
+				if (unfinished || typeof requirements === "string") {
+					yield* writeStderrLine(
+						`Skipped channel ${id}: ${unfinished ? "its setup is not finished" : `a project file cannot describe a ${type} channel`}.`,
+					)
+					continue
+				}
 				if (credential === null) {
 					return yield* usageError(
-						`Channel ${id} has no credential reference. Finish setup or update the server, or use --include to export other resources.`,
+						`Channel ${id} has no credential reference. Update the server, or use --include to export other resources.`,
 					)
-				}
-				const requirements = yield* requirementsOf(type)
-				if (typeof requirements === "string") {
-					return yield* usageError(requirements)
 				}
 				const base = slug(type) || "channel"
 				let name = base

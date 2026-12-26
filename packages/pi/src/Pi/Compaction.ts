@@ -1,3 +1,4 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { compactionRequest } from "./CompactionRequest.ts"
 import type {
 	Api,
@@ -10,6 +11,7 @@ import type {
 } from "@earendil-works/pi-ai"
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models"
 import type { Models } from "@earendil-works/pi-ai/models"
+import { estimateMessageTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import { isContextOverflow, isRecoverableLength } from "@earendil-works/pi-ai/utils/overflow"
 import {
 	AgentDoc,
@@ -17,8 +19,9 @@ import {
 	DEFAULT_COMPACTION_POLICY,
 	defineExtension,
 	hook,
+	ROOT_CONVERSATION_ID,
 } from "@earendil-works/pi-durable"
-import type { Extension, Registry } from "@earendil-works/pi-durable"
+import type { ContextView, Extension, Harness, Registry } from "@earendil-works/pi-durable"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
 import {
@@ -27,6 +30,7 @@ import {
 	providerFailureStatus,
 } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
+import { SessionSystemContext } from "./PiDocRegistry.ts"
 import { withSummaryFailure } from "./SummaryFailure.ts"
 
 /** Maximum character length kept for a single transcript item during compaction. */
@@ -72,6 +76,79 @@ export const clipCompactionItem = (text: string, maxChars: number): string => {
  */
 export const compactionTailBudgetTokens = (contextWindowTokens: number): number =>
 	Math.min(Math.floor(contextWindowTokens * COMPACTION_TAIL_FRACTION), COMPACTION_MAX_TAIL_TOKENS)
+
+const requestTokens = (message: Message): number =>
+	message.role === "assistant"
+		? message.usage.input + message.usage.cacheRead + message.usage.cacheWrite
+		: 0
+
+const estimatedTokens = (messages: ReadonlyArray<Message>): number =>
+	messages.reduce((tokens, message) => tokens + estimateMessageTokens(message), 0)
+
+/** Pi's estimate of a part of the context over what the provider counted for it, once a request took more than `budget`. */
+const estimatePerCounted = (
+	view: ContextView,
+	systemContext: string,
+	budget: number,
+): number | undefined => {
+	const { entries, contributions, head, messages } = view
+	const counts = messages.map(requestTokens)
+	const newest = counts.findLastIndex((tokens) => tokens > 0)
+	const answer = messages[newest]
+	const counted = counts[newest]
+	if (answer === undefined || counted === undefined || counted <= budget) {
+		return undefined
+	}
+	const entry = entries.findLast((_, index) => contributions[index]?.includes(answer))
+	if (entry !== undefined && (head === undefined || entry.id > head.id)) {
+		const estimated = estimatedTokens(messages.slice(0, newest)) + estimateTextTokens(systemContext)
+		return estimated / counted
+	}
+	// Kept and copied answers were counted with what stood before them then. Two counts differ by what is between them.
+	let first = newest
+	let start = counted
+	for (let index = newest - 1; index >= 0; index -= 1) {
+		const tokens = counts[index] ?? 0
+		if (tokens >= start) {
+			break
+		}
+		if (tokens > 0) {
+			first = index
+			start = tokens
+		}
+	}
+	return first === newest
+		? undefined
+		: estimatedTokens(messages.slice(first, newest)) / (counted - start)
+}
+
+/**
+ * The kept tail of the conversation in Pi's estimate, which counts 3.5 characters a token. Text that takes more tokens
+ * gets a smaller number, by what the provider counted, so that the tail stays within `compactionTailBudgetTokens`.
+ * The last tail stays when nothing was counted, and when `lastTurnTokens`, all that the last turn's requests took, is
+ * within that budget: the context is then too small to summarize, and is not read.
+ */
+export const keptTailTokens = async (
+	pi: Harness,
+	contextWindowTokens: number,
+	lastTurnTokens = 0,
+): Promise<number> => {
+	const budget = compactionTailBudgetTokens(contextWindowTokens)
+	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+	if (conversation === undefined) {
+		return budget
+	}
+	if (lastTurnTokens === 0 || lastTurnTokens > budget) {
+		const system = await pi.snapshot(SessionSystemContext, BACKGROUND_CONTEXT)
+		const view = await conversation.context(BACKGROUND_CONTEXT)
+		const share = estimatePerCounted(view, system?.text ?? "", budget)
+		if (share !== undefined) {
+			return Math.max(1, Math.floor(budget * Math.min(1, share)))
+		}
+	}
+	const last = (await conversation.agent(BACKGROUND_CONTEXT)).compaction?.keepRecentTokens
+	return Math.min(budget, last ?? budget)
+}
 
 /**
  * Computes the per-chunk character budget directly from the model's context window

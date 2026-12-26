@@ -99,7 +99,7 @@ it("asks for the same run again after the answer to its start was lost", async (
 	try {
 		await click(await page.findByRole("button", { name: "Start run" }))
 		await page.findByText(
-			/The run may have started\. Try again: you get that run, not a second one\./u,
+			/you get that run, not a second one\. Before you cancel, look for it in the runs below\./u,
 		)
 		await click(page.getByRole("button", { name: "Try again" }))
 		await waitFor(() => expect(runs()).toHaveLength(2))

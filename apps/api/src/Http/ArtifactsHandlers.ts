@@ -3,7 +3,6 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import { ArtifactId, decodeMadeFrom, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import type { MadeFrom } from "@checkfu/domain/Artifact"
 import type { FileId } from "@checkfu/domain/File"
-import { DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -32,7 +31,6 @@ import type {
 	TenantArtifactRecord,
 	TenantArtifactVersionRecord,
 	TenantFileRecord,
-	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
@@ -164,32 +162,6 @@ const rejectSkillInUse = (id: ArtifactId, users: ReadonlyArray<TenantSkillUser>)
 		}: their sessions cannot start without it.`,
 		{ resource_id: id },
 	)
-
-export const artifactListingRow = (
-	record: TenantArtifactRecord,
-	status: typeof LISTED | typeof DELETED,
-): TenantListingUpsertRow => ({
-	kind: "artifact",
-	id: record.id,
-	workspace_id: record.workspace_id,
-	created_at: record.created_at,
-	agent_id: null,
-	status,
-	resource_created_at: record.created_at,
-	resource_name_search: listingSearchKey(record.name),
-	resource_name_version: record.version,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
 
 export const artifactReads = Effect.gen(function* () {
 	const tenants = yield* TenantClient
@@ -737,7 +709,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					if (created.status !== "ok") {
 						return yield* interrupted
 					}
-					yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
 					yield* publishEvent({
 						event_id: `evt_artifact_${id}_${created.artifact.version}`,
 						event_type: "artifact.created",
@@ -816,7 +787,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							return yield* rejectSkillInUse(id, deleted.users)
 						}
 						if (deleted !== null) {
-							yield* tenant.recordListingRows([artifactListingRow(deleted, DELETED)], [])
 							yield* announceSaved(publishEvent)({
 								event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
 								event_type: "artifact.deleted",
@@ -894,7 +864,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					if (added.status !== "ok") {
 						return yield* reject(500, "Failed to save artifact version.")
 					}
-					yield* tenant.recordListingRows([artifactListingRow(added.artifact, LISTED)], [])
 					yield* publishEvent({
 						event_id: `evt_artifact_${id}_${added.artifact.version}`,
 						event_type: "artifact.version_added",

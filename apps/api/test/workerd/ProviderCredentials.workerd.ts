@@ -1,9 +1,10 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { ModelRequestUsage } from "@checkfu/sdk/ModelUsageLedger"
-import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { ProviderCredentialId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import { once } from "node:events"
 import { createServer } from "node:http"
+import { join } from "node:path"
 import { text } from "node:stream/consumers"
 import { pipeline } from "node:stream/promises"
 import { FIREWORKS_MODELS } from "@earendil-works/pi-ai/providers/fireworks.models"
@@ -14,7 +15,15 @@ import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
-import { TEST_CUSTOM_API_KEY, startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
+import { storedDatabases } from "./StoredDatabases.ts"
+import type { Json } from "./StoredDatabases.ts"
+import {
+	TEST_CUSTOM_API_KEY,
+	stageAlchemyDirectory,
+	startAlchemyDev,
+	stripAnsi,
+	userMessage,
+} from "./WorkerdStack.ts"
 import { OTHER_TEST_MODEL, TEST_MODEL } from "./TestModel.ts"
 
 const startProviderWorker = (
@@ -391,8 +400,7 @@ it(
 				{
 					error: {
 						type: "model_credential_unavailable",
-						message:
-							"This session's model credential is no longer available. Choose an active one for the agent, or for the workspace's default model if the agent uses it, and start a new session.",
+						message: `Model credential ${two} is no longer available. Choose an active one for the agent, or for the workspace's default model if the agent uses it, then start a new session or move this one to the new agent version (agent_version in POST /v1/sessions/{session_id}). A session or profile that names an older version still gets the old credential.`,
 					},
 				},
 			])
@@ -510,6 +518,64 @@ it(
 				({ type }) => type === "session.error",
 			)
 			expect(failures).toEqual([])
+
+			// Two workspaces save the same; deleting one leaves no row of it in the objects they share.
+			const populate = async (name: string) => {
+				const { id: workspace } = await api.createResource("/v1/workspaces", { name })
+				const make = async (path: string, body: Json) => {
+					const made = await api.apiFetch(path, {
+						method: "POST",
+						headers: { [WORKSPACE_HEADER]: workspace },
+						body,
+					})
+					const answer = await made.text()
+					expect(made.status, answer).toBe(201)
+					return (JSON.parse(answer) as { readonly id: string }).id
+				}
+				const automation = await make("/v1/automations", {
+					name: "Listen",
+					start: "end",
+					nodes: { end: { type: "end", result: "done" } },
+				})
+				return {
+					workspace,
+					ids: [
+						await make("/v1/provider_credentials", {
+							provider: "described-fixture",
+							display_name: name,
+							key,
+							definition: { ...definition, base_url: describedBaseUrl },
+						}),
+						await make("/v1/oauth_clients", {
+							service: "github",
+							client_id: name,
+							client_secret: "described-client-fixture-secret",
+						}),
+						await make("/v1/inbound_bindings", { type: "webhook", automation_id: automation }),
+					],
+				}
+			}
+			const gone = await populate("Gone")
+			const kept = await populate("Kept")
+			const at = `/v1/workspaces/${gone.workspace}`
+			expect((await api.apiFetch(at, { method: "DELETE" })).status).toBe(200)
+			await expect.poll(async () => (await api.apiFetch(at)).status, { timeout: 60_000 }).toBe(404)
+
+			// Read the files only after workerd, their only writer, has stopped.
+			await worker.halt()
+			const rows = storedDatabases(join(stageAlchemyDirectory(stage), "local"))
+				.flatMap(({ tables }) => [
+					...(tables["provider_credentials"]?.rows ?? []),
+					...(tables["oauth_clients_v1"]?.rows ?? []),
+					...(tables["_cf_KV"]?.rows ?? []).filter(({ key: name }) =>
+						String(name).startsWith("binding:"),
+					),
+				])
+				.map((row) => JSON.stringify(row))
+			const stored = (ids: ReadonlyArray<string>) =>
+				ids.map((id) => rows.filter((row) => row.includes(id)).length)
+			expect(stored(kept.ids)).toEqual([1, 1, 1])
+			expect(stored(gone.ids)).toEqual([0, 0, 0])
 		} finally {
 			try {
 				await worker?.stop()
@@ -938,7 +1004,7 @@ describe("Agent model credentials through public clients", () => {
 				{
 					error: {
 						type: "model_authentication_error",
-						message: `OpenRouter returned 401: Private diagnostic for [redacted]. The request used the saved provider credential ${id}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${id}.`,
+						message: `OpenRouter returned 401: Private diagnostic for [redacted]. The request used the saved provider credential ${id}; replace its key on the Models page of the Dashboard, with "checkfu provider-credentials update" or with POST /v1/provider_credentials/${id}.`,
 						retry_status: { type: "exhausted" },
 					},
 				},

@@ -17,6 +17,7 @@ import { agentVersionRef } from "../Tenant/TenantResourceStore.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import { absurd } from "effect/Function"
 import * as Schema from "effect/Schema"
 
 /** Each alarm continues one scan page or retries one recipient of the original event. */
@@ -140,33 +141,58 @@ export const collectAutomationResourceRefs = (
 	}
 	for (const step of Object.values(graph.nodes)) {
 		const node = step.type === "each" ? step.do : step
-		if (node.type === "agent" || node.type === "batch") {
-			if (node.agent?.id !== undefined && node.agent.id !== "") {
-				agentIds.add(node.agent.id)
-				agentVersions.add(agentVersionRef(node.agent.id, node.agent.version))
-			}
-			if (node.environment_id !== undefined && node.environment_id !== "") {
-				environmentIds.add(node.environment_id)
-			}
-			if (node.type === "agent") {
-				addMounts(node.resources ?? [])
-				if (node.criteria?.source !== undefined) {
-					addArtifact(node.criteria.source.artifact_id)
+		switch (node.type) {
+			case "agent":
+			case "batch":
+				if (node.agent?.id !== undefined && node.agent.id !== "") {
+					agentIds.add(node.agent.id)
+					agentVersions.add(agentVersionRef(node.agent.id, node.agent.version))
 				}
-			}
-		} else if (node.type === "artifact") {
-			addArtifact(node.artifact_id)
-		} else if (node.type === "memory") {
-			addStore(node.memory_store_id, node.action === "read" ? readStores : usedStores)
-		} else if (node.type === "consolidate") {
-			addStore(node.memory_store_id)
-		} else if (
-			node.type === "sessions" &&
-			node.agent_id !== "" &&
-			!hasWorkflowTemplateReference(node.agent_id)
-		) {
-			// A templated Agent is resolved, and checked against the workspace, when the step runs.
-			agentIds.add(node.agent_id)
+				if (node.environment_id !== undefined && node.environment_id !== "") {
+					environmentIds.add(node.environment_id)
+				}
+				if (node.type === "agent") {
+					addMounts(node.resources ?? [])
+					if (node.criteria?.source !== undefined) {
+						addArtifact(node.criteria.source.artifact_id)
+					}
+				}
+				break
+			case "artifact":
+				addArtifact(node.artifact_id)
+				break
+			case "memory":
+				addStore(node.memory_store_id, node.action === "read" ? readStores : usedStores)
+				break
+			case "consolidate":
+				// This step takes its IDs as written, so a template here names no Agent.
+				agentIds.add(node.agent_id)
+				addStore(node.memory_store_id)
+				break
+			case "sessions":
+				// A templated Agent is resolved, and checked against the workspace, when the step runs.
+				if (node.agent_id !== "" && !hasWorkflowTemplateReference(node.agent_id)) {
+					agentIds.add(node.agent_id)
+				}
+				break
+			// Credentials, Automations, Sessions and files can be taken away while a step names them.
+			case "http":
+			case "tool":
+			case "code":
+			case "model":
+			case "decide":
+			case "run":
+			case "parallel":
+			case "message":
+			case "file":
+			case "transform":
+			case "if":
+			case "wait":
+			case "approve":
+			case "end":
+				break
+			default:
+				absurd(node)
 		}
 	}
 	return {

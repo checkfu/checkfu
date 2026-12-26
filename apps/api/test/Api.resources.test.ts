@@ -167,6 +167,15 @@ describe("Session resources", () => {
 						`/v1/sessions/${session.id}/resources/sesrsc_missing`,
 					)
 					expect(missing.status).toBe(404)
+
+					const removed = yield* request(apiFetch, "DELETE", `${collection}/${docs?.id}`)
+					expect(removed.status).toBe(400)
+					expect(yield* json(removed)).toMatchObject({
+						error: {
+							message:
+								"Only files can be removed from a session that exists. For other repositories, another checkout or other resources, start a new session.",
+						},
+					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

@@ -155,7 +155,7 @@ it.skipIf(!required && !chrome)(
 							until(
 								() =>
 									evaluate<boolean>(`document.querySelector('main h1')?.textContent === ${JSON.stringify(name)} &&
-									document.title === ${JSON.stringify(name + " · Checkfu")}`),
+									document.title === ${JSON.stringify(`Waiting on you: ${name} · Checkfu`)}`),
 								"new title in the Session heading and browser tab",
 							)
 						await click("main button", "Rename")

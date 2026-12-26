@@ -1,4 +1,5 @@
 import { unwrapWebhookEvent, verifyWebhookSignature } from "@checkfu/sdk"
+import { WebhookEventEnvelope } from "@checkfu/sdk/WebhookVerification"
 import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import { callOnce, reportDefects } from "alchemy/Workers/ObjectHost"
@@ -6,7 +7,7 @@ import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
-import type * as Schema from "effect/Schema"
+import * as Schema from "effect/Schema"
 import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -65,6 +66,8 @@ interface WebhookDeliveryJson {
 	readonly last_outcome: string | null
 	readonly last_error: string | null
 }
+
+const decodeWebhookEvent = Schema.decodeUnknownSync(Schema.fromJsonString(WebhookEventEnvelope))
 
 describe("Webhooks HTTP API", () => {
 	const redirectRecovery = { tags: ["acceptance"] }
@@ -565,6 +568,61 @@ describe("Webhooks HTTP API", () => {
 						)
 						expect(valid).toBe(true)
 					}
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
+	it("names the turn in each event a session's turn sends", async () => {
+		const bodies = new Set<string>()
+		const harness = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "Done.", 8, 4),
+			{
+				webhookSender: {
+					send: ({ body }) =>
+						Effect.sync(() => {
+							bodies.add(body)
+							return { kind: "response", status: 204 }
+						}),
+				},
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const create = (path: string, body: unknown) =>
+						sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body }).pipe(
+							Effect.flatMap((res) =>
+								Effect.promise(() => res.json() as Promise<{ readonly id: string }>),
+							),
+						)
+					yield* create("/v1/webhooks", {
+						url: "https://hooks.example.com/turns",
+						event_types: [
+							"session.status_run_started",
+							"session.status_idled",
+							"session.outputs_recorded",
+						],
+					})
+					const agent = yield* create("/v1/agents", { name: "Turns", model: "gpt-4o-mini" })
+					const session = yield* create("/v1/sessions", { agent: agent.id })
+					yield* sendAndSettle(apiFetch, session.id, ["one"], 1)
+					yield* sendAndSettle(apiFetch, session.id, ["two"], 2)
+					for (let tries = 0; bodies.size < 6 && tries < 400; tries++) {
+						yield* Effect.sleep("5 millis")
+					}
+					const sent = [...bodies].map((body) => decodeWebhookEvent(body).data)
+					expect(sent.map(({ type, turn }) => `${type} ${turn}`).toSorted()).toEqual([
+						"session.outputs_recorded 1",
+						"session.outputs_recorded 2",
+						"session.status_idled 1",
+						"session.status_idled 2",
+						"session.status_run_started 1",
+						"session.status_run_started 2",
+					])
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
 		} finally {

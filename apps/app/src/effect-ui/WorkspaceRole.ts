@@ -28,3 +28,6 @@ type RoleResult = AsyncResult.AsyncResult<typeof Verified.Type, string>
 export const isViewer = (role: RoleResult) => valueOf(role)?.role === "viewer"
 /** False until the role is known, so that a control a viewer cannot use does not flash up. */
 export const mayWrite = (role: RoleResult) => !AsyncResult.isInitial(role) && !isViewer(role)
+/** Whether the role may change what only an admin or owner may. False until the role is known. */
+export const mayAdminister = (role: RoleResult) =>
+	mayWrite(role) && valueOf(role)?.role !== "member"

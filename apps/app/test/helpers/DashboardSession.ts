@@ -1,7 +1,7 @@
 import type { ApiCalls } from "../../../api/src/ApiCalls.ts"
 type Call = typeof ApiCalls.dashboardSession
 export const dashboardSecret = "test-dashboard-secret-independent-of-credentials"
-export const fixtureSessions = (key: string) => {
+export const fixtureSessions = (key: string, workspace: string | null = null) => {
 	const sessions = new Map<string, { id: string; created_at: number; expires_at: number }>()
 	return async (command: Call["args"]["Type"][0]): Promise<Call["result"]["Type"]> => {
 		if (command.type === "open") {
@@ -18,7 +18,7 @@ export const fixtureSessions = (key: string) => {
 			return null
 		}
 		if (command.type === "inspect") {
-			return { type: "active", id: record.id, workspace_id: null }
+			return { type: "active", id: record.id, workspace_id: workspace }
 		}
 		if (command.type === "list") {
 			return {

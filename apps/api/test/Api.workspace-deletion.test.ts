@@ -1,10 +1,13 @@
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import { vi } from "vitest"
-import { DELETED } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
+import { OAuthClientRegistry } from "../src/Connection/OAuthClientRegistry.ts"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
+import { Inbound } from "../src/Incoming/Inbound.ts"
 import { InboundChannels } from "../src/Incoming/InboundChannels.ts"
+import { McpEventIngress } from "../src/Incoming/McpEventIngress.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
 import { DEFAULT_STORAGE_SCOPE, ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -26,18 +29,15 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { memoryStoreListingRow } from "../src/Memory/MemoryStoreRecords.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import {
+	WorkspaceDeletionStep,
 	firstWorkspaceDeletionStep,
 	runWorkspaceDeletionStep,
 } from "../src/Workspaces/WorkspaceDeletion.ts"
-import type {
-	WorkspaceDeletionServices,
-	WorkspaceDeletionStep,
-} from "../src/Workspaces/WorkspaceDeletion.ts"
+import type { WorkspaceDeletionServices } from "../src/Workspaces/WorkspaceDeletion.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -403,15 +403,19 @@ it(
 						"run_records",
 						"memories",
 						"channels",
+						"endpoints",
+						"subscriptions",
+						"oauth_clients",
+						"provider_keys",
+						"webhook_deliveries",
 						"vaults",
 						"records",
 					]),
 				)
 				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
 				expect((yield* call("GET", `/v1/workspaces/${gone.workspace}`)).status).toBe(404)
-				expect(
-					yield* runWorkspaceDeletionStep(firstWorkspaceDeletionStep(gone.workspace)),
-				).toBeNull()
+				expect((yield* call("DELETE", `/v1/workspaces/${gone.workspace}`)).status).toBe(200)
+				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
 			}),
 		)
 	},
@@ -468,6 +472,19 @@ it(
 								Effect.provideService(InboundChannels, {
 									erasePage: () => cut(Effect.succeed(0)),
 								} as never),
+								Effect.provideService(Inbound, {
+									list: () => Effect.succeed({ data: [{ id: "inb_cut" }], next_page: null }),
+									revoke: () => cut(Effect.succeed({ revoked: "now" })),
+								} as never),
+								Effect.provideService(McpEventIngress, {
+									end: () => Effect.succeed(true),
+								} as never),
+								Effect.provideService(OAuthClientRegistry, {
+									eraseOAuthClients: () => cut(Effect.succeed(0)),
+								} as never),
+								Effect.provideService(ProviderCredentialRegistry, {
+									eraseProviderCredentials: () => cut(Effect.succeed(0)),
+								} as never),
 								Effect.provideService(RepoClient, {
 									forLineage: (id) => {
 										const versions = repos.forLineage(id)
@@ -482,6 +499,9 @@ it(
 									forTenant: () => ({
 										...tenant,
 										deleteVault: (input) => cut(tenant.deleteVault(input)),
+										listMcpEventSubscriptions: (input) =>
+											cut(tenant.listMcpEventSubscriptions(input)),
+										listWebhookEndpoints: (input) => cut(tenant.listWebhookEndpoints(input)),
 										eraseWorkspaceRecords: (id) => cut(tenant.eraseWorkspaceRecords(id)),
 									}),
 								}),
@@ -512,7 +532,7 @@ it(
 				}
 				expect(resumedCursor).toBe(true)
 				expect(blockedSeal).toBe(true)
-				expect(tested.size).toBe(8)
+				expect(tested.size).toBe(13)
 				expect(yield* remaining(workspace)).toEqual(PURGED)
 			}),
 		)
@@ -775,7 +795,9 @@ it.each(["refused", "committed", "unlisted"])(
 					owner.beginRecordErasure(workspace)
 					page = { ...page, phase: "records" }
 				}
-				for (let n = 0; n < 10 && page.phase !== "records"; n++) {
+				// This workspace needs one page of each phase.
+				const pages = WorkspaceDeletionStep.fields.phase.literals.length
+				for (let n = 0; n < pages && page.phase !== "records"; n++) {
 					const next = yield* runWorkspaceDeletionStep(page)
 					if (!next) {
 						throw new Error("workspace finished before records")
@@ -1229,8 +1251,9 @@ it("erases what v0.0.9 left of a deleted workspace once, when its delete is sent
 			})
 			expect(yield* records(kept)).toEqual(before)
 
-			expect(yield* runWorkspaceDeletionStep(firstWorkspaceDeletionStep(gone.workspace))).toBeNull()
 			expect((yield* resend).status).toBe(200)
+			expect(yield* records(gone)).toEqual(ERASED_RECORDS)
+			expect(yield* records(kept)).toEqual(before)
 			const deletions = yield* call("GET", "/v1/audit?action=workspace.deleted")
 			expect(deletions.body).toMatchObject({ data: [] })
 		}),
@@ -1648,14 +1671,10 @@ it(
 		await inWorld((call) =>
 			Effect.gen(function* () {
 				const gone = yield* populate(call, "Old")
-				// As the release before this one left it: the store marked and unlisted, its versions kept.
+				// As the release before this one left it: the store marked, its versions kept.
 				const tenant = (yield* TenantClient).forTenant(gone.workspace)
 				const old = yield* tenant.deleteMemoryStorePage(gone.workspace, null, 10)
 				expect(old.map(({ id }) => id)).toContain(gone.store)
-				yield* tenant.recordListingRows(
-					old.map((store) => memoryStoreListingRow(store, DELETED)),
-					[],
-				)
 				const versions = (yield* RepoClient).forLineage(gone.lineage)
 				expect(yield* versions.listRefs()).toHaveLength(1)
 				yield* eraseWorkspace(gone.workspace)

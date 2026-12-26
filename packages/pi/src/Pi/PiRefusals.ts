@@ -13,11 +13,13 @@ import {
 	isBrokenOff,
 	isModelUnavailable,
 	providerFailureOf,
+	providerFailureStatus,
 	settleProviderFailure,
 } from "../Providers/ProviderFailures.ts"
 import type { ProviderFailure } from "../Providers/ProviderFailures.ts"
 import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
+import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry"
 import { GenerationTask, createRegistry, defineExtension, hook } from "@earendil-works/pi-durable"
 
 import type { HarnessTurnOutcome } from "../Harness/TurnContract.ts"
@@ -233,14 +235,39 @@ export const mapAssistantMessageToOutcome = (
 	}
 }
 
-const keyOrigin = (savedCredential: string | null | undefined): string | undefined => {
+/** Whose key the request used, and what its owner can do about the refusal. */
+const keyStep = (
+	failure: ProviderFailure,
+	status: number | undefined,
+	savedCredential: string | null | undefined,
+): string | undefined => {
 	if (savedCredential === undefined) {
 		return undefined
 	}
+	const replace = `on the Models page of the Dashboard, with "checkfu provider-credentials update" or with POST /v1/provider_credentials/${savedCredential}`
+	if (failure.error_type === "billing_error") {
+		return savedCredential === null
+			? "The request used the deployment's own key for this provider: the deployment's operator has to add credit or raise the limit of its account at the provider."
+			: `The request used the saved provider credential ${savedCredential}: its account at the provider needs credit or a higher limit.`
+	}
+	// A provider also answers 403 to a valid key: for a region, a permission or the key's own limit.
+	if (status === 403) {
+		return savedCredential === null
+			? "The request used the deployment's own key or settings for this provider. The deployment's operator has to check at the provider what that key may do, and replace it if it is not valid."
+			: `The request used the saved provider credential ${savedCredential}. Check at the provider what its key may do; if the key is not valid, replace it ${replace}.`
+	}
 	return savedCredential === null
 		? "The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace."
-		: `The request used the saved provider credential ${savedCredential}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${savedCredential}.`
+		: `The request used the saved provider credential ${savedCredential}; replace its key ${replace}.`
 }
+
+/** The provider may answer the same request later. */
+const isPassing = (failed: AssistantMessage, failure: ProviderFailure): boolean =>
+	failure.error_type === "model_rate_limited_error" ||
+	failure.error_type === "model_overloaded_error" ||
+	(failure.error_type === "model_request_failed_error" &&
+		failure.retryable &&
+		(providerFailureStatus(failed) !== undefined || isRetryableAssistantError(failed)))
 
 const SWITCH_MODEL = "POST /v1/sessions/{session_id}/runtime"
 
@@ -251,8 +278,16 @@ const nextStep = (
 	toolsRan: boolean,
 	savedCredential: ((provider: string) => string | null | undefined) | undefined,
 ): string | undefined => {
-	if (failure.error_type === "model_authentication_error") {
-		return keyOrigin(savedCredential?.(failed.provider))
+	const status = providerFailureStatus(failed)
+	// A billing error without a status can be a spend limit of Checkfu itself.
+	if (
+		failure.error_type === "model_authentication_error" ||
+		(failure.error_type === "billing_error" && status !== undefined)
+	) {
+		const step = keyStep(failure, status, savedCredential?.(failed.provider))
+		return step === undefined || toolsRan || failure.error_type !== "billing_error"
+			? step
+			: `${step} Then send the message again.`
 	}
 	if (failure.error_type === "prompt_too_long") {
 		return toolsRan
@@ -262,7 +297,13 @@ const nextStep = (
 	if (isModelUnavailable(failed)) {
 		return `If the provider does not offer "${failed.model}" to this key, choose another model on the agent, and switch this session with ${SWITCH_MODEL}.`
 	}
-	return isBrokenOff(failed) && !toolsRan ? "Send the message again." : undefined
+	if (toolsRan) {
+		return undefined
+	}
+	if (isBrokenOff(failed)) {
+		return "Send the message again."
+	}
+	return isPassing(failed, failure) ? "Wait a while, then send the message again." : undefined
 }
 
 /** Repeating the message could repeat this work, so the person has to know that the model does not see it. */

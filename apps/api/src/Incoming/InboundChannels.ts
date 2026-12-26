@@ -689,7 +689,10 @@ const answeredText = (tool: string, outcome: string) =>
 	TOOL_NAME.test(tool) ? `Request to use ${tool}\n\n${outcome}` : outcome
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
-const ANSWERED_TEXT = "This request was already answered."
+const ANSWERED_TEXT = {
+	approved: "This request was already approved.",
+	denied: "This request was already denied.",
+}
 const UNANSWERED_TEXT = "This request ended before anyone answered it. The call did not run."
 const EXPIRED_TEXT =
 	"This request expired: nobody answered it here within 24 hours. Someone with access to this workspace can still approve or deny it."
@@ -2714,7 +2717,7 @@ const channelObject = Effect.gen(function* () {
 					if (call !== null) {
 						decision ??=
 							call.status === "approved" || call.status === "denied"
-								? ANSWERED_TEXT
+								? ANSWERED_TEXT[call.status]
 								: call.status === "pending" && expired
 									? EXPIRED_TEXT
 									: UNANSWERED_TEXT

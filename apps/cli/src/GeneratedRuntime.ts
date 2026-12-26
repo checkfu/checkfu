@@ -7,6 +7,7 @@ import type {
 	SessionRunResource,
 } from "@checkfu/sdk/Api"
 import { APIConnectionError } from "@checkfu/sdk/Errors"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { AgentId } from "@checkfu/sdk/Schemas"
 import type { ApiSseError } from "@checkfu/sdk/Sse"
 import { validatePathSegment as sdkValidatePathSegment } from "@checkfu/sdk/Transport"
@@ -34,6 +35,7 @@ import { endWithRun } from "./Commands/Run.ts"
 import {
 	apiErrorStatus,
 	CliFailure,
+	CONFLICT_EXIT_CODE,
 	formatClientError,
 	isApiErrorEnvelope,
 	NOT_FOUND_EXIT_CODE,
@@ -630,11 +632,15 @@ export const invokeGeneratedOperation = (
 				: response
 		).pipe(
 			Effect.mapError((error) => {
-				const refusal = formatClientError(
-					error,
-					client.baseUrl,
-					parts.headers["idempotency-key"] !== undefined,
-				)
+				const ownKey = parts.headers["idempotency-key"] !== undefined
+				const refusal = formatClientError(error, client.baseUrl, ownKey)
+				if (leftSessionBehind(spec.cliLabel, error, request.payload, ownKey)) {
+					// Exit code 7 tells a script to run the command again, which would open another session.
+					return new CliFailure({
+						message: `${refusal.message} To send it from here, run \`${COMMAND} run --session ID\` with the message.`,
+						exitCode: CONFLICT_EXIT_CODE,
+					})
+				}
 				const hint =
 					refusal.exitCode === NOT_FOUND_EXIT_CODE ? nameForIdHint(spec, parts.params) : undefined
 				return hint === undefined
@@ -665,6 +671,27 @@ export const invokeGeneratedOperation = (
 			}
 		}
 	})
+
+/** The commands that open a session with its first message, and so open another when they run again without a key. */
+const openingCommands: ReadonlySet<string> = new Set([
+	"sessions create",
+	"agents message",
+	"inbound-channels test",
+])
+
+/** Whether the server refused the first message of a session that this command opened and cannot find again. */
+const leftSessionBehind = (
+	command: string,
+	error: unknown,
+	payload: unknown,
+	ownKey: boolean,
+): boolean =>
+	openingCommands.has(command) &&
+	!ownKey &&
+	(payload as { readonly key?: string } | undefined)?.key === undefined &&
+	isApiErrorEnvelope(error) &&
+	error.error.type === "rate_limit_error" &&
+	error.error.code === ERROR_CODES.workspaceConcurrencyLimited
 
 /** The run a command waited for, which decides its exit code. */
 const waitedRun = (

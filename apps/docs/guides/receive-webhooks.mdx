@@ -151,19 +151,22 @@ const client = new Checkfu()
 const receive = createReceiver(secret, async (event, signal) => {
 	const options = { signal, timeout: 6_000, maxRetries: 0 }
 	if (event.data.type === "session.status_idled") {
-		const history = await client.sessions.events.list(
+		const stops = client.sessions.events.list(
 			event.data.id,
-			{ types: ["session.status_idle"], order: "desc", limit: 1 },
+			{ types: ["session.status_idle"], order: "desc" },
 			options,
 		)
-		const latest = history.data[0]
-		if (latest?.type === "session.status_idle") {
-			const turn = normallyCompletedTurn(latest)
+		// The Session may have gone on since, so look for the last stop of the event's own turn.
+		for await (const stop of stops) {
+			if (stop.type !== "session.status_idle" || stop.turn !== (event.data.turn ?? stop.turn))
+				continue
+			const turn = normallyCompletedTurn(stop)
 			console.log(
 				turn !== undefined
 					? `Completed turn ${turn} on ${event.data.id}`
-					: `Idle stop (${latest.interrupted ? "interrupted" : latest.stop_reason.type}) on ${event.data.id}`,
+					: `Idle stop (${stop.interrupted ? "interrupted" : stop.stop_reason.type}) on ${event.data.id}`,
 			)
+			break
 		}
 	} else if (event.data.type === "automation_run.failed") {
 		const run = await client.automationRuns.retrieve(event.data.id, {}, options)
@@ -217,7 +220,7 @@ Install the [Python SDK](/reference/python-sdk), then start it with `pip install
 - **Answer within 10 seconds.** Return `204` once handled (or durably enqueued); return `503` on transient failures so Checkfu retries with exponential backoff.
 - **Never redirect.** Any `3xx` response disables the Webhook immediately.
 - **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. The Node.js receiver above shares in-flight deliveries and remembers up to 2,048 handled `webhook-id` values for 14 days per process. A restart loses that history. In production, record handled ids in your database, in the same transaction as the work.
-- **Fetch current state.** Notifications can arrive out of order or after a Session moves to another turn—always read the resource from the API and deduplicate completion work by `(session_id, turn)`.
+- **Fetch current state.** Notifications can arrive out of order or after a Session moves to another turn—always read the resource from the API and deduplicate completion work by `(session_id, turn)`. A Session's events name their turn in `data.turn`; one turn can go idle more than once, for example to wait for an answer.
 
 ## Test locally
 

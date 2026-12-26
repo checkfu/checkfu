@@ -4,6 +4,6 @@ Reads, and writes that are safe to repeat, are now sent up to two more times aft
 
 New: `client.pages(method, ...)` yields every item of a list, `client.files.upload(data, filename=...)` and `client.files.download(file_id)` move files.
 
-Breaking: the package needs Python 3.12, the version its tests run on. It said 3.10, which was never tested.
+Breaking: the Python client needs Python 3.12, the version its tests run on. It said 3.10, which was never tested. Upgrade Python before you upgrade the client.
 
 Config changes: none.

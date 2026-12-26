@@ -1,5 +1,6 @@
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
 import {
+	MAX_FILE_NAME_LENGTH,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_MULTIPART_FILE_BYTES,
 	MAX_PART_UPLOAD_FILE_BYTES,
@@ -21,9 +22,9 @@ import { createHash } from "node:crypto"
 import { formatClientError, isTransientClientError, usageError } from "../Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hooks.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
-import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
+import { downloadTo, requireFullDownload } from "./Download.ts"
 
-const USABLE_FILE_NAME = String.raw`one name, without /, \ or control characters, not . or ..`
+const USABLE_FILE_NAME = String.raw`one name of at most ${MAX_FILE_NAME_LENGTH} characters, without /, \ or control characters, not . or ..`
 
 /** Every request of an upload in parts is safe to repeat. */
 const SEND_AGAIN = {
@@ -196,7 +197,9 @@ const downloadCommand = Command.make(
 		output: Flag.String("output").pipe(
 			Flag.withAlias("o"),
 			Flag.withMetavar("PATH"),
-			Flag.withDescription("Where to write it (default: the file's name, in this directory)"),
+			Flag.withDescription(
+				"The file or folder to write it to (default: the file's name, in this directory)",
+			),
 			Flag.optional,
 		),
 	},
@@ -209,9 +212,9 @@ const downloadCommand = Command.make(
 			const file = yield* client.api.files
 				.get({ params: { file_id } })
 				.pipe(Effect.mapError(formatClientError))
-			const target = downloadTarget(input.output, file.filename)
-			const size = yield* downloadTo(
-				target,
+			const written = yield* downloadTo(
+				input.output,
+				file.filename,
 				Effect.gen(function* () {
 					const response = yield* client.api.files.content({
 						params: { file_id },
@@ -221,7 +224,7 @@ const downloadCommand = Command.make(
 					return { body: streamResponseBody(response), file }
 				}),
 			)
-			yield* renderOutput({ id: file.id, path: target.path, size })
+			yield* renderOutput({ id: file.id, ...written })
 		}).pipe(Effect.scoped),
 ).pipe(Command.withDescription("Download a file's bytes to a local path"))
 

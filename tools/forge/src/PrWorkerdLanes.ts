@@ -4,19 +4,27 @@ import { parseSync, Visitor } from "oxc-parser"
 import { REPO_ROOT } from "./CheckDirectives.ts"
 import { git, pathsFrom, trackedFiles } from "./NamedFiles.ts"
 
-/** The workerd tests that a pull request runs, one CI job each. */
-const LANES = [
-	{ name: "pi-and-bundle", file: "PiSession.workerd.ts", machineImages: "true" },
-	{ name: "turn-budget", file: "TurnBudget.workerd.ts", machineImages: "false" },
-	{ name: "container-proxy", file: "ContainerStorageProxy.workerd.ts", machineImages: "false" },
+interface Lane {
+	readonly name: string
+	readonly files: ReadonlyArray<string>
+	readonly machineImages: "true" | "false"
+}
+
+/** The workerd tests that a pull request runs. Each lane is one CI job and runs its files in turn. */
+const LANES: ReadonlyArray<Lane> = [
+	{ name: "pi-and-bundle", files: ["PiSession.workerd.ts"], machineImages: "true" },
 	{
-		name: "scripted-recovery-spend",
-		file: "ScriptedRecoverySpend.workerd.ts",
+		name: "short",
+		files: ["TurnBudget.workerd.ts", "ContainerStorageProxy.workerd.ts", "PromptCache.workerd.ts"],
 		machineImages: "false",
 	},
-	{ name: "prompt-cache", file: "PromptCache.workerd.ts", machineImages: "false" },
-	{ name: "outbox-crash", file: "OutboxCrash.workerd.ts", machineImages: "false" },
-] as const
+	{
+		name: "scripted-recovery-spend",
+		files: ["ScriptedRecoverySpend.workerd.ts"],
+		machineImages: "false",
+	},
+	{ name: "outbox-crash", files: ["OutboxCrash.workerd.ts"], machineImages: "false" },
+]
 
 /**
  * Parts of the repository that a lane can do without. A lane runs for a change in one of them only
@@ -119,14 +127,17 @@ const reaches = (changed: string, testFile: string) => {
 	)
 }
 
-export const lanesFor = (changed: ReadonlyArray<string>) =>
+/** The lanes with a file that the change reaches, each with only those files. */
+export const lanesFor = (changed: ReadonlyArray<string>): ReadonlyArray<Lane> =>
 	changed.length === 0
 		? LANES
-		: LANES.filter(({ file }) => changed.some((path) => reaches(path, file)))
+		: LANES.flatMap((lane) => {
+				const files = lane.files.filter((file) => changed.some((path) => reaches(path, file)))
+				return files.length === 0 ? [] : [{ ...lane, files }]
+			})
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
 	const changed = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD")
-	process.stdout.write(
-		`lanes=${JSON.stringify(lanesFor(changed))}\ndashboard=${changesDashboard(changed)}\n`,
-	)
+	const lanes = lanesFor(changed).map((lane) => ({ ...lane, files: lane.files.join(" ") }))
+	process.stdout.write(`lanes=${JSON.stringify(lanes)}\ndashboard=${changesDashboard(changed)}\n`)
 }

@@ -334,3 +334,108 @@ it("restores a version that names an archived memory store which the current ver
 		await world.closeAll()
 	}
 })
+
+it("refuses to restore a version whose model or model credential is gone", async () => {
+	const saved = makeProviderCredentialTestStore(async () => Response.json({ data: [] }))
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+						return {
+							status: response.status,
+							body: yield* Effect.promise(
+								async () =>
+									(await response.json()) as {
+										readonly id: string
+										readonly version: number
+										readonly error?: { readonly message: string }
+									},
+							),
+						}
+					})
+				const key = (display_name: string) =>
+					call("POST", "/v1/provider_credentials", {
+						provider: "openai",
+						display_name,
+						key: `sk-fixture-${display_name}`,
+					})
+				const [first, second] = [(yield* key("First")).body.id, (yield* key("Second")).body.id]
+				const on = (provider_credential_id: string) => ({
+					model: { id: "gpt-4o-mini", provider_credential_id },
+				})
+				const { id } = (yield* call("POST", "/v1/agents", {
+					name: "Writer",
+					system: "First",
+					...on(first),
+				})).body
+				const path = `/v1/agents/${id}`
+				expect((yield* call("POST", path, { system: "Second" })).body.version).toBe(2)
+				expect((yield* call("DELETE", `/v1/provider_credentials/${first}`)).status).toBe(200)
+
+				// The current version names the deleted credential too, as an update may leave it.
+				expect(
+					(yield* call("POST", `${path}/rollback`, { version: 2, to_version: 1 })).body,
+				).toMatchObject({ version: 3, system: "First" })
+
+				expect((yield* call("POST", path, { system: "Third", ...on(second) })).body.version).toBe(4)
+				expect((yield* call("POST", path, on(first))).status).toBe(400)
+				const refused = yield* call("POST", `${path}/rollback`, { version: 4, to_version: 1 })
+				expect(refused.status, JSON.stringify(refused.body)).toBe(400)
+				expect(refused.body.error?.message).toContain("Version 1 cannot be restored.")
+				expect(refused.body.error?.message).toContain(first)
+				expect(refused.body.error?.message).toContain("send them in an update without this part")
+				expect((yield* call("GET", path)).body.version).toBe(4)
+
+				expect((yield* call("POST", path, { system: "First" })).body).toMatchObject({
+					version: 5,
+					system: "First",
+					model: { provider_credential_id: second },
+				})
+
+				const custom = yield* call("POST", "/v1/provider_credentials", {
+					provider: "acme",
+					display_name: "Acme",
+					key: "acme-fixture-key-0001",
+					definition: {
+						name: "Acme",
+						base_url: "https://llm.acme.example/v1",
+						format: "openai-completions",
+						auth: { type: "bearer" },
+					},
+				})
+				const other = (yield* call("POST", "/v1/agents", { name: "Other", model: "acme/small" }))
+					.body.id
+				yield* call("POST", `/v1/agents/${other}`, on(second))
+				yield* call("DELETE", `/v1/provider_credentials/${custom.body.id}`)
+				const unsupported = yield* call("POST", `/v1/agents/${other}/rollback`, {
+					version: 2,
+					to_version: 1,
+				})
+				expect(unsupported.status, JSON.stringify(unsupported.body)).toBe(400)
+				expect(unsupported.body.error?.message).toContain("acme/small")
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					Layer.provideMerge(
+						world.layer,
+						Layer.succeed(ProviderCredentialRegistry, saved.registry),
+					),
+				),
+			),
+		)
+	} finally {
+		await world.closeAll()
+		saved.close()
+	}
+})

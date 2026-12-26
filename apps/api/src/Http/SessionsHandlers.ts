@@ -38,6 +38,7 @@ import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { DEFAULT_AGENT_HARNESS, isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import {
+	outputGrade,
 	ASK_USER_TOOL,
 	AskUserInput,
 	MachineTime,
@@ -50,6 +51,7 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	AgentEffort,
 	BudgetStop,
+	OutputGrade,
 	DEFAULT_WORKSPACE_ID,
 	MachineUseReason,
 	MAX_AGENT_SYSTEM_LENGTH,
@@ -362,10 +364,10 @@ const reusedEventId = reject(409, "Event id was already used for a different eve
 const noProcess = (id: string) =>
 	reject(404, `The session's machine has no background process ${id}.`, { resource_id: id })
 
-const rejectNotWaiting = (sessionId: string, toolUseId: string) =>
+const rejectNotWaiting = (sessionId: string, toolUseId: string, answered?: "approved" | "denied") =>
 	reject(
 		409,
-		`Call ${toolUseEventId(sessionId, toolUseId)} does not wait for an answer: it was answered, or its turn went on without one. A session's stop_reason.event_ids lists the calls that wait.`,
+		`Call ${toolUseEventId(sessionId, toolUseId)} ${answered === undefined ? "does not wait for an answer: it was answered, or its turn went on without one" : `was already ${answered}`}. A session's stop_reason.event_ids lists the calls that wait.`,
 	)
 
 /** What finds the same session when a request that opened it is sent again. */
@@ -683,6 +685,14 @@ const budgetStopField = (value: unknown): { readonly budget_stop?: BudgetStop } 
 		onSome: (budget_stop) => ({ budget_stop }),
 	})
 
+const decodeOutputGrade = Schema.decodeUnknownOption(OutputGrade)
+
+const outputGradeField = (value: unknown): { readonly output_grade?: OutputGrade } =>
+	Option.match(decodeOutputGrade(value), {
+		onNone: () => ({}),
+		onSome: (output_grade) => ({ output_grade }),
+	})
+
 const extractModelUsage = (value: unknown): ModelUsage =>
 	Option.getOrElse(decodeModelUsage(value), (): ModelUsage => ({
 		input_tokens: 0,
@@ -837,7 +847,7 @@ const rejectSummarySpend = (sessionId: SessionId, by: SummaryRefusal) => {
 		by.limit === "workspace"
 			? [
 					`Budget "${by.budget.name}" (${by.budget.id})`,
-					`${spent ? "Raise its hard_limit, pause it" : "Pause it"}, or wait for its window to end.`,
+					"A workspace admin can raise its hard_limit or pause it; or wait for its window to end.",
 				]
 			: by.limit === "session"
 				? [
@@ -908,6 +918,7 @@ export type DomainSessionEvent = {
 	readonly turn?: unknown
 	readonly interrupted_by_user?: unknown
 	readonly budget_stop?: unknown
+	readonly output_grade?: unknown
 	readonly model_request_start_id?: unknown
 	readonly model_usage?: unknown
 	readonly is_error?: unknown
@@ -1125,6 +1136,7 @@ export const serializeSessionEvent = (
 						turn,
 						stop_details: null,
 						...budgetStopField(event.budget_stop),
+						...outputGradeField(event.output_grade),
 						...(unanswered.length === 0 ? {} : { cancelled_event_ids: unanswered }),
 						usage,
 					}
@@ -1434,6 +1446,7 @@ const storedEventOf = (
 				turn,
 				stop_details: null,
 				...budgetStopField(parsed.budget_stop),
+				...outputGradeField(parsed.output_grade),
 				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
 				usage,
 				...(cost === undefined ? {} : { cost }),
@@ -1579,6 +1592,7 @@ const storedEventOf = (
 					? {}
 					: { interrupted_by_user: parsed.interrupted_by_user }),
 				...(parsed.budget_stop === undefined ? {} : { budget_stop: parsed.budget_stop }),
+				...(parsed.output_grade === undefined ? {} : { output_grade: parsed.output_grade }),
 				...(parsed.model_request_start_id === undefined
 					? {}
 					: { model_request_start_id: parsed.model_request_start_id }),
@@ -1669,6 +1683,7 @@ const serializeSessionRun = (
 				: null,
 		usage: idle?.usage ?? null,
 		cost: idle?.cost ?? null,
+		context: idle?.context ?? null,
 		tool_calls: run.toolCalls.map((call) => ({
 			id: call.toolUseId.startsWith("sevt_")
 				? call.toolUseId
@@ -1699,10 +1714,7 @@ const serializeSessionRun = (
 		started_at: run.startedAt === null ? null : DateTime.makeUnsafe(run.startedAt),
 		completed_at: settledBy?.created_at ?? null,
 		output: run.output?.value ?? null,
-		output_grade:
-			run.output === undefined
-				? null
-				: { status: run.output.status, attempts: run.output.attempts, errors: run.output.errors },
+		output_grade: run.output === undefined ? null : outputGrade(run.output),
 		verification: run.verification ?? null,
 	}
 }
@@ -4615,7 +4627,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						params.resource_id,
 					)
 					if (resource.type !== "file") {
-						return yield* reject(400, `Resource ${resource.id} is not a file.`)
+						return yield* reject(
+							400,
+							"Only files can be removed from a session that exists. For other repositories, another checkout or other resources, start a new session.",
+						)
 					}
 					if (session.status === "terminated") {
 						return yield* rejectEnded(session.id, session)
@@ -4949,7 +4964,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
-									return yield* rejectNotWaiting(id, item.tool_use_id)
+									return yield* rejectNotWaiting(id, item.tool_use_id, res.answered)
 								}
 								return yield* persistReceipt({
 									type: "user.tool_confirmation" as const,

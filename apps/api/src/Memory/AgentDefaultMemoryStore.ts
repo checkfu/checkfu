@@ -1,4 +1,3 @@
-import { LISTED } from "@checkfu/domain/Listing"
 import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MEMORY_STORE_NAME_LENGTH, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import type { AgentId, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -7,7 +6,6 @@ import * as Effect from "effect/Effect"
 import { ResourceEvents, announceSaved } from "../ResourceEvents.ts"
 import { idempotentId, workspaceCreationScope } from "../ResourceIds.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { memoryStoreListingRow } from "./MemoryStoreRecords.ts"
 
 const AGENT_NOTES_FILE = "notes.md"
 
@@ -58,7 +56,6 @@ export const makeAgentDefaultMemoryStore = Effect.gen(function* () {
 				const raced = yield* tenant.getMemoryStoreV2(id)
 				return raced?.status === "active" ? id : null
 			}
-			yield* tenant.recordListingRows([memoryStoreListingRow(created.store, LISTED)], [])
 			yield* publishEvent({
 				event_id: `evt_memory_store_${id}_created`,
 				event_type: "memory_store.created",

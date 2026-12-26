@@ -2,12 +2,16 @@ import { runOfWorkflowMessage } from "@checkfu/domain/Automation"
 import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import type * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import type * as Schema from "effect/Schema"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
+import { FileExpiredDriver } from "../src/Files/FileObjects.do.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import type { ResourceEvents } from "../src/ResourceEvents.ts"
+import { fileDrivers } from "../src/RuntimeDrivers.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
@@ -538,3 +542,51 @@ it("ends a chain of Automations whose shared helper writes a File", { timeout: 6
 		}),
 	),
 )
+
+it("starts an Automation for an expired File once, although handing it over failed first", () =>
+	inWorld(({ harness, automation, call, producers }) =>
+		Effect.gen(function* () {
+			const services = yield* Effect.context<ResourceEvents>()
+			const announce = yield* FileExpiredDriver.pipe(
+				Effect.provide(fileDrivers(Effect.succeed(services))),
+			)
+			const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
+			const { tenantClient } = harness
+			const cleanup = yield* automation("Cleanup", "file.deleted", { type: "end", result: "" })
+			const writer = yield* automation("Writer", "artifact.created", write)
+			yield* call("POST", `/v1/automations/${writer}/run`)
+			expect(yield* producers(writer)).toEqual([null])
+			const { data } = yield* call<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				"GET",
+				"/v1/files",
+			)
+			const id = data[0]?.id ?? ""
+			const end = (yield* Clock.currentTimeMillis) + 1000
+			tenantClient
+				.dbFor(DEFAULT_WORKSPACE_ID)
+				.prepare("UPDATE files_v2 SET expires_at = ? WHERE id = ?")
+				.run(end, id)
+			tenantClient.storeFor(DEFAULT_WORKSPACE_ID).queueOverdueFiles(end)
+			const pass = (at: number) =>
+				Effect.promise(() =>
+					tenantClient.runAlarms(DEFAULT_WORKSPACE_ID, at, {
+						purge: async () => undefined,
+						announceExpired: (file) =>
+							runPromise(announce(file.id, file.workspace_id, file.updated_at)),
+					}),
+				).pipe(Effect.map((jobs) => jobs.filter(({ kind }) => kind === "file_expiry").length))
+
+			const down = vi
+				.spyOn(tenantClient.storeFor(DEFAULT_WORKSPACE_ID), "platformPage")
+				.mockImplementationOnce(() => {
+					throw new Error("The workspace is unavailable.")
+				})
+			expect(yield* pass(end)).toBe(1)
+			expect(down).toHaveBeenCalledTimes(1)
+			expect(yield* producers(cleanup)).toEqual([])
+			expect(yield* pass(end + 60_000)).toBe(0)
+			expect(yield* producers(cleanup)).toEqual([null])
+			expect(yield* pass(end + 120_000)).toBe(0)
+			expect(yield* producers(cleanup)).toEqual([null])
+		}),
+	))

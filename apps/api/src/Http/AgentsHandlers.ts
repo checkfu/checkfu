@@ -21,7 +21,6 @@ import type {
 	StoredAgentSkill,
 } from "@checkfu/domain/Agent"
 import { ArtifactId } from "@checkfu/domain/Artifact"
-import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { decodeAgentTools, decodeMcpServers } from "@checkfu/domain/Mcp"
 import type { AgentTool } from "@checkfu/domain/Mcp"
 import {
@@ -72,11 +71,7 @@ import {
 	maxToolCallsField,
 	modelFallbacksField,
 } from "../Tenant/TenantResourceHelpers.ts"
-import type {
-	TenantAgentRecord,
-	TenantAgentVersionRecord,
-	TenantListingUpsertRow,
-} from "../Tenant/TenantStore.ts"
+import type { TenantAgentRecord, TenantAgentVersionRecord } from "../Tenant/TenantStore.ts"
 import { settledVersion } from "../Session/UnpinnedVersion.ts"
 import {
 	declaredMcpServers,
@@ -212,38 +207,6 @@ const appendSkillHistory = (
 	}
 	return JSON.stringify([...entries, { version, skills: nextSkills }])
 }
-
-const agentListingRow = (
-	record: TenantAgentRecord,
-	status: typeof LISTED | typeof ARCHIVED,
-	created: boolean,
-): TenantListingUpsertRow => ({
-	kind: "agent",
-	id: record.id,
-	workspace_id: record.workspace_id,
-	created_at:
-		status === ARCHIVED
-			? (record.archived_at ?? record.updated_at)
-			: created
-				? record.created_at
-				: record.updated_at,
-	agent_id: null,
-	status,
-	resource_created_at: created ? record.created_at : null,
-	resource_name_search: status === LISTED ? listingSearchKey(record.name) : null,
-	resource_name_version: status === LISTED ? record.version : null,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
 
 /** An update less where it goes: the fields to change, and the version it expects. */
 type AgentUpdate = Omit<UpdateAgentBody, "target">
@@ -606,20 +569,30 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
-		/** Refuses a version that uses a skill, subagent or memory store that is gone or archived. */
+		/**
+		 * Refuses a version that uses a skill, subagent or memory store that is gone or archived. With
+		 * the agent it is to replace, also one whose model an update could not set. A memory
+		 * store or the model settings that agent has already are not checked, as in an update.
+		 */
 		const requireParts = (
 			source: TenantAgentVersionRecord,
 			workspaceId: WorkspaceId,
 			refusal: string,
-			/** Stores the agent names already, which an update keeps unchecked too. */
-			keptStores: AgentMemoryStores = [],
+			head?: TenantAgentRecord,
 		) =>
 			Effect.gen(function* () {
+				if (head !== undefined) {
+					yield* requireModel(source, head, workspaceId)
+				}
 				yield* declaredSkills(decodeAgentSkills(source.skills), workspaceId)
 				for (const { agent_id } of decodeAgentSubagents(source.subagents)?.agents ?? []) {
 					yield* activeSubagent(agent_id, workspaceId)
 				}
-				const kept = new Set(keptStores.map(memoryStoreIdOf))
+				const kept = new Set(
+					head === undefined
+						? []
+						: decodeAgentMemoryStores(head.memory_stores).map(memoryStoreIdOf),
+				)
 				yield* declaredMemoryStores(
 					decodeAgentMemoryStores(source.memory_stores).filter(
 						(store) => !kept.has(memoryStoreIdOf(store)),
@@ -630,7 +603,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				handled,
 				Effect.catchIf(
 					(error) => [400, 404, 409].includes(statusOf(error)),
-					(error) => reject(400, `Version ${source.version} ${refusal}. ${error.error.message}`),
+					(error) =>
+						reject(
+							400,
+							`Version ${source.version} ${refusal}. ${error.error.message}${
+								head === undefined
+									? ""
+									: " To get its other settings back, send them in an update without this part."
+							}`,
+						),
 				),
 			)
 
@@ -684,6 +665,35 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				{ discard: true },
 			)
 
+		/** Refuses a version whose model an update of the agent could not set. An update keeps its own unchecked. */
+		const requireModel = (
+			source: TenantAgentVersionRecord,
+			head: TenantAgentRecord,
+			workspaceId: WorkspaceId,
+		) =>
+			Effect.gen(function* () {
+				if (
+					source.model_id === head.model_id &&
+					source.provider_credential_id === head.provider_credential_id &&
+					source.model_fallbacks === head.model_fallbacks
+				) {
+					return
+				}
+				const named = [
+					head.model_id,
+					...(modelFallbacksField(head.model_fallbacks).fallbacks ?? []).map(({ id }) => id),
+				]
+				const model = {
+					id: source.model_id,
+					...(source.provider_credential_id === ""
+						? {}
+						: { provider_credential_id: ProviderCredentialId.make(source.provider_credential_id) }),
+					...modelFallbacksField(source.model_fallbacks),
+				}
+				yield* validateAgentModel(model, workspaceId, { named })
+				yield* validateFallbacks(model, workspaceId, named)
+			})
+
 		/**
 		 * Checks an update against the agent as it is. In publish mode it also saves the result as the
 		 * next version (and drops the draft when the update is that draft); in draft mode it saves nothing.
@@ -712,7 +722,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			if (updated.status !== "ok") {
 				return yield* reject(500, "Failed to update agent.")
 			}
-			yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
 			yield* publishEvent({
 				event_type: "agent.updated",
 				resource_id: id,
@@ -1228,7 +1237,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			yield* tenants.directory.registerAgentDirectory(created.agent.id, workspaceId)
 			if (created.status === "created") {
-				yield* tenant.recordListingRows([agentListingRow(created.agent, LISTED, true)], [])
 				yield* publishEvent({
 					event_type: "agent.created",
 					resource_id: created.agent.id,
@@ -1632,12 +1640,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (source === null || source.workspace_id !== workspace) {
 						return yield* reject(404, "Agent version not found.")
 					}
-					yield* requireParts(
-						source,
-						workspace,
-						"cannot be restored",
-						decodeAgentMemoryStores(head.memory_stores),
-					)
+					yield* requireParts(source, workspace, "cannot be restored", head)
 					return render(yield* publish(workspace, id, head, source))
 				}).pipe(handled),
 			)
@@ -1696,7 +1699,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive agent.")
 					}
-					yield* tenant.recordListingRows([agentListingRow(archived.agent, ARCHIVED, false)], [])
 					yield* publishEvent({
 						event_type: "agent.archived",
 						resource_id: id,

@@ -197,6 +197,75 @@ describe("run summaries", () => {
 		}
 	})
 
+	it("sends a trace a collector does not take eight times, over about two minutes", async () => {
+		const session = makeTestDoSql()
+		const db = makeTestDoSql()
+		try {
+			const store = makeSessionStore(session.sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_1",
+				tenantId: "ws_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "model",
+			})
+			for (const payload of [
+				{ type: "session.status_running", turn: 1 },
+				{ type: "session.status_idle", turn: 1, stop_reason: { type: "end_turn" } },
+			]) {
+				await store.appendEvent({ turn: 1, eventId: payload.type, type: payload.type, payload })
+			}
+			const [run] = await settledRuns(store, 1000)
+			if (run === undefined) {
+				throw new Error("Run missing")
+			}
+			const tenant = makeTenantStore(db.sql, () => 1000)
+			const tenants = makeTenantClientFromStores(() => tenant)
+			tenant.createExporter(
+				"ws_1",
+				"otel_1",
+				{
+					name: "Collector",
+					protocol: "otlp_http_json",
+					endpoint: "https://collector.example.test",
+					enabled: true,
+					sample_rate: 1,
+				},
+				"ciphertext",
+				1,
+			)
+			await Effect.runPromise(queueTraces(tenants, store, run))
+			const sentAt: Array<number> = []
+			for (let second = 0; second <= 600; second += 1) {
+				await store.flushTenantOutbox(
+					async (item) => {
+						const done = await Effect.runPromise(
+							deliverTrace(tenants, store, item, () => {
+								sentAt.push(second)
+								return Effect.succeed(503)
+							}).pipe(Effect.provide(Digest.layerWebCrypto)),
+						)
+						if (!done) {
+							throw new Error("retry")
+						}
+					},
+					1000 + second * 1000,
+				)
+			}
+			expect(sentAt).toEqual([0, 1, 3, 7, 15, 31, 63, 127])
+			expect(tenant.listExporters("ws_1", "otel_1")[0]?.last_delivery).toMatchObject({
+				status: "failed",
+				attempt: 8,
+			})
+			expect(store.blocksErasure()).toBe(false)
+		} finally {
+			session.close()
+			db.close()
+		}
+	})
+
 	it("sends each settled run once with its cost, tokens, outcome and timing, and none for a paused one", async () => {
 		const { sql, close } = makeTestDoSql()
 		let clock = 1000

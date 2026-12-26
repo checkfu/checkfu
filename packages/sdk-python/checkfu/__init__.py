@@ -259,6 +259,7 @@ def _retry_after(response):
 
 # No connection was made, so the server has not seen the request.
 _UNSENT = (httpx.ConnectError, httpx.ConnectTimeout)
+_FILES = "/v1/files"
 
 
 def _named(error):
@@ -318,12 +319,14 @@ def _settle(outcome, request, repeatable, unknown):
         _check(outcome)
         return outcome
     except (APIError, httpx.TransportError) as error:
-        key = request.get("headers", {}).get("Idempotency-Key")
+        # `upload` takes no key: a call without bytes makes its own, for its own tries.
+        upload = request["method"] == "POST" and request["url"] == _FILES
+        key = None if upload else request.get("headers", {}).get("Idempotency-Key")
         # Only the body says that a refused batch of events was taken in part.
         lost = isinstance(outcome, httpx.Response) and _BODY_LOST in outcome.extensions
         if (unknown or lost) and key is not None:
             error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
-        elif unknown and not repeatable:
+        elif unknown and (upload or not repeatable):
             error.add_note("The server may have made this change. Check before you send it again.")
         raise
 
@@ -345,7 +348,7 @@ def _upload_source(data):
 def _empty_upload(fields):
     """The request for a file without bytes. An upload in parts has at least one."""
     headers = {"Content-Type": "application/octet-stream", "Idempotency-Key": str(uuid.uuid4())}
-    return dict(method="POST", url="/v1/files", params=fields, headers=headers, content=b"")
+    return dict(method="POST", url=_FILES, params=fields, headers=headers, content=b"")
 
 
 def _put_back(file, start, error):

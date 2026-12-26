@@ -80,7 +80,9 @@ import {
 } from "../Workflow/DecisionAnswers.ts"
 import type { DecisionLabel } from "../Workflow/DecisionAnswers.ts"
 import {
+	CREATE_CMD_KEY,
 	RUN_IDEM_KEY,
+	isAutomationLimitReached,
 	RUN_WITH_INPUT_SCOPE,
 	runInputFingerprint,
 	encodeAutomationScheduleJson,
@@ -124,7 +126,6 @@ import type {
 	UpdateAutomationBody,
 } from "./Api.ts"
 import { checkOutputSchema } from "./AgentToolInputs.ts"
-import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import {
 	AutomationDraftDefinition,
 	draftDefinitionOfVersion,
@@ -196,12 +197,10 @@ const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	{ defaultValue: () => "5 seconds" },
 )
 
-const MAX_LIVE_AUTOMATIONS = 100
 const MAX_DECISION_LABELS = 500
 const CALIBRATION_GROUP = 20
 const ASKING_AGAIN_NEEDS_WRITE =
 	"Asking the decision model again needs automations:write; saved answers can be read with automations:read. A workspace member, admin or owner, or an API key with automations:write, can ask."
-const CREATE_CMD_KEY = "$internal:create_cmd"
 const BATCH_NODE = "batch"
 const DONE_ITEMS_PAGE = 200
 
@@ -1750,23 +1749,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				"automation-create",
 			)
 
-			const capacityScope = yield* AutomationCapacityScope
-			const tenant = tenants.forTenant(workspaceId)
-			const liveCount =
-				capacityScope.archiveInventory !== undefined
-					? ((yield* capacityScope.archiveInventory)?.length ?? 0)
-					: (yield* tenant.pageListingRows(
-							{
-								kind: "automation",
-								workspace_id: workspaceId,
-								include_archived: false,
-								agent_id: null,
-								order: "asc",
-							},
-							undefined,
-							MAX_LIVE_AUTOMATIONS + 1,
-						)).length
-			if (liveCount >= MAX_LIVE_AUTOMATIONS) {
+			if (yield* isAutomationLimitReached(tenants.forTenant(workspaceId), workspaceId)) {
 				return yield* reject(429, AUTOMATION_LIMIT_MESSAGE, {
 					code: ERROR_CODES.automationCapacityReached,
 				})

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitFor } from "@testing-library/dom"
 import { beforeAll, expect, it } from "vitest"
 import { mountRoute, stubApi } from "./native-dom.ts"
 
@@ -33,8 +34,8 @@ it("shows what a set asks and how it is graded", async () => {
 	const page = await mountRoute(`/evals/${set.id}`)
 	try {
 		const cases = (await page.findByRole("region", { name: "Cases" })).textContent
-		expect(cases).toContain("late-orderMy order is late. Can I get a refund?refund")
-		expect(cases).toContain("greetingHello—")
+		expect(cases).toContain("late-orderInput My order is late. Can I get a refund?Expected refund")
+		expect(cases).toContain("greetingInput HelloExpected —")
 		expect(page.container.textContent).toContain("rubric: Does the reply say what happens next?")
 	} finally {
 		await page.unmount()
@@ -97,6 +98,78 @@ it("keeps the run's replies and sessions beside a comparison", async () => {
 		const cases = await page.findByRole("table", { name: "Cases" })
 		expect(cases.textContent).toContain("Please wait.The word refund is missing.")
 		expect(cases.querySelector("a")?.getAttribute("href")).toBe("/sessions/sess_late")
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("says of each run side by side whether a case waits or runs, and which run it is", async () => {
+	const summary = {
+		cases: 2,
+		settled: 0,
+		passed: 0,
+		failed: 0,
+		pass_rate: null,
+		input_tokens: 0,
+		output_tokens: 0,
+		cost_micro_usd: 0,
+		unpriced_requests: 0,
+		p50_latency_ms: null,
+		p90_latency_ms: null,
+	}
+	const runOf = (id: string, agent_version: number, waiting: string) => ({
+		id,
+		eval_set_id: set.id,
+		eval_set_version: 2,
+		agent_id: "agent_1",
+		agent_version,
+		system: null,
+		status: "running",
+		summary,
+		results: ["first", "second"].map((case_id) => ({
+			case_id,
+			session_id: null,
+			passed: null,
+			grades: [],
+			text: null,
+			latency_ms: null,
+			cost_micro_usd: null,
+			unpriced_requests: 0,
+			...(case_id === waiting ? { waiting_reason: "The provider refused the key." } : {}),
+		})),
+		created_at: at,
+	})
+	const base = runOf("evrun_new", 2, "first")
+	const other = runOf("evrun_old", 1, "second")
+	const runs = new Map([base, other].map((run) => [`/v1/eval_runs/${run.id}`, run]))
+	stubApi(({ path }) => ({
+		body: path.includes("/compare")
+			? {
+					base: { eval_run_id: base.id, agent_version: 2, system: null, summary },
+					other: { eval_run_id: other.id, agent_version: 1, system: null, summary },
+					better: "undecided",
+					cases: ["first", "second"].map((case_id) => ({
+						case_id,
+						base_passed: null,
+						other_passed: null,
+					})),
+				}
+			: path === `/v1/eval_sets/${set.id}`
+				? set
+				: (runs.get(path) ?? { data: [], next_page: null }),
+	}))
+	const page = await mountRoute(`/evals/${set.id}/runs/evrun_new?with=evrun_old`)
+	try {
+		const table = await page.findByRole("table", { name: "Cases side by side" })
+		await waitFor(() => {
+			const verdicts = [...table.querySelectorAll("tbody tr")].map((row) =>
+				[...row.querySelectorAll("td")].slice(1).map((cell) => cell.textContent),
+			)
+			expect(verdicts).toEqual([
+				[expect.stringMatching(/v2.* Waiting$/u), expect.stringMatching(/v1.* Running$/u)],
+				[expect.stringMatching(/v2.* Running$/u), expect.stringMatching(/v1.* Waiting$/u)],
+			])
+		})
 	} finally {
 		await page.unmount()
 	}

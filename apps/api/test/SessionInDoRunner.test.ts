@@ -394,7 +394,6 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							workspace_id: WORKSPACE_ID,
 							agent_id: "agnt_in_do",
 							request_id: "req_in_do_1",
-							model: "gpt-4o-mini",
 							status: "settled",
 							input_tokens: 12,
 							output_tokens: 8,
@@ -1014,7 +1013,6 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 									...at,
 									agent_id: "agnt_in_do",
 									request_id,
-									model: "gpt-4o-mini",
 									status: "settled",
 									input_tokens: 12,
 									output_tokens: 8,
@@ -2825,6 +2823,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 						{
 							reason: "limit_reached",
 							budget: { id: "bdg_spend_guard", name: "Workspace spend", scope_kind: "workspace" },
+							limit: "workspace",
 						},
 					])
 				}),
@@ -2849,6 +2848,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 						{
 							reason: "unpriced_request",
 							budget: { id: "bdg_spend_guard", name: "Workspace spend", scope_kind: "workspace" },
+							limit: "workspace",
 						},
 					])
 				}),
@@ -2869,10 +2869,53 @@ describe("Spend hard guards on a running in-DO turn", () => {
 					yield* finishTurn
 					expect(yield* lastBudgetStop(controller)).toEqual([
 						{ type: "budget_reached" },
-						{ reason: "limit_reached", budget: null },
+						{ reason: "limit_reached", budget: null, limit: "session" },
+					])
+					// The next message is refused before its turn sends anything, and says the same.
+					const sent = yield* runner.sendUserMessage({
+						session_id: ownLimitId,
+						workspace_id: WORKSPACE_ID,
+						text: "go on",
+					})
+					if (sent.status !== "ok") {
+						throw new Error("Expected the message to be taken")
+					}
+					yield* runner.waitForTurnSettlement(ownLimitId, sent.turn, 2000)
+					expect(yield* controller.getState()).toMatchObject({ turn: 2, status: "idle" })
+					expect(yield* lastBudgetStop(controller)).toEqual([
+						{ type: "budget_reached" },
+						{ reason: "limit_reached", budget: null, limit: "session" },
 					])
 				}),
 			1000,
+		)
+	})
+
+	it.each([
+		{ holds: "a run's cap", context: { run_spend_limits: { "1": 1000 } }, limit: "run" },
+		{ holds: "a workflow budget that cannot be read", context: { budget_run_id: "arun_1" } },
+	])("names $holds as what stopped the turn, not the session's own limit", async (held) => {
+		const sessionId = SessionId.make("sesn_spend_guard_other_limit")
+		await runWithHeldTurns(
+			sessionId,
+			({ runner, controller, startTurn, finishTurn, failTurnWith }) =>
+				Effect.gen(function* () {
+					const turn = yield* startTurn("spend under another limit")
+					controller.store.patchDetails({ system_context_json: JSON.stringify(held.context) })
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_refused", turn))).toEqual({
+						allowed: false,
+						reason: "budget_unavailable",
+					})
+					failTurnWith(billingFailure)
+					yield* finishTurn
+					expect(yield* lastBudgetStop(controller)).toEqual([
+						{ type: "budget_unavailable" },
+						held.limit === undefined
+							? undefined
+							: { reason: "unpriced_request", budget: null, limit: held.limit },
+					])
+				}),
+			1_000_000,
 		)
 	})
 
@@ -4083,7 +4126,6 @@ describe("Messages scheduled for later", () => {
 									...at,
 									agent_id: "agnt_in_do",
 									request_id,
-									model: "gpt-4o-mini",
 									status: "settled",
 									input_tokens: 1,
 									output_tokens: 1,

@@ -1,3 +1,4 @@
+import { DELETED } from "@checkfu/domain/Listing"
 import * as Schema from "effect/Schema"
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
@@ -24,6 +25,8 @@ const purgeJobId = (kind: ByteKind, id: string) => `byte_purge:${kind}:${id}`
 
 /** Alarm job that deletes a file at the end of its lifetime; its id is the kind, a colon and the file's. */
 export const FILE_EXPIRY_JOB_KIND = "file_expiry"
+/** Tries over about a day, after which `file.deleted` is given up. A file that is still there gets a new job daily. */
+const FILE_EXPIRY_ATTEMPTS = 33
 
 /**
  * In `origin_session_id`, says that a file holds an image sent inside a message of this session and
@@ -98,6 +101,7 @@ export type TenantFileCreateResult =
 	| { readonly status: "already_exists"; readonly file: TenantFileRecord }
 	| { readonly status: "reservation_lapsed" }
 	| { readonly status: "origin_incomplete" }
+	| { readonly status: "session_deleted" }
 
 /** Cursor-paginated page of tenant file records. */
 export interface TenantFilePage {
@@ -934,6 +938,17 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (hasAnyOrigin && !hasCompleteOrigin) {
 				return { status: "origin_incomplete" as const }
 			}
+			// A save can outlast its session. The delete marks the session here before it erases its images.
+			const deleted = sqlOne(
+				sql,
+				"SELECT 1 FROM listing WHERE kind = 'session' AND id = ? AND status = ?",
+				input.image_of_session ?? input.origin_session_id,
+				DELETED,
+			)
+			if (deleted !== undefined) {
+				deleteFile(input.id, ts, input.workspace_id)
+				return { status: "session_deleted" as const }
+			}
 			const expiresAt = input.expires_in_seconds > 0 ? ts + input.expires_in_seconds * 1000 : null
 			sql.exec(
 				"UPDATE files_v2 SET workspace_id = ?, status = 'ready', filename = ?, filename_search = ?, content_type = ?, size = ?, sha256 = ?, origin_session_id = ?, origin_turn = ?, origin_path = ?, open_reservation = 0, created_at = ?, updated_at = ?, expires_in_seconds = ?, expires_at = ?, internal = ? WHERE id = ?",
@@ -960,7 +975,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					jobId: `${FILE_EXPIRY_JOB_KIND}:${input.id}`,
 					kind: FILE_EXPIRY_JOB_KIND,
 					dueAt: expiresAt,
-					policy: "retry",
+					policy: "best_effort",
+					maxAttempts: FILE_EXPIRY_ATTEMPTS,
 				})
 			}
 			const file = getFile(input.id)
@@ -1052,7 +1068,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					jobId: `${FILE_EXPIRY_JOB_KIND}:${id}`,
 					kind: FILE_EXPIRY_JOB_KIND,
 					dueAt: nowMs,
-					policy: "retry",
+					policy: "best_effort",
+					maxAttempts: FILE_EXPIRY_ATTEMPTS,
 				})
 			}
 			return images.length === SESSION_IMAGE_BATCH
@@ -1118,7 +1135,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	const queueOverdueFiles = (nowMs: number): void => {
 		sql.exec(
 			`INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error)
-			SELECT random(), '${FILE_EXPIRY_JOB_KIND}:' || id, '${FILE_EXPIRY_JOB_KIND}', expires_at, 'null', 0, 0, 5000, NULL FROM files_v2
+			SELECT random(), '${FILE_EXPIRY_JOB_KIND}:' || id, '${FILE_EXPIRY_JOB_KIND}', expires_at, 'null', 0, ${FILE_EXPIRY_ATTEMPTS}, 5000, NULL FROM files_v2
 			WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ? ON CONFLICT(job_id) DO NOTHING`,
 			nowMs,
 		)

@@ -372,7 +372,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if an update could not set the model, fallbacks or model credential of that version, or if a skill, subagent or memory store of it is gone or archived. A memory store that the current version names too does not count, and neither do model settings that are all the same as the current version's. Returns 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PromiseOperationTypes["agents.rollback"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.rollback"]["body"],
@@ -3412,7 +3412,7 @@ export class MemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Delete a memory from its store */
+	/** Delete a memory from its store. After that no request returns it or its versions, but their text stays in the store's history until the store is deleted. */
 	delete(
 		memoryStoreId: PromiseOperationTypes["memoryStores.memories.delete"]["path"]["memory_store_id"],
 		memoryId: PromiseOperationTypes["memoryStores.memories.delete"]["path"]["memory_id"],
@@ -7046,6 +7046,7 @@ export type JsonAgentMessageResource = {
 			readonly name: string
 			readonly scope_kind: JsonBudgetScopeKind
 		} | null
+		readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 	}
 	readonly error?: { readonly type: string; readonly message: string } | null
 	readonly warning?: {
@@ -9553,12 +9554,18 @@ export type JsonTurnCost = {
 	readonly unpriced_requests: number
 	readonly settled: boolean
 }
+export type JsonTurnContext = { readonly used_tokens: number; readonly compacted: boolean }
 export type JsonSessionRunToolCall = {
 	readonly id: string
 	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
 	readonly name: string
 	readonly mcp_server_name?: string
 	readonly is_error: boolean | null
+}
+export type JsonOutputGrade = {
+	readonly status: "valid" | "invalid"
+	readonly attempts: number
+	readonly errors: ReadonlyArray<string>
 }
 export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
@@ -10590,6 +10597,12 @@ export type JsonSessionStatusIdleEvent = {
 			readonly name: string
 			readonly scope_kind: JsonBudgetScopeKind
 		} | null
+		readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
+	}
+	readonly output_grade?: {
+		readonly status: "valid" | "invalid"
+		readonly attempts: number
+		readonly errors: ReadonlyArray<string>
 	}
 	readonly cancelled_event_ids?: ReadonlyArray<string>
 	readonly usage?: {
@@ -14905,11 +14918,13 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -14924,11 +14939,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null
@@ -15718,11 +15729,13 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -15737,11 +15750,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null
@@ -17229,6 +17238,12 @@ export interface PromiseOperationTypes {
 								readonly name: string
 								readonly scope_kind: JsonBudgetScopeKind
 							} | null
+							readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
+						}
+						readonly output_grade?: {
+							readonly status: "valid" | "invalid"
+							readonly attempts: number
+							readonly errors: ReadonlyArray<string>
 						}
 						readonly cancelled_event_ids?: ReadonlyArray<string>
 						readonly usage?: {
@@ -17833,11 +17848,13 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -17852,11 +17869,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null
@@ -17896,11 +17909,13 @@ export interface PromiseOperationTypes {
 						readonly name: string
 						readonly scope_kind: JsonBudgetScopeKind
 					} | null
+					readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 				}
 				readonly held_by?: JsonStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
 				readonly cost?: JsonTurnCost | null
+				readonly context?: JsonTurnContext | null
 				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 				readonly tool_call_count: number
 				readonly handed_off: boolean
@@ -17915,11 +17930,7 @@ export interface PromiseOperationTypes {
 				readonly started_at: string | null
 				readonly completed_at: string | null
 				readonly output: JsonValue | null
-				readonly output_grade: {
-					readonly status: "valid" | "invalid"
-					readonly attempts: number
-					readonly errors: ReadonlyArray<string>
-				} | null
+				readonly output_grade: JsonOutputGrade | null
 				readonly verification: {
 					readonly status: "passed" | "failed" | "timed_out" | "error"
 					readonly exit_code: number | null
@@ -17949,11 +17960,13 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -17968,11 +17981,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null

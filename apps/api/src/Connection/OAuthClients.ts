@@ -49,6 +49,7 @@ const columns = `id, 'oauth_client' AS type, service, client_id, settings, scope
 	 FROM oauth_client_sign_in_failures_v1 AS failure
 	 WHERE failure.id = oauth_clients_v1.id) AS last_sign_in_failure`
 
+const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 const decodeRow = Schema.decodeUnknownOption(
 	Schema.Struct({
 		...StoredOAuthClient.fields,
@@ -271,6 +272,21 @@ export const makeOAuthClients = (
 				)
 				forgetFailure(id)
 				return true
+			}),
+		eraseWorkspace: (workspaceId: WorkspaceId, limit: number): number =>
+			sql.transaction(() => {
+				const erased = Array.from(
+					sql.exec(
+						"SELECT id FROM oauth_clients_v1 WHERE workspace_id = ? LIMIT ?",
+						workspaceId,
+						limit,
+					),
+				).map((row) => decodeId(row))
+				for (const { id } of erased) {
+					forgetFailure(id)
+					sql.exec("DELETE FROM oauth_clients_v1 WHERE id = ?", id)
+				}
+				return erased.length
 			}),
 		/** Keeps how the last sign-in ended, unless the client was updated since that sign-in read it. */
 		recordSignIn: (

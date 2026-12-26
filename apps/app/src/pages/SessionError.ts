@@ -60,7 +60,9 @@ export const SessionError = Html.component({
 							.children(
 								h.p
 									.attrs(sx(ui.controlHint))
-									.children("Check the repository access, then send a new message to try again."),
+									.children(
+										"Your next message tries the clone again. A branch, commit or pull request that does not exist needs a new session.",
+									),
 								h.div.children(
 									Button(h, { variant: "outline", size: "sm" })
 										.on("click", Message.Review())

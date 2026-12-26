@@ -81,6 +81,7 @@ import {
 	repositoryTokenGate,
 	enforceRepositoryAccess,
 	ownTokenRepository,
+	vaultCredentialAnswer,
 	withRepositoryCredentials,
 } from "./Repositories.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -1128,7 +1129,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									vaultConnection(binding.vault_id)
 										.fetch(HttpServerRequest.fromWeb(request))
 										.pipe(
-											Effect.map((response) => HttpServerResponse.toWeb(response)),
+											Effect.map((response) =>
+												vaultCredentialAnswer(binding, request, HttpServerResponse.toWeb(response)),
+											),
 											Effect.orDie,
 										),
 								)
