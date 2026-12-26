@@ -48,6 +48,32 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(help.stdout).toMatch(/^ +runs +List .*runs.*without keeping a session/mu)
 	})
 
+	it("describes no field twice, since readers show only the outer description", () => {
+		const isDescribed = Schema.is(
+			Schema.Struct({
+				description: Schema.String,
+				allOf: Schema.Array(Schema.Struct({ description: Schema.optionalKey(Schema.String) })),
+			}),
+		)
+		const twice: Array<string> = []
+		const visit = (value: Json, path: string): void => {
+			if (typeof value !== "object" || value === null) {
+				return
+			}
+			if (
+				isDescribed(value) &&
+				value.allOf.some((part) => (part.description ?? value.description) !== value.description)
+			) {
+				twice.push(path)
+			}
+			for (const [key, item] of Object.entries<Json>(value)) {
+				visit(item, `${path}/${key}`)
+			}
+		}
+		visit(JSON.parse(openApiJson) as Json, "")
+		expect(twice).toEqual([])
+	})
+
 	it("generates the Automation project mount schema", () => {
 		const automation = generateApplySchemas().find(({ relativePath }) =>
 			relativePath.endsWith("/automation.json"),
