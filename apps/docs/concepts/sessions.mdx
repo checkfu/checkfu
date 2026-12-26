@@ -295,7 +295,7 @@ Reading the same turn again gives the same trace and span ids. To place a turn i
 
 ### Compact or reset the context
 
-A Session can go on longer than its model's context window. When the context nears the window, Checkfu summarizes the older part by itself, during the running turn, and keeps the newest part word for word. The summary counts in that turn's cost. It does not contain the images of the older part, and no event marks it. What must never be lost belongs in a file or in [memory](/concepts/memory).
+A Session can go on longer than its model's context window. When the context nears the window, Checkfu summarizes the older part by itself, during the running turn, and keeps the newest part word for word. The summary counts in that turn's cost. It does not contain the images of the older part, and no event marks it. What must never be lost belongs in a file or in [memory](/concepts/memory-stores).
 
 `POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.
 
