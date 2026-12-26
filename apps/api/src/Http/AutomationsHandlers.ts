@@ -48,7 +48,7 @@ import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { WorkspaceId, namesBranchByRef } from "@checkfu/sdk/Schemas"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import * as Clock from "effect/Clock"
@@ -160,6 +160,7 @@ import {
 	environmentOf,
 	givesSessionInputs,
 	isDefaultSessionInputs,
+	requireBranchNames,
 	sameSessionInputs,
 	sessionInputsOf,
 	sessionInputsOfSnapshot,
@@ -525,14 +526,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
 			]
 			yield* requireMountScopes(resources)
-			if (
-				resources.some(
-					(resource) =>
-						resource.type === "github_repository" && namesBranchByRef(resource.checkout),
-				)
-			) {
-				return yield* reject(400, "Expected a branch name without refs/heads/, such as main")
-			}
+			yield* requireBranchNames(resources)
 			if (
 				nodes.some(([, node]) => {
 					const step = node.type === "each" ? node.do : node
