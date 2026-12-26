@@ -3994,6 +3994,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					captured: record !== undefined,
 				}
 			})
+		// A run that one of these limits stopped still saves its outputs.
+		const stoppedAtLimit = Schema.is(
+			Schema.Literals(["budget_reached", "budget_unavailable", "tool_limit"]),
+		)
 		const taskStatus = (id: SessionId) =>
 			Effect.gen(function* () {
 				const { repository, task, turn, files, captured } = yield* taskOf(id)
@@ -4016,7 +4020,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					artifacts:
 						files.length > 0
 							? ("available" as const)
-							: captured || run?.status === "failed" || run?.status === "stopped"
+							: captured ||
+								  run?.status === "failed" ||
+								  (run?.status === "stopped" && !stoppedAtLimit(run.stop_reason?.type))
 								? ("none" as const)
 								: ("pending" as const),
 					base: files[0]?.base ?? null,
