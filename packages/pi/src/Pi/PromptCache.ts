@@ -21,6 +21,14 @@ const leadingSystemMessageCount = (messages: ReadonlyArray<Message>): number => 
 	return count
 }
 
+/** Pi writes a system message after every summary, reset and imported history, also for an agent it has nothing to say for. */
+const saysNothing = (message: Message): boolean =>
+	message.role === "system" &&
+	message.content.length === 0 &&
+	Object.keys(message.sections ?? {}).length === 0 &&
+	(message.toolsAdded ?? []).length === 0 &&
+	(message.toolsRemoved ?? []).length === 0
+
 /** Named system section key holding per-session dynamic context after the static prompt head. */
 export const DYNAMIC_SESSION_CONTEXT_SECTION = "session_context"
 
@@ -28,7 +36,8 @@ export const DYNAMIC_SESSION_CONTEXT_SECTION = "session_context"
  * Splits dynamic session context after the static leading system head while keeping
  * its position fixed across turns so multi-turn conversation prefixes stay append-only.
  * Stored as a named section so `pi-ai`'s system-message collapsing always appends it
- * strictly after static `content`, `<codemode>`, and `<instructions>` blocks.
+ * strictly after static `content`, `<codemode>`, and `<instructions>` blocks. With no static head it leads the request
+ * itself: providers treat only the first system message as the prompt.
  */
 export const injectDynamicSystemContext = (
 	messages: ReadonlyArray<Message>,
@@ -39,8 +48,9 @@ export const injectDynamicSystemContext = (
 		return messages
 	}
 	const insertAt = leadingSystemMessageCount(messages)
+	const head = messages.slice(0, insertAt).filter((message) => !saysNothing(message))
 	const dynamicMessage: Message =
-		insertAt === 0
+		head.length === 0
 			? {
 					role: "system",
 					content: dynamicText,
@@ -52,7 +62,7 @@ export const injectDynamicSystemContext = (
 					sections: { [DYNAMIC_SESSION_CONTEXT_SECTION]: dynamicText },
 					timestamp,
 				}
-	return [...messages.slice(0, insertAt), dynamicMessage, ...messages.slice(insertAt)]
+	return [...head, dynamicMessage, ...messages.slice(insertAt)]
 }
 
 interface AnthropicSystemTextBlock {
