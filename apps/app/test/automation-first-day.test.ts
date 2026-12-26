@@ -5,6 +5,8 @@ import { expect, it, vi } from "vitest"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { click, mountRoute, stubApi } from "./native-dom.ts"
 
+vi.setConfig({ testTimeout: 30_000 })
+
 const at = "2027-01-04T09:00:00.000Z"
 const next = "2027-01-05T09:00:00.000Z"
 const automation = {
@@ -78,6 +80,49 @@ it.each(["/automations/auto_1", "/automations/runs"])(
 			if (path === "/automations/auto_1") {
 				await waitFor(() => expect(upcoming()).toBe(1))
 			}
+		} finally {
+			await page.unmount()
+			vi.useRealTimers()
+		}
+	},
+)
+
+it.each([
+	["/automations/auto_1", "/v1/automations/auto_1/runs", "Older runs"],
+	["/automations/runs", "/v1/automation_runs", "Load more"],
+])(
+	"stops refreshing the list on %s by the clock once it is longer",
+	async (path, endpoint, more) => {
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
+		const reads: Array<string | null> = []
+		stubApi((request) => {
+			const { pathname, searchParams } = new URL(request.path, "http://dashboard.test")
+			if (pathname === "/v1/automations/auto_1") {
+				return { body: automation }
+			}
+			if (pathname === endpoint) {
+				const cursor = searchParams.get("page")
+				reads.push(cursor)
+				return {
+					body:
+						cursor === null
+							? { data: [{ ...run, id: "arun_auto_1_2", run: 2 }], next_page: "older" }
+							: { data: [run], next_page: null },
+				}
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const page = await mountRoute(path)
+		try {
+			await click(await page.findByRole("button", { name: more }, { timeout: 10_000 }))
+			await waitFor(() => expect(page.container.textContent).toMatch(/#1(?!\d)/u))
+			expect(reads).toEqual([null, "older"])
+			// The timer set for the first page alone may still end once.
+			await vi.advanceTimersByTimeAsync(20_000)
+			const settled = reads.length
+			expect(settled).toBeLessThanOrEqual(4)
+			await vi.advanceTimersByTimeAsync(60_000)
+			expect(reads.length).toBe(settled)
 		} finally {
 			await page.unmount()
 			vi.useRealTimers()

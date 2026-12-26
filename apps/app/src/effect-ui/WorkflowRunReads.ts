@@ -4,7 +4,7 @@ import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { AutomationRunsChanged } from "./AutomationCache.ts"
-import { RunPage } from "./AutomationReads.ts"
+import { RunPage, whileFirstPage } from "./AutomationReads.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { WorkspaceRunHistorySearch } from "./routes.ts"
 
@@ -26,7 +26,7 @@ export class ListWorkspaceWorkflowRuns extends Query.InfiniteService<ListWorkspa
 				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
-		refetchInterval: "15 seconds",
+		refetchInterval: whileFirstPage,
 	},
 ) {
 	static readonly layer = this.toLayer(({ status, ...filters }, cursor) =>
