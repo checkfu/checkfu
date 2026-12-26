@@ -5,7 +5,8 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { apiFailure, formatClientError } from "../Errors.ts"
+import { apiFailure, formatClientError, usageError } from "../Errors.ts"
+import { COMMAND } from "../Invocation.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
 
@@ -20,7 +21,10 @@ export const artifactsDownloadCommand = Command.make(
 		file: Flag.String("file").pipe(
 			Flag.withSchema(ArtifactPath),
 			Flag.withMetavar("PATH"),
-			Flag.withDescription("Path of the file inside the artifact version"),
+			Flag.withDescription(
+				"Path of the file inside the artifact version (default: its only file; required when it has more)",
+			),
+			Flag.optional,
 		),
 		version: Flag.Int("at-version").pipe(
 			Flag.withSchema(PositiveInt),
@@ -46,12 +50,20 @@ export const artifactsDownloadCommand = Command.make(
 						.get({ params: { artifact_id } })
 						.pipe(Effect.mapError(formatClientError))
 			const { version } = metadata
-			const file = metadata.files.find((entry) => entry.path === queryPath)
+			const name = Option.getOrElse(queryPath, () =>
+				metadata.files.length === 1 ? metadata.files[0]?.path : undefined,
+			)
+			if (name === undefined) {
+				return yield* usageError(
+					`Artifact ${artifact_id} version ${version} has ${metadata.files.length} files. Name one with --file; ${COMMAND} artifacts:versions retrieve --artifact-id ${artifact_id} --at-version ${version} lists them.`,
+				)
+			}
+			const file = metadata.files.find((entry) => entry.path === name)
 			if (file === undefined) {
 				return yield* apiFailure(
 					404,
 					"not_found_error",
-					`Artifact ${artifact_id} version ${version} has no file "${queryPath}".`,
+					`Artifact ${artifact_id} version ${version} has no file "${name}".`,
 				)
 			}
 			const target = downloadTarget(output, file.path.slice(file.path.lastIndexOf("/") + 1))

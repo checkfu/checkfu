@@ -105,7 +105,7 @@ checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html --at-v
 checkfu sessions:workspace download-file --session-id "$SESSION_ID" --path /workspace/out/report.bin -o ./report.bin
 ```
 
-`sessions:workspace download-file` downloads a file of the session's saved workspace of any size; `--at-commit COMMIT`, from `sessions:workspace list-commits`, downloads it as it was at that commit.
+`artifacts download` needs `--file` only when the version has more than one file. `sessions:workspace download-file` downloads a file of the session's saved workspace of any size; `--at-commit COMMIT`, from `sessions:workspace list-commits`, downloads it as it was at that commit.
 
 Downloads refuse to overwrite existing files and verify byte length and SHA-256 before writing. See [Files](/concepts/files) for `curl` equivalents.
 

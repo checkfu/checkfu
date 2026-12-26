@@ -118,12 +118,15 @@ const decodeWithTop = (
 	raw: unknown,
 	label: string,
 	options?: { readonly onExcessProperty?: "ignore" | "error" },
+	hint: (issue: SchemaIssue.Issue) => string = () => "",
 ): Effect.Effect<unknown, CliFailure> =>
 	Schema.decodeUnknownEffect(schema as Schema.Codec<unknown, unknown, never, unknown>)(
 		raw,
 		options,
 	).pipe(
-		Effect.mapError((err) => usageError(`Invalid ${label}: ${requestSchemaMessage(err, raw)}`)),
+		Effect.mapError((err) =>
+			usageError(`Invalid ${label}: ${requestSchemaMessage(err, raw)}${hint(err.issue)}`),
+		),
 	)
 
 const parseTextOrObjectFlag = (
@@ -269,11 +272,43 @@ const shapeHint = (
 ): string => {
 	const field = wrong._tag === "Pointer" ? wrong.path[0] : undefined
 	const flag = spec.flags.find(
-		(fl) => fl.location === "body" && fl.kind === "structured" && fl.wireName === field,
+		(fl) =>
+			fl.location === "body" &&
+			(fl.kind === "structured" || fl.kind === "repeat-structured") &&
+			fl.wireName === field,
 	)
-	return flag !== undefined && typeof flags[flag.wireName] === "string"
-		? `\n--${flag.flagName} takes JSON, YAML or @file, not plain text. ${COMMAND} ${spec.cliLabel} --help shows its shape.`
+	const value = flag === undefined ? undefined : flags[flag.wireName]
+	const plain =
+		typeof value === "string" ||
+		(Array.isArray(value) && value.some((entry) => typeof entry === "string"))
+	return flag !== undefined && plain
+		? `\n--${flag.flagName} takes JSON or YAML, inline or from @file, not plain text. ${COMMAND} ${spec.cliLabel} --help shows its shape.`
 		: ""
+}
+
+const missingFields = (issue: SchemaIssue.Issue): ReadonlyArray<PropertyKey> => {
+	switch (issue._tag) {
+		case "Pointer":
+			return issue.issue._tag === "MissingKey" ? issue.path.slice(0, 1) : []
+		case "Encoding":
+			return missingFields(issue.issue)
+		case "Composite":
+		case "AnyOf":
+			return issue.issues.flatMap(missingFields)
+		default:
+			return []
+	}
+}
+
+/** The flags of the missing fields that a reader could not guess from the field's name. */
+const missingFlags = (spec: GeneratedOperationDescriptor, issue: SchemaIssue.Issue): string => {
+	const missing = missingFields(issue)
+	const names = spec.flags.flatMap(({ location, wireName, flagName }) =>
+		location === "body" && missing.includes(wireName) && flagName !== wireName.replaceAll("_", "-")
+			? [`${JSON.stringify(wireName)} is --${flagName}.`]
+			: [],
+	)
+	return names.length === 0 ? "" : `\n${names.join(" ")}`
 }
 
 /** What stdin has to add to the flags, or the error of a flag that is wrong whatever stdin adds. */
@@ -297,7 +332,10 @@ const stdinNeed = (
 			const reason = (cause: Schema.SchemaError) =>
 				`Invalid ${spec.cliLabel} payload: ${requestSchemaMessage(cause, flags)}`
 			return wrong === undefined
-				? Effect.succeed<StdinNeed>({ type: "required", reason: reason(error) })
+				? Effect.succeed<StdinNeed>({
+						type: "required",
+						reason: `${reason(error)}${missingFlags(spec, error.issue)}`,
+					})
 				: listForm(decode, spec, flags, wrong).pipe(
 						Effect.flatMap((form) =>
 							Effect.fail(
@@ -531,9 +569,13 @@ export const invokeGeneratedOperation = (
 		if (spec.hasBody) {
 			const body = yield* readBody(spec, rawFlags, parts, payloadSchema)
 			if (payloadSchema !== undefined) {
-				request.payload = yield* decodeWithTop(payloadSchema, body, `${spec.cliLabel} payload`, {
-					onExcessProperty: "error",
-				})
+				request.payload = yield* decodeWithTop(
+					payloadSchema,
+					body,
+					`${spec.cliLabel} payload`,
+					{ onExcessProperty: "error" },
+					(issue) => missingFlags(spec, issue),
+				)
 			} else {
 				request.payload = body
 			}
