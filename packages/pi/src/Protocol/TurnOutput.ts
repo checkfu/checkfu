@@ -28,3 +28,10 @@ export const TurnOutput = Schema.Struct({
 	),
 })
 export type TurnOutput = typeof TurnOutput.Type
+
+/** What a run and its session.status_idle event say of the check, without the reply's value. */
+export const outputGrade = ({ status, attempts, errors }: TurnOutput) => ({
+	status,
+	attempts,
+	errors,
+})

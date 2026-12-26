@@ -72,6 +72,9 @@ const isGitHubApiRequest = (href: string): boolean => URL.parse(href)?.origin ==
 /** GitHub takes a release's files here, at the paths of its API. */
 const GITHUB_UPLOADS_ORIGIN = "https://uploads.github.com"
 
+/** A host with a final dot is the same host. */
+const originOf = (url: URL): string => url.origin.replace(/\.$/u, "")
+
 /** A GitHub address's path as GitHub may route it, or null for one it cannot be read from. */
 const pathSegments = (url: URL): ReadonlyArray<string> | null => {
 	try {
@@ -99,8 +102,9 @@ const namedRepository = <M extends Mounted>(
 	repositories: ReadonlyArray<M>,
 	url: URL,
 ): M | "unknown" | undefined => {
-	const web = url.origin === GITHUB_ORIGIN
-	if (!web && url.origin !== GITHUB_API_ORIGIN && url.origin !== GITHUB_UPLOADS_ORIGIN) {
+	const origin = originOf(url)
+	const web = origin === GITHUB_ORIGIN
+	if (!web && origin !== GITHUB_API_ORIGIN && origin !== GITHUB_UPLOADS_ORIGIN) {
 		return undefined
 	}
 	const segments = pathSegments(url)
@@ -109,7 +113,9 @@ const namedRepository = <M extends Mounted>(
 	}
 	const owners = web
 		? [0]
-		: segments.flatMap((name, index) => (name === "repos" ? [index + 1] : []))
+		: segments[0] === "repos"
+			? [1]
+			: segments.flatMap((name, index) => (name === "repos" ? [index + 1] : []))
 	return repositories.find((repository) => {
 		const mounted = repositoryOf(repository.url)
 		return owners.some((at) =>
@@ -120,7 +126,9 @@ const namedRepository = <M extends Mounted>(
 
 const isGitHubApiPath = (href: string, name: string): boolean => {
 	const url = URL.parse(href)
-	return url?.origin === GITHUB_API_ORIGIN && pathSegments(url)?.join("/") === name
+	return (
+		url !== null && originOf(url) === GITHUB_API_ORIGIN && pathSegments(url)?.join("/") === name
+	)
 }
 
 const isGitHubApiGraphql = (href: string): boolean => {
@@ -136,7 +144,7 @@ const isGitHubApiUser = (href: string): boolean => {
 const isGitRead = (request: Request): boolean => {
 	const url = new URL(request.url)
 	const endpoint = pathSegments(url)?.slice(2).join("/")
-	if (url.origin !== GITHUB_ORIGIN) {
+	if (originOf(url) !== GITHUB_ORIGIN) {
 		return false
 	}
 	if (request.method === "POST") {

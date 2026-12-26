@@ -74,8 +74,9 @@ const startRun = async (name: string, graph: Readonly<Record<string, Schema.Json
 }
 const requestsFor = (text: string) =>
 	model.requests.filter(({ lastUserText }) => lastUserText === text)
-const stopReason = async (session: string) =>
-	(await listAllEvents(session)).findLast(({ type }) => type === "session.status_idle")?.stop_reason
+const lastStop = async (session: string) =>
+	(await listAllEvents(session)).findLast(({ type }) => type === "session.status_idle")
+const stopReason = async (session: string) => (await lastStop(session))?.stop_reason
 
 it("counts a subagent's spending against the run, and stops the turns still in progress before their next model call", async () => {
 	const waiting = Promise.withResolvers<void>()
@@ -145,7 +146,10 @@ it("counts a subagent's spending against the run, and stops the turns still in p
 		// The call the visa check has already sent is kept with what it asks for; its next is refused.
 		priced.resolve()
 		await waitForSession(visas, ({ status }) => status === "idle", 60_000)
-		expect(await stopReason(visas)).toMatchObject({ type: "budget_reached" })
+		expect(await lastStop(visas)).toMatchObject({
+			stop_reason: { type: "budget_reached" },
+			budget_stop: { reason: "limit_reached", budget: null, limit: "automation_run" },
+		})
 		expect(requestsFor("Check the visas.")).toHaveLength(1)
 		expect(
 			(await listAllEvents(visas)).filter(({ type }) => type === "agent.tool_result"),
@@ -156,7 +160,16 @@ it("counts a subagent's spending against the run, and stops the turns still in p
 		).toMatchObject({
 			result: "stopped",
 			steps: [
-				{ node: "plan", exit: "error", error: { type: "budget_reached" } },
+				{
+					node: "plan",
+					exit: "error",
+					error: {
+						type: "budget_reached",
+						message: expect.stringContaining(
+							"Raise `run_budget_micro_usd` on the Automation",
+						) as unknown,
+					},
+				},
 				{ node: "stopped" },
 			],
 		})

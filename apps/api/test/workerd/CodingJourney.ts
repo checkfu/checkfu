@@ -75,6 +75,8 @@ export const codingJourney = async (options: {
 	readonly signal?: AbortSignal
 	readonly progress?: (phase: string) => void
 	readonly driver?: CodingDriver
+	/** Works on the session after its last turn, before it is archived. */
+	readonly beforeArchive?: (sessionId: string) => Promise<void>
 }) => {
 	const progress = (phase: string) => {
 		options.signal?.throwIfAborted()
@@ -375,6 +377,10 @@ export const codingJourney = async (options: {
 		.at(-1)
 	expect(refused?.is_error, JSON.stringify(refused)).toBe(true)
 	expect(refused?.content?.[0]?.text).not.toContain(broken.trimEnd())
+	if (options.beforeArchive !== undefined) {
+		progress("work on the idle session")
+		await options.beforeArchive(session.id)
+	}
 	progress("archive session")
 	await driver.archive(session.id)
 	await expect

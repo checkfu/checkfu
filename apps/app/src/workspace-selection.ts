@@ -1,3 +1,5 @@
+import { keyWorkspace } from "./signed-in-key.ts"
+
 export const DEFAULT_WORKSPACE_ID = "ws_default"
 const WORKSPACE_COOKIE = "checkfu_workspace"
 const WORKSPACE_STORAGE_KEY = "checkfu:workspace"
@@ -28,6 +30,10 @@ const readCookie = (): string | undefined => {
 }
 
 export const getActiveWorkspaceId = (): string => {
+	const own = keyWorkspace()
+	if (own !== undefined) {
+		return own
+	}
 	try {
 		const stored =
 			typeof localStorage === "undefined" ? null : localStorage.getItem(WORKSPACE_STORAGE_KEY)

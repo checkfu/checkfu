@@ -145,7 +145,9 @@ export const Members = Html.component({
 			return h.div.children(
 				PageHeader(h, { title: "Members", focus: true }),
 				h.p.children(
-					"Only the deployment’s root API key can change members. Add one with ",
+					"Only the deployment’s root API key can see and change members. Invite a person with ",
+					h.code.children("checkfu workspaces:invites create --help"),
+					", or add one with ",
 					h.code.children("checkfu workspaces:members create --help"),
 					".",
 				),

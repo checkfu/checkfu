@@ -630,7 +630,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const connections = yield* ConnectionExecutor
-		const settler = Option.getOrUndefined(yield* Effect.serviceOption(VaultCustodySettler))
+		const settler = yield* VaultCustodySettler
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
@@ -769,58 +769,6 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					return yield* reject(404, `Credential ${id} not found.`, { resource_id: id })
 				}
 				return committed
-			})
-
-		const settleErase = (workspaceId: WorkspaceId, vaultId: VaultId, id: CredentialId) =>
-			Effect.gen(function* () {
-				const tenant = tenants.forTenant(workspaceId)
-				const current = yield* tenant.getCredential(id)
-				if (current === null || current.custody === "erased") {
-					return true
-				}
-				if (settler !== undefined) {
-					return yield* settler.settleErase(tenant, vaultId, id)
-				}
-				const erased = yield* connections.erase(vaultId, id).pipe(
-					Effect.as(true),
-					Effect.catchTag("ConnectionCallFailed", (error) =>
-						Effect.as(Effect.logError("Credential secret not erased", id, error.cause), false),
-					),
-					Effect.catchDefect((defect) =>
-						Effect.as(Effect.logWarning("Credential secret erasure failed", id, defect), false),
-					),
-				)
-				if (erased) {
-					yield* Effect.logInfo("Credential secret erased", id)
-					yield* tenant.confirmCredentialErased({ vault_id: vaultId, credential_id: id })
-				}
-				return erased
-			})
-
-		const settleSeal = (workspaceId: WorkspaceId, id: VaultId) =>
-			Effect.gen(function* () {
-				const tenant = tenants.forTenant(workspaceId)
-				const current = yield* tenant.getVault(id)
-				if (current === null || current.sealed) {
-					return true
-				}
-				if (settler !== undefined) {
-					return yield* settler.settleSeal(tenant, id)
-				}
-				const sealed = yield* connections.seal(id).pipe(
-					Effect.as(true),
-					Effect.catchTag("ConnectionCallFailed", (error) =>
-						Effect.as(Effect.logError("Vault secrets not erased", id, error.cause), false),
-					),
-					Effect.catchDefect((defect) =>
-						Effect.as(Effect.logWarning("Vault seal failed", id, defect), false),
-					),
-				)
-				if (sealed) {
-					yield* Effect.logInfo("Vault secrets erased", id)
-					yield* tenant.confirmVaultSealed(id)
-				}
-				return sealed
 			})
 
 		return handlers
@@ -977,7 +925,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							})
 						}
 					}
-					yield* settleSeal(workspaceId, id)
+					yield* settler.settleSeal(tenants.forTenant(workspaceId), id)
 					return { id, type: "vault_deleted" as const }
 				}).pipe(handled),
 			)
@@ -1022,7 +970,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							})
 						}
 					}
-					yield* settleSeal(workspaceId, id)
+					yield* settler.settleSeal(tenants.forTenant(workspaceId), id)
 					const latestVault = yield* requireVault(id)
 					return vaultResource(latestVault)
 				}).pipe(handled),
@@ -1352,7 +1300,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							workspace_id: workspaceId,
 						})
 					}
-					yield* settleErase(workspaceId, params.vault_id, id)
+					yield* settler.settleErase(tenants.forTenant(workspaceId), params.vault_id, id)
 					return { id, type: "vault_credential_deleted" as const }
 				}).pipe(handled),
 			)
@@ -1380,7 +1328,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							workspace_id: workspaceId,
 						})
 					}
-					yield* settleErase(workspaceId, params.vault_id, id)
+					yield* settler.settleErase(tenants.forTenant(workspaceId), params.vault_id, id)
 					const latestCred = yield* requireCredential(params.vault_id, id)
 					return yield* renderCredential(yield* exposedRecord(latestCred))
 				}).pipe(handled),

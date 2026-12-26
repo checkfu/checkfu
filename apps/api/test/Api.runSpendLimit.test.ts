@@ -74,7 +74,6 @@ it("holds a run's model requests under its own cap, counting requests in flight 
 						workspace_id: DEFAULT_WORKSPACE_ID,
 						agent_id: "agnt_test",
 						request_id,
-						model: "gpt-4o-mini",
 						status: "settled",
 						input_tokens: 0,
 						output_tokens: 0,
@@ -234,7 +233,6 @@ const delegating = async (
 							workspace_id: DEFAULT_WORKSPACE_ID,
 							agent_id: "agnt_test",
 							request_id,
-							model: "gpt-4o-mini",
 							status: cost === "failed" ? "failed" : "settled",
 							input_tokens: 0,
 							output_tokens: 0,
@@ -261,7 +259,7 @@ const delegating = async (
 const admitted = { allowed: true, capped: true }
 const refused = { allowed: false, reason: "budget_reached" }
 
-it.each([{ session: 1000 }, { run: 1000 }])(
+it.each<{ readonly session?: number; readonly run?: number }>([{ session: 1000 }, { run: 1000 }])(
 	"holds a turn and its subagents together to one limit: %o",
 	(limits) =>
 		delegating(
@@ -271,8 +269,14 @@ it.each([{ session: 1000 }, { run: 1000 }])(
 						expect(yield* begin(session, `${session} one`)).toEqual(admitted)
 						yield* settle(session, `${session} one`, 500)
 					}
+					const sessions = yield* SessionClient
+					const own = limits.session === undefined ? "run" : "session"
 					for (const session of [first, second, parent]) {
 						expect(yield* begin(session, `${session} two`)).toEqual(refused)
+						// What the end of the turn will name.
+						expect((yield* sessions.forSession(session).getState())?.spend.turnSpendLimit).toBe(
+							session === parent ? own : "parent_session",
+						)
 					}
 				}),
 			limits,

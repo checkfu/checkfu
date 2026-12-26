@@ -28,6 +28,8 @@ import type {
 	RunnerKeyCreated,
 	SendSessionEventsBody,
 	SendSessionEventsResponse,
+	SessionWorkspaceFileWritten,
+	SessionWorkspaceSearch,
 	TestAutomationBody,
 } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
@@ -745,6 +747,34 @@ export const codingMcpClient = async (
 			return call<InboundBindingPage>("inbound_bindings_listBindings", {})
 		},
 		driver,
+		/** Writes, moves and finds a file in the saved workspace, then takes the move back. */
+		changeWorkspace: async (session_id: string) => {
+			const path = { session_id }
+			const from = "/workspace/notes/todo.md"
+			const to = "/workspace/notes/done.md"
+			const find = async () =>
+				(
+					await call<typeof SessionWorkspaceSearch.Encoded>("sessions_searchWorkspace", {
+						path,
+						query: { query: "teal paint", path: "/workspace/notes" },
+					})
+				).matches
+			const written = await call<typeof SessionWorkspaceFileWritten.Encoded>(
+				"sessions_writeWorkspaceFile",
+				{ path, body: { path: from, content: "Buy teal paint.\n", expected_sha256: null } },
+			)
+			const commit = written.commit
+			if (commit === null) {
+				throw new Error("The write was not saved as a commit")
+			}
+			await call("sessions_moveWorkspaceFile", {
+				path,
+				body: { from, to, expected_commit: commit.id },
+			})
+			expect(await find()).toEqual([{ path: to, line: 1, text: "Buy teal paint." }])
+			await call("sessions_restoreWorkspace", { path, body: { commit_id: commit.id } })
+			expect(await find()).toEqual([{ path: from, line: 1, text: "Buy teal paint." }])
+		},
 		spendLimit: {
 			create: async (limit: number) =>
 				decodeId(

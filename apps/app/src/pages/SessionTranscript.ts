@@ -298,6 +298,9 @@ function entry<M>(
 								),
 						],
 				description === null ? null : ` · ${description}`,
+				event.output_grade?.status === "invalid"
+					? ` · The reply does not match its output schema: ${event.output_grade.errors.join(" ")}`
+					: null,
 			)
 		}
 		case "session.status_queued":

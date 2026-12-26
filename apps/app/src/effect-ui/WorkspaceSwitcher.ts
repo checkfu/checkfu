@@ -12,6 +12,7 @@ import { dashboardFetch } from "../dashboard-fetch.ts"
 import { hasUnsavedAgentCreateDraft } from "../agent-create-draft.ts"
 import { draftDiscardDialog, modalStyles } from "./DraftDiscardDialog.ts"
 import { DashboardRoute } from "./routes.ts"
+import { keyWorkspace } from "../signed-in-key.ts"
 import {
 	DEFAULT_WORKSPACE_ID,
 	getActiveWorkspaceId,
@@ -58,6 +59,7 @@ const styles = stylex.create({
 		justifyContent: "space-between",
 		fontSize: font.meta,
 	},
+	only: { paddingInline: space.md, fontSize: font.meta, fontWeight: 500 },
 	triggerLabel: {
 		overflow: "hidden",
 		textOverflow: "ellipsis",
@@ -264,11 +266,12 @@ export const WorkspaceSwitcher = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => {
+		init: ($) => {
+			const own = keyWorkspace()
 			const current = getActiveWorkspaceId()
-			return {
+			const next = $.set({
 				current,
-				currentName: getActiveWorkspaceName(current),
+				currentName: own === undefined ? getActiveWorkspaceName(current) : "",
 				deleted: false,
 				open: false,
 				creating: false,
@@ -277,7 +280,8 @@ export const WorkspaceSwitcher = Html.component({
 				confirmSwitch: null,
 				error: null,
 				switchedElsewhereTo: null,
-			}
+			})
+			return own === undefined ? next : next.run(LoadWorkspaces.make({}))
 		},
 		subscriptions: ({ model }) => [
 			Subscription.make("workspace-switched-elsewhere", model.current, switchedElsewhere),
@@ -293,11 +297,12 @@ export const WorkspaceSwitcher = Html.component({
 				return $.evolve({
 					workspaces,
 					deleted,
-					currentName: active?.name ?? $.model.currentName,
+					currentName: active?.name ?? ($.model.currentName || $.model.current),
 					error: null,
 				})
 			},
-			FailedLoad: ($, { message }) => $.evolve({ error: message }),
+			FailedLoad: ($, { message }) =>
+				$.evolve({ error: message, currentName: $.model.currentName || $.model.current }),
 			SelectedWorkspace: ($, workspace) => {
 				const { id, name } = workspace
 				const closed = $.evolve({ open: false, creating: false, attempt: null, error: null })
@@ -352,6 +357,12 @@ export const WorkspaceSwitcher = Html.component({
 				switchedElsewhereTo,
 			},
 		) => {
+			// The key works in this workspace only, so there is nothing to choose or create.
+			if (keyWorkspace() !== undefined) {
+				return h.p
+					.attrs(sx(styles.only, styles.triggerLabel))
+					.children(h.span.attrs({ class: "sr-only" }).children("Workspace: "), currentName)
+			}
 			const options = [
 				{ id: DEFAULT_WORKSPACE_ID, name: "Default" },
 				...workspaces.filter((item) => item.id !== DEFAULT_WORKSPACE_ID),

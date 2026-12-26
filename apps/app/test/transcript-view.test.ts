@@ -64,6 +64,34 @@ describe("transcript view", () => {
 			"Turn 4 ended · Model spend could not be confirmed. Review Model usage before continuing.",
 		])
 	})
+	it("says where a turn ends that its reply does not match its output schema, and nothing when it does or is not known", async () => {
+		const ended = (
+			seq: number,
+			output_grade?: Extract<JsonSessionEvent, { type: "session.status_idle" }>["output_grade"],
+		): JsonSessionEvent => ({
+			id: `evt_${seq}`,
+			seq,
+			type: "session.status_idle",
+			turn: seq,
+			created_at: "2026-11-24T00:00:00.000Z",
+			processed_at: "2026-11-24T00:00:00.000Z",
+			stop_details: null,
+			stop_reason: { type: "end_turn" },
+			...(output_grade === undefined ? {} : { output_grade }),
+		})
+		const html = await renderTranscript([
+			ended(1, { status: "invalid", attempts: 3, errors: ["The reply is not valid JSON."] }),
+			ended(2, { status: "valid", attempts: 1, errors: [] }),
+			ended(3),
+		])
+		expect(
+			[...html.replaceAll(/<[^>]+>/gu, "\n").matchAll(/Turn \d ended.*/gu)].map(([line]) => line),
+		).toEqual([
+			"Turn 1 ended · The reply does not match its output schema: The reply is not valid JSON.",
+			"Turn 2 ended",
+			"Turn 3 ended",
+		])
+	})
 	it("names the person a message is from, and says You when it names no one", async () => {
 		const message = (seq: number, actor?: string): JsonSessionEvent => ({
 			id: `evt_${seq}`,

@@ -279,6 +279,25 @@ it(
 						body: { error: { automation_id: automation.body.id } },
 					})
 
+					const archiveAgent = call("POST", `/v1/agents/${agent.body.id}/archive`)
+					const inUse = {
+						status: 409,
+						body: {
+							error: {
+								code: "automation_dependency_in_use",
+								automation_id: automation.body.id,
+							},
+						},
+					}
+					expect(yield* archiveAgent).toMatchObject(inUse)
+					expect(tenant.archiveAgentV2({ id: agent.body.id })).toEqual({
+						status: "in_use",
+						automation_id: automation.body.id,
+					})
+					// An Automation saved before the workspace kept this reference still holds the Agent.
+					tenant.clearAutomationResourceRefs(automation.body.id)
+					expect(yield* archiveAgent).toMatchObject(inUse)
+
 					// The budget stops the first run after its first chunk of twenty sessions commits.
 					const first = yield* runOnce(automation.body.id)
 					expect(first).toMatchObject({ status: "succeeded", result: "folded" })
@@ -484,6 +503,15 @@ it(
 					expect((yield* runOnce(reserved.body.id)).status).toBe("failed")
 					expect(prompts).toHaveLength(askedBefore)
 					expect(tenant.getMemoryByPathV2(store.body.id, "/.checkfu/notes.md")).toBeNull()
+
+					for (const { id } of [automation.body, reserved.body]) {
+						expect((yield* call("POST", `/v1/automations/${id}/archive`)).status).toBe(200)
+					}
+					expect((yield* archiveAgent).status).toBe(200)
+					expect(yield* call("POST", "/v1/automations", foldInto("/late.md"))).toMatchObject({
+						status: 409,
+						body: { error: { message: `Agent ${agent.body.id} is archived.` } },
+					})
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(

@@ -298,10 +298,11 @@ try {
 		const controller = new AbortController()
 		const seen = []
 		try {
-			const resumed = await client.sessions.events.stream(blocks.id, {
-				after,
-				signal: controller.signal,
-			})
+			const resumed = await client.sessions.events.stream(
+				blocks.id,
+				{ after },
+				{ signal: controller.signal },
+			)
 			for await (const event of resumed) {
 				assert.ok(event.seq > (seen.at(-1)?.seq ?? after ?? 0))
 				seen.push(event)

@@ -1459,6 +1459,7 @@ export const makeSessionObjectController = (
 						workspace_id: WorkspaceId.make(event.workspaceId),
 						// Automations start only for a turn that saved a file, and only a named turn reaches them.
 						...(event.saved_files === true ? { turn: event.turn } : {}),
+						data: { turn: event.turn },
 					})
 					.pipe(
 						Effect.provideService(PreloadedWebhookFirstPage, page),
@@ -2072,14 +2073,11 @@ export const makeSessionObjectController = (
 					input.workspace_id ?? WorkspaceId.make(meta === undefined ? "" : meta.tenantId)
 				const agentId =
 					input.agent_id ?? (meta === undefined || meta.agentId === "" ? "unknown" : meta.agentId)
-				const prev = input.model === undefined ? store().getModelRequest(input.request_id) : null
-				const model = input.model ?? (prev === null || prev.model === "" ? "unknown" : prev.model)
 				return yield* runner.settleModelUsage({
 					session_id: input.session_id,
 					workspace_id: workspaceId,
 					agent_id: agentId,
 					request_id: input.request_id,
-					model,
 					status: input.status,
 					input_tokens: input.input_tokens,
 					output_tokens: input.output_tokens,

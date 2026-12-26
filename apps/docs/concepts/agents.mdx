@@ -244,6 +244,8 @@ End it with `--type promote` (keep the candidate) or `--type discard` (cancel a 
 
 Agents are archived, never deleted. Existing Sessions keep their history, and archived Agents stay readable but cannot start new Sessions.
 
+An Agent that a live Automation uses, as its default or in a step, stays: archiving it answers `409 automation_dependency_in_use` with the `automation_id`. Change or archive that Automation first.
+
 ```sh
 checkfu agents archive --agent-id "$AGENT_ID"
 ```

@@ -18,32 +18,37 @@ import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { runBudgetStanding } from "./AutomationClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 
+/** Workspace members cannot change a budget. */
+export const FREE_WORKSPACE_BUDGET =
+	"A workspace admin can raise its `hard_limit` or pause it; or wait for its window to end, then rerun."
+export const RAISE_RUN_BUDGET =
+	"Raise `run_budget_micro_usd` on the Automation whose run is spent, then rerun. A run keeps the limit it started with."
+export const PRICE_RUN_MODELS =
+	"Use a model with a known price, or remove `run_budget_micro_usd` from the Automation, then rerun."
+
 const MODEL_BUDGET_REACHED = {
 	error_type: "budget_reached",
-	message: "A budget that applies to the run is spent, so the model call was refused.",
+	message: `A budget of the workspace that covers the run is spent, so the model call was refused. ${FREE_WORKSPACE_BUDGET}`,
 }
 const MODEL_BUDGETS_UNREADABLE = {
 	error_type: "budget_unavailable",
-	message: "The workspace's budgets could not be read, so the model call was refused.",
+	message: "The workspace's budgets could not be read, so the model call was refused. Rerun later.",
 }
 const RUN_BUDGET_UNREADABLE = {
 	error_type: "budget_unavailable",
-	message: "The run's budget could not be read, so the model call was refused.",
+	message: "The run's budget could not be read, so the model call was refused. Rerun later.",
 }
 const RUN_BUDGET_REACHED = {
 	error_type: "budget_reached",
-	message:
-		"The run has reached its budget, so the model call was refused. A request of unknown cost counts at the most it was expected to cost.",
+	message: `The run, or a run above it, has reached its budget, so the model call was refused. A request of unknown cost counts at the most it was expected to cost. ${RAISE_RUN_BUDGET}`,
 }
 const BUDGET_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",
-	message:
-		"A model call that a blocking budget covers has no known price, so the budget refused this one. The earlier call may be from another run or a Session. Raise or pause the budget to go on.",
+	message: `A model call that a budget of the workspace covers has no known price, so the budget refused this one. The earlier call may be from another run or a Session. ${FREE_WORKSPACE_BUDGET}`,
 }
-const MODEL_PRICE_UNKNOWN = {
+const RUN_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",
-	message:
-		"An earlier model call of this run has no known cost and no known maximum, so under a budget the model call was refused.",
+	message: `An earlier model call that the run's budget covers has no known cost and no known maximum, so the model call was refused. ${PRICE_RUN_MODELS}`,
 }
 
 /** Admits a run's model calls under its budgets, and records what they spent. */
@@ -62,7 +67,7 @@ export const makeRunUsage = ({
 				standing === "budget_reached"
 					? RUN_BUDGET_REACHED
 					: standing === "budget_unavailable"
-						? MODEL_PRICE_UNKNOWN
+						? RUN_PRICE_UNKNOWN
 						: undefined,
 			),
 			// A run that cannot be reached refuses the call as an unread budget, not as a failed step.
@@ -110,7 +115,7 @@ export const makeRunUsage = ({
 				return yield* Effect.fail(BUDGET_PRICE_UNKNOWN)
 			}
 			if (admission === "guarded" && (yield* rootStub.getModelSpend()).unpriced_requests > 0) {
-				return yield* Effect.fail(MODEL_PRICE_UNKNOWN)
+				return yield* Effect.fail(BUDGET_PRICE_UNKNOWN)
 			}
 			const refused = budgeted ? yield* refusedByRunBudget(params.rootRunId) : undefined
 			return refused === undefined ? admission : yield* Effect.fail(refused)

@@ -4886,19 +4886,39 @@ export type Budget = typeof Budget.Type
 export const BudgetStop = Schema.Struct({
 	reason: Schema.Literals(["limit_reached", "unpriced_request"]).annotate({
 		description:
-			"limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window.",
+			"limit_reached: the spend reached the limit, or left too little for the next request under a run's limit. unpriced_request: a request whose price is not known counts under the limit, so what is left of it is not known.",
 	}),
 	budget: Schema.NullOr(
 		Schema.Struct({ id: BudgetId, name: BudgetName, scope_kind: BudgetScopeKind }),
 	).annotate({
 		description:
-			"The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did.",
+			"The workspace budget that stopped the turn. Null when another limit stopped it, which limit names, or when the budget no longer held once the turn had ended.",
+	}),
+	limit: Schema.optionalKey(
+		Schema.Literals(["workspace", "automation_run", "run", "session", "parent_session"]),
+	).annotate({
+		description:
+			"Which limit stopped the turn. workspace: a budget of the workspace, named in budget. automation_run: the run_budget_micro_usd of the automation run the session works for, or of a run above it. run: the model_spend_limit_micro_usd of this run. session: the session's own model_spend_limit_micro_usd. parent_session: a limit of the session that started this one as a subagent. Older servers omit it.",
 	}),
 }).annotate({
 	description:
-		"Raising the budget's hard_limit or pausing it lets the next turn run; so does the session's own limit, or the window ending.",
+		"What lets the work go on depends on limit and reason. workspace: a workspace admin raises the budget's hard_limit or pauses it, or its window ends. session: raise the session's limit after limit_reached, remove it after unpriced_request. automation_run: after limit_reached raise run_budget_micro_usd on the automation whose run is spent, after unpriced_request use a model with a known price or remove the field; then rerun, because a run keeps the limit it started with. run: start another run, after unpriced_request without the limit or with a model that has a known price. parent_session: the same as session or run, for the session that started this one: its own limit can be changed, the limit of its run cannot.",
 })
 export type BudgetStop = typeof BudgetStop.Type
+
+/** How a run's final reply matched its output_schema. */
+export const OutputGrade = Schema.Struct({
+	status: Schema.Literals(["valid", "invalid"]).annotate({
+		description: "valid: the final reply matched output_schema. invalid: it did not.",
+	}),
+	attempts: PositiveInt.annotate({
+		description: "Replies checked: the first and one for each correction sent back.",
+	}),
+	errors: Schema.Array(Schema.String).annotate({
+		description: "Why the final reply did not match, or empty when it did.",
+	}),
+})
+export type OutputGrade = typeof OutputGrade.Type
 
 export const ListBudgetsResponse = Schema.Struct({
 	data: Schema.Array(Budget),

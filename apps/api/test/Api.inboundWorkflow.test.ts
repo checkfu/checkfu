@@ -6057,7 +6057,7 @@ const approvalFixture =
 			readonly until: (done: () => boolean) => Effect.Effect<void>
 			readonly session: (sender: number) => Effect.Effect<string>
 			readonly events: (session: string) => Effect.Effect<ReadonlyArray<SessionEventView>>
-			readonly confirm: (session: string, toolUseId: string) => Effect.Effect<number>
+			readonly deny: (session: string, toolUseId: string) => Effect.Effect<number>
 			readonly deleteWorkspace: Effect.Effect<void>
 			readonly expire: (session: string) => Effect.Effect<void>
 			readonly interrupt: (session: string) => Effect.Effect<number>
@@ -6329,11 +6329,11 @@ const approvalFixture =
 								return page.data[0]?.session_id ?? ""
 							}),
 						events,
-						confirm: (session, toolUseId) =>
+						deny: (session, toolUseId) =>
 							Effect.map(
 								api("POST", `/v1/sessions/${session}/events`, {
 									events: [
-										{ type: "user.tool_confirmation", tool_use_id: toolUseId, result: "allow" },
+										{ type: "user.tool_confirmation", tool_use_id: toolUseId, result: "deny" },
 									],
 								}),
 								(response) => response.status,
@@ -6468,40 +6468,41 @@ it(
 )
 
 it(
-	"denies a call from a press, and answers a press for an approval given elsewhere as already answered",
+	"denies a call from a press, and says at a later press which answer was given elsewhere",
 	{ timeout: 90_000 },
-	approvalFixture(({ prompts, updates, replies, send, press, until, session, events, confirm }) =>
-		Effect.gen(function* () {
-			expect((yield* send(654_322, "Report this")).status).toBe(200)
-			expect((yield* send(654_323, "Report that")).status).toBe(200)
-			yield* until(() => prompts.length === 2)
-			const actionsFor = (space: string) =>
-				(prompts.find((prompt) => prompt.space === space)?.actions ?? []).map(({ id }) => id)
-			const [, deny] = actionsFor("654322")
-			const [approve] = actionsFor("654323")
+	approvalFixture(
+		({ prompts, updates, replies, send, press, until, session, events, deny: refuse }) =>
+			Effect.gen(function* () {
+				expect((yield* send(654_322, "Report this")).status).toBe(200)
+				expect((yield* send(654_323, "Report that")).status).toBe(200)
+				yield* until(() => prompts.length === 2)
+				const actionsFor = (space: string) =>
+					(prompts.find((prompt) => prompt.space === space)?.actions ?? []).map(({ id }) => id)
+				const [, deny] = actionsFor("654322")
+				const [approve] = actionsFor("654323")
 
-			expect((yield* press(654_322, 654_322, "cbq-deny", deny ?? "")).status).toBe(200)
-			yield* until(() => replies.some(({ space }) => space === "654322"))
-			expect(updates).toEqual([{ space: "654322", message: "77", text: `${asked}Denied.` }])
-			expect(confirmations(yield* events(yield* session(654_322)))).toEqual(["deny"])
+				expect((yield* press(654_322, 654_322, "cbq-deny", deny ?? "")).status).toBe(200)
+				yield* until(() => replies.some(({ space }) => space === "654322"))
+				expect(updates).toEqual([{ space: "654322", message: "77", text: `${asked}Denied.` }])
+				expect(confirmations(yield* events(yield* session(654_322)))).toEqual(["deny"])
 
-			const elsewhere = yield* session(654_323)
-			const waiting = (yield* events(elsewhere)).find((event) => event.type.endsWith("tool_use"))
-			expect(yield* confirm(elsewhere, waiting?.tool_use_id ?? "")).toBe(200)
-			// A press for another conversation's buttons answers nothing there.
-			expect((yield* press(654_322, 654_322, "cbq-crossed", approve ?? "")).status).toBe(200)
-			expect((yield* press(654_323, 654_323, "cbq-after", approve ?? "")).status).toBe(200)
-			yield* until(() => updates.length === 3)
-			expect(updates.slice(1)).toEqual(
-				expect.arrayContaining([
-					{ space: "654322", message: "77", text: "This request can no longer be answered." },
-					{ space: "654323", message: "77", text: `${asked}This request was already answered.` },
-				]),
-			)
-			expect(confirmations(yield* events(elsewhere))).toEqual(["allow"])
-			yield* until(() => replies.some(({ space }) => space === "654323"))
-			expect(replies.map(({ space }) => space).toSorted()).toEqual(["654322", "654323"])
-		}),
+				const elsewhere = yield* session(654_323)
+				const waiting = (yield* events(elsewhere)).find((event) => event.type.endsWith("tool_use"))
+				expect(yield* refuse(elsewhere, waiting?.tool_use_id ?? "")).toBe(200)
+				// A press for another conversation's buttons answers nothing there.
+				expect((yield* press(654_322, 654_322, "cbq-crossed", approve ?? "")).status).toBe(200)
+				expect((yield* press(654_323, 654_323, "cbq-after", approve ?? "")).status).toBe(200)
+				yield* until(() => updates.length === 3)
+				expect(updates.slice(1)).toEqual(
+					expect.arrayContaining([
+						{ space: "654322", message: "77", text: "This request can no longer be answered." },
+						{ space: "654323", message: "77", text: `${asked}This request was already denied.` },
+					]),
+				)
+				expect(confirmations(yield* events(elsewhere))).toEqual(["deny"])
+				yield* until(() => replies.some(({ space }) => space === "654323"))
+				expect(replies.map(({ space }) => space).toSorted()).toEqual(["654322", "654323"])
+			}),
 	),
 )
 
