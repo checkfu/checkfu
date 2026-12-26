@@ -7822,7 +7822,7 @@ export class EffectFilesResource {
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.files.createUpload",
-					"pre-commit-only",
+					"idempotent",
 					options,
 					() =>
 						this.#runtime.raw.files.createUpload({
