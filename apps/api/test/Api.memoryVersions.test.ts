@@ -184,6 +184,67 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 	}
 })
 
+it("redacts in an archived store, live content included, and lets nothing else be written there", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+					name: "Closed",
+				})
+				const at = `/v1/memory_stores/${store.body.id}`
+				const { id } = (yield* call<Memory>("POST", `${at}/memories`, {
+					path: "/a.md",
+					content: "old secret",
+				})).body
+				const memory = `${at}/memories/${id}`
+				yield* call("POST", memory, { content: "live secret" })
+				const oldest = (yield* call<VersionPage>("GET", `${memory}/versions`)).body.data.at(-1)
+				expect((yield* call("POST", `${at}/archive`)).status).toBe(200)
+
+				const old = yield* call<Version>("POST", `${memory}/redact`, {
+					reason: "private",
+					version_id: oldest?.id,
+				})
+				expect(old).toMatchObject({ status: 200, body: { redacted: true, content: null } })
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("live secret")
+
+				const live = yield* call<Version>("POST", `${memory}/redact`, { reason: "private" })
+				expect(live).toMatchObject({ status: 200, body: { redacted: true, content: null } })
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("[redacted: private]")
+				const versions = (yield* call<VersionPage>("GET", `${memory}/versions`)).body.data
+				expect(versions.map(({ redacted }) => redacted)).toEqual([false, true, true])
+
+				for (const [method, path, body] of [
+					["POST", `${at}/memories`, { path: "/b.md", content: "new" }],
+					["POST", memory, { content: "changed" }],
+					["DELETE", memory, undefined],
+				] as const) {
+					expect((yield* call(method, path, body)).status, `${method} ${path}`).toBe(409)
+				}
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("[redacted: private]")
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it("starts a history of its own for a memory created again at the path of a deleted one", async () => {
 	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
 	try {

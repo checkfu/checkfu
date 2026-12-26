@@ -432,6 +432,8 @@ export interface TenantMemoryWriteInput {
 	readonly content_sha256: string
 	readonly content_size_bytes: number
 	readonly precondition: TenantMemoryWritePrecondition
+	/** The write puts a redaction marker in place of a memory's content, which an archived store takes too. */
+	readonly redaction?: true
 	readonly max_memories: number
 	readonly commit_id?: string | null
 	readonly session_id?: string | null
@@ -2328,7 +2330,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		if (store === null || store.status === "deleted") {
 			return { status: "store_not_found" as const }
 		}
-		if (store.status === "archived") {
+		if (store.status === "archived" && input.redaction !== true) {
 			return { status: "store_archived" as const }
 		}
 		const existingRow = sqlOne(
