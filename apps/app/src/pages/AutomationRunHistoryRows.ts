@@ -19,6 +19,7 @@ import { AutomationRunRow, RunPage } from "../effect-ui/AutomationReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
+import { rerunButton } from "./AutomationRunAttempt.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.md },
@@ -83,7 +84,7 @@ export const AutomationRunHistoryRows = Html.component({
 		pages: Schema.Array(RunPage),
 		requested: Schema.NullOr(AutomationRunRow),
 		controlsBlocked: Schema.Boolean,
-		archived: Schema.Boolean,
+		canRerun: Schema.Boolean,
 		runPending: Schema.Boolean,
 		runPaths: Schema.Record(Schema.String, Schema.Boolean),
 		narrowHistory: Schema.Boolean,
@@ -108,7 +109,7 @@ export const AutomationRunHistoryRows = Html.component({
 			pages,
 			requested,
 			controlsBlocked,
-			archived,
+			canRerun,
 			runPending,
 			runPaths,
 			narrowHistory,
@@ -151,13 +152,14 @@ export const AutomationRunHistoryRows = Html.component({
 							.attrs(sx(ui.link))
 							.attr("aria-label", `Open session for run #${run}`)
 							.children("Open session"),
-				archived || runIsInProgress(status) || status === "waiting"
+				!canRerun || runIsInProgress(status) || status === "waiting"
 					? null
-					: Button(h, { size: "sm", variant: "outline" })
-							.attr("aria-label", `${rerun} #${run}`)
-							.disabled(controlsBlocked || runPending)
-							.on("click", Event.Rerun({ runId: id, start: bypass ?? start }))
-							.children(rerun),
+					: rerunButton(h, {
+							run,
+							label: rerun,
+							disabled: controlsBlocked || runPending,
+							send: Event.Rerun({ runId: id, start: bypass ?? start }),
+						}),
 			)
 		}
 		const waitingControls = ({ id, run, wait, status }: RunRow) => {

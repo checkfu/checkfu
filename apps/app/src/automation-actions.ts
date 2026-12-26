@@ -8,7 +8,8 @@ import {
 import { ApiError, apiRequest } from "./api.ts"
 import { attemptAutomationWrite } from "./automation-write-scope.ts"
 export { automationScopeChanged } from "./automation-write-scope.ts"
-import type { AutomationChange, AutomationRunAttempt } from "./pages/Automation.ts"
+import type { AutomationChange } from "./pages/Automation.ts"
+import type { AutomationRunAttempt } from "./pages/AutomationRunAttempt.ts"
 import { automationWrites } from "./resource-writes-api.ts"
 
 export const applyAutomationChange = async ({
