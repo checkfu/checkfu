@@ -32,7 +32,7 @@ import type {
 } from "../effect-ui/EvalReads.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 
 const EvalRunStart = Component.lazy("EvalRunStart", () =>
@@ -261,7 +261,7 @@ export const Evals = HtmlComponent.component({
 				.on("click", Message.Refresh())
 				.children("Refresh")
 			if (props._tag === "Sets") {
-				const sets = listOf(h.queries.sets, ({ items }) => items)
+				const sets = valueOf(h.queries.sets)
 				const error = errorOf(h.queries.sets)
 				return h.div.attrs(sx(styles.stack)).children(
 					PageHeader(h, {
@@ -272,7 +272,7 @@ export const Evals = HtmlComponent.component({
 						actions: [refresh],
 					}),
 					error === undefined ? null : Callout(h, "error", [error.message]),
-					sets === undefined
+					sets === undefined || (error !== undefined && sets.items.length === 0)
 						? error === undefined
 							? h.p.attr("role", "status").children("Loading eval sets…")
 							: null
@@ -310,7 +310,7 @@ export const Evals = HtmlComponent.component({
 				)
 			}
 			const set = valueOf(h.queries.set)
-			const runs = listOf(h.queries.runs, ({ items }) => items)
+			const runs = valueOf(h.queries.runs)
 			const run = valueOf(h.queries.run)
 			const rows = [...(runs?.items ?? [])]
 			for (const detail of [run, valueOf(h.queries.other)]) {
@@ -388,7 +388,7 @@ export const Evals = HtmlComponent.component({
 								]),
 							]),
 					h.h2.attrs(sx(ui.medium)).children("Runs"),
-					runs === undefined
+					runs === undefined || (setError !== undefined && runs.items.length === 0)
 						? setError === undefined
 							? h.p.attr("role", "status").children("Loading runs…")
 							: null

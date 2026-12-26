@@ -736,9 +736,10 @@ class LocalTools(BothClients):
                         self.assertIn(case["error"], str(result))
                         continue
                     runs = [dict(call_id=run.call_id, is_error=run.is_error, output=run.output) for run in result.tool_runs]
+                    self.assertIs(result.interrupted, case["result"].get("interrupted", False))
                     self.assertEqual(
                         dict(text=result.text, stop_reason=result.stop_reason, pending_ids=[*result.pending_ids], tool_runs=runs),
-                        expected,
+                        {key: value for key, value in expected.items() if key != "interrupted"},
                     )
                     self.assertEqual(sent, [{
                         "type": "user.custom_tool_result", "custom_tool_use_id": run["call_id"],

@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { errorOf, listOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 const Updated = Query.Tag("dashboard/TraceExporters")
 const Destination = Schema.Struct({
@@ -102,7 +102,7 @@ export const Traces = Html.component({
 			Failed: ($, { message }) => $.evolve({ test: TestState.Failed({ message }) }),
 		},
 		view: (h, { test }) => {
-			const rows = listOf(h.queries.exporters, (rows) => rows)
+			const rows = valueOf(h.queries.exporters)
 			const error = errorOf(h.queries.exporters)
 			return h.div.children(
 				PageHeader(h, {
@@ -114,7 +114,7 @@ export const Traces = Html.component({
 				}),
 				error === undefined ? null : Callout(h, "error", [error.message]),
 				test._tag === "Failed" ? Callout(h, "error", [test.message]) : null,
-				rows === undefined
+				rows === undefined || (error !== undefined && rows.length === 0)
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading trace exporters…")
 						: null

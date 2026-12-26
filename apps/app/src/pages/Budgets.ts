@@ -27,7 +27,7 @@ import {
 } from "../budget-format.ts"
 import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 
 const styles = stylex.create({
@@ -593,7 +593,7 @@ export const Budgets = Html.component({
 		},
 		view: (h, { task, saving, error }) => {
 			const result = h.queries.budgets
-			const budgets = listOf(result, ({ items }) => items)
+			const budgets = valueOf(result)
 			const names = valueOf(h.queries.names)
 			const agents = valueOf(h.queries.agents)
 			const listError = errorOf(result)
@@ -811,7 +811,8 @@ export const Budgets = Html.component({
 								.on("click", Message.ClickedRetry())
 								.children("Try again"),
 						]),
-				budgets === undefined && !AsyncResult.isInitial(result)
+				(budgets === undefined && !AsyncResult.isInitial(result)) ||
+					(loadError !== undefined && budgets?.items.length === 0)
 					? null
 					: DataTable(h, {
 							rows: budgets?.items ?? [],

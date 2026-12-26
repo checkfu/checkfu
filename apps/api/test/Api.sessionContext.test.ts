@@ -231,4 +231,77 @@ describe("Session context", () => {
 			await closeAll()
 		}
 	})
+
+	it("refuses a compact when a turn starts after the first look, and takes the repeat with the same key", async () => {
+		const entered = Promise.withResolvers<void>()
+		const resume = Promise.withResolvers<void>()
+		let looksIdle = false
+		let summaries = 0
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const asked = extractLastUserText(context)
+				if (asked.includes("Additional focus:")) {
+					summaries += 1
+				}
+				if (asked.includes("Work for a while")) {
+					entered.resolve()
+					await resume.promise
+				}
+				return makeAssistantReply(model, null, `Noted: ${asked.slice(0, 40)}`, 4, 2)
+			},
+			{
+				wrapSessionClient: (client) => ({
+					...client,
+					forSession: (sessionId) => {
+						const session = client.forSession(sessionId)
+						return {
+							...session,
+							getSnapshot: () =>
+								Effect.map(session.getSnapshot(), (snapshot) =>
+									snapshot === null || !looksIdle
+										? snapshot
+										: { ...snapshot, state: { ...snapshot.state, status: "idle" as const } },
+								),
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const path = `/v1/sessions/${session.id}`
+					const compact = post(
+						apiFetch,
+						`${path}/compact`,
+						{ instructions: "Keep the color." },
+						{ "idempotency-key": "late" },
+					)
+					for (const part of ["one", "two", "three", "four", "five", "six"]) {
+						yield* ask(apiFetch, session.id, `Part ${part}: ${"filler words ".repeat(1200)}`)
+					}
+					yield* post(apiFetch, `${path}/runs`, { prompt: "Work for a while" })
+					yield* Effect.promise(() => entered.promise)
+					looksIdle = true
+					const refused = yield* compact
+					looksIdle = false
+					expect(refused.status).toBe(409)
+					expect(JSON.stringify(refused.body)).toContain("is running a turn")
+					expect(summaries).toBe(0)
+
+					resume.resolve()
+					expect(yield* ask(apiFetch, session.id, "And now?")).toMatchObject({
+						status: "completed",
+					})
+					expect(yield* compact).toMatchObject({ status: 200, body: { changed: true } })
+					expect(summaries).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			resume.resolve()
+			await closeAll()
+		}
+	})
 })

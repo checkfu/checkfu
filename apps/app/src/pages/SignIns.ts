@@ -6,8 +6,9 @@ import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
-import { errorOf, listOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { dashboardFetch } from "../dashboard-fetch.ts"
+import { refuseOtherKey } from "../other-key.ts"
 
 const Updated = Query.Tag("dashboard/SignIns")
 const Active = Schema.Struct({
@@ -54,6 +55,7 @@ const revoke = async (id: string, signal: AbortSignal) => {
 		method: "DELETE",
 		signal,
 	})
+	refuseOtherKey(response)
 	if (!response.ok && response.status !== 404) {
 		throw new Error("Could not end the sign-in. Try again.")
 	}
@@ -103,7 +105,7 @@ export const SignIns = Html.component({
 			Failed: ($, { message }) => $.evolve({ state: State.Failed({ message }) }),
 		},
 		view: (h, { state }) => {
-			const data = listOf(h.queries.active, ({ sessions }) => sessions)
+			const data = valueOf(h.queries.active)
 			const error = errorOf(h.queries.active)
 			return h.div.children(
 				PageHeader(h, { title: "Sign-ins", focus: true }),
@@ -112,7 +114,7 @@ export const SignIns = Html.component({
 					? null
 					: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
 				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
-				data === undefined
+				data === undefined || (error !== undefined && data.sessions.length === 0)
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading sign-ins…")
 						: null

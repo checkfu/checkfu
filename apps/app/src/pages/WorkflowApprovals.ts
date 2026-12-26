@@ -21,7 +21,7 @@ import {
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, listOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 const styles = stylex.create({
 	wideCell: {
@@ -177,7 +177,7 @@ export const WorkflowApprovals = Html.component({
 			},
 		},
 		view: (h, model) => {
-			const result = listOf(h.queries.approvals, ({ items }) => items)
+			const result = valueOf(h.queries.approvals)
 			const error = model.error ?? errorOf(h.queries.approvals)?.message
 			const answered = model.answered
 			const labelFor = workspaceRunLabels(result?.items ?? [])
@@ -206,7 +206,7 @@ export const WorkflowApprovals = Html.component({
 									.children(`View ${answered.label}`),
 							]),
 				),
-				result === undefined
+				result === undefined || (error !== undefined && result.items.length === 0)
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading approvals…")
 						: null

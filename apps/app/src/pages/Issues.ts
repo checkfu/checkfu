@@ -18,7 +18,7 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { IssuesChanged, ListIssues, RefreshIssues } from "../effect-ui/IssueReads.ts"
 import type { IssueRow } from "../effect-ui/IssueReads.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { IssueSearch } from "../effect-ui/routes.ts"
 import { sessionPath } from "../session-navigation.ts"
 
@@ -205,7 +205,7 @@ export const Issues = Html.component({
 		view: (h, { change, drafts }) => {
 			const saving = change._tag === "Saving"
 			const search = h.props
-			const result = listOf(h.queries.issues, ({ items }) => items)
+			const result = valueOf(h.queries.issues)
 			const error = errorOf(h.queries.issues)
 			const agentName = (id: string) => valueOf(h.queries.names)?.[id] ?? shortId(id)
 			const link = (href: string) => Message.Navigate({ href })
@@ -306,7 +306,7 @@ export const Issues = Html.component({
 							),
 				change._tag === "Failed" ? Callout(h, "error", [change.message]) : null,
 				error === undefined ? null : Callout(h, "error", [error.message]),
-				result === undefined
+				result === undefined || (error !== undefined && result.items.length === 0)
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading issues…")
 						: null

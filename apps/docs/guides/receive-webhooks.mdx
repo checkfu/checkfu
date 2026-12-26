@@ -46,7 +46,11 @@ import {
 } from "@checkfu/sdk"
 
 export function normallyCompletedTurn(event: JsonSessionEvent): number | undefined {
-	if (event.type === "session.status_idle" && event.stop_reason.type === "end_turn") {
+	if (
+		event.type === "session.status_idle" &&
+		event.stop_reason.type === "end_turn" &&
+		!event.interrupted
+	) {
 		return event.turn
 	}
 }
@@ -158,7 +162,7 @@ const receive = createReceiver(secret, async (event, signal) => {
 			console.log(
 				turn !== undefined
 					? `Completed turn ${turn} on ${event.data.id}`
-					: `Idle stop (${latest.stop_reason.type}) on ${event.data.id}`,
+					: `Idle stop (${latest.interrupted ? "interrupted" : latest.stop_reason.type}) on ${event.data.id}`,
 			)
 		}
 	} else if (event.data.type === "automation_run.failed") {

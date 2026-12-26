@@ -19,7 +19,7 @@ import {
 	SavedFilesChanged,
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import {
 	downloadProblem,
 	DownloadResult,
@@ -446,8 +446,7 @@ export const FileLibrary = Html.component({
 			const id = h.props.file || undefined
 			const currentDownload = download?.id === id ? download : null
 			const listError = errorOf(h.queries.files)
-			const files =
-				listError?.signedOut === true ? undefined : listOf(h.queries.files, ({ items }) => items)
+			const files = listError?.signedOut === true ? undefined : valueOf(h.queries.files)
 			const readFile = valueOf(h.queries.file)
 			const file =
 				readFile !== undefined && fileIsInSession(readFile, session) ? readFile : undefined
@@ -508,7 +507,7 @@ export const FileLibrary = Html.component({
 				)
 			const list = h.div.attrs(sx(styles.stack, styles.list)).children(
 				listError === undefined ? null : errorNotice(listError, Message.RetryList()),
-				files === undefined && listError !== undefined
+				listError !== undefined && (files === undefined || files.items.length === 0)
 					? null
 					: DataTable(h, {
 							...(files === undefined ? { pending: 5 } : {}),

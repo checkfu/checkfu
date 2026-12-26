@@ -11,7 +11,7 @@ import { sessionPanels } from "../session-panel-api.ts"
 import type { JsonSessionOutputs } from "../session-details-api.ts"
 import { actionLink, collectionError, CollectionError } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import {
 	LatestOutputs,
 	RefreshSessionOutputs,
@@ -264,7 +264,7 @@ export const SessionOutput = Html.component({
 		},
 		view: (h, model) => {
 			const { output, problem, waiting } = h.props
-			const capture = listOf(h.queries.history, ({ items }) => items)
+			const capture = valueOf(h.queries.history)
 			const captureError =
 				errorOf(h.queries.history) ??
 				(capture?.more._tag === "Failed" ? capture.more.error : undefined)
@@ -461,7 +461,9 @@ export const SessionOutput = Html.component({
 							capture === undefined && captureError === undefined
 								? h.p.attr("role", "status").children("Loading output history…")
 								: null,
-							capture?.items.length === 0 ? h.p.children("No output captures yet.") : null,
+							captureError === undefined && capture?.items.length === 0
+								? h.p.children("No output captures yet.")
+								: null,
 							capture?.items.map((item) =>
 								h.section
 									.key(String(item.turn))

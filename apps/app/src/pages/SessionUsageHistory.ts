@@ -9,7 +9,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { sessionPanels } from "../session-panel-api.ts"
 import { collectionError, CollectionError } from "../effect-ui/Collection.ts"
-import { errorOf, listOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey, SessionUsageChanged } from "../effect-ui/SessionData.ts"
 import { dollars, usd } from "../session-usage-format.ts"
 
@@ -82,7 +82,7 @@ export const SessionUsageHistory = Html.component({
 		init: () => null,
 		update: { More: ($) => $.loadMore("requests") },
 		view: (h) => {
-			const requests = listOf(h.queries.requests, ({ items }) => items)
+			const requests = valueOf(h.queries.requests)
 			const problem =
 				errorOf(h.queries.requests) ??
 				(requests?.more._tag === "Failed" ? requests.more.error : undefined)
@@ -91,7 +91,9 @@ export const SessionUsageHistory = Html.component({
 				requests === undefined && problem === undefined
 					? h.p.attr("role", "status").children("Loading requests…")
 					: null,
-				requests?.items.length === 0 ? h.p.children("No metered requests.") : null,
+				problem === undefined && requests?.items.length === 0
+					? h.p.children("No metered requests.")
+					: null,
 				requests?.items.map((request) => requestDetails(h, request)),
 				requests === undefined || requests.more._tag === "End"
 					? null

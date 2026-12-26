@@ -11,7 +11,7 @@ import { Clock, Effect, Schema } from "effect"
 import { apiRequest, errorMessage, withSignal } from "../api.ts"
 import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { runCost } from "../session-usage-format.ts"
 import {
 	USAGE_WINDOWS,
@@ -175,7 +175,7 @@ export const Usage = Html.component({
 		},
 		view: (h) => {
 			const days = usageWindowOf(h.props.days)
-			const usage = listOf(h.queries.usage, ({ days }) => days)
+			const usage = valueOf(h.queries.usage)
 			const names = valueOf(h.queries.names)
 			const failure = errorOf(h.queries.usage)
 			const total = (label: string, value: string) =>
@@ -210,7 +210,7 @@ export const Usage = Html.component({
 								.on("click", Message.ClickedRetry())
 								.children("Try again"),
 						]),
-				usage === undefined
+				usage === undefined || (failure !== undefined && usage.days.length === 0)
 					? failure === undefined
 						? h.p.attr("role", "status").children("Loading usage…")
 						: null

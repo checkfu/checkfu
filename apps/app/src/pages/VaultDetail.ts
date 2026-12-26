@@ -13,7 +13,7 @@ import { catalogOrigin } from "../catalog-navigation.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
-import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ConfirmAction, Erasure } from "../effect-ui/ConfirmAction.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 import { styles } from "../effect-ui/VaultControls.ts"
@@ -465,7 +465,7 @@ export const VaultDetail = Html.component({
 			const readError = errorOf(h.queries.vault)
 			const focusedView = h.props.credential !== undefined
 			const focused = valueOf(h.queries.focusedCredential)
-			const listed = listOf(h.queries.credentials, ({ items }) => items)
+			const listed = valueOf(h.queries.credentials)
 			const rows = focusedView ? (focused === undefined ? undefined : [focused]) : listed?.items
 			const loadError = focusedView
 				? errorOf(h.queries.focusedCredential)
@@ -605,7 +605,9 @@ export const VaultDetail = Html.component({
 									.children("Try again"),
 							])
 						: null,
-					rows !== undefined && !firstCredential && (rows.length > 0 || !incomplete)
+					rows !== undefined &&
+						!firstCredential &&
+						(rows.length > 0 || (!incomplete && loadError === undefined))
 						? DataTable(h, {
 								rows,
 								stackOnSmall: true,

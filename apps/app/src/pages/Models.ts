@@ -9,8 +9,9 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { errorMessage } from "../api.ts"
+import { refuseOtherKey } from "../other-key.ts"
 import { AgentCredentials, ListModels, ModelRetirement } from "../effect-ui/AgentData.ts"
-import { listOf } from "../effect-ui/query-result.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import {
 	Credential,
@@ -79,8 +80,10 @@ const Message = UiSchema.TaggedEnum({
 	CanceledRevoke: {},
 	ConfirmedRevoke: {},
 	Revoked: {},
-	RevokeFailed: {},
+	RevokeFailed: { message: Schema.String },
 })
+
+const REVOKE_FAILED = "Could not revoke the credential."
 
 class Revoke extends Command.Service<Revoke>()("dashboard/RevokeProviderCredential", {
 	args: { id: Schema.String },
@@ -89,12 +92,18 @@ class Revoke extends Command.Service<Revoke>()("dashboard/RevokeProviderCredenti
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
-			try: (signal) => deleteProviderCredential(id, signal),
-			catch: () => undefined,
+			try: async (signal) => {
+				const response = await deleteProviderCredential(id, signal)
+				refuseOtherKey(response)
+				if (!response.ok) {
+					throw new Error(REVOKE_FAILED)
+				}
+			},
+			catch: errorMessage,
 		}).pipe(
 			Effect.match({
-				onFailure: () => Message.RevokeFailed(),
-				onSuccess: (response) => (response.ok ? Message.Revoked() : Message.RevokeFailed()),
+				onFailure: (message) => Message.RevokeFailed({ message }),
+				onSuccess: () => Message.Revoked(),
 			}),
 		),
 	)
@@ -117,7 +126,7 @@ export const ProviderCredentialsPanel = Html.component({
 	model: Schema.Struct({
 		revoking: Schema.Boolean,
 		target: Schema.NullOr(Credential),
-		revokeFailed: Schema.Boolean,
+		revokeProblem: Schema.NullOr(Schema.String),
 	}),
 	message: Message,
 	restore: false,
@@ -127,14 +136,14 @@ export const ProviderCredentialsPanel = Html.component({
 		init: () => ({
 			revoking: false,
 			target: null,
-			revokeFailed: false,
+			revokeProblem: null,
 		}),
 		update: {
 			ClickedRefresh: ($) => $.run(Refresh.make()),
 			RequestedRevoke: ($, { credential }) =>
 				$.model.revoking
 					? $.model
-					: $.evolve({ target: credential, revokeFailed: false }).run(
+					: $.evolve({ target: credential, revokeProblem: null }).run(
 							HtmlCommand.focus(Cancel, silent),
 						),
 			CanceledRevoke: ($) => {
@@ -147,7 +156,7 @@ export const ProviderCredentialsPanel = Html.component({
 					entries?.some(({ id }) => id === target.id) === true
 						? HtmlCommand.focus(RevokeTrigger.at(target.id), silent)
 						: HtmlCommand.focus(Title, silent)
-				return $.evolve({ target: null, revokeFailed: false }).run(focus)
+				return $.evolve({ target: null, revokeProblem: null }).run(focus)
 			},
 			ConfirmedRevoke: ($) => {
 				const { target, revoking } = $.model
@@ -158,16 +167,18 @@ export const ProviderCredentialsPanel = Html.component({
 					inventory.waiting ||
 					!inventory.value.some(({ id }) => id === target.id)
 					? $.model
-					: $.evolve({ revoking: true, revokeFailed: false }).run(Revoke.make({ id: target.id }))
+					: $.evolve({ revoking: true, revokeProblem: null }).run(Revoke.make({ id: target.id }))
 			},
 			Revoked: ($) =>
 				$.evolve({ target: null, revoking: false }).run(HtmlCommand.focus(Title, silent)),
-			RevokeFailed: ($) =>
-				$.evolve({ revoking: false, revokeFailed: true }).run(HtmlCommand.focus(Cancel, silent)),
+			RevokeFailed: ($, { message }) =>
+				$.evolve({ revoking: false, revokeProblem: message }).run(
+					HtmlCommand.focus(Cancel, silent),
+				),
 		},
 		view: (h, model) => {
-			const { target, revoking, revokeFailed } = model
-			const credentials = listOf(h.queries.credentials, (rows) => rows)
+			const { target, revoking, revokeProblem } = model
+			const credentials = Option.getOrUndefined(AsyncResult.value(h.queries.credentials))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
 			const labelForCredential = credentialLabels(credentials ?? [])
 			const inventory = h.queries.credentials
@@ -200,7 +211,7 @@ export const ProviderCredentialsPanel = Html.component({
 					credentials === undefined && error === undefined
 						? PendingBlock(h, "Loading credentials", 1)
 						: null,
-					credentials?.length === 0
+					error === undefined && credentials?.length === 0
 						? h.p.attrs(sx(ui.hint)).children("No model credentials yet.")
 						: null,
 					...(credentials ?? []).map((credential) => {
@@ -239,7 +250,7 @@ export const ProviderCredentialsPanel = Html.component({
 													"That credential is no longer listed. Choose a current credential.",
 												)
 										: null,
-								revokeFailed ? Callout(h, "error", ["Could not revoke the credential."]) : null,
+								revokeProblem === null ? null : Callout(h, "error", [revokeProblem]),
 								h.div.attrs(sx(styles.actions)).children(
 									Button(h, { size: "sm", variant: "destructive" })
 										.attr("aria-describedby", "revoke-provider-description")

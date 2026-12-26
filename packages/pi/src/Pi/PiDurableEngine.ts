@@ -36,6 +36,7 @@ import type {
 	SignalToken,
 	SubmissionRecord,
 	TaskId,
+	Tx,
 	UserInput,
 } from "@earendil-works/pi-durable"
 import * as Context from "effect/Context"
@@ -187,7 +188,7 @@ interface TurnSnapshot {
 	readonly toolEvents: Array<ToolEvent>
 	readonly assistantTurn: AssistantTurn | null
 	readonly failedAssistant: AssistantMessage | undefined
-	readonly omitEntries: TurnEntries | undefined
+	readonly ownEntries: ReadonlyArray<EntryId> | undefined
 }
 
 const submissionOf = (pi: Harness, operationId: string) =>
@@ -206,49 +207,42 @@ const turnSteers = async (pi: Harness, operationId: string): Promise<ReadonlyArr
 /**
  * Ends the steers the turn's own run did not take in: those still waiting, and those Pi placed after the turn's
  * answer, in a run of their own whose answer would replace the turn's. Listed as late, each is answered in a turn of
- * its own. Holds the lock a steer is admitted under, so none is admitted to a turn that has ended.
+ * its own. Runs under the lock a steer is admitted under, so none is admitted to a turn that has ended.
  */
-const endLateSteers = (
-	backend: PiDurableBackend,
-	operationId: string,
-): Effect.Effect<ReadonlyArray<string>> =>
-	backend.withLock(
-		Effect.promise(async () => {
-			const pi = await backend.pi()
-			const steered = await pi.snapshot(TurnSteers, operationId, BACKGROUND_CONTEXT)
-			if (steered === undefined || steered.steers.length === 0) {
-				return steered?.late ?? []
-			}
-			const turn = await submissionOf(pi, operationId)
-			const answer = turn?.type === "input" && turn.status === "done" ? turn.answer : undefined
-			const ended: Array<string> = []
-			for (const steer of steered.steers) {
-				const record = await submissionOf(pi, steer)
-				if (record?.type !== "input") {
-					continue
-				}
-				if (record.status === "queued" || record.status === "placed") {
-					await abortOperation(pi, steer)
-					ended.push(steer)
-				} else if (
-					answer === undefined
-						? record.status === "done"
-						: record.entry !== undefined && record.entry > answer
-				) {
-					ended.push(steer)
-				}
-			}
-			if (ended.length === 0) {
-				return steered.late
-			}
-			return pi.commit(async (tx) => {
-				const doc = await tx.doc(TurnSteers, operationId, null)
-				doc.steers = doc.steers.filter((steer) => !ended.includes(steer))
-				doc.late.push(...ended.filter((steer) => !doc.late.includes(steer)))
-				return [...doc.late]
-			}, BACKGROUND_CONTEXT)
-		}),
-	)
+const endLateSteers = async (pi: Harness, operationId: string): Promise<ReadonlyArray<string>> => {
+	const steered = await pi.snapshot(TurnSteers, operationId, BACKGROUND_CONTEXT)
+	if (steered === undefined || steered.steers.length === 0) {
+		return steered?.late ?? []
+	}
+	const turn = await submissionOf(pi, operationId)
+	const answer = turn?.type === "input" && turn.status === "done" ? turn.answer : undefined
+	const ended: Array<string> = []
+	for (const steer of steered.steers) {
+		const record = await submissionOf(pi, steer)
+		if (record?.type !== "input") {
+			continue
+		}
+		if (record.status === "queued" || record.status === "placed") {
+			await abortOperation(pi, steer)
+			ended.push(steer)
+		} else if (
+			answer === undefined
+				? record.status === "done"
+				: record.entry !== undefined && record.entry > answer
+		) {
+			ended.push(steer)
+		}
+	}
+	if (ended.length === 0) {
+		return steered.late
+	}
+	return pi.commit(async (tx) => {
+		const doc = await tx.doc(TurnSteers, operationId, null)
+		doc.steers = doc.steers.filter((steer) => !ended.includes(steer))
+		doc.late.push(...ended.filter((steer) => !doc.late.includes(steer)))
+		return [...doc.late]
+	}, BACKGROUND_CONTEXT)
+}
 
 /** The user entries this turn's own steers placed: the turn runs on past them. */
 const steerEntries = async (pi: Harness, operationId: string): Promise<ReadonlySet<EntryId>> => {
@@ -339,7 +333,6 @@ async function* turnEntries(
 
 interface TurnEntries {
 	readonly ids: ReadonlyArray<EntryId>
-	readonly compaction: EntryRecord | undefined
 	/** The newest compaction whose summary holds nothing of the turn itself. */
 	readonly published: EntryRecord | undefined
 }
@@ -348,24 +341,53 @@ interface TurnEntries {
 const endsBefore = (compaction: EntryRecord, userEntryId: EntryId): boolean =>
 	compaction.head !== undefined && compaction.head <= userEntryId
 
-/** Collects assistant and tool-result entry IDs and the compaction records for a single turn. */
+/**
+ * Whether the entry that starts the context was made after the turn of `userEntryId` began and may hold it. A reset
+ * holds nothing of it, and neither does a summary that ends before it.
+ */
+const holdsTurn = (start: EntryRecord, userEntryId: EntryId): boolean =>
+	start.id > userEntryId &&
+	!ResetEntry.is(start) &&
+	!(CompactionEntry.is(start) && endsBefore(start, userEntryId))
+
+/** Whether the context was reset between two entries. What starts it after that holds nothing from before. */
+const resetBetween = async (
+	conversation: Conversation,
+	minEntryId: EntryId,
+	maxEntryId: EntryId,
+): Promise<boolean> => {
+	let cursor: Cursor | undefined
+	do {
+		const page = await conversation.entries(
+			{ minEntryId, maxEntryId },
+			TURN_ENTRY_PAGE_SIZE,
+			cursor,
+			BACKGROUND_CONTEXT,
+		)
+		if (page.items.some((entry) => ResetEntry.is(entry))) {
+			return true
+		}
+		cursor = page.next
+	} while (cursor !== undefined)
+	return false
+}
+
+/** Collects assistant and tool-result entry IDs and the newest usable summary for a single turn. */
 const readTurnEntries = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
 	steered?: ReadonlySet<EntryId>,
 ): Promise<TurnEntries> => {
 	const ids: Array<EntryId> = [userEntryId]
-	let compaction: EntryRecord | undefined
 	let published: EntryRecord | undefined
 	for await (const entry of turnEntries(conversation, userEntryId, undefined, steered)) {
 		if (CompactionEntry.is(entry)) {
-			compaction = entry
 			published = endsBefore(entry, userEntryId) ? entry : published
 		} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 			ids.push(entry.id)
 		}
 	}
-	return { ids, compaction, published }
+	return { ids, published }
 }
 
 const cutBeforeStored = (entry: EntryRecord): boolean =>
@@ -390,7 +412,7 @@ const readTurnSnapshot = async (
 		toolEvents: [],
 		assistantTurn: null,
 		failedAssistant: undefined,
-		omitEntries: undefined,
+		ownEntries: undefined,
 	}
 	const record = await submissionOf(pi, operationId)
 	if (record?.type !== "input") {
@@ -513,7 +535,7 @@ const readTurnSnapshot = async (
 	let sawAnswer = false
 	const thinkingMessages: Array<AssistantMessage> = []
 	let failedAssistant: AssistantMessage | undefined
-	let omitEntries: TurnEntries | undefined
+	let ownEntries: ReadonlyArray<EntryId> | undefined
 
 	if (record.entry !== undefined) {
 		let upTo: EntryId | undefined
@@ -532,8 +554,6 @@ const readTurnSnapshot = async (
 		if (!skipRootScan) {
 			const visitRootTool = makeEntryVisitor(undefined)
 			const omitIds: Array<EntryId> = [record.entry]
-			let omitCompaction: EntryRecord | undefined
-			let omitPublished: EntryRecord | undefined
 			let brokeEarly = false
 
 			const steered = await steerEntries(pi, operationId)
@@ -574,10 +594,7 @@ const readTurnSnapshot = async (
 					}
 				}
 				if (collectOmit) {
-					if (CompactionEntry.is(entry)) {
-						omitCompaction = entry
-						omitPublished = endsBefore(entry, record.entry) ? entry : omitPublished
-					} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
+					if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 						omitIds.push(entry.id)
 					}
 				}
@@ -588,7 +605,7 @@ const readTurnSnapshot = async (
 			}
 
 			if (collectOmit && !brokeEarly) {
-				omitEntries = { ids: omitIds, compaction: omitCompaction, published: omitPublished }
+				ownEntries = omitIds
 			}
 
 			showOpenCalls()
@@ -657,7 +674,7 @@ const readTurnSnapshot = async (
 		toolEvents: bounds.events(),
 		assistantTurn,
 		failedAssistant,
-		omitEntries,
+		ownEntries,
 	}
 }
 
@@ -742,7 +759,6 @@ const newestTurnsWithin = (
 const publishedBefore = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
-	compaction: EntryRecord,
 	summary: EntryRecord | undefined,
 	limit: number,
 ): Promise<ReadonlyArray<Message>> => {
@@ -757,17 +773,16 @@ const publishedBefore = async (
 		return []
 	}
 	const view = await conversation.context(BACKGROUND_CONTEXT, { at: last.id })
-	const cut = compaction.head
 	const from = summary?.head
 	const messages = view.entries.flatMap((entry, index) =>
-		(from === undefined || (entry.head === undefined && entry.id >= from)) &&
-		(entry.head !== undefined || cut === undefined || entry.id < cut)
+		from === undefined || (entry.head === undefined && entry.id >= from)
 			? (view.contributions[index] ?? []).filter((message) => message.role !== "system")
 			: [],
 	)
 	return newestTurnsWithin([...(summary?.model ?? []), ...messages], limit)
 }
 
+const OMISSION_KIND = "checkfu.omit_unanswered"
 const HISTORY_KIND = "checkfu.published-history"
 const HISTORY_ENTRY_BYTES = 128 * 1024
 
@@ -793,53 +808,40 @@ const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArra
 	return entries
 }
 
+/** The entry that starts the context, unless the conversation's first one does. */
+const startOf = (tx: Tx) => tx.latestHeadMarker(ROOT_CONVERSATION_ID)
+
+const runUnderWay = async (tx: Tx): Promise<TaskId | undefined> =>
+	(await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)).run?.taskId
+
 /**
- * Writes `messages` as entries of their own in one commit, once. With `replaces` they become the whole context, in
- * place of everything before them or only while the named entry still starts it. No reader finds a part of them, or
- * finds them beside what they replace. False, with nothing written, when another entry starts the context by now.
+ * Commits `write` once under `requestId`, while no run is under way. `write` answers the entry it wrote, or
+ * nothing when it found that it must be decided anew.
  */
-const writeHistory = async (
+const commitOnce = async (
 	pi: Harness,
 	requestId: string,
-	messages: ReadonlyArray<Message>,
-	options: {
-		readonly replaces?: EntryId | "everything"
-		readonly data?: { readonly turn: number }
-	} = {},
+	write: (tx: Tx) => Promise<EntryId | undefined>,
 ): Promise<boolean> => {
-	const { replaces, data } = options
 	for (;;) {
 		const written = await pi.commit(async (tx) => {
 			if ((await tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId)) !== undefined) {
 				return true
 			}
-			const live = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
-			if (live.run !== undefined) {
-				return live.run.taskId
+			const task = await runUnderWay(tx)
+			if (task !== undefined) {
+				return task
 			}
-			if (
-				replaces !== undefined &&
-				replaces !== "everything" &&
-				(await tx.latestHeadMarker(ROOT_CONVERSATION_ID))?.id !== replaces
-			) {
+			const entry = await write(tx)
+			if (entry === undefined) {
 				return false
 			}
-			let first: EntryId | undefined
-			for (const model of entriesOf(messages)) {
-				const { id } = await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: HISTORY_KIND, model })
-				first ??= id
-			}
-			const entry = await tx.appendEntry(ROOT_CONVERSATION_ID, {
-				kind: HISTORY_KIND,
-				...(replaces === undefined ? {} : { head: first ?? "self" }),
-				...(data === undefined ? {} : { data }),
-			})
 			await tx.createSubmission({
 				conversationId: ROOT_CONVERSATION_ID,
 				requestId,
 				type: "write",
 				status: "done",
-				entry: entry.id,
+				entry,
 			})
 			return true
 		}, BACKGROUND_CONTEXT)
@@ -850,6 +852,28 @@ const writeHistory = async (
 	}
 }
 
+/**
+ * Appends `messages` as entries of their own. Those that `start` the context replace everything before them. In one
+ * commit, no reader finds a part of them, or finds them beside what they replace.
+ */
+const appendHistory = async (
+	tx: Tx,
+	messages: ReadonlyArray<Message>,
+	options: { readonly start: boolean; readonly data?: { readonly turn: number } },
+): Promise<EntryId> => {
+	let first: EntryId | undefined
+	for (const model of entriesOf(messages)) {
+		const { id } = await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: HISTORY_KIND, model })
+		first ??= id
+	}
+	const marker = await tx.appendEntry(ROOT_CONVERSATION_ID, {
+		kind: HISTORY_KIND,
+		...(options.start ? { head: first ?? "self" } : {}),
+		...(options.data === undefined ? {} : { data: options.data }),
+	})
+	return marker.id
+}
+
 /** A history held by one entry can never be summarized in part: writes it out, with what follows, in entries. */
 const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
 	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
@@ -858,9 +882,19 @@ const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
 		return
 	}
 	const messages = view.contributions.flat().filter((message) => message.role !== "system")
-	await writeHistory(pi, `split:${view.head.id}`, newestTurnsWithin(messages, limit), {
-		replaces: view.head.id,
-	})
+	const { id } = view.head
+	await commitOnce(pi, `split:${id}`, async (tx) =>
+		(await startOf(tx))?.id === id
+			? appendHistory(tx, newestTurnsWithin(messages, limit), { start: true })
+			: undefined,
+	)
+}
+
+const untilSettled = async (pi: Harness, operationId: string): Promise<void> => {
+	const record = await submissionOf(pi, operationId)
+	if (record !== undefined) {
+		await (await pi.submission(record.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
+	}
 }
 
 /**
@@ -870,10 +904,7 @@ const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
 const endSteers = async (pi: Harness, operationId: string): Promise<void> => {
 	for (const steer of await turnSteers(pi, operationId)) {
 		await abortOperation(pi, steer)
-		const record = await submissionOf(pi, steer)
-		if (record !== undefined) {
-			await (await pi.submission(record.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
-		}
+		await untilSettled(pi, steer)
 	}
 }
 
@@ -884,7 +915,7 @@ const omitTurnEntries = async (
 	preloaded?: {
 		readonly record: InputSubmission | undefined
 		readonly conversation?: Conversation | undefined
-		readonly entries?: TurnEntries | undefined
+		readonly ids?: ReadonlyArray<EntryId> | undefined
 	},
 ): Promise<void> => {
 	const record = preloaded === undefined ? await submissionOf(pi, operationId) : preloaded.record
@@ -897,12 +928,7 @@ const omitTurnEntries = async (
 		return
 	}
 	const requestId = `omit:${operationId}`
-	const omitted = await pi.commit(
-		(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId),
-		BACKGROUND_CONTEXT,
-	)
-	if (omitted !== undefined) {
-		await (await pi.submission(omitted.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
+	if ((await submissionOf(pi, requestId)) !== undefined) {
 		return
 	}
 	const conversation =
@@ -912,38 +938,37 @@ const omitTurnEntries = async (
 	}
 	const { entry } = record
 	const read = async () => readTurnEntries(conversation, entry, await steerEntries(pi, operationId))
-	let turn = preloaded?.entries ?? (await read())
-	for (;;) {
-		const { compaction, published } = turn
-		if (compaction === undefined || compaction === published) {
-			break
-		}
-		const messages = await publishedBefore(
-			conversation,
-			entry,
-			compaction,
-			published,
-			restoredLimit,
-		)
-		if (await writeHistory(pi, requestId, messages, { replaces: compaction.id })) {
-			return
-		}
-		turn = await read()
-		// With no newer summary it was a reset, and the turn is out of the context.
-		if (turn.compaction?.id === compaction.id) {
-			break
-		}
+	const ids = preloaded?.ids ?? (await read()).ids
+	const edits = ids.map((target): ContextEdit => ({ target, action: "omit" }))
+	let omitted = false
+	while (!omitted) {
+		const start = await pi.commit(startOf, BACKGROUND_CONTEXT)
+		const restored =
+			start !== undefined &&
+			holdsTurn(start, entry) &&
+			!(await resetBetween(conversation, entry, start.id))
+				? await publishedBefore(conversation, entry, (await read()).published, restoredLimit)
+				: undefined
+		omitted = await commitOnce(pi, requestId, async (tx) => {
+			if ((await startOf(tx))?.id !== start?.id) {
+				return undefined
+			}
+			return restored === undefined
+				? (await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: OMISSION_KIND, edits })).id
+				: appendHistory(tx, restored, { start: true })
+		})
 	}
-	const edits: Array<ContextEdit> = turn.ids.map((target) => ({ target, action: "omit" }))
-	const submission = await conversation.submit(
-		{
-			type: "write",
-			requestId,
-			entry: { kind: "checkfu.omit_unanswered", edits },
-		},
-		BACKGROUND_CONTEXT,
-	)
-	await submission.wait(BACKGROUND_CONTEXT)
+}
+
+/** Leaves out messages that reached a turn too late, the newest first: what is restored for one holds those before it. */
+const omitLateSteers = async (
+	pi: Harness,
+	late: ReadonlyArray<string>,
+	restoredLimit: number,
+): Promise<void> => {
+	for (const steer of late.toReversed()) {
+		await omitTurnEntries(pi, steer, restoredLimit)
+	}
 }
 
 /** The request that starts a conversation from history it did not produce. Its entry's data names the last turn held. */
@@ -973,7 +998,9 @@ const seedPublishedHistory = async (pi: Harness, request: HarnessTurnRequest): P
 			},
 		},
 	])
-	await writeHistory(pi, SEEDED_HISTORY_REQUEST, messages, { data: { turn: request.turn - 1 } })
+	await commitOnce(pi, SEEDED_HISTORY_REQUEST, (tx) =>
+		appendHistory(tx, messages, { start: false, data: { turn: request.turn - 1 } }),
+	)
 }
 
 const ZERO_MODEL_USAGE: ModelUsage = { input_tokens: 0, output_tokens: 0 }
@@ -1004,6 +1031,23 @@ export const InheritedContextLimit = Context.Reference<number>(
 	"@checkfu/api/InheritedContextLimit",
 	{ defaultValue: () => 8 * 1024 * 1024 },
 )
+
+/** Leaves out what the newest turn must not leave behind, when it has ended and nobody has done so yet. */
+const finalizeNewestTurn = async (pi: Harness, restoredLimit: number): Promise<void> => {
+	const operation = (await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT))?.operation
+	if (operation === undefined || operation === null) {
+		return
+	}
+	const status = (await submissionOf(pi, operation))?.status
+	if (status === "done" || status === "unanswered") {
+		const late = await endLateSteers(pi, operation)
+		for (const steer of late) {
+			await untilSettled(pi, steer)
+		}
+		await omitLateSteers(pi, late, restoredLimit)
+		await finalizeSettledTurn(pi, operation, restoredLimit)
+	}
+}
 
 const userEntryOf = async (pi: Harness, operationId: string): Promise<EntryId | undefined> => {
 	const record = await submissionOf(pi, operationId)
@@ -1071,10 +1115,7 @@ export const exportPiContext = (
 					for (const unpublished of cut.unpublishedOperationIds) {
 						await omitTurnEntries(pi, unpublished, restoredLimit)
 					}
-					const active = await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT)
-					if (active !== undefined && active.operation !== null) {
-						await finalizeSettledTurn(pi, active.operation, restoredLimit)
-					}
+					await finalizeNewestTurn(pi, restoredLimit)
 				} else {
 					const page = await conversation.entries(
 						{ maxEntryId: next },
@@ -1101,13 +1142,15 @@ export const exportPiContext = (
 
 /**
  * Summarizes the older part of the root conversation's context, or starts it over from `summary`. Called between turns:
- * a compaction is waited for until its summary is placed, outside the lock, so the conversation stays readable.
+ * a compaction is refused while a turn runs, and waited for until its summary is placed, outside the lock, so the
+ * conversation stays readable.
  */
 export const changePiContext = (
 	backend: PiDurableBackend,
 	change: ContextChange,
 ): Effect.Effect<ContextChangeResult> =>
 	Effect.gen(function* () {
+		const restoredLimit = yield* RestoredHistoryLimit
 		const admitted = yield* backend.withLock(
 			Effect.promise(async () => {
 				const pi = await backend.pi()
@@ -1123,6 +1166,10 @@ export const changePiContext = (
 				if ((await conversation.agent(BACKGROUND_CONTEXT)).model === undefined) {
 					return undefined
 				}
+				if ((await pi.commit(runUnderWay, BACKGROUND_CONTEXT)) !== undefined) {
+					return "running" as const
+				}
+				await finalizeNewestTurn(pi, restoredLimit)
 				return { pi, task: await conversation.compact(change.instructions, BACKGROUND_CONTEXT) }
 			}),
 		)
@@ -1131,6 +1178,9 @@ export const changePiContext = (
 		}
 		if (admitted === null) {
 			return "changed" as const
+		}
+		if (admitted === "running") {
+			return admitted
 		}
 		return yield* Effect.promise(async () => {
 			const settled = await admitted.pi.waitForTask(admitted.task, BACKGROUND_CONTEXT)
@@ -1165,10 +1215,9 @@ export const importPiContext = (
 			if ((await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)) === undefined) {
 				await backend.ensureRoot({})
 			}
-			await writeHistory(pi, SEEDED_HISTORY_REQUEST, messages, {
-				replaces: "everything",
-				data: { turn },
-			})
+			await commitOnce(pi, SEEDED_HISTORY_REQUEST, (tx) =>
+				appendHistory(tx, messages, { start: true, data: { turn } }),
+			)
 		}),
 	)
 
@@ -1535,7 +1584,7 @@ const admitPiTurnUnderWay = (
 							return { waitingFor: turnState.operationId }
 						}
 						if (turnState.status === "finalize") {
-							await finalizeSettledTurn(pi, turnState.operationId, restoredLimit)
+							await finalizeNewestTurn(pi, restoredLimit)
 							finalizedPrevious = turnState.operationId
 							continue
 						}
@@ -1646,15 +1695,20 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 			observePause(backend, operationId, turn),
 		),
 	)
-	const late = settled.status === "paused" ? [] : yield* endLateSteers(backend, operationId)
+	const late =
+		settled.status === "paused"
+			? []
+			: yield* backend.withLock(
+					Effect.promise(async () => endLateSteers(await backend.pi(), operationId)),
+				)
 	if (late.length > 0) {
 		const restoredLimit = yield* RestoredHistoryLimit
 		yield* Effect.promise(async (signal) => {
 			const pi = await backend.pi()
 			for (const steer of late) {
 				await backend.wait(steer, signal)
-				await omitTurnEntries(pi, steer, restoredLimit)
 			}
+			await omitLateSteers(pi, late, restoredLimit)
 		})
 	}
 	return yield* Effect.uninterruptible(
@@ -1766,7 +1820,7 @@ const settledOutcome = (
 		const preloadedOmit = {
 			record: snapshot.record,
 			conversation: snapshot.conversation,
-			entries: snapshot.omitEntries,
+			ids: snapshot.ownEntries,
 		}
 		if (limit !== undefined && settled.status === "done") {
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
