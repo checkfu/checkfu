@@ -81,6 +81,38 @@ describe("Code Mode MCP", () => {
 		expect(await answered("completed")).not.toHaveProperty("next")
 	})
 
+	it.each(["queued", "running"])(
+		"says how to read the answer of a %s message without paying for it twice",
+		async (status) => {
+			const answered = async (args: { readonly idempotency_key?: string }) => {
+				const { result } = await callServedTool(
+					"message",
+					{ agent_id: "agent_1", input: "Close ticket 42", ...args },
+					() => ({
+						status: 200,
+						body: {
+							type: "agent_message",
+							session_id: "sess_1",
+							run_id: "srun_1",
+							status,
+							text: null,
+						},
+					}),
+				)
+				return (result.structuredContent as { readonly next?: string }).next
+			}
+			const unkeyed = await answered({})
+			expect(unkeyed).toContain("GET /v1/sessions/sess_1/runs/srun_1")
+			expect(unkeyed).toContain("Sending the message again starts another paid run.")
+			const keyed = await answered({ idempotency_key: "ticket-42" })
+			expect(keyed).toContain("GET /v1/sessions/sess_1/runs/srun_1")
+			expect(keyed).toContain("the same idempotency_key")
+			expect(keyed).toContain(
+				"Without that key, sending the message again starts another paid run.",
+			)
+		},
+	)
+
 	it("delegates a coding task and collects its change with the named tools alone", async () => {
 		const task = { type: "coding_task", id: "sess_task", status: "completed" }
 		const args = {
