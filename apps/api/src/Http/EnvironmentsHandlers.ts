@@ -375,11 +375,20 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (build === undefined) {
 						return yield* reject(503, "Build service unavailable.")
 					}
-					return yield* build(resource.id, resource.config, "rebuild").pipe(
+					const built = yield* build(resource.id, resource.config, "rebuild").pipe(
 						Effect.catch(() =>
 							reject(503, "Could not rebuild the environment. Check build status before retrying."),
 						),
 					)
+					// A rebuild answers once it has ended, so this one belongs to an earlier request.
+					if (built.state === "pending") {
+						return yield* reject(
+							409,
+							`A rebuild of this environment has been running since ${built.started_at}. Read its build status until it ends.`,
+							{ resource_id: resource.id },
+						)
+					}
+					return built
 				}).pipe(handled),
 			)
 			.handle("update", ({ params, payload }) =>

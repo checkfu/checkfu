@@ -23,6 +23,7 @@ import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Duration from "effect/Duration"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -857,7 +858,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						await runObject(cloud.remove(key))
 					}
 				}
-				let rebuilding: Promise<unknown> | undefined
+				/** When the running rebuild started. */
+				let rebuilding: string | undefined
 				const buildLayerFor =
 					(
 						environmentId: string,
@@ -2666,19 +2668,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(() => fence.stopTask(token, taskId)),
 					machineStatus: () => Effect.promise(machineStatus),
 					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
-						Effect.promise(async () => {
+						Effect.promise(async (): Promise<EnvironmentBuild> => {
 							const plan = machineSetupOf(config)
 							if (sessionId !== `build-${id}` || config.type !== "cloud" || !hasSetup(plan)) {
 								throw new Error("Invalid environment build target.")
 							}
 							if (action === "rebuild") {
 								if (rebuilding !== undefined) {
-									throw new Error("An environment rebuild is in progress.")
+									return { state: "pending", started_at: rebuilding, finished_at: null }
 								}
 								storage.kv.put(ENVIRONMENT_CONFIG, { turn: 0, config, environment_id: id })
+								rebuilding = DateTime.formatIso(DateTime.nowUnsafe())
 								try {
-									rebuilding = buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
-									await rebuilding
+									await buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
 								} finally {
 									rebuilding = undefined
 									storage.kv.delete(ENVIRONMENT_CONFIG)

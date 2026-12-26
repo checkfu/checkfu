@@ -154,7 +154,7 @@ checkfu environments rebuild --environment-id "$ENVIRONMENT_ID"
 checkfu environments retrieve --environment-id "$ENVIRONMENT_ID"
 ```
 
-For cloud Environments with setup, the retrieved `build.state` is `never_built`, `pending`, `ready`, or `failed`. A failed build includes the failing step in `error_code` and up to 4 KiB of output in `log_tail`. Keep secrets out of setup output. Save any corrections before rebuilding.
+For cloud Environments with setup, the retrieved `build.state` is `never_built`, `pending`, `ready`, or `failed`. A failed build includes the failing step in `error_code` and up to 4 KiB of output in `log_tail`. Keep secrets out of setup output. Save any corrections before rebuilding. The request answers when the build ends. While it runs, another rebuild of the same Environment is refused with `409`: read `build` until its state is no longer `pending`.
 
 Automatic retries wait one minute after the first failure. Each subsequent failure doubles the wait up to one hour. A manual rebuild resets that delay. Machines can keep using the previous successful layer until its replacement is ready. A stored layer that is damaged is built again by itself: the first Session that needs it builds it, and others wait for the result.
 
