@@ -56,6 +56,8 @@ export const endLateSteers = async (
 	}
 	const turn = await submissionOf(pi, operationId)
 	const answer = turn?.type === "input" && turn.status === "done" ? turn.answer : undefined
+	// A steer that waited in a turn a reset ended runs after that reset, and settles for a reason of its own.
+	const reset = turn?.status === "unanswered" && turn.reason === "reset"
 	const ended: Array<string> = []
 	for (const steer of steered.steers) {
 		const record = await submissionOf(pi, steer)
@@ -67,7 +69,7 @@ export const endLateSteers = async (
 			ended.push(steer)
 		} else if (
 			answer === undefined
-				? record.status === "done"
+				? record.status === "done" || (reset && record.reason !== "reset")
 				: record.entry !== undefined && record.entry > answer
 		) {
 			ended.push(steer)
@@ -324,7 +326,10 @@ const appendHistory = async (
 	return marker.id
 }
 
-/** A history held by one entry can never be summarized in part: writes it out, with what follows, in entries. */
+/**
+ * A history held by one entry can never be summarized in part: writes it out, with what follows, in entries. Version
+ * 0.0.9 and main at 19e0a2143e left it so when they restored the history before a failed turn.
+ */
 export const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
 	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
 	const view = await conversation?.context(BACKGROUND_CONTEXT)
@@ -542,7 +547,10 @@ const firstEntryAfter = async (pi: Harness, cut: ConversationCut): Promise<Entry
 	return undefined
 }
 
-/** The last turn held by the history this conversation was started from, if it was started from any. */
+/**
+ * The last turn held by the history this conversation was started from, if it was started from any. Versions up to
+ * 0.0.5 did not save that turn: such a history counts as running past every turn.
+ */
 const seededThrough = async (
 	pi: Harness,
 	conversation: Conversation,
@@ -679,7 +687,10 @@ export const changePiContext = (
 		})
 	})
 
-/** Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. */
+/**
+ * Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. The
+ * messages start the context, because version 0.0.9 and main at 19e0a2143e could stop with a part of them written.
+ */
 export const importPiContext = (
 	backend: PiDurableBackend,
 	turn: number,

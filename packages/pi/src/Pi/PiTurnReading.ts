@@ -86,12 +86,6 @@ export const steerEntries = async (
 /** How many entries one read of a turn asks for. */
 export const TURN_ENTRY_PAGE_SIZE = 8
 
-const handedOff = (entry: EntryRecord, runTasks: ReadonlySet<TaskId>): boolean =>
-	ResetEntry.is(entry) &&
-	(entry.model?.length ?? 0) > 0 &&
-	entry.byTaskId !== undefined &&
-	runTasks.has(entry.byTaskId)
-
 /** Whether the run sent a user message itself, to continue a cut-off reply or correct one, so its turn goes on. */
 const sentByRun = (entry: EntryRecord): boolean => {
 	const text = userText(entry)
@@ -105,7 +99,6 @@ export async function* turnEntries(
 	upTo?: EntryId,
 	steered: ReadonlySet<EntryId> = new Set(),
 ): AsyncGenerator<EntryRecord> {
-	const runTasks = new Set<TaskId>()
 	let cursor: Cursor | undefined
 	do {
 		const page = await conversation.entries(
@@ -126,11 +119,8 @@ export async function* turnEntries(
 				yield entry
 				continue
 			}
-			if (UserEntry.is(entry) || (ResetEntry.is(entry) && !handedOff(entry, runTasks))) {
+			if (UserEntry.is(entry) || ResetEntry.is(entry)) {
 				return
-			}
-			if (AssistantEntry.is(entry) && entry.byTaskId !== undefined) {
-				runTasks.add(entry.byTaskId)
 			}
 			yield entry
 		}

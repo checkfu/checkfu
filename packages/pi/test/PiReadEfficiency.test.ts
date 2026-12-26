@@ -1420,7 +1420,7 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 		}
 	})
 
-	it.each(["rejected", "ended", "absent"] as const)(
+	it.each(["rejected", "ended"] as const)(
 		"recovers a parked custom tool after %s observation",
 		async (mode) => {
 			let step = 0
@@ -1457,28 +1457,20 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 				const pi = await backend.pi()
 				const observe = pi.observeTaskGraph.bind(pi)
 				let detached = 0
-				if (mode === "absent") {
-					Object.defineProperty(pi, "observeTaskGraph", {
-						value: undefined,
-						configurable: true,
-						writable: true,
-					})
-				} else {
-					pi.observeTaskGraph = async (observer, context) => {
-						const obs = await observe({ advance: () => {}, end: () => {} }, context)
-						await Effect.runPromise(release.await)
-						if (mode === "rejected") {
+				pi.observeTaskGraph = async (observer, context) => {
+					const obs = await observe({ advance: () => {}, end: () => {} }, context)
+					await Effect.runPromise(release.await)
+					if (mode === "rejected") {
+						obs.detach()
+						throw new Error("attach failed")
+					}
+					observer.end({ kind: "ended" })
+					return {
+						value: obs.value,
+						detach() {
+							detached++
 							obs.detach()
-							throw new Error("attach failed")
-						}
-						observer.end({ kind: "ended" })
-						return {
-							value: obs.value,
-							detach() {
-								detached++
-								obs.detach()
-							},
-						}
+						},
 					}
 				}
 				const submit = vi.fn(backend.submit)
@@ -1627,7 +1619,7 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 		)
 		try {
 			const pi = await backend.pi()
-			Object.defineProperty(pi, "observeTaskGraph", { value: undefined, configurable: true })
+			pi.observeTaskGraph = () => Promise.reject(new Error("attach failed"))
 			const inspect = pi.inspect.bind(pi)
 			pi.inspect = async (context) => {
 				inspecting.openUnsafe()
@@ -1649,42 +1641,6 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 		} finally {
 			inspecting.openUnsafe()
 			resume.openUnsafe()
-			await backend.close()
-		}
-	})
-
-	it("falls back cleanly when a mock Harness omits observeTaskGraph", async () => {
-		const registry = createCheckfuRegistry()
-		const models = makeScriptedPiModels(async (model) => {
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 150)
-			})
-			return makeAssistantReply(model, null, "fallback reply", 8, 3)
-		})
-		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
-			model: (provider, modelId) => models.getModel(provider, modelId),
-		})
-
-		try {
-			const pi = await backend.pi()
-			Object.defineProperty(pi, "observeTaskGraph", { value: undefined, configurable: true })
-
-			const outcome = await Effect.runPromise(
-				runPiDurableTurn(backend, {
-					operationId: "op:fallback-no-observe",
-					unpublishedOperationIds: [],
-					turn: 1,
-					provider: "openai",
-					modelId: "gpt-4o-mini",
-					system: null,
-					text: "Fallback path",
-				}),
-			)
-			expect(outcome.ok).toBe(true)
-			if (outcome.ok === true) {
-				expect(outcome.reply.text).toBe("fallback reply")
-			}
-		} finally {
 			await backend.close()
 		}
 	})

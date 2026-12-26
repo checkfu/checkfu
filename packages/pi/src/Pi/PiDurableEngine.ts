@@ -164,7 +164,7 @@ const observePause = (backend: PiDurableBackend, operationId: string, turn: numb
 		const pi = yield* Effect.promise(() => backend.pi())
 		const signal = yield* Effect.abortSignal
 		const wake = Latch.makeUnsafe(false)
-		let ended = typeof pi.observeTaskGraph !== "function"
+		let ended = false
 		const end = () => {
 			ended = true
 			wake.openUnsafe()
@@ -191,9 +191,7 @@ const observePause = (backend: PiDurableBackend, operationId: string, turn: numb
 				wake.openUnsafe()
 			}
 		}
-		if (!ended) {
-			void attach().catch(end)
-		}
+		void attach().catch(end)
 		while (true) {
 			if (!ended) {
 				yield* wake.await
