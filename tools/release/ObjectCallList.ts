@@ -78,6 +78,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"It only picks the text of an ended sign-in. The previous release ignores it and names the API alone.",
+		changes: ["SuppliedOAuthGrant.connect_link is new and optional"],
+	},
+	{
 		reason: "A call without files sends none.",
 		changes: [
 			"ApiWorker.sessionChannelMessage.args[4] is new",
