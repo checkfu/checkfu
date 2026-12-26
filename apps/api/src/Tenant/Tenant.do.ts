@@ -859,7 +859,12 @@ export type TenantObjectShape = {
 		readonly image_of_session?: string
 	}) => Effect.Effect<TenantFileCreateResult>
 	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
-	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
+	/** With `reusable` the workspace also forgets the session, whose ID a retry may open again. */
+	readonly confirmSessionCleanup: (
+		workspace: string,
+		id: string,
+		reusable?: boolean,
+	) => Effect.Effect<void>
 	readonly beginRecordErasure: (workspaceId: string) => Effect.Effect<void>
 	readonly eraseWorkspaceBytePage: (
 		workspaceId: string,
@@ -1448,7 +1453,8 @@ export const TenantDOLive = TenantDO.make(
 					Effect.tap(
 						withStorageCount((nowMs) => store().createFile({ ...input, now_ms: nowMs })),
 						(result) =>
-							result.status === "created" && result.file.expires_at !== null
+							result.status === "session_deleted" ||
+							(result.status === "created" && result.file.expires_at !== null)
 								? Effect.promise(() => alarms().syncPlatformAlarm())
 								: Effect.void,
 					),

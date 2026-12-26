@@ -569,20 +569,30 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
-		/** Refuses a version that uses a skill, subagent or memory store that is gone or archived. */
+		/**
+		 * Refuses a version that uses a skill, subagent or memory store that is gone or archived. With
+		 * the agent it is to replace, also one whose model an update could not set. A memory
+		 * store or the model settings that agent has already are not checked, as in an update.
+		 */
 		const requireParts = (
 			source: TenantAgentVersionRecord,
 			workspaceId: WorkspaceId,
 			refusal: string,
-			/** Stores the agent names already, which an update keeps unchecked too. */
-			keptStores: AgentMemoryStores = [],
+			head?: TenantAgentRecord,
 		) =>
 			Effect.gen(function* () {
+				if (head !== undefined) {
+					yield* requireModel(source, head, workspaceId)
+				}
 				yield* declaredSkills(decodeAgentSkills(source.skills), workspaceId)
 				for (const { agent_id } of decodeAgentSubagents(source.subagents)?.agents ?? []) {
 					yield* activeSubagent(agent_id, workspaceId)
 				}
-				const kept = new Set(keptStores.map(memoryStoreIdOf))
+				const kept = new Set(
+					head === undefined
+						? []
+						: decodeAgentMemoryStores(head.memory_stores).map(memoryStoreIdOf),
+				)
 				yield* declaredMemoryStores(
 					decodeAgentMemoryStores(source.memory_stores).filter(
 						(store) => !kept.has(memoryStoreIdOf(store)),
@@ -593,7 +603,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				handled,
 				Effect.catchIf(
 					(error) => [400, 404, 409].includes(statusOf(error)),
-					(error) => reject(400, `Version ${source.version} ${refusal}. ${error.error.message}`),
+					(error) =>
+						reject(
+							400,
+							`Version ${source.version} ${refusal}. ${error.error.message}${
+								head === undefined
+									? ""
+									: " To get its other settings back, send them in an update without this part."
+							}`,
+						),
 				),
 			)
 
@@ -646,6 +664,35 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}),
 				{ discard: true },
 			)
+
+		/** Refuses a version whose model an update of the agent could not set. An update keeps its own unchecked. */
+		const requireModel = (
+			source: TenantAgentVersionRecord,
+			head: TenantAgentRecord,
+			workspaceId: WorkspaceId,
+		) =>
+			Effect.gen(function* () {
+				if (
+					source.model_id === head.model_id &&
+					source.provider_credential_id === head.provider_credential_id &&
+					source.model_fallbacks === head.model_fallbacks
+				) {
+					return
+				}
+				const named = [
+					head.model_id,
+					...(modelFallbacksField(head.model_fallbacks).fallbacks ?? []).map(({ id }) => id),
+				]
+				const model = {
+					id: source.model_id,
+					...(source.provider_credential_id === ""
+						? {}
+						: { provider_credential_id: ProviderCredentialId.make(source.provider_credential_id) }),
+					...modelFallbacksField(source.model_fallbacks),
+				}
+				yield* validateAgentModel(model, workspaceId, { named })
+				yield* validateFallbacks(model, workspaceId, named)
+			})
 
 		/**
 		 * Checks an update against the agent as it is. In publish mode it also saves the result as the
@@ -1593,12 +1640,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (source === null || source.workspace_id !== workspace) {
 						return yield* reject(404, "Agent version not found.")
 					}
-					yield* requireParts(
-						source,
-						workspace,
-						"cannot be restored",
-						decodeAgentMemoryStores(head.memory_stores),
-					)
+					yield* requireParts(source, workspace, "cannot be restored", head)
 					return render(yield* publish(workspace, id, head, source))
 				}).pipe(handled),
 			)

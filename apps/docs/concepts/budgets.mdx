@@ -90,7 +90,7 @@ A model request whose cost never became known, for example after a lost connecti
 About an Automation's `run_budget_micro_usd`:
 
 - A Session the run did not start is not held by it, also when a `message` step writes to that Session. Its spend counts toward the workspace's budgets.
-- A request of a Session or subagent whose cost never becomes known counts at the most it was expected to cost, when that is known. When it is not known, which includes a stopped request of a free model, further requests are refused with `budget_unavailable`.
+- A request of a Session or subagent whose cost never becomes known counts at the most it was expected to cost, when that is known. When it is not known, which includes a stopped request of a free model, further requests are refused with `budget_unavailable`. A `model` or `decide` step's request that ends without a cost counts as not known, also when its model has a price.
 - A workflow's budget holds every turn its runs start in a subagent, also a second message; work a person starts afterwards is not held by it. Once the run has ended, such a turn and the subagents it starts count toward the workspace's budgets only.
 - If the run's total cannot be read, the model request is refused with `budget_unavailable`.
 - If the report of a Session's last request is lost, the total is short by that request, so one request too many can be sent.

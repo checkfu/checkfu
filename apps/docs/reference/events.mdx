@@ -111,14 +111,23 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `requires_action`    | Paused. Answer every ID in `event_ids` (or wait for `requires_action_timeout_seconds` if configured).                                                |
 | `interrupted`        | The runtime stopped the turn (earlier sessions also used this after user interrupts).                                                                |
 | `retries_exhausted`  | The turn failed; a `session.error` precedes it. The Session remains open for new messages.                                                           |
-| `budget_reached`     | Known model spend reached a blocking budget's `hard_limit` or the Session's `model_spend_limit_micro_usd`.                                           |
-| `budget_unavailable` | A request of unknown price settled under a blocking spend budget or the Session's spend limit, blocking further model calls.                         |
+| `budget_reached`     | Model spend reached a limit that holds the turn. `budget_stop` says which one.                                                                       |
+| `budget_unavailable` | What is left of a limit is not known, because it covers a request of unknown price or could not be read. No further model request is sent.           |
 | `refusal`            | The model refused the request, or made the same tool call, with the same result, as often in a row as the Agent's `max_identical_tool_calls` allows. |
 | `tool_limit`         | The turn made as many tool calls as its Agent allows. Its work is kept: send a `user.message` to continue.                                           |
 
 - Answering part of `requires_action.event_ids` emits a fresh `requires_action` with the remaining IDs; answering the last resumes the turn. If the Agent sets `requires_action_timeout_seconds`, unanswered calls time out, inform the model, and let the turn continue.
 - `interrupted: true` is on the `session.status_idle` of a turn that an interrupt ended: a `user.interrupt`, or a `user.message` sent while the turn waited on `requires_action`. Its `stop_reason` stays `end_turn` and its run is `stopped`. Every other event leaves the field out, and so do older servers.
-- A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when a spend limit of the Session, its run, its parent Session or its Automation run stopped the turn. In a subagent's Session it can be the limit of the Session or run that started it. Raising the budget's `hard_limit` or pausing it lets the next turn run. Older servers omit `budget_stop`.
+- A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when another limit stopped the turn. `limit` says which one, and so what helps:
+  - `workspace`: a [budget](/concepts/budgets) of the workspace. An `admin` or `owner` of the workspace can raise its `hard_limit` or pause it; or wait for its window to end.
+  - `automation_run`: the `run_budget_micro_usd` of the Automation run, or of a run above it. Raise it on the Automation whose run is spent; after a request of unknown price, use a model with a known price or remove it. Then rerun: a run keeps the limit it started with.
+  - `run`: the `model_spend_limit_micro_usd` of this run. Start another run; after a request of unknown price, without the limit or with a model that has a known price.
+  - `session`: the Session's own `model_spend_limit_micro_usd`. Raise it; after a request of unknown price, remove it.
+  - `parent_session`: a limit of the Session that started this one as a subagent, or of that Session's run. The run's limit cannot be changed: start another run there.
+
+  A `budget_unavailable` without `budget_stop` means that a limit could not be read: try again later. Older servers omit `limit`, or `budget_stop` as a whole.
+
+- `output_grade` is on the `session.status_idle` of a run with an `output_schema` whose agent replied: `status` (`valid` or `invalid`), `attempts` and `errors`, as on the [run](/concepts/sessions#runs-and-structured-output). `errors` can name fields of the reply and pieces of your `output_schema` (allowed values, patterns), so an app that passes a Session's events on to its own users passes these on too. An event without it says nothing about the reply: the run asked for no schema or ended without a reply, or an older server wrote the event. For up to 24 hours after an upgrade, a busy Session can still leave the field out.
 - A refusal or budget stop retains queued messages until a new turn starts. It holds every message behind it, whoever sent them. Both budget stops still capture [Session outputs](/concepts/files#files-from-session-outputs).
 
 ## `session.error`

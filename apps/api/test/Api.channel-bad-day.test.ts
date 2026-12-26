@@ -1,3 +1,4 @@
+import { SessionId } from "@checkfu/domain/Session"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
@@ -69,6 +70,7 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 				),
 			revoke: call("DELETE", path, undefined, workspace),
 			eraseWorkspace: world.call("DELETE", `/v1/workspaces/${workspace}`),
+			storeModel: (model: string) => world.storeModel(workspace, target.agent_id, model),
 			archiveAgent: call("POST", `/v1/agents/${target.agent_id}/archive`, undefined, workspace),
 			/** Everything the channel stores, as text. */
 			held: world.host.held(channel.id),
@@ -88,13 +90,13 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status).toBe(200)
 					},
 				),
-			/** A message in the thread that message `1` of the same person started. */
-			reply: (id: string, user = "UONE") =>
+			/** A message in a thread, the one that message `1` of the same person started unless another is named. */
+			reply: (id: string, user = "UONE", thread = "1760000001.000001") =>
 				Effect.map(
 					world.deliver(
 						channel.path,
 						secret,
-						message(`1760000001.00000${id}`, user, `Message ${id}`, "1760000001.000001"),
+						message(`1760000001.00000${id}`, user, `Message ${id}`, thread),
 					),
 					(status) => {
 						expect(status).toBe(200)
@@ -165,6 +167,64 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						? call("POST", `${input}/steer`, undefined, workspace)
 						: call("DELETE", input, undefined, workspace)
 				}),
+			/** Leaves the messages that wait as v0.0.9 stored them. */
+			agedMessages: world.host.leaveMessages(channel.id),
+			/** Lets the channel work until something is so. */
+			workUntil: (so: () => boolean) =>
+				world.host.fire.pipe(
+					Effect.tap(() =>
+						Effect.sync(() => {
+							passed += 500
+						}),
+					),
+					Effect.repeat({ times: 300, schedule: Schedule.spaced("10 millis"), until: so }),
+					Effect.tap(() => Effect.sync(() => expect(so()).toBe(true))),
+				),
+			/** Gives the channel another agent. */
+			replaceAgent: Effect.gen(function* () {
+				const agent = yield* make("/v1/agents", { name: "The next one", model: "gpt-4o-mini" })
+				yield* call("POST", path, { agent_id: idIn(agent) }, workspace)
+			}),
+			/** Opens a session outside the channel. */
+			openSession: Effect.map(
+				make("/v1/sessions", {
+					agent: target.agent_id,
+					environment_id: target.environment_id,
+				}),
+				idIn,
+			),
+			/** Sends a message to the first conversation whose thread a session takes. */
+			giveThread: (session: string, text: string) =>
+				Effect.gen(function* () {
+					const { data } = yield* read(`${path}/conversations`, Events)
+					const sent = yield* world.channels.send(
+						channel.id,
+						workspace,
+						data[0]?.id ?? "",
+						text,
+						null,
+						SessionId.make(session),
+					)
+					expect(sent).toMatchObject({ status: "sent", takesReplies: true })
+					return `17600000${world.replies.length}.000001`
+				}),
+			/** Waits until a session's turn is over. */
+			settled: (session: string, status = "idle") =>
+				world.call("GET", `/v1/sessions/${session}`, undefined, workspace).pipe(
+					Effect.repeat({
+						times: 300,
+						schedule: Schedule.spaced("10 millis"),
+						until: ({ body }) =>
+							Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }))(body).status ===
+							status,
+					}),
+					Effect.tap(({ body }) => Effect.sync(() => expect(body).toMatchObject({ status }))),
+				),
+			/** How many sessions the workspace has, archived ones too. */
+			opened: Effect.map(
+				read("/v1/sessions?include_archived=true", Events),
+				({ data }) => data.length,
+			),
 			archiveSession: Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
 				call("POST", `/v1/sessions/${data[0]?.session_id}/archive`, undefined, workspace),
 			),
@@ -313,6 +373,313 @@ it(
 				expect(world.replies).toEqual(["Answer 1", "Answer 2"])
 			}),
 		),
+)
+
+it.each(["archived", "deleted"] as const)(
+	"opens a new session for the next messages of a chat whose session was %s, each time it is",
+	{ timeout: 90_000 },
+	(ended) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, log, sessions } = channel
+				const end = ended === "archived" ? channel.archiveSession : channel.deleteSession
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				yield* say("1")
+				yield* pass(1)
+				const [first] = yield* sessions
+				yield* end
+				yield* reply("2")
+				yield* reply("3")
+				yield* pass(1)
+				const [second] = yield* sessions
+				expect(world.replies).toEqual(["Answer 1", "Answer 2", "Answer 3"])
+				expect(second).not.toBe(first)
+				yield* reply("4")
+				yield* pass(1)
+				expect(yield* sessions).toEqual([second])
+				yield* end
+				yield* reply("5")
+				yield* pass(1)
+				expect(world.replies).toEqual(Array.from({ length: 5 }, (_, n) => `Answer ${n + 1}`))
+				const last = yield* sessions
+				expect(last).toHaveLength(1)
+				expect([first, second]).not.toContain(last[0])
+				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual([])
+			}),
+		),
+)
+
+it.each([
+	{ ended: "archived", replies: ["Answer 1", "Answer 2", "Answer 3"], failed: [] },
+	{
+		ended: "deleted",
+		replies: ["Answer 1", "Answer 3"],
+		failed: ["failed session_unavailable"],
+	},
+] as const)(
+	"runs a message once when its receipt was lost and its session was then $ended",
+	{ timeout: 90_000 },
+	({ ended, replies, failed }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, log, sessions, failedSessions, settled, workUntil } = channel
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				yield* say("1")
+				yield* pass(1)
+				const [first = "none"] = yield* sessions
+				let lost = 0
+				world.platform.taken = Effect.suspend(() => {
+					lost += 1
+					world.platform.taken = Effect.void
+					return Effect.die(new Error("The receipt was lost."))
+				})
+				yield* reply("2")
+				yield* workUntil(() => lost === 1)
+				yield* settled(first)
+				yield* ended === "archived" ? channel.archiveSession : channel.deleteSession
+				yield* pass(1)
+				yield* reply("3")
+				yield* pass(1)
+				expect(world.replies).toEqual(replies)
+				expect(answer).toBe(3)
+				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual(failed)
+				expect(yield* failedSessions).toEqual(failed.map(() => first))
+				expect(yield* sessions).not.toContain(first)
+			}),
+		),
+)
+
+it.each(["the channel got another agent", "its sender got an identity"] as const)(
+	"runs a message once when its receipt was lost and then %s",
+	{ timeout: 90_000 },
+	(change) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, log, sessions, settled, workUntil } = channel
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				yield* say("1")
+				yield* pass(1)
+				const [first = "none"] = yield* sessions
+				let lost = 0
+				world.platform.taken = Effect.suspend(() => {
+					lost += 1
+					world.platform.taken = Effect.void
+					return Effect.die(new Error("The receipt was lost."))
+				})
+				yield* reply("2")
+				yield* workUntil(() => lost === 1)
+				yield* settled(first)
+				yield* change === "the channel got another agent"
+					? channel.replaceAgent
+					: channel.link("UONE")
+				yield* pass(1)
+				expect(world.replies).toEqual(["Answer 1", "Answer 2"])
+				yield* reply("3")
+				yield* pass(1)
+				expect(world.replies).toEqual(["Answer 1", "Answer 2", "Answer 3"])
+				expect(answer).toBe(3)
+				expect(yield* sessions).not.toContain(first)
+				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual([])
+			}),
+		),
+)
+
+it(
+	"runs a message once when its receipt was lost and its turn ended the session that took the thread",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, log, storeModel, settled, workUntil } = channel
+				yield* say("1")
+				yield* pass(1)
+				yield* storeModel("nobody/serves-this")
+				const holder = yield* channel.openSession
+				const thread = yield* channel.giveThread(holder, "Monday report")
+				let lost = 0
+				world.platform.taken = Effect.suspend(() => {
+					lost += 1
+					world.platform.taken = Effect.void
+					return Effect.die(new Error("The receipt was lost."))
+				})
+				yield* reply("2", "UONE", thread)
+				yield* workUntil(() => lost === 1)
+				yield* settled(holder, "terminated")
+				yield* storeModel("gpt-4o-mini")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					"ok",
+					"Monday report",
+					"I stopped before I could finish that request. You can ask again.",
+				])
+				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual([
+					"failed turn_failed",
+				])
+			}),
+		),
+)
+
+it.each([
+	{ session: "live", replies: ["Answer 1", "Answer 2", "Answer 3"] },
+	{ session: "archived", replies: ["Answer 1", "Answer 2", "Answer 3"] },
+	{ session: "deleted", replies: ["Answer 1", "Answer 2"] },
+] as const)(
+	"takes a message that v0.0.9 stored and whose session is $session after the update",
+	{ timeout: 90_000 },
+	({ session, replies }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, agedMessages, sessions, failedSessions } = channel
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				yield* say("1")
+				yield* pass(1)
+				const [first] = yield* sessions
+				yield* reply("2")
+				yield* agedMessages
+				if (session !== "live") {
+					yield* session === "archived" ? channel.archiveSession : channel.deleteSession
+				}
+				yield* pass(1)
+				yield* reply("3")
+				yield* pass(1)
+				expect(world.replies).toEqual(replies)
+				const [now] = yield* sessions
+				expect(now === first).toBe(session === "live")
+				// Nobody can tell whether the deleted session had the message, so it is not run again.
+				expect(yield* failedSessions).toEqual(session === "deleted" ? [first] : [])
+			}),
+		),
+)
+
+it(
+	"opens one new session when the channel stops between opening it and handing the message over",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, pass, archiveSession, opened, log } = yield* openChannel(world)
+				yield* say("1")
+				yield* pass(1)
+				yield* archiveSession
+				let stops = 0
+				world.platform.handing = () =>
+					++stops === 1 ? Effect.die(new Error("The channel stopped here.")) : Effect.void
+				yield* reply("2")
+				yield* pass(1)
+				expect(stops).toBe(2)
+				expect(world.replies).toEqual(["ok", "ok"])
+				expect(yield* opened).toBe(2)
+				expect((yield* log).toSorted()).toEqual(["received", "received", "replied", "replied"])
+			}),
+		),
+)
+
+it(
+	"finds the session of a chat that had twenty archived ones without asking them",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, archiveSession, sessions, workUntil } = yield* openChannel(world)
+				yield* say("1")
+				yield* workUntil(() => world.replies.length === 1)
+				for (let round = 1; round <= 20; round++) {
+					yield* archiveSession
+					world.asked.length = 0
+					yield* reply(String(100 + round))
+					yield* workUntil(() => world.replies.length === round + 1)
+					// The one just archived, and the new one.
+					expect(new Set(world.asked).size).toBeLessThanOrEqual(2)
+				}
+				world.asked.length = 0
+				yield* reply("200")
+				yield* workUntil(() => world.replies.length === 22)
+				expect([...new Set(world.asked)]).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"names the session that a failed turn ended for each message, until somebody archives it",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, storeModel, archiveSession, log, sessions, failedSessions } =
+					channel
+				yield* storeModel("nobody/serves-this")
+				yield* say("1")
+				yield* pass(1)
+				const [ended] = yield* sessions
+				expect(yield* log).toContain("failed turn_failed")
+				yield* storeModel("gpt-4o-mini")
+				yield* reply("2")
+				yield* pass(1)
+				expect((yield* log).filter((entry) => entry.startsWith("failed")).toSorted()).toEqual([
+					"failed session_unavailable",
+					"failed turn_failed",
+				])
+				expect(yield* failedSessions).toEqual([ended, ended])
+				expect(world.replies).not.toContain("ok")
+				yield* archiveSession
+				yield* reply("3")
+				yield* pass(1)
+				expect(world.replies.at(-1)).toBe("ok")
+				expect(yield* sessions).not.toContain(ended)
+			}),
+		),
+)
+
+it("opens no new session after a spend limit stopped one", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, reply, limitSpend, pass, sessions, opened } = yield* openChannel(world)
+			yield* limitSpend(1)
+			world.platform.tokens = 10_000
+			yield* say("1")
+			yield* pass(1)
+			const before = yield* sessions
+			expect(before).toHaveLength(1)
+			yield* reply("2")
+			yield* pass(1)
+			expect(yield* sessions).toEqual(before)
+			expect(yield* opened).toBe(1)
+		}),
+	),
+)
+
+it("keeps the approval of an archived session out of the chat's new one", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, reply, approve, archiveSession, pass, sessions } = yield* openChannel(world)
+			world.platform.asks = 1
+			yield* say("1")
+			yield* pass(1)
+			const [first] = yield* sessions
+			yield* archiveSession
+			world.platform.asks = 0
+			world.platform.says = () => "From the new session"
+			yield* reply("2")
+			yield* pass(1)
+			expect(world.replies.at(-1)).toBe("From the new session")
+			const after = world.replies.length
+			yield* approve(0)
+			yield* pass(1)
+			expect(world.replies.slice(after)).toHaveLength(1)
+			expect(world.replies.at(-1)).not.toContain("Approved")
+			expect(yield* sessions).not.toContain(first)
+		}),
+	),
 )
 
 it.each(["listed", "linked"] as const)(

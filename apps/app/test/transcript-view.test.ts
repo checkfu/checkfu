@@ -53,15 +53,55 @@ describe("transcript view", () => {
 			}),
 			budgetIdle(3, "budget_reached", { reason: "limit_reached", budget: null }),
 			budgetIdle(4, "budget_unavailable"),
+			budgetIdle(5, "budget_reached", {
+				reason: "limit_reached",
+				budget: null,
+				limit: "automation_run",
+			}),
+			budgetIdle(6, "budget_unavailable", {
+				reason: "unpriced_request",
+				budget: null,
+				limit: "session",
+			}),
 		])
 		const lines = [...html.matchAll(/Turn \d ended[^<]*(?:<[^>]+>[^<]*<\/[^>]+>)?[^<]*/gu)].map(
 			(match) => match[0].replaceAll(/<[^>]+>/gu, ""),
 		)
 		expect(lines).toEqual([
-			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. Raise its limit or pause it on the Budgets page, then send a message to continue.",
-			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. Raise its limit or pause it on the Budgets page, then send a message to continue.",
+			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. An admin can raise its limit or pause it on the Budgets page. Then send a message to continue.",
+			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. An admin can raise its limit or pause it on the Budgets page. Then send a message to continue.",
 			"Turn 3 ended · A spend limit of this session, its run or its parent session was reached. Raise the session's limit, or start a new run.",
 			"Turn 4 ended · Model spend could not be confirmed. Review Model usage before continuing.",
+			"Turn 5 ended · The workflow run's budget was reached. Raise the run budget on the automation whose run is spent, then rerun: a run keeps the budget it started with.",
+			"Turn 6 ended · A request of unknown price ran under the session's spend limit. Remove the limit, then send a message to continue.",
+		])
+	})
+	it("says where a turn ends that its reply does not match its output schema, and nothing when it does or is not known", async () => {
+		const ended = (
+			seq: number,
+			output_grade?: Extract<JsonSessionEvent, { type: "session.status_idle" }>["output_grade"],
+		): JsonSessionEvent => ({
+			id: `evt_${seq}`,
+			seq,
+			type: "session.status_idle",
+			turn: seq,
+			created_at: "2026-11-24T00:00:00.000Z",
+			processed_at: "2026-11-24T00:00:00.000Z",
+			stop_details: null,
+			stop_reason: { type: "end_turn" },
+			...(output_grade === undefined ? {} : { output_grade }),
+		})
+		const html = await renderTranscript([
+			ended(1, { status: "invalid", attempts: 3, errors: ["The reply is not valid JSON."] }),
+			ended(2, { status: "valid", attempts: 1, errors: [] }),
+			ended(3),
+		])
+		expect(
+			[...html.replaceAll(/<[^>]+>/gu, "\n").matchAll(/Turn \d ended.*/gu)].map(([line]) => line),
+		).toEqual([
+			"Turn 1 ended · The reply does not match its output schema: The reply is not valid JSON.",
+			"Turn 2 ended",
+			"Turn 3 ended",
 		])
 	})
 	it("names the person a message is from, and says You when it names no one", async () => {

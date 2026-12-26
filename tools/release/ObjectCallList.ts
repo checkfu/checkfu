@@ -214,6 +214,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"ApiWorker.wakeSession is new",
 			"SessionHostWorker.editWorkspaceFile is new",
 			"SessionHostWorker.environmentRunner is new",
+			"SessionHostWorker.eraseOAuthClients is new",
+			"SessionHostWorker.eraseProviderCredentials is new",
 			"SessionHostWorker.machineStatus is new",
 			"SessionHostWorker.recordConnectSignIn is new",
 			"SessionHostWorker.rewrapTraceHeaders is new",
@@ -250,6 +252,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"AutomationRunDO.getRecord is new",
 			"AutomationRunDO.reportBudgetSpend is new",
 			"AutomationRunDO.settled is new",
+			"Connection.eraseOAuthClients is new",
+			"Connection.eraseProviderCredentials is new",
 			"EnvironmentWork.runner is new",
 			"FileObjects.announceExpired is new",
 			"InboundChannels.apiOrigin is new",
@@ -686,6 +690,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"Only the session's own object reads it. A deletion that the previous release began has no turn: its event goes out without one, as that release sent it.",
 		changes: ["SessionDeletionMarkerPayload.terminated_webhook.turn is new and optional"],
+	},
+	{
+		reason:
+			"The workspace's object answers it for an output of a session that was deleted. An API Worker or session of the previous release records no File and answers as for one whose ID is taken; the workspace's object removes the bytes itself.",
+		changes: ['TenantFileCreateResult may now be status="session_deleted"'],
 	},
 	{
 		reason: "The value is only a key.",

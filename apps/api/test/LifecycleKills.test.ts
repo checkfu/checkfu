@@ -7,7 +7,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { LIFECYCLE_KILL_URL_ENV } from "../src/LifecycleBoundary.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
@@ -379,6 +379,13 @@ const expectPublished = async (world: World, process: Process, sessionId: Sessio
 // A fork lives until its own object switches it to publishing; killed before that it is undone.
 const PUBLISHING = new Set(["create.directory", "create.listing"])
 
+const forkInput = (sessionId: SessionId) => ({
+	source_session_id: sourceOf(sessionId),
+	new_session_id: sessionId,
+	workspace_id: WORKSPACE_ID,
+	title: "Kill me",
+})
+
 const operations: ReadonlyArray<Operation> = [
 	{
 		name: "create",
@@ -410,13 +417,7 @@ const operations: ReadonlyArray<Operation> = [
 			)
 			return { lineageId: meta.lineageId }
 		},
-		act: (process, sessionId) =>
-			process.runner.forkSession({
-				source_session_id: sourceOf(sessionId),
-				new_session_id: sessionId,
-				workspace_id: WORKSPACE_ID,
-				title: "Kill me",
-			}),
+		act: (process, sessionId) => process.runner.forkSession(forkInput(sessionId)),
 		assertConverged: async (world, process, sessionId, prepared, killedAt) => {
 			const source = sourceOf(sessionId)
 			const sourceRefs = [KEPT_REF, `refs/harness-home/${source}`, "refs/heads/main"].toSorted()
@@ -438,10 +439,34 @@ const operations: ReadonlyArray<Operation> = [
 			}
 			expect(world.tableRows(sessionId), "rows left in the undone fork").toEqual({})
 			expect(await run(process.sessions.forSession(sessionId).getSnapshot())).toBeNull()
-			expect([undefined, DELETED]).toContain(listingStatus(world, sessionId))
+			expect(listingStatus(world, sessionId)).toBeUndefined()
 			expect(await directoryOf(world, sessionId)).toBeNull()
 			expect(refsOf(world, prepared.lineageId)).toEqual(sourceRefs)
 			expect(targetSpill).toEqual([])
+			// The request that was cut off can be sent again, and its session is like any other.
+			await run(process.runner.forkSession(forkInput(sessionId)))
+			await world.drainAlarms(process)
+			await expectPublished(world, process, sessionId)
+			const tenant = world.tenants.service.forTenant(WORKSPACE_ID)
+			const id = `file_output_${sessionId}`
+			const reserved = await run(tenant.reserveFile({ id, workspace_id: WORKSPACE_ID }))
+			const output = await run(
+				tenant.createFile({
+					id,
+					workspace_id: WORKSPACE_ID,
+					reservation: reserved.status === "reserved" ? reserved.reservation : 0,
+					filename: "a.txt",
+					content_type: "text/plain",
+					size: 1,
+					sha256: "0".repeat(64),
+					origin_session_id: sessionId,
+					origin_turn: 1,
+					origin_path: "a.txt",
+					expires_in_seconds: 0,
+					internal: false,
+				}),
+			)
+			expect(output.status).toBe("created")
 		},
 	},
 	{
@@ -595,6 +620,52 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			},
 		)
 	}
+	it("keeps the listing of a fork that is sent again while the cut one is being cleaned up", async () => {
+		const world = makeWorld()
+		const first = await world.boot()
+		const fork = SessionId.make("sesn_fork_again")
+		await seedRunningSession(world, first, sourceOf(fork))
+		await run(
+			first.sessions
+				.forSession(sourceOf(fork))
+				.applyAction({ type: "complete_turn", stopReason: "end_turn" }),
+		)
+		killSwitch.reset()
+		const held = killSwitch.hold([{ boundary: "fork.publish", session_id: fork, occurrence: 1 }])
+		void run(first.runner.forkSession(forkInput(fork))).catch(() => {})
+		await held
+		killSwitch.reset()
+
+		const second = await world.boot()
+		const again = () =>
+			run(second.runner.forkSession(forkInput(fork))).then(
+				() => true,
+				() => false,
+			)
+		const { service } = world.tenants
+		const { forTenant } = service
+		const duringConfirm: Array<boolean> = []
+		const confirming = vi.spyOn(service, "forTenant").mockImplementation((id) => {
+			const tenant = forTenant(id)
+			return {
+				...tenant,
+				confirmSessionCleanup: (...input) =>
+					Effect.andThen(
+						Effect.promise(async () => {
+							duringConfirm.push(await again())
+						}),
+						tenant.confirmSessionCleanup(...input),
+					),
+			}
+		})
+		await world.drainAlarms(second)
+		confirming.mockRestore()
+		expect(duringConfirm).toEqual([false])
+		expect(await again()).toBe(true)
+		await world.drainAlarms(second)
+		await expectPublished(world, second, fork)
+	})
+
 	it("starts a subagent on the retry after its session was cut before it was published", async () => {
 		const world = makeWorld()
 		const parent = SessionId.make("sesn_kill_parent")

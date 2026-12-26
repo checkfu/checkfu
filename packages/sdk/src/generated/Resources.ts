@@ -3127,7 +3127,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if an update could not set the model, fallbacks or model credential of that version, or if a skill, subagent or memory store of it is gone or archived. A memory store that the current version names too does not count, and neither do model settings that are all the same as the current version's. Returns 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PathParam<"agents", "rollback", "agent_id">,
 		params: RequestBody<"agents", "rollback">,
@@ -10275,7 +10275,7 @@ export class EffectMemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Delete a memory from its store */
+	/** Delete a memory from its store. After that no request returns it or its versions, but their text stays in the store's history until the store is deleted. */
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "deleteMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,

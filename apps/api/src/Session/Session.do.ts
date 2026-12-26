@@ -689,18 +689,20 @@ export const makeSessionObjectController = (
 			}
 			return resume()
 		}
+		const tenant = options.tenants?.forTenant(marker.workspace_id)
+		// The deletion marker still refuses a retry here, so the listing it makes afterwards is its own.
+		const retired = currentStore.isRetired()
+		if (tenant !== undefined && !retired) {
+			await runTeardown(tenant.confirmSessionCleanup(marker.workspace_id, marker.session_id, true))
+		}
 		outboxDueAt = null
 		recoveryAlarmArmed = false
 		currentStore.eraseAll()
 		if (options.alarmPlatform.deleteAlarm !== undefined) {
 			await options.alarmPlatform.deleteAlarm()
 		}
-		if (options.tenants) {
-			await runTeardown(
-				options.tenants
-					.forTenant(marker.workspace_id)
-					.confirmSessionCleanup(marker.workspace_id, marker.session_id),
-			)
+		if (tenant !== undefined && retired) {
+			await runTeardown(tenant.confirmSessionCleanup(marker.workspace_id, marker.session_id))
 		}
 		return true
 	}
@@ -1459,6 +1461,7 @@ export const makeSessionObjectController = (
 						workspace_id: WorkspaceId.make(event.workspaceId),
 						// Automations start only for a turn that saved a file, and only a named turn reaches them.
 						...(event.saved_files === true ? { turn: event.turn } : {}),
+						data: { turn: event.turn },
 					})
 					.pipe(
 						Effect.provideService(PreloadedWebhookFirstPage, page),

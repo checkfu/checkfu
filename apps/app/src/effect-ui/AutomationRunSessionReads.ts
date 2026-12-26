@@ -4,6 +4,7 @@ import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { runSessionStopIssue } from "../automation-run-label.ts"
+import { budgetStopDescription } from "../budget-stop.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { SessionKey } from "./SessionCache.ts"
@@ -90,12 +91,19 @@ export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 	)
 }
 
-/** Why the first turn of a run's session failed, in the words of the session's own page. */
+/** Why the first turn of a run's session failed or was stopped, in the words of the session's own page. */
 export class ReadFirstTurnError extends Query.Service<ReadFirstTurnError>()(
 	"dashboard/ReadFirstTurnError",
 	{
 		args: SessionKey,
-		success: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
+		success: Schema.NullOr(
+			Schema.Struct({
+				type: Schema.String,
+				message: Schema.String,
+				/** The workflow run's own budget stopped it, which only its automation can raise. */
+				runBudget: Schema.optionalKey(Schema.Literal(true)),
+			}),
+		),
 		error: CollectionError,
 		staleTime: 0,
 	},
@@ -110,7 +118,14 @@ export class ReadFirstTurnError extends Query.Service<ReadFirstTurnError>()(
 					query: { limit: 1, order: "asc" },
 					signal,
 				})
-				return first?.error ?? null
+				const stop = first?.budget_stop
+				return stop === undefined
+					? (first?.error ?? null)
+					: {
+							type: first?.stop_reason?.type ?? "budget_reached",
+							message: budgetStopDescription(stop),
+							...(stop.limit === "automation_run" ? { runBudget: true as const } : {}),
+						}
 			},
 			catch: collectionError,
 		}),

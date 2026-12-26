@@ -6,10 +6,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
+import { SessionResourceId } from "@checkfu/domain/Session"
+import { withMachineCredentials } from "../src/Workspace/MachineCredentials.ts"
 import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import {
 	cloneCommand,
 	cloneDepthOf,
+	cloneRepository,
 	enforceRepositoryAccess,
 	isReadOnlyGraphqlBody,
 	keepClone,
@@ -18,6 +21,7 @@ import {
 	REPOSITORY_GH_TOKEN_PLACEHOLDER,
 	REPOSITORY_TOKEN_MISSING,
 	repositoryEnvironment,
+	vaultCredentialAnswer,
 	withRepositoryCredentials,
 } from "../src/Workspace/Repositories.ts"
 
@@ -485,30 +489,10 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 	})
 })
 
-describe("a repository token the git host refuses", () => {
-	it("reaches git as a message naming the refused token and how to replace it", async () => {
-		const mount = {
-			id: "sesrsc_expired",
-			url: "https://github.com/octocat/Hello-World",
-			access: "read_only" as const,
-		}
-		const sent: Array<string | null> = []
-		const proxy = withRepositoryCredentials({
-			repositories: () => [mount],
-			token: () => TOKEN,
-			baseUrl: null,
-			fetch: (request) => {
-				sent.push(request.headers.get("authorization"))
-				return Promise.resolve(
-					new Response("Invalid username or token.\n", {
-						status: 401,
-						headers: { "www-authenticate": 'Basic realm="GitHub"' },
-					}),
-				)
-			},
-		})
+describe("a mounted repository the git host does not show", () => {
+	const cloneThrough = async (egress: (request: Request) => Promise<Response>) => {
 		const server = createServer((incoming, outgoing) => {
-			void proxy(
+			void egress(
 				new Request(`https://github.com${incoming.url ?? "/"}`, {
 					method: incoming.method ?? "GET",
 				}),
@@ -523,7 +507,7 @@ describe("a repository token the git host refuses", () => {
 		const { port } = server.address() as AddressInfo
 		const directory = await mkdtemp(join(tmpdir(), "refused-token-"))
 		try {
-			const failure = await promisify(execFile)(
+			return await promisify(execFile)(
 				"git",
 				[
 					"clone",
@@ -533,16 +517,131 @@ describe("a repository token the git host refuses", () => {
 				],
 				{ env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "" } },
 			).then(
-				() => undefined,
-				(error: unknown) => error as { readonly stderr: string },
+				() => "",
+				(error: unknown) => (error as { readonly stderr: string }).stderr,
 			)
-			expect(failure?.stderr).toContain(
-				"GitHub refused the repository token for octocat/hello-world (401). Replace it with sessions.resources.update and run the turn again.",
-			)
-			expect(failure?.stderr).not.toContain("could not read Username")
-			expect(sent).toEqual([`Basic ${btoa(`x-access-token:${TOKEN}`)}`])
 		} finally {
 			server.close()
+			await rm(directory, { recursive: true, force: true })
+		}
+	}
+	const answers = (status: number, sent: Array<string | null>) => (request: Request) => {
+		sent.push(request.headers.get("authorization"))
+		return Promise.resolve(
+			new Response("Not for you.\n", {
+				status,
+				headers: { "www-authenticate": 'Basic realm="GitHub"' },
+			}),
+		)
+	}
+
+	it.each([
+		{
+			what: "a refused token",
+			token: TOKEN,
+			status: 401,
+			says: "GitHub refused the repository token for octocat/hello-world (401). Replace it with sessions.resources.update and run the turn again.",
+		},
+		{
+			what: "a missing token",
+			token: undefined,
+			status: 401,
+			says: "GitHub asks for a token for octocat/hello-world, and this session has none for it. The repository is private, its address is wrong, or this is a push. Set a token with sessions.resources.update and run the turn again.",
+		},
+		{
+			what: "a token that does not cover it",
+			token: TOKEN,
+			status: 404,
+			says: "GitHub shows no repository octocat/hello-world to the session's token. Replace it with a token that covers this repository with sessions.resources.update, or start a new session with the right address.",
+		},
+	])("reaches git as a message naming $what and what to do", async ({ token, status, says }) => {
+		const sent: Array<string | null> = []
+		const stderr = await cloneThrough(
+			withRepositoryCredentials({
+				repositories: () => [
+					{
+						id: "sesrsc_expired",
+						url: "https://github.com/octocat/Hello-World",
+						access: "read_only",
+					},
+				],
+				token: () => token,
+				baseUrl: null,
+				fetch: answers(status, sent),
+			}),
+		)
+		expect(stderr).toContain(says)
+		expect(stderr).not.toContain("could not read Username")
+		expect(sent).toEqual([token === undefined ? null : `Basic ${btoa(`x-access-token:${token}`)}`])
+	})
+
+	it.each([
+		{ what: "without a variable", env: null },
+		{ what: "of an environment variable", env: "GIT_TOKEN" },
+	])("reaches git as a message naming the refused vault credential $what", async ({ env }) => {
+		const stderr = await cloneThrough(
+			withMachineCredentials({
+				bindings: () => [
+					{
+						credential_id: "vcrd_reports",
+						vault_id: "vlt_1",
+						env,
+						match: "prefix",
+						targets: ["https://github.com/octocat/Hello-World"],
+					},
+				],
+				viaVault: async (binding, request) =>
+					vaultCredentialAnswer(binding, request, await answers(401, [])(request)),
+				fetch: answers(500, []),
+			}),
+		)
+		expect(stderr).toContain(
+			"GitHub refused the credential vcrd_reports for octocat/hello-world (401). Replace its token in the vault and run the turn again.",
+		)
+		expect(stderr).not.toContain("could not read Username")
+	})
+})
+
+describe("a checkout the repository does not have", () => {
+	const machine = {
+		command: async ([file = "", ...args]: ReadonlyArray<string>) =>
+			promisify(execFile)(file, args).then(
+				() => ({ content: [], isError: false }),
+				(error: unknown) => ({
+					content: [{ type: "text" as const, text: (error as { readonly stderr: string }).stderr }],
+					isError: true,
+				}),
+			),
+	}
+
+	it.each([
+		{ checkout: { type: "branch", name: "nope" }, says: 'has no branch "nope"' },
+		{ checkout: { type: "commit", sha: "1".repeat(40) }, says: `has no commit ${"1".repeat(40)}` },
+		{ checkout: { type: "pull_request", number: 99 }, says: "has no pull request #99" },
+	] as const)("is said with what to do: $says", async ({ checkout, says }) => {
+		const directory = await mkdtemp(join(tmpdir(), "no-checkout-"))
+		try {
+			const source = join(directory, "source")
+			const git = (...args: ReadonlyArray<string>) =>
+				promisify(execFile)("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args])
+			await git("init", "-q", source)
+			await git("-C", source, "commit", "-q", "--allow-empty", "-m", "base")
+			const failed = await cloneRepository(
+				machine,
+				{
+					id: SessionResourceId.make("sesrsc_api"),
+					url: `file://${source}`,
+					mount_path: join(directory, "clone"),
+					access: "read_write",
+					checkout,
+				},
+				undefined,
+			)
+			expect(failed.isError).toBe(true)
+			expect(outputOf(failed)).toBe(
+				`The repository ${says}. A session keeps its checkout, so start a new session with another one. If it is created later, the next turn clones it.`,
+			)
+		} finally {
 			await rm(directory, { recursive: true, force: true })
 		}
 	})

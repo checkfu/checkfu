@@ -596,6 +596,23 @@ const stepResources = (
 			),
 		]
 	}
+	if (type === "consolidate") {
+		return [
+			...(resourceFile(agent_id)
+				? [{ ...at, kind: "agent", key: "agent_id", target: agent_id } as const]
+				: []),
+			...(resourceFile(memory_store_id)
+				? [
+						{
+							...at,
+							kind: "memory_store",
+							key: "memory_store_id",
+							target: memory_store_id,
+						} as const,
+					]
+				: []),
+		]
+	}
 	if (type === "memory" && resourceFile(memory_store_id)) {
 		return [{ ...at, kind: "memory_store", key: "memory_store_id", target: memory_store_id }]
 	}

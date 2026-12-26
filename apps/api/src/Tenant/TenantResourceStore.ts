@@ -1,3 +1,4 @@
+import { DELETED } from "@checkfu/domain/Listing"
 import * as Schema from "effect/Schema"
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
@@ -100,6 +101,7 @@ export type TenantFileCreateResult =
 	| { readonly status: "already_exists"; readonly file: TenantFileRecord }
 	| { readonly status: "reservation_lapsed" }
 	| { readonly status: "origin_incomplete" }
+	| { readonly status: "session_deleted" }
 
 /** Cursor-paginated page of tenant file records. */
 export interface TenantFilePage {
@@ -935,6 +937,17 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.origin_session_id !== "" && input.origin_turn >= 1 && input.origin_path !== ""
 			if (hasAnyOrigin && !hasCompleteOrigin) {
 				return { status: "origin_incomplete" as const }
+			}
+			// A save can outlast its session. The delete marks the session here before it erases its images.
+			const deleted = sqlOne(
+				sql,
+				"SELECT 1 FROM listing WHERE kind = 'session' AND id = ? AND status = ?",
+				input.image_of_session ?? input.origin_session_id,
+				DELETED,
+			)
+			if (deleted !== undefined) {
+				deleteFile(input.id, ts, input.workspace_id)
+				return { status: "session_deleted" as const }
 			}
 			const expiresAt = input.expires_in_seconds > 0 ? ts + input.expires_in_seconds * 1000 : null
 			sql.exec(

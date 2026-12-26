@@ -30,7 +30,6 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
-import { AutomationCapacityScope } from "../Http/AutomationCapacityScope.ts"
 import { createIdentity } from "../Http/ResourceCreation.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { buildSessionViewSnapshot } from "../Session/SessionSnapshotCodec.ts"
@@ -42,7 +41,9 @@ import {
 import { AutomationClient } from "./AutomationClient.ts"
 import {
 	AWAITING_RECEIPT_KEY,
+	CREATE_CMD_KEY,
 	encodeAutomationScheduleJson,
+	isAutomationLimitReached,
 	parseAutomationScheduleJson,
 } from "./AutomationRunRecords.ts"
 import { isSessionAutomationConnector } from "./SessionAutomationConnector.ts"
@@ -52,8 +53,6 @@ import {
 } from "./SessionAutomationPermissions.ts"
 
 const MAX_SESSION_AUTOMATIONS = 3
-const MAX_LIVE_AUTOMATIONS = 100
-const CREATE_CMD_KEY = "$internal:create_cmd"
 
 const FollowUpId = Schema.Struct({ automation_id: AutomationId })
 const FollowUpKey = Schema.String.check(
@@ -442,23 +441,7 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					)
 				}
 
-				// Enforce workspace automation capacity limit (honoring AutomationCapacityScope if set)
-				const capacityScope = yield* AutomationCapacityScope
-				const liveCount =
-					capacityScope.archiveInventory !== undefined
-						? ((yield* capacityScope.archiveInventory)?.length ?? 0)
-						: (yield* tenant.pageListingRows(
-								{
-									kind: "automation",
-									workspace_id: workspaceId,
-									include_archived: false,
-									agent_id: null,
-									order: "asc",
-								},
-								undefined,
-								MAX_LIVE_AUTOMATIONS + 1,
-							)).length
-				if (liveCount >= MAX_LIVE_AUTOMATIONS) {
+				if (yield* isAutomationLimitReached(tenant, workspaceId)) {
 					return yield* refused("The workspace Automation limit is reached.")
 				}
 
