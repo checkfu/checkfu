@@ -252,8 +252,8 @@ it("sends a workflow model step to its credential's provider when that provider 
 			expect(priced.listed_price).toEqual({
 				input: listed.cost.input,
 				output: listed.cost.output,
-				...(listed.cost.cacheRead > 0 ? { cache_read: listed.cost.cacheRead } : {}),
-				...(listed.cost.cacheWrite > 0 ? { cache_write: listed.cost.cacheWrite } : {}),
+				cache_read: listed.cost.cacheRead || listed.cost.input,
+				cache_write: listed.cost.cacheWrite || listed.cost.input,
 			})
 			expect(await sent()).toMatchObject({
 				url: `${fireworks}/chat/completions`,

@@ -1,15 +1,16 @@
 import { DEFAULT_DECIDE_MODEL, Judgment, WorkflowCode } from "@checkfu/domain/Automation"
 import type { EvalGrader } from "@checkfu/sdk/Api"
 import { cloudflareDecisionModel } from "@checkfu/sdk/Schemas"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { requireDecisionModels } from "../Http/AutomationGraphValidation.ts"
 import { reject } from "../Http/HttpHelpers.ts"
 import { JsonReplyGrader } from "../Http/ToolSchemas.ts"
 import type { BudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
-import { JUDGMENT_REQUEST_REFUSED } from "../Judgment/SystemOne.ts"
+import { JUDGMENT_CREDENTIAL_REJECTED, JUDGMENT_REQUEST_REFUSED } from "../Judgment/SystemOne.ts"
 import type { EvalJudges, GradedReply, Judged } from "./EvalGrading.ts"
 
 /** How long a code grader's script runs when its grader names no timeout. */
@@ -33,7 +34,7 @@ const graded = (
 	grade: { type, passed, reason: passed ? null : reason },
 })
 
-const later: Judged = { _tag: "Later" }
+const later = (reason: string): Judged => ({ _tag: "Later", reason })
 
 /** Refuses graders that nothing on this deployment can answer, so that no case runs for a grade it cannot get. */
 export const requireEvalJudges = Effect.fnUntraced(function* (
@@ -64,12 +65,20 @@ export const requireEvalJudges = Effect.fnUntraced(function* (
 
 /**
  * The judges of one case of an eval run: the decision model answers a rubric, the workflow sandbox runs a
- * code grader, and the session host Worker checks a reply against a JSON Schema. A refusal that may pass is asked again on the next read; one that will not fails the grader.
+ * code grader, and the session host Worker checks a reply against a JSON Schema. A refusal that may pass, or that a repaired key ends, is asked again; one that will not pass fails the grader.
  */
 export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJudgment) {
 	const judgment = yield* Judgment
 	const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 	const checkJson = yield* JsonReplyGrader
+	const credentials = yield* ProviderCredentialRegistry
+	const isDeleted = (id: ProviderCredentialId, workspaceId: WorkspaceId) =>
+		credentials === null
+			? Effect.succeed(false)
+			: credentials.getProviderCredential(id, workspaceId).pipe(
+					Effect.map((record) => record === null),
+					Effect.catchCause(() => Effect.succeed(false)),
+				)
 	return (workspaceId: WorkspaceId, callId: string): EvalJudges => ({
 		rubric: (grader, reply: GradedReply) =>
 			budgeted(judgment, workspaceId)
@@ -92,11 +101,21 @@ export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJud
 						)
 					}),
 					Effect.catch((error) =>
-						Effect.succeed(
-							error.unrecoverable || error.error_type === JUDGMENT_REQUEST_REFUSED
-								? graded("rubric", false, error.message)
-								: later,
-						),
+						Effect.gen(function* () {
+							if (error.error_type === JUDGMENT_REQUEST_REFUSED) {
+								return graded("rubric", false, error.message)
+							}
+							const credential = grader.provider_credential_id
+							return error.error_type === JUDGMENT_CREDENTIAL_REJECTED &&
+								credential !== undefined &&
+								(yield* isDeleted(credential, workspaceId))
+								? graded(
+										"rubric",
+										false,
+										`The saved credential ${credential} was deleted. Name another in the grader and start a new run.`,
+									)
+								: later(error.message)
+						}),
 					),
 				),
 		json: (grader, reply: GradedReply) =>
@@ -106,7 +125,9 @@ export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJud
 						? graded("json_schema", true, null)
 						: graded("json_schema", false, grade.errors.join("; ")),
 				),
-				Effect.catchTag("JsonReplyUngradable", () => Effect.succeed(later)),
+				Effect.catchTag("JsonReplyUngradable", () =>
+					Effect.succeed(later("The JSON Schema check is unavailable.")),
+				),
 			),
 		code: (grader, reply: GradedReply) =>
 			sandbox === undefined
@@ -139,7 +160,7 @@ export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJud
 								Effect.succeed(
 									error.unrecoverable || error.error_type !== "code_unavailable"
 										? graded("code", false, error.message)
-										: later,
+										: later(error.message),
 								),
 							),
 						),

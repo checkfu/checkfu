@@ -113,6 +113,27 @@ describe("catalog credential checks", () => {
 		expect(JSON.stringify(result)).not.toContain(token)
 	})
 
+	it("marks a check as refused only when the service answered that it does not take the credential", async () => {
+		const answers: ReadonlyArray<readonly [string, () => Response | Promise<Response>, boolean]> = [
+			["401", () => Response.json({}, { status: 401 }), true],
+			["403", () => new Response("Forbidden", { status: 403 }), true],
+			["404", () => Response.json({}, { status: 404 }), true],
+			["200 with another answer", () => Response.json({ ok: false }), true],
+			["200 with a page", () => new Response("<html>Back soon</html>"), false],
+			["408", () => new Response(null, { status: 408 }), false],
+			["429", () => Response.json({}, { status: 429 }), false],
+			["500", () => Response.json({}, { status: 500 }), false],
+			["503", () => new Response(null, { status: 503 }), false],
+			["302", () => new Response(null, { status: 302, headers: { location: "/" } }), false],
+			["no answer", () => Promise.reject(new TypeError("fetch failed")), false],
+		]
+		for (const [name, answer, refused] of answers) {
+			const result = await checkCatalogCredential(stripe, async () => answer())
+			expect(result.ok, name).toBe(false)
+			expect("refused" in result, name).toBe(refused)
+		}
+	})
+
 	it("checks a protected catalog resource only after the same anonymous GET is denied", async () => {
 		const resource = {
 			service: "meilisearch",

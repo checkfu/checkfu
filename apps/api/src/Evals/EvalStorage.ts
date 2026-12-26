@@ -22,6 +22,7 @@ export const EvalCaseLaunch = Schema.Union([
 					"The grades of the first graders while a later one is still to answer, kept so none is asked twice.",
 			}),
 		),
+		waiting_reason: Schema.optionalKey(Schema.String),
 		grades: Schema.optionalKey(
 			Schema.Array(EvalGrade).annotate({
 				description: "The grades of the settled run, kept so a model or a script grades it once.",

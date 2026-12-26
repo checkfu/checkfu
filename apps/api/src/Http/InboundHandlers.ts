@@ -409,6 +409,12 @@ const channelService = Effect.gen(function* () {
 const channelNotFound = (id: typeof InboundChannelId.Type) =>
 	reject(404, `Incoming channel ${id} not found.`, { resource_id: id })
 
+const rejectPending = (action: string) =>
+	reject(
+		409,
+		`The channel is pending. Finish it with its credential and signing secret before ${action}.`,
+	)
+
 const presentChannel = (channel: ChannelRecord, origin: string | undefined): InboundChannel => {
 	const { refused_agent_update: refused, agent_updates = "keep", ...stored } = channel
 	const receiverUrl =
@@ -892,10 +898,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							return yield* channelNotFound(params.channel_id)
 						}
 						if (session === "pending") {
-							return yield* reject(
-								409,
-								"The channel is pending. Finish it with its credential and signing secret before testing it.",
-							)
+							return yield* rejectPending("testing it")
 						}
 						if (session === "unavailable") {
 							return yield* reject(
@@ -925,6 +928,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						)
 						if (created === null) {
 							return yield* channelNotFound(params.channel_id)
+						}
+						if (created === "pending") {
+							return yield* rejectPending("linking a sender")
 						}
 						if (created === "conflict") {
 							return yield* reject(
@@ -961,6 +967,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						)
 						if (created === null) {
 							return yield* channelNotFound(params.channel_id)
+						}
+						if (created === "pending") {
+							return yield* rejectPending("creating a pairing code")
 						}
 						if (created === "unvouched") {
 							return yield* reject(

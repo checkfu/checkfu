@@ -442,14 +442,20 @@ it.skipIf(!required && !chrome)(
 									document.querySelector("main h1")?.textContent === "Field Notes"`),
 								"the exact Session from a different history page",
 							)
-							const lookupReads = apiRequests.slice(beforeLookup).flatMap(({ url, method }) => {
-								const { pathname } = new URL(url)
-								return method === "GET" &&
-									["/v1/sessions", `/v1/sessions/${fieldNotes.id}`].includes(pathname)
-									? [pathname]
-									: []
-							})
-							expect(lookupReads).toEqual([`/v1/sessions/${fieldNotes.id}`])
+							const found = `/v1/sessions/${fieldNotes.id}`
+							const lookupReads = () =>
+								apiRequests
+									.slice(beforeLookup)
+									.filter(({ method }) => method === "GET")
+									.map(({ url }) => new URL(url).pathname)
+							const opened = await until(() => {
+								const reads = lookupReads()
+								const stream = reads.indexOf(`${found}/events/stream`)
+								return stream === -1 ? undefined : reads.slice(0, stream)
+							}, "the live stream of the opened Session")
+							// Once the stream is live, the page reads the Session again.
+							expect(opened.filter((path) => path === found)).toEqual([found])
+							expect(lookupReads()).not.toContain("/v1/sessions")
 							await backToHistory()
 							await openLookup()
 							await send("Input.insertText", { text: "sess_missing_reading_list" })

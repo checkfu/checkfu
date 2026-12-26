@@ -1,4 +1,5 @@
 import type { InboundChannel } from "@checkfu/sdk/Api"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { VaultId } from "@checkfu/sdk/Schemas"
 import type { CredentialId } from "@checkfu/sdk/Schemas"
 import * as Console from "effect/Console"
@@ -109,8 +110,15 @@ export const resolveVault = (client: CheckfuClient, requested: string | undefine
 		return created.id
 	})
 
-/** The channel's registration, receiver URL and what is left to do at the vendor. */
-export const channelStatusLines = (name: string, channel: InboundChannel) => {
+/**
+ * The channel's registration, receiver URL and what is left to do at the vendor. Nothing records whether
+ * an app was made from the manifest it was offered, so the steps then say for which app they are.
+ */
+export const channelStatusLines = (
+	name: string,
+	channel: InboundChannel,
+	offeredManifest = false,
+) => {
 	const lines = [
 		`Registration: ${channel.registration?.status ?? channel.resource_state ?? "unknown"}${
 			channel.registration?.detail === undefined ? "" : ` (${channel.registration.detail})`
@@ -121,7 +129,11 @@ export const channelStatusLines = (name: string, channel: InboundChannel) => {
 	}
 	const steps = channel.setup?.steps ?? []
 	if (steps.length > 0) {
-		lines.push(`Still to do at ${name}:`)
+		lines.push(
+			offeredManifest
+				? `If you created the ${name} app from the manifest, nothing is left at ${name}. Otherwise do these steps there:`
+				: `Still to do at ${name}:`,
+		)
 		steps.forEach((step, index) => lines.push(`  ${index + 1}. ${step}`))
 		const values = Object.entries(channel.setup?.values ?? {}).filter(
 			([key]) => key !== "receiver_url",
@@ -168,6 +180,8 @@ export const storeChannelToken = (
 		readonly vaultId: VaultId
 		readonly token: Redacted.Redacted<string>
 		readonly settings?: Readonly<Record<string, string>>
+		/** What to do when the vendor refuses the token, in place of running the command again. */
+		readonly whenRefused?: string
 	},
 ) =>
 	Effect.gen(function* () {
@@ -185,12 +199,16 @@ export const storeChannelToken = (
 				},
 			})
 			.pipe(
-				Effect.mapError((error) =>
-					nextStep(
-						formatClientError(error),
-						`The token was not stored. Copy it again from ${input.name} and run the command again.`,
-					),
-				),
+				Effect.mapError((error) => {
+					const refusal = formatClientError(error)
+					return isApiErrorEnvelope(error) && error.error.code === ERROR_CODES.credentialRefused
+						? nextStep(
+								refusal,
+								input.whenRefused ??
+									`The token was not stored. Copy it again from ${input.name} and run the command again.`,
+							)
+						: refusal
+				}),
 			)
 		return stored.id
 	})

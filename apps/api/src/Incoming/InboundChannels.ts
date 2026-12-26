@@ -309,7 +309,9 @@ interface Service {
 		workspace: WorkspaceId,
 		sender: string,
 		vaultIds: ReadonlyArray<VaultId>,
-	) => Effect.Effect<ChannelIdentity | "conflict" | { readonly inactive_vault: string } | null>
+	) => Effect.Effect<
+		ChannelIdentity | "conflict" | "pending" | { readonly inactive_vault: string } | null
+	>
 	/** A code that links the sender who types it, or why the channel offers none. */
 	readonly createPairingCode: (
 		id: string,
@@ -507,6 +509,7 @@ type CreatedPairingCode =
 	| "unvouched"
 	| "sender_vaults"
 	| "too_many"
+	| "pending"
 	| null
 
 interface IdentityPage {
@@ -4636,14 +4639,23 @@ const channelObject = Effect.gen(function* () {
 				return queued ? accepted : ignored
 			})
 
+			/** The binding the workspace owns, "pending" while its channel waits for one, or null. */
+			const ownedBy = Effect.fnUntraced(function* (workspace: WorkspaceId) {
+				const owned = yield* binding
+				if (owned === undefined) {
+					const pending = yield* storage.get<PendingChannel>(SETUP)
+					return pending?.workspaceId === workspace ? ("pending" as const) : null
+				}
+				return owned.workspaceId === workspace ? owned : null
+			})
+
 			const conversations = Effect.fnUntraced(function* (
 				workspace: WorkspaceId,
 				after: string | undefined,
 				limit: number,
 				sender: string | undefined,
 			) {
-				const owned = yield* binding
-				if (owned?.workspaceId !== workspace) {
+				if ((yield* ownedBy(workspace)) === null) {
 					return null
 				}
 				const rows: Array<Conversation> = []
@@ -4681,9 +4693,9 @@ const channelObject = Effect.gen(function* () {
 				sender: string,
 				vaultIds: ReadonlyArray<VaultId>,
 			) {
-				const owned = yield* binding
-				if (owned?.workspaceId !== workspace) {
-					return null
+				const owned = yield* ownedBy(workspace)
+				if (owned === null || owned === "pending") {
+					return owned
 				}
 				const inactive = yield* inactiveVault(workspace, vaultIds)
 				if (inactive !== null) {
@@ -4717,9 +4729,9 @@ const channelObject = Effect.gen(function* () {
 				createdBy: string,
 				expiresInSeconds: number = DEFAULT_PAIRING_SECONDS,
 			) {
-				const owned = yield* binding
-				if (owned?.workspaceId !== workspace) {
-					return null
+				const owned = yield* ownedBy(workspace)
+				if (owned === null || owned === "pending") {
+					return owned
 				}
 				if (!vouchesForSender(owned.channel.type)) {
 					return "unvouched" as const
@@ -4763,7 +4775,7 @@ const channelObject = Effect.gen(function* () {
 				after: string | undefined,
 				limit: number,
 			) {
-				if ((yield* binding)?.workspaceId !== workspace) {
+				if ((yield* ownedBy(workspace)) === null) {
 					return null
 				}
 				const listed = yield* storage.list<ChannelIdentity>({
@@ -5018,9 +5030,7 @@ const channelObject = Effect.gen(function* () {
 				before: string | undefined,
 				limit: number,
 			) {
-				const owner =
-					(yield* binding)?.workspaceId ?? (yield* storage.get<PendingChannel>(SETUP))?.workspaceId
-				if (owner !== workspace) {
+				if ((yield* ownedBy(workspace)) === null) {
 					return null
 				}
 				const cutoff = (yield* Clock.currentTimeMillis) - EVENT_RETENTION_MS
@@ -5433,13 +5443,9 @@ const channelObject = Effect.gen(function* () {
 					reportDefects(
 						Effect.orDie(
 							Effect.gen(function* () {
-								const owned = yield* binding
-								if (owned === undefined) {
-									const pending = yield* storage.get<PendingChannel>(SETUP)
-									return pending?.workspaceId === workspace ? ("pending" as const) : null
-								}
-								if (owned.workspaceId !== workspace) {
-									return null
+								const owned = yield* ownedBy(workspace)
+								if (owned === null || owned === "pending") {
+									return owned
 								}
 								const session = yield* sessionFor(
 									owned,
