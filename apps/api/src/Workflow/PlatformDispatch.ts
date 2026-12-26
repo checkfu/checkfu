@@ -13,6 +13,7 @@ import * as Clock from "effect/Clock"
 import type { AutomationDetailsRecord } from "./AutomationRuntimeStore.ts"
 import type { AutomationStore } from "./AutomationStore.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import { agentVersionRef } from "../Tenant/TenantResourceStore.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -86,17 +87,24 @@ export const patchAutomationDetails = (
 		return details
 	})
 
-/** What must stay for this Automation: Agents, Environments and memory stores. */
+/** What must stay for this Automation, also the Agent versions it is pinned to, whose skills it needs. */
 export const collectAutomationResourceRefs = (
 	{
 		agent_id: agentId,
+		agent_version: agentVersion,
+		agent_profile: agentProfile,
 		environment_id: environmentId,
 		session_inputs_json,
-	}: Pick<AutomationDetailsRecord, "agent_id" | "environment_id" | "session_inputs_json">,
+	}: Pick<
+		AutomationDetailsRecord,
+		"agent_id" | "agent_version" | "agent_profile" | "environment_id" | "session_inputs_json"
+	>,
 	graph: AutomationGraph,
 ) => {
 	const agentIds = new Set<string>()
 	const environmentIds = new Set<string>()
+	const agentVersions = new Set<string>()
+	const artifactIds = new Set<string>()
 	const usedStores = new Set<string>()
 	const readStores = new Set<string>()
 	// A templated ID is resolved, and checked against the workspace, when the step runs.
@@ -105,16 +113,27 @@ export const collectAutomationResourceRefs = (
 			stores.add(id)
 		}
 	}
+	const addArtifact = (id: string) => {
+		if (!hasWorkflowTemplateReference(id)) {
+			artifactIds.add(id)
+		}
+	}
 	const addMounts = (resources: AutomationSessionInputs["resources"]) => {
 		for (const resource of resources) {
 			if (resource.type === "memory_store") {
 				addStore(resource.memory_store_id)
+			} else if (resource.type === "artifact" || resource.type === "skill") {
+				addArtifact(resource.artifact_id)
 			}
 		}
 	}
 	addMounts(Option.getOrUndefined(decodeSessionInputs(session_inputs_json))?.resources ?? [])
 	if (agentId !== null && agentId !== "") {
 		agentIds.add(agentId)
+		// A profile keeps the version it points to by itself.
+		if (!agentProfile && agentVersion > 0) {
+			agentVersions.add(agentVersionRef(agentId, agentVersion))
+		}
 	}
 	if (environmentId !== null && environmentId !== "") {
 		environmentIds.add(environmentId)
@@ -124,11 +143,17 @@ export const collectAutomationResourceRefs = (
 		if (node.type === "agent") {
 			if (node.agent?.id !== undefined && node.agent.id !== "") {
 				agentIds.add(node.agent.id)
+				agentVersions.add(agentVersionRef(node.agent.id, node.agent.version))
 			}
 			if (node.environment_id !== undefined && node.environment_id !== "") {
 				environmentIds.add(node.environment_id)
 			}
 			addMounts(node.resources ?? [])
+			if (node.criteria?.source !== undefined) {
+				addArtifact(node.criteria.source.artifact_id)
+			}
+		} else if (node.type === "artifact") {
+			addArtifact(node.artifact_id)
 		} else if (node.type === "memory") {
 			addStore(node.memory_store_id, node.action === "read" ? readStores : usedStores)
 		} else if (node.type === "consolidate") {
@@ -145,6 +170,8 @@ export const collectAutomationResourceRefs = (
 	return {
 		agent_ids: Array.from(agentIds),
 		environment_ids: Array.from(environmentIds),
+		agent_versions: Array.from(agentVersions),
+		artifact_ids: Array.from(artifactIds),
 		memory_stores: [
 			...Array.from(usedStores, (id) => ({ id, read_only: false })),
 			...Array.from(readStores, (id) => ({ id, read_only: true })),
@@ -154,9 +181,16 @@ export const collectAutomationResourceRefs = (
 
 type AutomationResourceRefs = ReturnType<typeof collectAutomationResourceRefs>
 
-/** Marks the stores the saved Automation names too: they may be gone, and an edit of the rest still saves. */
-const claimOf = (refs: AutomationResourceRefs, before?: AutomationResourceRefs) => ({
+/** Marks what the saved Automation names too: it may be gone, and an edit of the rest still saves. */
+const claimOf = (
+	{ artifact_ids, ...refs }: AutomationResourceRefs,
+	before?: AutomationResourceRefs,
+) => ({
 	...refs,
+	artifacts: artifact_ids.map((id) => ({
+		id,
+		saved: before?.artifact_ids.includes(id) ?? false,
+	})),
 	memory_stores: refs.memory_stores.map((store) => ({
 		...store,
 		saved:

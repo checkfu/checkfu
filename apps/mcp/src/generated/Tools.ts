@@ -290,7 +290,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_deleteArtifact",
 		title: "Delete an artifact",
 		description:
-			"Permanently delete an artifact and every version of its files, and send an artifact.deleted event.",
+			"Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it.",
 		method: "DELETE",
 		path: "/v1/artifacts/{artifact_id}",
 		readOnly: false,

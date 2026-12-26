@@ -445,6 +445,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* rejectUnavailableReference(404, `Memory store ${claimed.id} not found.`)
 				case "memory_store_archived":
 					return yield* rejectUnavailableReference(409, `Memory store ${claimed.id} is archived.`)
+				case "artifact_not_found":
+					return yield* rejectUnavailableReference(404, `Artifact ${claimed.id} not found.`)
 			}
 		})
 
