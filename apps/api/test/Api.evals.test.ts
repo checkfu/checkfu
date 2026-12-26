@@ -930,6 +930,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 			rubrics: ReadonlyArray<string> = ["Does the reply ask politely?"],
 			/** Called when a webhook event is published; it may throw. */
 			published: (event: { readonly event_type: string }) => void = () => undefined,
+			/** Keeps the workspace's usage. A model reply then counts twice: by itself and as recorded below. */
+			metered = false,
 		) =>
 		async () => {
 			const gate = Promise.withResolvers<void>()
@@ -958,6 +960,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 					return makeAssistantReply(model, null, extractLastUserText(context), 5, 2)
 				},
 				{
+					metered,
 					systemOneNetwork: network,
 					sessionMetrics: makeMetrics(({ indexes, blobs }) =>
 						Effect.sync(() => {
@@ -1156,6 +1159,67 @@ describe("Eval runs that settle with nobody reading them", () => {
 		),
 		15_000,
 	)
+
+	const unusable = () =>
+		Response.json({
+			answers: { answer: { type: "choice", probabilities: { yes: 1 } } },
+			usage: { input_tokens: 9 },
+		})
+	const failedAsUnusable = cases.map(() => [
+		{
+			type: "rubric",
+			passed: false,
+			reason: "The decision model returned an answer that does not fit the question.",
+		},
+	])
+
+	it(
+		"fails a case whose answer cannot be used after one question, then completes and is announced",
+		settling(
+			unusable,
+			({ apiFetch, run, asked, settle, later, pending, announced }) =>
+				Effect.gen(function* () {
+					yield* settle(() => asked.length >= cases.length)
+					yield* later(HOUR / 4)
+					const read = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+					expect(asked.toSorted()).toEqual(cases)
+					expect(yield* pending).toEqual([])
+					expect(read.body.status).toBe("completed")
+					expect(read.body.results.map(({ grades }) => grades)).toEqual(failedAsUnusable)
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+					const billed = yield* call(apiFetch, "GET", "/v1/usage?group_by=model")
+					expect(billed.body).toMatchObject({
+						groups: expect.arrayContaining([
+							expect.objectContaining({ key: "jev-latest", requests: cases.length }),
+						]),
+					})
+				}),
+			undefined,
+			undefined,
+			undefined,
+			true,
+		),
+		15_000,
+	)
+
+	it("ends a run that waits on its next look when the answer cannot be used", () => {
+		let answer: () => Response = refusals(503)
+		return settling(
+			() => answer(),
+			({ apiFetch, run, asked, settle, later, announced }) =>
+				Effect.gen(function* () {
+					yield* settle(() => asked.length >= cases.length)
+					yield* later(HOUR)
+					expect(yield* announced).toEqual([])
+					answer = unusable
+					const before = asked.length
+					const read = yield* settledRun(apiFetch, run.id)
+					expect(asked).toHaveLength(before + cases.length)
+					expect(read.results.map(({ grades }) => grades)).toEqual(failedAsUnusable)
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+				}),
+		)()
+	}, 15_000)
 
 	it("waits while the model refuses the key, says so, and completes once the key works", () => {
 		let status = 401
