@@ -105,6 +105,6 @@ The agent's page in the dashboard has a Suggestions section that tests, applies 
 
 ## Measure outcomes in real runs
 
-An eval set tests an Agent on cases you wrote. A goal counts how often its real runs reach an outcome. `POST /v1/goals` takes an `agent_id`, a `name` and a `matcher`: an event type a run has to record (`{"type":"event","event_type":"agent.tool_use"}`), or an exact value at a path of its structured reply (`{"type":"output","path":["status"],"value":"done"}`). `GET /v1/goals/{goal_id}/rate` pages through hits, runs and rate per day and Agent version, so a new version can be compared with the one before it. To compare weeks, divide the week's hits by its runs.
+An eval set tests an Agent on cases you wrote. A goal counts how often its real runs reach an outcome. `POST /v1/goals` takes an `agent_id`, a `name` and a `matcher`: an event type a run has to record (`{"type":"event","event_type":"agent.tool_use"}`), or an exact value at a path of its structured reply (`{"type":"output","path":["status"],"value":"done"}`). The value's type has to match too: `"true"` never matches `true`. `GET /v1/goals/{goal_id}/rate` pages through hits, runs and rate per day and Agent version, so a new version can be compared with the one before it. To compare weeks, divide the week's hits by its runs.
 
 Goals need the root key, a workspace holds 50, and only runs that settle after the goal was made are counted. The runs of an eval set's cases are left out.

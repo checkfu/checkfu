@@ -153,6 +153,53 @@ it("times and shows a turn that follows a skipped turn number, when only the tur
 	}
 })
 
+it.each([
+	{
+		context: { used_tokens: 23_456, compacted: true },
+		line: "Context after this turn: 23,456 tokens · Earlier messages were summarized",
+	},
+	{
+		context: { used_tokens: 23_456, compacted: false },
+		line: "Context after this turn: 23,456 tokens",
+	},
+	{ context: undefined, line: undefined },
+])("says how full the context is after a turn: $line", async ({ context, line }) => {
+	const events: ReadonlyArray<JsonSessionEvent> = [
+		{ ...envelope(1), type: "session.status_running", turn: 1 },
+		{
+			...envelope(2),
+			type: "session.status_idle",
+			turn: 1,
+			stop_reason: { type: "end_turn" },
+			stop_details: null,
+			...(context === undefined ? {} : { context }),
+		},
+	]
+	const page = await mountView("/sessions/sess_trace", (container) =>
+		BrowserHost.mountEffect(
+			SessionTurnInspector,
+			{
+				sessionId: "sess_trace",
+				turn: 1,
+				endSeq: 2,
+				events,
+				hasEarlier: false,
+				canLoadEarlier: false,
+				loadingEarlier: false,
+				locatingRequest: false,
+				focus: false,
+			},
+			container,
+		),
+	)
+	try {
+		await within(page.container).findByText("No model requests recorded.")
+		expect(within(page.container).queryByText(/^Context after/u)?.textContent).toBe(line)
+	} finally {
+		await page.unmount()
+	}
+})
+
 interface DiagnosticsProps {
 	readonly session: JsonSession
 	readonly canChange: boolean

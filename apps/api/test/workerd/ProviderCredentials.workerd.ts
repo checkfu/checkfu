@@ -938,7 +938,7 @@ describe("Agent model credentials through public clients", () => {
 				{
 					error: {
 						type: "model_authentication_error",
-						message: `OpenRouter returned 401: Private diagnostic for [redacted]. The request used the saved provider credential ${id}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${id}.`,
+						message: `OpenRouter returned 401: Private diagnostic for [redacted]. The request used the saved provider credential ${id}; replace its key on the Models page of the Dashboard, with "checkfu provider-credentials update" or with POST /v1/provider_credentials/${id}.`,
 						retry_status: { type: "exhausted" },
 					},
 				},

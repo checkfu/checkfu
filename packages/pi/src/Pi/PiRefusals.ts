@@ -244,7 +244,7 @@ const keyStep = (
 	if (savedCredential === undefined) {
 		return undefined
 	}
-	const replace = `"checkfu provider-credentials update" or POST /v1/provider_credentials/${savedCredential}`
+	const replace = `on the Models page of the Dashboard, with "checkfu provider-credentials update" or with POST /v1/provider_credentials/${savedCredential}`
 	if (failure.error_type === "billing_error") {
 		return savedCredential === null
 			? "The request used the deployment's own key for this provider: the deployment's operator has to add credit or raise the limit of its account at the provider."
@@ -254,11 +254,11 @@ const keyStep = (
 	if (status === 403) {
 		return savedCredential === null
 			? "The request used the deployment's own key or settings for this provider. The deployment's operator has to check at the provider what that key may do, and replace it if it is not valid."
-			: `The request used the saved provider credential ${savedCredential}. Check at the provider what its key may do; if the key is not valid, replace it with ${replace}.`
+			: `The request used the saved provider credential ${savedCredential}. Check at the provider what its key may do; if the key is not valid, replace it ${replace}.`
 	}
 	return savedCredential === null
 		? "The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace."
-		: `The request used the saved provider credential ${savedCredential}; replace its key with ${replace}.`
+		: `The request used the saved provider credential ${savedCredential}; replace its key ${replace}.`
 }
 
 /** The provider may answer the same request later. */

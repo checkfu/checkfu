@@ -536,6 +536,7 @@ describe("Session runs", () => {
 						stop_reason: null,
 						text: null,
 						usage: null,
+						context: null,
 						completed_at: null,
 					})
 
@@ -1156,6 +1157,24 @@ describe("Session runs", () => {
 					expect(plain).toMatchObject({ status: "completed", output: null, output_grade: null })
 					expect(prompts).toHaveLength(3)
 					expect(prompts[2]).toBe("And now in words?")
+
+					const unmatched = yield* createRun(apiFetch, session.id, {
+						prompt: "And as text?",
+						wait: true,
+						timeout_ms: 10_000,
+						output_schema: { type: "string" },
+						output_schema_retries: 0,
+					})
+					expect(unmatched.output_grade?.status).toBe("invalid")
+					const {
+						body: { data: ended },
+					} = yield* getJson<{
+						readonly data: ReadonlyArray<object>
+					}>(apiFetch, `/v1/sessions/${session.id}/events?types=session.status_idle`)
+					expect(ended).toHaveLength(3)
+					expect(ended[0]).toMatchObject({ output_grade: run.output_grade })
+					expect(ended[1]).not.toHaveProperty("output_grade")
+					expect(ended[2]).toMatchObject({ output_grade: unmatched.output_grade })
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

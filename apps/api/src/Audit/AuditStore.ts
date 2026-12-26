@@ -3,13 +3,16 @@ import { AuditRecordId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { CanonicalJsonValue } from "@checkfu/sdk/Security"
 import { canonicalJson } from "@checkfu/sdk/Security"
+import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as Data from "effect/Data"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
 import { randomId } from "../Http/HttpHelpers.ts"
 import { idempotentId } from "../ResourceIds.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -178,7 +181,7 @@ export const AuditActor = Context.Reference<string>("@checkfu/api/AuditActor", {
 })
 
 /** Every change the audit log records: a vault's own events, and these. */
-export type AuditAction =
+type AuditAction =
 	| WebhookPublicationEventType
 	| `invite.${"created" | "accepted" | "revoked"}`
 	| `membership.${"create" | "update" | "delete" | "sync"}`
@@ -223,7 +226,9 @@ export type AuditAction =
 	| "workspace.resumed"
 	| "workspace.stop_requested"
 
-export const appendWorkspaceAudit = (input: {
+class AuditHeadMoved extends Data.TaggedError("AuditHeadMoved") {}
+
+interface AuditEntry {
 	readonly workspace_id: WorkspaceId
 	readonly action: AuditAction
 	readonly actor_id?: string
@@ -234,7 +239,9 @@ export const appendWorkspaceAudit = (input: {
 	 */
 	readonly change?: string
 	readonly detail?: Readonly<Record<string, CanonicalJsonValue>>
-}) =>
+}
+
+const writeEntry = (input: AuditEntry) =>
 	Effect.gen(function* () {
 		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 		const store = Option.getOrUndefined(yield* Effect.serviceOption(AuditStore))
@@ -315,7 +322,34 @@ export const appendWorkspaceAudit = (input: {
 				return
 			}
 		}
-	}).pipe(Effect.ignore)
+		return yield* new AuditHeadMoved()
+	})
+
+const notRecorded = (
+	{ workspace_id, action, resource_id }: AuditEntry,
+	cause: Cause.Cause<unknown>,
+) => Effect.logError("Audit entry not recorded", { workspace_id, action, resource_id }, cause)
+
+/** Records an entry. A log that cannot be reached is a defect, so what must not happen unrecorded does not. */
+export const appendWorkspaceAudit = (input: AuditEntry) =>
+	writeEntry(input).pipe(Effect.catch((error) => notRecorded(input, Cause.fail(error))))
+
+/**
+ * Records a change that is already saved, so it never fails: the caller may hold a secret that is shown
+ * once. The entry is named by its change, so repeating the write adds no second record.
+ */
+export const auditSavedChange = (input: AuditEntry & { readonly change: string }) =>
+	writeEntry(input).pipe(
+		Effect.sandbox,
+		Effect.retry({
+			times: 2,
+			schedule: Schedule.exponential("100 millis"),
+			while: (cause) => !Cause.hasInterrupts(cause),
+		}),
+		Effect.catch((error) =>
+			Cause.hasInterrupts(error) ? Effect.interrupt : notRecorded(input, error),
+		),
+	)
 
 export const makeWorkspaceAuditVerifier = Effect.gen(function* () {
 	const tenants = yield* TenantClient

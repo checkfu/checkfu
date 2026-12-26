@@ -1002,6 +1002,50 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("stops announcing an expired file after about a day of failures, with the file deleted once", async () => {
+		const { sql, close } = makeTestDoSql()
+		const end = Date.UTC(2026, 11, 21)
+		try {
+			applyMigrations(sql, TENANT_MIGRATIONS)
+			sql.exec(
+				"INSERT INTO files_v2 (id, workspace_id, status, filename, filename_search, content_type, size, sha256, created_at, updated_at, expires_in_seconds, expires_at) VALUES ('file_a', 'ws_1', 'ready', 'a', 'a', 'text/plain', 1, '', ?, ?, 3600, ?)",
+				end - 3_600_000,
+				end - 3_600_000,
+				end,
+			)
+			const alarms = makeAlarmJobs(sql, { setAlarm: () => undefined })
+			makeTenantStore(sql, () => end).queueOverdueFiles(end)
+			const announced: Array<number> = []
+			let purges = 0
+			const waiting = () => alarms.list().find(({ kind }) => kind === "file_expiry")
+			for (let job = waiting(); job !== undefined; job = waiting()) {
+				const at = job.dueAt
+				await runTenantAlarmJobs(
+					makeTenantStore(sql, () => at),
+					alarms,
+					at,
+					{
+						purge: async () => {
+							purges += 1
+						},
+						announceExpired: async ({ updated_at }) => {
+							announced.push(at - updated_at)
+							throw new Error("unavailable")
+						},
+					},
+				)
+			}
+			expect((announced.at(-1) ?? 0) / 3_600_000).toBeCloseTo(23.4, 1)
+			expect(purges).toBe(1)
+			expect(makeTenantStore(sql, () => end).getFile("file_a")).toMatchObject({
+				status: "deleted",
+				updated_at: end,
+			})
+		} finally {
+			close()
+		}
+	})
+
 	it("keeps byte cleanup through restart, owner failure and a lost confirmation", async () => {
 		const { sql, close } = makeTestDoSql()
 		let at = Date.UTC(2026, 11, 21)

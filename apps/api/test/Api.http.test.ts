@@ -1344,6 +1344,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"context",
 				"cost",
 				"interrupted",
+				"output_grade",
 				"stop_details",
 				"stop_reason",
 				"turn",

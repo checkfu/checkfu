@@ -227,6 +227,98 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 		expect(calls.every((call) => call.authorization === `Bearer ${TOKEN}`)).toBe(true)
 	})
 
+	it.each([
+		"https://api.github.com/repos/acme/api/pulls",
+		"https://api.github.com/repos/Acme/API/pulls",
+		"https://api.github.com/REPOS/acme/api/pulls",
+		"https://api.github.com/repos/acme/a%70i/pulls",
+		"https://api.github.com/%72epos/acme/api/pulls",
+		"https://api.github.com/repos/acme%2Fapi/pulls",
+		"https://api.github.com//repos/acme/api/pulls",
+		"https://api.github.com/repos//acme//api/pulls",
+		"https://api.github.com/repos/acme/api/",
+		"https://api.github.com/repos/acme/api.git/pulls",
+		"https://api.github.com/repositories/123/pulls",
+		"https://api.github.com//Repositories/123/pulls",
+		"https://api.github.com/repos/x%2F../acme/api/pulls",
+		"https://api.github.com/repos/acme/api%ff/pulls",
+		"https://api.github.com/agents/repos/acme/api/tasks",
+		"https://api.github.com/teams/7/repos/acme/api",
+		"https://uploads.github.com/repos/acme/api/releases/1/assets?name=a.zip",
+		"https://uploads.github.com/repositories/123/releases/1/assets?name=a.zip",
+		"https://github.com//acme/api/git-receive-pack",
+		"https://github.com/acme//api.git/git-receive-pack",
+		"https://github.com/acme/a%70i/git-receive-pack",
+		"https://github.com/acme/api%2Egit/git-receive-pack",
+		"https://github.com/acme/api.wiki.git/git-receive-pack",
+	])("refuses a write to a read_only repository at %s", async (url) => {
+		const { calls, egress } = makeEgress(
+			[
+				{ id: "sesrsc_rw", url: "https://github.com/acme/web", access: "read_write" },
+				{ id: "sesrsc_ro", url: "https://github.com/acme/api", access: "read_only" },
+			],
+			{},
+		)
+		for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+			const answer = await egress(new Request(url, { method, body: "{}" }))
+			expect(answer.status, method).toBe(403)
+		}
+		expect(calls).toEqual([])
+	})
+
+	it.each([
+		["GET", "https://api.github.com/repositories/123/pulls"],
+		["GET", "https://api.github.com//repos/acme/api/pulls"],
+		["HEAD", "https://api.github.com/repos/acme/a%70i"],
+		["GET", "https://github.com//acme/api/info/refs?service=git-upload-pack"],
+		["POST", "https://github.com//acme/api/git-upload-pack"],
+		["POST", "https://github.com/acme/api.wiki.git/git-upload-pack"],
+		["POST", "https://api.github.com/gists"],
+		["POST", "https://api.github.com/user/repos"],
+		["POST", "https://api.github.com/orgs/acme/repos"],
+		["POST", "https://api.github.com/repos/acme/web/pulls"],
+		["POST", "https://api.github.com/repos/acme/api-internal/pulls"],
+		["POST", "https://uploads.github.com/repos/acme/web/releases/1/assets?name=a.zip"],
+		["POST", "https://github.com/acme/web.git/git-receive-pack"],
+		["POST", "https://github.com/other/api/git-receive-pack"],
+		["POST", "https://git.example/acme/api/git-receive-pack"],
+	])("passes on %s %s beside a read_only repository", async (method, url) => {
+		const { calls, egress } = makeEgress(
+			[
+				{ id: "sesrsc_rw", url: "https://github.com/acme/web", access: "read_write" },
+				{ id: "sesrsc_ro", url: "https://github.com/acme/api", access: "read_only" },
+			],
+			{ sesrsc_ro: TOKEN },
+		)
+		const request = new Request(url, { method, ...(method === "POST" ? { body: "{}" } : {}) })
+		expect((await egress(request)).status).toBe(200)
+		expect(calls.map((call) => call.url)).toEqual([url])
+	})
+
+	it("passes on a write by repository number when every mount is read_write", async () => {
+		const { calls, egress } = makeEgress(
+			[{ id: "sesrsc_rw", url: "https://github.com/acme/web", access: "read_write" }],
+			{},
+		)
+		const url = "https://api.github.com/repositories/123/pulls"
+		expect((await egress(new Request(url, { method: "POST", body: "{}" }))).status).toBe(200)
+		expect(calls).toHaveLength(1)
+	})
+
+	it.each(["https://api.github.com/graphql/", "https://api.github.com//GraphQL"])(
+		"lets a read_only mount send queries and no mutations to %s",
+		async (url) => {
+			const { egress } = makeEgress(
+				[{ id: "sesrsc_ro", url: "https://github.com/acme/api", access: "read_only" }],
+				{},
+			)
+			const send = async (query: string) =>
+				(await egress(new Request(url, { method: "POST", body: JSON.stringify({ query }) }))).status
+			expect(await send("query { viewer { login } }")).toBe(200)
+			expect(await send("mutation { closeIssue(input: {}) { clientMutationId } }")).toBe(403)
+		},
+	)
+
 	it("does not attach an ambiguous token to /graphql when two mounted repos have different tokens", async () => {
 		const mounts = [
 			{ id: "sesrsc_a", url: "https://github.com/acme/a", access: "read_write" as const },

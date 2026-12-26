@@ -153,7 +153,7 @@ describe("the error of a turn whose model request failed", () => {
 	it.each([
 		[
 			"pcred_mine",
-			'The request used the saved provider credential pcred_mine. Check at the provider what its key may do; if the key is not valid, replace it with "checkfu provider-credentials update" or POST /v1/provider_credentials/pcred_mine.',
+			'The request used the saved provider credential pcred_mine. Check at the provider what its key may do; if the key is not valid, replace it on the Models page of the Dashboard, with "checkfu provider-credentials update" or with POST /v1/provider_credentials/pcred_mine.',
 		],
 		[
 			null,

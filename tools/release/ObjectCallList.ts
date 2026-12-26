@@ -327,6 +327,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"Connection.rewrapSecrets answer.ran is new and optional",
 			"EnvironmentMachine.max_awake_seconds is new and optional",
 			"EnvironmentWork.heartbeat argument 3 (stopping) is new and optional",
+			"EnvironmentWork.heartbeat argument 4 (notReceived) is new and optional",
 			"EnvironmentWork.lease argument 4 (mounts) is new and optional",
 			"FileObjects.partUpload answer.joined is new and optional",
 			"HarnessRecoveredTurn.model_fallbacks is new and optional",
@@ -371,6 +372,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_read is new and optional",
 			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_write is new and optional",
 			"SessionHostWorker.heartbeatWork.args[3] is new and optional",
+			"SessionHostWorker.heartbeatWork.args[4] is new and optional",
 			"SessionHostWorker.leaseWork.args[4] is new and optional",
 			"SessionHostWorker.prepareWorkspace.args[6] is new and optional",
 			"SessionMount.access is new and optional",
@@ -703,6 +705,21 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: [
 			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue), is Schema.Record(Schema.String, MetadataValue).check(Metadat...",
 			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue).check( Metada..., is MetadataPairs.check(Schema.isMaxProperties(MAX_METADATA_P...",
+		],
+	},
+	{
+		reason:
+			"Only reading takes more: a stored address is read whatever its host, and refused when it is called. A request that names one, and the call itself, keep the rule of the previous release. Its Workers go on refusing a stored address that they refused before.",
+		changes: [
+			'OpenApiBaseUrl was publicHttpsUrl( "A base_url uses a public HTTPS address w..., is StoredBaseUrl.check( Schema.makeFilter((url) => hasPublic...',
+			'OpenApiToolset.base_url was publicHttpsUrl( "A base_url uses a public HTTPS address w..., is httpsUrl(BASE_URL_REFUSAL)',
+		],
+	},
+	{
+		reason:
+			"Only reading takes more: a channel's sender ID may be longer than the 200 characters a request may name. An API Worker of the previous release shows a message with a longer one as an unreadable event, and cannot answer its run.",
+		changes: [
+			"SessionEventFields.user.message.actor was Schema.String.check(Schema.isMinLength(1), Schema.isMaxLe..., is Schema.String",
 		],
 	},
 ]

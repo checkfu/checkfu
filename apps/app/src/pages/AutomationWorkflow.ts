@@ -412,8 +412,8 @@ const Message = UiSchema.TaggedEnum({
 	FocusStepTimeout: { id: Schema.String },
 	FocusStepConfiguration: { id: Schema.String },
 	ChooseAgent: { step: Schema.String, id: Schema.String },
-	AgentFound: { step: Schema.String, id: Schema.String, version: Schema.Finite },
-	AgentNotFound: { step: Schema.String, id: Schema.String, error: Schema.String },
+	AgentFound: { step: Schema.String, attempt: Schema.Int, version: Schema.Finite },
+	AgentNotFound: { step: Schema.String, attempt: Schema.Int, error: Schema.String },
 	OpenAgentStep: { id: Schema.String },
 	FocusActionGuard: { id: Schema.String },
 	ScriptSource: { id: Schema.String, value: Schema.String },
@@ -1894,6 +1894,7 @@ const WorkflowEditorModel = Schema.Struct({
 	httpDrafts: Schema.Record(Schema.String, HttpDraft),
 	configuredDrafts: Schema.Record(Schema.String, ConfiguredStepDraft),
 	agentLookups: Schema.Record(Schema.String, AgentLookup),
+	agentAttempt: Schema.Int,
 	newStep: Schema.NullOr(ConfiguredStepDraft),
 	guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 	decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
@@ -1990,6 +1991,7 @@ const AutomationWorkflow = Html.component({
 				httpDrafts: {},
 				configuredDrafts: {},
 				agentLookups: {},
+				agentAttempt: 0,
 				newStep: null,
 				guardDrafts: {},
 				decisionConfidenceDrafts: {},
@@ -2332,24 +2334,27 @@ const AutomationWorkflow = Html.component({
 				) {
 					return $.evolve({ agentLookups: withoutStep($.model.agentLookups, step) })
 				}
+				const attempt = $.model.agentAttempt + 1
 				return $.evolve({
-					agentLookups: { ...$.model.agentLookups, [step]: { id, error: null } },
+					agentLookups: { ...$.model.agentLookups, [step]: { id, attempt, error: null } },
+					agentAttempt: attempt,
 				}).run(
 					FindAgentVersion.make({ id }).pipe(
 						Command.map((answer) =>
 							answer._tag === "Found"
-								? Message.AgentFound({ step, id, version: answer.version })
-								: Message.AgentNotFound({ step, id, error: answer.error }),
+								? Message.AgentFound({ step, attempt, version: answer.version })
+								: Message.AgentNotFound({ step, attempt, error: answer.error }),
 						),
 					),
 				)
 			},
-			AgentFound: ($, { step, id, version }) => {
+			AgentFound: ($, { step, attempt, version }) => {
 				const node = $.model.graph.nodes[step]
-				if ($.model.agentLookups[step]?.id !== id || node?.type !== "agent") {
+				const lookup = $.model.agentLookups[step]
+				if (lookup?.attempt !== attempt || node?.type !== "agent") {
 					return $.model
 				}
-				const agent = { type: "agent" as const, id, version }
+				const agent = { type: "agent" as const, id: lookup.id, version }
 				return $.evolve({
 					agentLookups: withoutStep($.model.agentLookups, step),
 					graph: {
@@ -2360,10 +2365,12 @@ const AutomationWorkflow = Html.component({
 					toolCheck: null,
 				})
 			},
-			AgentNotFound: ($, { step, id, error }) =>
-				$.model.agentLookups[step]?.id === id
-					? $.evolve({ agentLookups: { ...$.model.agentLookups, [step]: { id, error } } })
-					: $.model,
+			AgentNotFound: ($, { step, attempt, error }) => {
+				const lookup = $.model.agentLookups[step]
+				return lookup?.attempt === attempt
+					? $.evolve({ agentLookups: { ...$.model.agentLookups, [step]: { ...lookup, error } } })
+					: $.model
+			},
 			OpenAgentStep: ($, { id }) =>
 				$.evolve({ selected: id, map: true, removalReview: null }).run(
 					revealWorkflowCard(id),

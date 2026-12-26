@@ -1103,6 +1103,94 @@ describe("Vaults", () => {
 		)
 	})
 
+	const OTHER_TOKEN = `${TOKEN}_other`
+	it.each([
+		{ what: "its address with .git", saved: ["/acme/api.git"], plain: TOKEN, dotGit: TOKEN },
+		{ what: "its address without .git", saved: ["/acme/api"], plain: TOKEN, dotGit: TOKEN },
+		{
+			what: "each of its addresses",
+			saved: ["/acme/api", "/acme/api.git"],
+			plain: TOKEN,
+			dotGit: OTHER_TOKEN,
+		},
+		{
+			what: "its owner and its address with .git",
+			saved: ["/acme", "/acme/api.git"],
+			plain: TOKEN,
+			dotGit: undefined,
+		},
+		{
+			what: "two addresses with .git, sending none to the one without",
+			saved: ["/acme/api.git", "/acme/api.git/info"],
+			plain: null,
+			dotGit: undefined,
+		},
+	])("clones a repository with a credential for $what", async ({ saved, plain, dotGit }) => {
+		const { run, vaults } = world()
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				const targets = saved.map((path) => `https://github.com${path}`)
+				const credentials = yield* Effect.forEach(targets, (target, index) =>
+					Effect.map(
+						call("POST", `/v1/vaults/${vault.id}/credentials`, {
+							auth: {
+								type: "static_secret",
+								scope: { match: "prefix", targets: [target] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: index === 0 ? TOKEN : OTHER_TOKEN,
+							},
+						}),
+						({ body }) => body as CredentialBody,
+					),
+				)
+				expect(credentials).toMatchObject(
+					targets.map((target) => ({ auth: { scope: { targets: [target] } } })),
+				)
+				const agent = yield* call("POST", "/v1/agents", { name: "Release", model: "gpt-4o-mini" })
+				const environment = yield* call("POST", "/v1/environments", { name: "Build" })
+				const created = yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (environment.body as { readonly id: string }).id,
+					vault_ids: [vault.id],
+					machine_credentials: credentials.map(({ id }) => ({ credential_id: id })),
+					resources: [{ type: "github_repository", url: "https://github.com/acme/api.git" }],
+				})
+				expect(created.status).toBe(201)
+				const session = created.body as {
+					readonly id: string
+					readonly resources: ReadonlyArray<{ readonly url: string }>
+				}
+				const bindings = yield* (yield* MachineCredentialAccess)(session.id)
+				const sent: Array<string | null> = []
+				const record = async (input: RequestInfo | URL) => {
+					sent.push(new Request(input).headers.get("authorization"))
+					return new Response("ok")
+				}
+				const machine = withMachineCredentials({
+					bindings: () => bindings,
+					viaVault: (_binding, request) =>
+						makeMachineFetch(vaults.custodyOf(vault.id), record)(request),
+					fetch: record,
+				})
+				const cloneOf = (repository: string) =>
+					Effect.map(
+						Effect.promise(() =>
+							machine(new Request(`${repository}/info/refs?service=git-upload-pack`)),
+						),
+						({ status }) => [status, ...sent.splice(0)],
+					)
+				const mounted = session.resources[0]?.url ?? ""
+				expect(yield* cloneOf(mounted)).toEqual([200, plain && `Bearer ${plain}`])
+				// Two saved prefixes that both cover the address as it is written stay a conflict.
+				expect(yield* cloneOf(`${mounted}.git`)).toEqual(
+					dotGit === undefined ? [403] : [200, `Bearer ${dotGit}`],
+				)
+				expect(yield* cloneOf("https://github.com/other/api")).toEqual([200, null])
+			}),
+		)
+	})
+
 	it("uses committed credential authorization for rotation and Session binding immediately with zero view lag", async () => {
 		const { run, vaults } = world()
 		await run(({ call }) =>
