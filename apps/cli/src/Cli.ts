@@ -128,12 +128,8 @@ const forReading = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
 const say = (userMessage: string) => new CliError.UserError({ cause: undefined, userMessage })
 
 /** The same error without the value that was typed. It may be a secret, and stderr ends up in logs. */
-const withoutValue = (
-	error: CliError.CliError,
-	commandPath: ReadonlyArray<string>,
-): CliError.CliError => {
+const withoutValue = (error: CliError.CliError, command: string): CliError.CliError => {
 	if (error._tag === "UnexpectedArgument") {
-		const command = commandPath.join(" ")
 		const { length } = error.arguments
 		const words = length === 1 ? "last word that has" : `last ${length} words that have`
 		return say(
@@ -144,19 +140,51 @@ const withoutValue = (
 		return error
 	}
 	const place = error.kind === "flag" ? `flag --${error.option}` : `argument <${error.option}>`
-	const expected = error.expected.replace(`, got: ${error.value}`, "")
+	const expected = error.expected.startsWith("Invalid key=value format")
+		? "key=value, with neither part empty"
+		: error.expected.replace(`=${error.value}`, "")
 	return say(
 		`Invalid value for ${place}. ${/^Expected[ :]/u.test(expected) ? "" : "Expected: "}${expected}`,
 	)
 }
 
-/** Without the flags of an unknown command, which are only unknown because the command is. */
+/** The unknown flags by name, or one error without names when a name may be a value that starts with a dash. */
+const unknownFlags = (
+	errors: ReadonlyArray<CliError.UnrecognizedOption>,
+	command: string,
+): ReadonlyArray<CliError.CliError> =>
+	errors.filter(({ option }) => !option.startsWith("--")).length < 2 &&
+	errors.every(({ option }) => /^(?:-[^-]|--[a-z][a-z0-9-]{0,39})$/u.test(option))
+		? errors
+		: [
+				say(
+					`\`${command}\` does not know a flag that was given. \`${command} --help\` lists its flags.`,
+				),
+			]
+
+/** The errors to show. After an unknown command its flags are unknown too; after an unknown flag its value looks like a command. */
 const causes = (
 	errors: ReadonlyArray<CliError.CliError>,
 	commandPath: ReadonlyArray<string>,
 ): ReadonlyArray<CliError.CliError> => {
-	const unknown = errors.filter((error) => error._tag === "UnknownSubcommand")
-	return unknown.length === 0 ? errors.map((error) => withoutValue(error, commandPath)) : unknown
+	const command = commandPath.join(" ")
+	const first = errors.find(
+		({ _tag }) => _tag === "UnknownSubcommand" || _tag === "UnrecognizedOption",
+	)
+	if (first?._tag === "UnknownSubcommand") {
+		return errors.filter(({ _tag }) => _tag === "UnknownSubcommand")
+	}
+	return [
+		...unknownFlags(
+			errors.filter((error) => error._tag === "UnrecognizedOption"),
+			command,
+		),
+		...errors.flatMap((error) =>
+			error._tag === "UnrecognizedOption" || error._tag === "UnknownSubcommand"
+				? []
+				: [withoutValue(error, command)],
+		),
+	]
 }
 
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
@@ -219,14 +247,9 @@ const bareValueHint = (
 	const words = args.filter(
 		(arg, at) => !arg.startsWith("-") && !/^-[^=]*$/u.test(args[at - 1] ?? ""),
 	)
-	const value = words[commandPath.length - 1]
-	if (value === undefined) {
-		return undefined
-	}
-	// The value may be the secret itself, and stderr ends up in logs.
-	return Object.hasOwn(stdinOnlyFields, command)
-		? `A value has no flag before it. Did you mean --${only.option}?`
-		: `${JSON.stringify(value)} has no flag before it. Did you mean --${only.option} ${/^[\w.:/-]+$/u.test(value) ? value : JSON.stringify(value)}?`
+	return words[commandPath.length - 1] === undefined
+		? undefined
+		: `A value has no flag before it. Did you mean --${only.option} ${only.option.endsWith("-id") ? "ID" : "VALUE"}?`
 }
 
 /** The global flags that take their value as the next argument. */
@@ -254,7 +277,10 @@ const unknownCommandWithHelp = (args: ReadonlyArray<string>): ReadonlyArray<stri
 		}
 		const next = commands.find(({ name }) => name === word)
 		if (next === undefined) {
-			return words.slice(0, at + 1)
+			// After an unknown flag the word may be that flag's value.
+			return /^-(?!-help$|h$)[^=]*$/u.test(args[args.indexOf(word) - 1] ?? "")
+				? undefined
+				: words.slice(0, at + 1)
 		}
 		group = next
 	}

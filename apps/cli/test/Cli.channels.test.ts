@@ -492,7 +492,8 @@ describe("checkfu channels add", () => {
 					{ ...options, env: env({ BOT_TOKEN: TOKEN }) },
 				)
 				expect(setting.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(setting.stderr).toContain("Telegram has no setting domian.")
+				expect(setting.stderr).toContain("Telegram has no setting of that name.")
+				expect(setting.stderr).not.toContain("domian")
 
 				expect(fake.calls("POST", /./u)).toEqual([])
 			}),

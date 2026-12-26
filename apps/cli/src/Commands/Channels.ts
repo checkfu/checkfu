@@ -403,10 +403,9 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 		if (channel === undefined) {
 			const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
 			const known = (entry.api?.settings ?? []).map(({ id }) => id)
-			const unknown = Object.keys(given).filter((id) => !known.includes(id))
-			if (unknown.length > 0) {
+			if (Object.keys(given).some((id) => !known.includes(id))) {
 				return yield* usageError(
-					`${name} has no setting ${unknown.join(", ")}. ${
+					`${name} has no setting of that name. ${
 						known.length === 0
 							? "It takes no --setting."
 							: `Pass --setting with one of: ${known.join(", ")}.`
