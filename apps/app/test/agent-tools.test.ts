@@ -652,8 +652,11 @@ describe("agent revision navigation", () => {
 				{ type: "url", name: "docs", url: "https://docs.example.com/mcp" },
 			],
 		})
-		await view.findByText("All tools · Ask first (default)", undefined, routeRenderWait)
-		expect(view.container.textContent).not.toMatch(/read-only/iu)
+		await view.findByText(
+			"All tools · Asks first. On a catalog server, tools marked read-only run without asking.",
+			undefined,
+			routeRenderWait,
+		)
 	})
 
 	it("lists the built-in tools with their policy and overrides, and a browser toolset", async () => {
