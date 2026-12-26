@@ -21,7 +21,11 @@ import {
 import type { Extension, Registry } from "@earendil-works/pi-durable"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
-import { providerFailureOf } from "../Providers/ProviderFailures.ts"
+import {
+	isUnderSpendCap,
+	providerFailureOf,
+	providerFailureStatus,
+} from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
 /** Maximum character length kept for a single transcript item during compaction. */
@@ -376,13 +380,15 @@ const leastThinkingOf = (model: Model<Api>): ModelThinkingLevel =>
 
 /**
  * Whether a failed answer says something about the level it was asked at, so the answer before it counts. A text that
- * does not fit, a refusal, an ended turn and a request that was never paid for say the same at every level.
+ * does not fit, a refusal, an ended turn and a request that was never paid for say the same at every level. Under a
+ * spend cap, a request that got no answer has an unknown cost, so nothing more may be sent.
  */
 const isLevelRefused = (message: AssistantMessage, contextWindow: number): boolean => {
 	if (
 		message.stopReason !== "error" ||
 		isContextOverflow(message, contextWindow) ||
-		isRefusalAssistantMessage(message)
+		isRefusalAssistantMessage(message) ||
+		(isUnderSpendCap(message) && providerFailureStatus(message) === undefined)
 	) {
 		return false
 	}
