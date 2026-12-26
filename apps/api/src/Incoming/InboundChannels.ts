@@ -2287,7 +2287,10 @@ const channelObject = Effect.gen(function* () {
 										Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)),
 									)
 					if (token !== undefined && outcome.status === "refused") {
-						yield* storage.delete(promptKey(token))
+						// An earlier try that failed may have shown its buttons, so they still work.
+						if (request.attempts === 0) {
+							yield* storage.delete(promptKey(token))
+						}
 						yield* keep([{ calls: request.calls, text: true, attempts: 0, at: now }, ...others])
 						continue
 					}

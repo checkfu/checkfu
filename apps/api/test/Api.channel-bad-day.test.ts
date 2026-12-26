@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { afterEach, expect, it, vi } from "vitest"
+import type { ChannelSendFailure } from "../src/Incoming/InboundChannelVault.ts"
 import {
 	channelIn,
 	idIn,
@@ -468,6 +469,36 @@ it(
 				expect(texts).toHaveLength(3)
 				expect(texts.at(-1)).toContain("Someone with access to this workspace can approve")
 				expect((yield* log).toSorted()).toEqual(["failed reply_unconfirmed", "received"])
+			}),
+		),
+)
+
+it(
+	"keeps a button working that a failed answer did post, when the next try is refused",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass, log } = yield* openChannel(world)
+				world.platform.asks = 1
+				const answers: Array<ChannelSendFailure> = [
+					{ status: "unavailable" },
+					{ status: "refused" },
+				]
+				world.platform.answers = () => answers.shift()
+				yield* say("1")
+				yield* pass(3)
+				expect(world.platform.buttons).toHaveLength(2)
+				expect(world.replies).toEqual([
+					expect.stringContaining("Someone with access to this workspace can approve"),
+				])
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual([approved, "ok"])
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.filter((text) => text === "ok")).toHaveLength(1)
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
 			}),
 		),
 )
