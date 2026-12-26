@@ -34,8 +34,8 @@ export interface ReplyJob {
 }
 
 /**
- * A message the channel sent into a turn, with what a reply to it needs. It is kept under its turn until that
- * turn's reply is read: a turn that ended without reading the message has by then moved it to a later turn.
+ * A message the channel sent into a turn, with what a reply to it needs. It is kept under the turn it is in,
+ * for two days: a turn answers the chat only for a message of the chat that is still in it.
  */
 interface SentMessage {
 	/** Its place in the session's events, which a move to another turn does not change. */
@@ -167,7 +167,13 @@ export interface ReplyChat {
 }
 
 type TurnReply =
-	| { readonly type: "reply"; readonly text: string; readonly failed: boolean }
+	| {
+			readonly type: "reply"
+			readonly text: string
+			readonly failed: boolean
+			/** The session ended in this turn, so no later turn runs. */
+			readonly sessionEnded?: boolean
+	  }
 	| { readonly type: "requires_action" | "silent" }
 
 /**
@@ -282,24 +288,35 @@ export const makeChannelReplies = (given: {
 	const owe = (taken: Admitted) => Effect.andThen(awaitReply(taken.wait), keepSent(taken))
 
 	// A message the turn ended without reading was moved to a later turn, and one that a person steered to the
-	// running turn. The turn it is in now answers it, and is followed in the same way.
-	const followMoved = Effect.fnUntraced(function* (job: ReplyJob) {
+	// running turn. The turn it is in now answers it, and is followed in the same way. A turn that no message of
+	// the chat is in any more owes the chat nothing, so its wait ends here. Returns whether the wait goes on; one
+	// without messages, as an earlier release leaves it, does. The last turn of a session that ended also answers
+	// a message it handed on, since no turn after it runs.
+	const followMoved = Effect.fnUntraced(function* (job: ReplyJob, sessionEnded: boolean) {
 		const prefix = sentPrefix(job.session, job.turn)
 		const sent = yield* storage.list<SentMessage>({ prefix })
 		if (sent.size === 0) {
-			return
+			return true
 		}
 		const turns = yield* messageTurns(
 			job.session,
 			[...sent.values()].map(({ seq }) => seq),
 		)
-		for (const [key, message] of sent) {
-			const { seq, ...from } = message
-			const turn = turns.get(seq)
-			yield* storage.transaction(
-				Effect.gen(function* () {
+		const left = [...sent].filter(([, { seq }]) => {
+			const turn = turns.get(seq) ?? 0
+			return sessionEnded ? turn < job.turn : turn !== job.turn
+		})
+		const holds = left.length < sent.size
+		if (left.length === 0) {
+			return holds
+		}
+		yield* storage.transaction(
+			Effect.gen(function* () {
+				for (const [key, message] of left) {
+					const { seq, ...from } = message
+					const turn = turns.get(seq)
 					// A message that was dropped is in turn 0.
-					if (turn !== undefined && turn > 0 && turn !== job.turn) {
+					if (turn !== undefined && turn > 0) {
 						const { session, thread } = job
 						yield* owe({
 							wait: { session, thread, turn, state: "pending", ...from },
@@ -308,9 +325,13 @@ export const makeChannelReplies = (given: {
 						})
 					}
 					yield* storage.delete(key)
-				}),
-			)
-		}
+				}
+				if (!holds) {
+					yield* storage.delete(replyKey(job.session, job.turn))
+				}
+			}),
+		)
+		return holds
 	})
 
 	// A wait that is over follows nothing, so a message sent into its turn waits where it is now.
@@ -389,15 +410,16 @@ export const makeChannelReplies = (given: {
 			return
 		}
 		const turn = yield* turnReply(job.session, job.turn)
+		const sessionEnded = turn?.type === "reply" && turn.sessionEnded === true
+		if (turn !== undefined && !(yield* followMoved(job, sessionEnded))) {
+			return
+		}
 		if (turn?.type === "requires_action") {
 			const due = yield* askInChat(chat, open, job, key)
 			const wait =
 				due === undefined ? undefined : Duration.millis(due - (yield* Clock.currentTimeMillis))
 			yield* reschedule(reply, key, key, wait === undefined ? later : Duration.min(later, wait))
 			return
-		}
-		if (turn !== undefined) {
-			yield* followMoved(job)
 		}
 		if (turn?.type === "silent") {
 			yield* storage.delete(key)

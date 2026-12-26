@@ -233,6 +233,45 @@ it("keeps a live message when the Session snapshot is refreshed", async () => {
 	}
 })
 
+it("says in the tab's title that the session waits, and takes it back once it goes on", async () => {
+	let source: EventTarget | undefined
+	class FixtureSource extends LiveSource {
+		constructor() {
+			super()
+			source = this
+		}
+	}
+	vi.stubGlobal("EventSource", FixtureSource)
+	let waits = true
+	serve(
+		() => Response.json({ data: [idle], next_page: null }),
+		() => ({ ...session, requires_action: waits, status: waits ? "idle" : "running" }),
+	)
+	const page = await open()
+	try {
+		await waitFor(() => expect(document.title).toBe("Waiting on you: Triage · Checkfu"), {
+			timeout: 10_000,
+		})
+		await waitFor(() => expect(source).toBeDefined(), { timeout: 10_000 })
+		waits = false
+		source?.dispatchEvent(
+			new MessageEvent("session.status_running", {
+				data: JSON.stringify({
+					id: "evt_running",
+					type: "session.status_running",
+					seq: 5,
+					turn: 1,
+					created_at: at,
+					processed_at: at,
+				}),
+			}),
+		)
+		await waitFor(() => expect(document.title).toBe("Triage · Checkfu"), { timeout: 10_000 })
+	} finally {
+		await page.unmount()
+	}
+})
+
 it.each(["live answer", "termination", "navigation"] as const)(
 	"stops the automatic search after %s while a page is pending",
 	async (stop) => {

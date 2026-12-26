@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
+import { MAX_SESSION_BODY_BYTES } from "@checkfu/sdk/Limits"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { MAX_REQUEST_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { Metrics, deliveryObservations, makeMetrics, toolFailuresOf } from "../src/Metrics.ts"
 import {
@@ -134,7 +134,7 @@ it("counts every 4xx answer of the API once, by its error's type and code", asyn
 				yield* call("GET", "/v1/sessions/sess_missing")
 				yield* call("GET", "/v1/nothing")
 				yield* call("POST", "/v1/environments", { name: 1 })
-				yield* call("POST", "/v1/environments", { name: "x".repeat(MAX_REQUEST_BODY_BYTES) })
+				yield* call("POST", "/v1/environments", { name: "x".repeat(MAX_SESSION_BODY_BYTES) })
 				yield* call("GET", `/v1/sessions/${id}`, undefined, { authorization: "Bearer wrong" })
 				const counted = (type: string, code = "none") => [
 					["command_rejected", "command_rejected", type, code],

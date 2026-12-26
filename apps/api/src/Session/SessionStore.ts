@@ -71,7 +71,6 @@ import { changeMounts } from "./SessionMountChange.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
 	acceptsModelRequest,
-	budgetReportTurn,
 	CURRENT_STEP_SCHEMA_VERSION,
 	checkRunSpendAdmission,
 	checkSpendAdmission,
@@ -84,11 +83,16 @@ import type {
 	HoldingStopReason,
 	JournalStepSummary,
 	ModelAdmission,
+	SpendAdmissionDecision,
 	SessionAction,
 	SessionCoreState,
 	SessionStopReason,
 	SessionTransitionResult,
 } from "./SessionState.ts"
+
+import { makeSubagentSpendStore } from "./SubagentSpendStore.ts"
+import { runBudgetTurn } from "./SubagentSpend.ts"
+import type { SubagentSpendCheck } from "./SubagentSpendStore.ts"
 
 export * from "./SessionRuntimeStore.ts"
 
@@ -203,6 +207,8 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	totalTokens: Schema.Int,
 	costMicroUsd: Schema.NullOr(Schema.Int),
 	settledAt: Schema.Int,
+	/** The session that started this one as a subagent and counts what it spends. */
+	subagentOf: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	/** What the run whose budget holds the session is told, kept here once the session's own rows are erased. */
 	runBudget: Schema.optionalKey(
 		Schema.Struct({
@@ -212,7 +218,10 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 				turn: Schema.Int,
 				spent_micro_usd: Schema.Int,
 				unpriced_requests: Schema.Int,
+				unpriced_micro_usd: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 			}),
+			/** The most the request was expected to cost, when the deletion cut it. Null when that is not known. */
+			cut_micro_usd: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 		}),
 	),
 })
@@ -223,12 +232,35 @@ export interface SettledModelRequest {
 	readonly transition: SessionTransitionResult
 	/** What to report to the Automation run whose budget holds the session, once `run_budget` asked for it. */
 	readonly runBudget?: SessionRunBudgetReport | null
+	/** The session that counts the request too, because it started this one as a subagent. */
+	readonly subagentOf: string | null
 }
 
 /** A session's spend so far, for the Automation run whose budget holds it. */
 export interface SessionRunBudgetReport {
 	readonly runId: string
 	readonly report: RunBudgetReport
+}
+
+/** The report kept for a session whose rows are erased, with the request the deletion cut when its cost never came. */
+export const keptRunBudgetReport = ({
+	runBudget,
+	costMicroUsd,
+}: SessionUsageSettlementOutboxPayload): SessionRunBudgetReport | undefined => {
+	if (runBudget?.cut_micro_usd === undefined || costMicroUsd !== null) {
+		return runBudget
+	}
+	const { runId, report, cut_micro_usd } = runBudget
+	const unpriced = report.unpriced_micro_usd ?? null
+	return {
+		runId,
+		report: {
+			...report,
+			unpriced_requests: report.unpriced_requests + 1,
+			unpriced_micro_usd:
+				cut_micro_usd === null || unpriced === null ? null : unpriced + cut_micro_usd,
+		},
+	}
 }
 
 /** Decoded `usage_settlement` outbox payload type. */
@@ -538,6 +570,12 @@ export type AgentVersionMoveResult =
 
 /** What a Session did with a request for another model: took it, or why it did not. */
 export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
+
+/** A model spend limit of a session or of its running run that lets no further request go. */
+export interface SpentLimit {
+	readonly limit: "session" | "run"
+	readonly reason: "budget_reached" | "budget_unavailable"
+}
 
 /** A session a subagent tool started from this session, with the turn that started it. */
 export interface SubagentSessionRow {
@@ -1094,9 +1132,11 @@ const ArchivedTurn = Schema.fromJsonString(
 )
 const decodeArchivedTurn = Schema.decodeUnknownSync(ArchivedTurn)
 
-/** The bytes a row counts for in a page: its payload as it was appended, archived or not. */
+/** The bytes a row counts for in a page: its payload as it was appended, stored apart or not. */
 const pageBytesOf = (row: SessionEventRow): number =>
-	row.payloadJson === ARCHIVED_PAYLOAD_JSON ? row.bytes : row.payloadJson.length
+	row.payloadJson === ARCHIVED_PAYLOAD_JSON || row.spilloverR2Key !== null
+		? row.bytes
+		: row.payloadJson.length
 
 const decodeEventRow = (row: SqlRow): SessionEventRow => ({
 	seq: rowNumber(row, "seq"),
@@ -1367,39 +1407,43 @@ export const makeSessionStore = (
 		return decodeMeta(row)
 	}
 
-	/** The model spend settled so far, 0 for a session that was never opened. */
-	const getSettledSpend = (): number => {
-		const row = sqlOne(
-			sql,
-			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
-		)
-		return row === undefined ? 0 : rowNumber(row, "settled")
+	/** What the session settled before its code reported it to the session that started it. */
+	const getUnreportedSpend = (): number => {
+		const row = sqlOne(sql, "SELECT unreported_micro_usd AS spent FROM session_meta WHERE id = 1")
+		return row === undefined ? 0 : rowNumber(row, "spent")
 	}
 
 	/**
-	 * What to report to the Automation run whose budget holds this session, once a request settled: the
-	 * spend of every turn up to the request's own, because a run that has ended still counts the first.
-	 * A context change is counted only by a run still going, so the first turn's report leaves it out.
-	 * Null when no budget holds the session.
+	 * What to report to the Automation run whose budget holds this session: the spend of a request's turn, or of the
+	 * context changes, which belong to no turn. Null when no budget holds the session.
 	 */
-	const getRunBudgetReport = (requestId: string): SessionRunBudgetReport | null => {
-		const counted = isContextChangeRequest(requestId)
-			? "turn <= r.turn"
-			: `turn <= r.turn AND (r.turn > 1 OR ${MADE_BY_ITS_TURN})`
+	const getRunBudgetReport = (
+		requestId: string,
+		requestTurn: number,
+	): SessionRunBudgetReport | null => {
+		const turn = isContextChangeRequest(requestId) ? null : requestTurn
 		const row = sqlOne(
 			sql,
-			`SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE ${counted}) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE ${counted}) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL`,
-			requestId,
+			`SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, json_extract(NULLIF(d.system_context_json, ''), '$.parent_turn') AS parent_turn, m.session_id, (${TURN_OPENER_SQL}) AS opener, COALESCE(SUM(r.cost_micro_usd), 0) AS spent, COALESCE(SUM(r.priced = 0), 0) AS unpriced, COALESCE(SUM(CASE WHEN r.priced = 0 THEN r.reserved_micro_usd END), 0) AS unpriced_spend, COALESCE(SUM(r.priced = 0 AND r.reserved_micro_usd = 0), 0) AS unbounded FROM session_meta m JOIN session_details d ON d.id = 1 LEFT JOIN session_model_requests r ON ${turn === null ? `NOT ${MADE_BY_ITS_TURN}` : `r.turn = ? AND ${MADE_BY_ITS_TURN}`} WHERE m.id = 1 GROUP BY m.id`,
+			requestTurn,
+			...(turn === null ? [] : [turn]),
 		)
-		return row === undefined
+		const runId = row === undefined ? null : rowNullableString(row, "run_id")
+		return row === undefined || runId === null
 			? null
 			: {
-					runId: rowString(row, "run_id"),
+					runId,
 					report: {
-						payer_id: rowString(row, "session_id"),
-						turn: budgetReportTurn(requestId, rowNumber(row, "turn")),
+						payer_id: `${rowString(row, "session_id")}/${turn ?? "context"}`,
+						turn: runBudgetTurn(
+							turn,
+							rowNullableString(row, "opener"),
+							rowNullableNumber(row, "parent_turn"),
+						),
 						spent_micro_usd: rowNumber(row, "spent"),
 						unpriced_requests: rowNumber(row, "unpriced"),
+						unpriced_micro_usd:
+							rowNumber(row, "unbounded") > 0 ? null : rowNumber(row, "unpriced_spend"),
 					},
 				}
 	}
@@ -1558,12 +1602,13 @@ export const makeSessionStore = (
 		readonly state: SessionCoreState
 		readonly sessionId: string
 		readonly tenantId: string
+		readonly parentSessionId: string | null
 	}
 
 	const readStateInTx = (): StoredState => {
 		const row = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, state_json FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, parent_session_id, state_json FROM session_meta WHERE id = 1",
 		)
 		if (row === undefined) {
 			throw new Error("SessionDO has not been initialized")
@@ -1572,6 +1617,7 @@ export const makeSessionStore = (
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			sessionId: rowString(row, "session_id"),
 			tenantId: rowString(row, "tenant_id"),
+			parentSessionId: rowNullableString(row, "parent_session_id"),
 		}
 	}
 
@@ -2367,14 +2413,8 @@ export const makeSessionStore = (
 		return next === undefined ? getMeta().agentVersion : rowNumber(next, "version")
 	}
 
-	const recordSubagentSession = (sessionId: string, turn: number): void => {
-		sql.exec(
-			"INSERT OR IGNORE INTO subagent_sessions (session_id, turn, created_at) VALUES (?, ?, ?)",
-			sessionId,
-			turn,
-			Math.floor(now()),
-		)
-	}
+	const recordSubagentSession = (sessionId: string, turn: number): void =>
+		sql.transaction(() => subagentSpend.assign(sessionId, turn, runSpendLimitInTx(turn)))
 
 	const listSubagentSessions = (): ReadonlyArray<SubagentSessionRow> =>
 		sqlAll(sql, "SELECT session_id, turn FROM subagent_sessions ORDER BY seq ASC").map((row) => ({
@@ -2780,12 +2820,30 @@ FROM session_meta WHERE id=1`,
 		})
 	}
 
-	/** A page of events with archived payloads read back. */
+	/** Puts back the payloads of events too large for their row. One whose object is gone keeps its preview. */
+	const restoreSpilled = async (
+		rows: ReadonlyArray<SessionEventRow>,
+	): Promise<ReadonlyArray<SessionEventRow>> => {
+		const spillover = options?.spillover
+		if (spillover === undefined) {
+			return rows
+		}
+		const payloads = new Map<number, string>()
+		await runBoundedR2(rows, async ({ seq, spilloverR2Key }) => {
+			const bytes = spilloverR2Key === null ? null : await spillover.get(spilloverR2Key)
+			if (bytes !== null) {
+				payloads.set(seq, new TextDecoder().decode(bytes))
+			}
+		})
+		return rows.map((row) => ({ ...row, payloadJson: payloads.get(row.seq) ?? row.payloadJson }))
+	}
+
+	/** A page of events with the payloads stored apart read back. */
 	const readEvents = async (
 		listOptions?: Parameters<typeof listEvents>[0],
 	): Promise<SessionEventPage> => {
 		const page = listEvents(listOptions)
-		return { ...page, data: await restoreArchived(page.data) }
+		return { ...page, data: await restoreSpilled(await restoreArchived(page.data)) }
 	}
 
 	const getLatestSeq = (): number => {
@@ -2981,12 +3039,13 @@ FROM session_meta WHERE id=1`,
 	}
 
 	// The actor of the turn's first message, without reading the rest of the turn.
+	const TURN_OPENER_SQL =
+		"SELECT event_id FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
 	const TURN_ACTOR_SQL =
 		"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
 	// Whom a turn's usage counts for. Never who may answer in it: a subagent's message has no author.
 	const TURN_USAGE_ACTOR_SQL =
 		"SELECT COALESCE(json_extract(payload_json, '$.actor'), json_extract(payload_json, '$.started_for')) FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
-	// A fork also names a parent session, but its metadata does not name the same one.
 	const resultTakenBy = (turn: number): ResultTaker | null => {
 		if (
 			sqlOne(
@@ -2997,11 +3056,7 @@ FROM session_meta WHERE id=1`,
 		) {
 			return "automation"
 		}
-		const subagent = sqlOne(
-			sql,
-			"SELECT 1 AS subagent FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
-		)
-		return subagent === undefined ? null : "parent"
+		return subagentParent() === null ? null : "parent"
 	}
 
 	/**
@@ -3029,6 +3084,11 @@ FROM session_meta WHERE id=1`,
 	const getTurnActor = (turn: number): string | null => {
 		const opening = sqlOne(sql, TURN_ACTOR_SQL, turn)
 		return opening === undefined ? null : rowNullableString(opening, "actor")
+	}
+
+	const getTurnOpener = (turn: number): string | null => {
+		const row = sqlOne(sql, TURN_OPENER_SQL, turn)
+		return row === undefined ? null : rowString(row, "event_id")
 	}
 
 	/** The first turn with a message: 1, or a later one when the messages of every turn before it were taken back. */
@@ -3167,7 +3227,7 @@ FROM session_meta WHERE id=1`,
 			payloadTypes === undefined
 				? "payload_json"
 				: `CASE WHEN type IN (${payloadTypes.map(() => "?").join(", ")}) THEN payload_json ELSE '{}' END AS payload_json`
-		return restoreArchived(
+		const rows = await restoreArchived(
 			sqlAll(
 				sql,
 				`SELECT seq, event_id, turn, type, ${payload}, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? ORDER BY seq ASC`,
@@ -3175,6 +3235,8 @@ FROM session_meta WHERE id=1`,
 				turn,
 			).map(decodeEventRow),
 		)
+		// A caller that names payload types reads the kept fields of an event stored apart, not its content.
+		return payloadTypes === undefined ? restoreSpilled(rows) : rows
 	}
 
 	/** Reads the run that holds a submitted event: a message carried into a later turn reads as that turn. */
@@ -3722,20 +3784,31 @@ FROM session_meta WHERE id=1`,
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
+	const subagentSpend = makeSubagentSpendStore(sql, now)
 	const { claimIdempotencyInTx, settleModelRequestInTx, ...runtimeStore } = makeSessionRuntimeStore(
 		sql,
 		now,
 		{ initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null },
 	)
 
+	// The session that started this one as a subagent. A fork names its parent too, but not in its metadata.
+	const subagentParent = (): string | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT parent_session_id FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
+		)
+		return row === undefined ? null : rowNullableString(row, "parent_session_id")
+	}
+
 	const queueUsageSettlementInTx = (
 		request: SessionModelRequestRecord,
 		costMicroUsd: number | null,
 		settledAt: number,
 		dueAt: number,
+		subagentOf: string | null,
 	): void => {
 		sql.exec(
-			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?, 'subagentOf', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
 			request.turn,
 			request.request_id,
 			usageModelId(request.provider, request.model),
@@ -3744,6 +3817,7 @@ FROM session_meta WHERE id=1`,
 			request.total_tokens,
 			costMicroUsd,
 			settledAt,
+			subagentOf,
 			settledAt,
 			dueAt,
 		)
@@ -3761,27 +3835,24 @@ FROM session_meta WHERE id=1`,
 		for (const row of cut) {
 			const request = runtimeStore.getModelRequest(rowString(row, "request_id"))
 			if (request !== null) {
-				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS)
+				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS, subagentParent())
 			}
 		}
-		const unsettled = new Set(cut.map((row) => rowString(row, "request_id")))
 		const queued = sqlAll(
 			sql,
-			"SELECT seq, json_extract(payload_json, '$.requestId') AS request_id FROM tenant_outbox WHERE kind = 'usage_settlement'",
+			"SELECT o.seq, r.request_id, r.turn, r.status = 'started' AS cut, NULLIF(r.reserved_micro_usd, 0) AS most FROM tenant_outbox o JOIN session_model_requests r ON r.request_id = json_extract(o.payload_json, '$.requestId') WHERE o.kind = 'usage_settlement'",
 		)
 		for (const row of queued) {
 			const requestId = rowString(row, "request_id")
-			const held = getRunBudgetReport(requestId)
+			const held = getRunBudgetReport(requestId, rowNumber(row, "turn"))
 			if (held !== null) {
-				const { report } = held
 				sql.exec(
 					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget', json(?)) WHERE seq = ?",
 					JSON.stringify({
-						runId: held.runId,
-						report: {
-							...report,
-							unpriced_requests: report.unpriced_requests + (unsettled.has(requestId) ? 1 : 0),
-						},
+						...held,
+						...(rowNumber(row, "cut") === 0
+							? {}
+							: { cut_micro_usd: rowNullableNumber(row, "most") }),
 					}),
 					rowNumber(row, "seq"),
 				)
@@ -3806,7 +3877,7 @@ FROM session_meta WHERE id=1`,
 		sql.transaction(() => {
 			const row = sqlOne(
 				sql,
-				"SELECT seq, claim_id, json_extract(payload_json, '$.costMicroUsd') AS cost, json_extract(payload_json, '$.runBudget.report.turn') AS turn FROM tenant_outbox WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.requestId') = ?",
+				"SELECT seq, claim_id, json_extract(payload_json, '$.costMicroUsd') AS cost, json_extract(payload_json, '$.runBudget.report.payer_id') AS payer FROM tenant_outbox WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.requestId') = ?",
 				input.request_id,
 			)
 			if (row === undefined) {
@@ -3830,14 +3901,13 @@ FROM session_meta WHERE id=1`,
 				nowMs,
 				seq,
 			)
-			const turn = rowNullableNumber(row, "turn")
-			if (input.priced && turn !== null) {
-				// The totals of this turn and the later ones hold the call.
+			const payer = rowNullableString(row, "payer")
+			if (input.priced && payer !== null) {
+				// Every total of this turn holds the call.
 				sql.exec(
-					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget.report.spent_micro_usd', json_extract(payload_json, '$.runBudget.report.spent_micro_usd') + ?, '$.runBudget.report.unpriced_requests', json_extract(payload_json, '$.runBudget.report.unpriced_requests') - (seq = ?)) WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.runBudget.report.turn') >= ?",
+					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget.report.spent_micro_usd', json_extract(payload_json, '$.runBudget.report.spent_micro_usd') + ?) WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.runBudget.report.payer_id') = ?",
 					input.cost_micro_usd,
-					seq,
-					turn,
+					payer,
 				)
 			}
 			return true
@@ -3853,17 +3923,21 @@ FROM session_meta WHERE id=1`,
 				return null
 			}
 			const settledAt = settled.settled_at ?? now()
+			const stored = readStateInTx()
+			const subagentOf = stored.parentSessionId === null ? null : subagentParent()
 			if (settled.status === "settled") {
 				queueUsageSettlementInTx(
 					settled,
 					settled.priced ? settled.cost_micro_usd : null,
 					settledAt,
 					settledAt,
+					subagentOf,
 				)
 			}
 			const transition = applyActionInTx(
 				{ type: "model_settled", costMicroUsd: input.priced ? input.cost_micro_usd : null },
 				settledAt,
+				stored,
 			)
 			const { state } = transition
 			const turnOpen =
@@ -3877,7 +3951,10 @@ FROM session_meta WHERE id=1`,
 			return {
 				settledAt,
 				transition,
-				...(input.run_budget === true ? { runBudget: getRunBudgetReport(input.request_id) } : {}),
+				subagentOf,
+				...(input.run_budget === true
+					? { runBudget: getRunBudgetReport(settled.request_id, settled.turn) }
+					: {}),
 			}
 		})
 
@@ -4179,6 +4256,7 @@ FROM session_meta WHERE id=1`,
 					state,
 					sessionId: meta.sessionId,
 					tenantId: meta.tenantId,
+					parentSessionId: meta.parentSessionId,
 				})
 
 			if (ending.type === "parked" && !stopped && !interrupted) {
@@ -4868,7 +4946,7 @@ FROM session_meta WHERE id=1`,
 		sql.exec("DELETE FROM steered_inputs")
 		// Usage, machine time and run summaries stay until deletion delivers them to the workspace.
 		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
-		sql.exec("DELETE FROM subagent_sessions")
+		subagentSpend.erase()
 		sql.exec("DELETE FROM session_meta")
 		sessionIds = null
 	}
@@ -4959,6 +5037,108 @@ FROM session_meta WHERE id=1`,
 				]
 	}
 
+	/** Every request the session's limits hold is checked here, its own and its subagents'. */
+	const checkLimitsInTx = (request: {
+		readonly spend: SessionCoreState["spend"]
+		readonly stale: boolean
+		readonly turn: number
+		readonly runLimit: number | undefined
+		readonly max_cost_micro_usd?: number
+		/** The subagents were asked for what they had not reported. */
+		readonly checked?: boolean
+	}): SpendAdmissionDecision | { readonly check: SubagentSpendCheck } => {
+		const { spend, stale, turn, runLimit } = request
+		if (spend.limitMicroUsd === undefined && runLimit === undefined) {
+			return checkSpendAdmission(spend, stale)
+		}
+		const unread =
+			spend.limitMicroUsd === undefined || request.checked === true ? [] : subagentSpend.unread()
+		if (unread.length > 0) {
+			return { check: { unread, held: subagentSpend.unsettled(turn) } }
+		}
+		const subagents = subagentSpend.spent(turn)
+		const total = {
+			...spend,
+			settledMicroUsd: spend.settledMicroUsd + subagents.settledMicroUsd,
+			unpricedRequests: spend.unpricedRequests + subagents.unpricedRequests,
+		}
+		if (runLimit === undefined) {
+			return checkSpendAdmission(total, stale)
+		}
+		const decision = checkRunSpendAdmission(
+			total,
+			stale,
+			runLimit,
+			runtimeStore.turnModelSpend(turn) + subagents.runMicroUsd,
+			request.max_cost_micro_usd,
+		)
+		const held = decision.ok || request.checked === true ? [] : subagentSpend.unsettled(turn)
+		return held.length === 0 ? decision : { check: { unread: [], held } }
+	}
+
+	/** Admits a subagent's request under this session's limits and holds its most, in one step. */
+	const admitSubagentRequest = (input: {
+		readonly session_id: string
+		readonly request_id: string
+		/** The subagent's turn was started by a message of this session, so a run's cap holds it. */
+		readonly from_parent: boolean
+		readonly max_cost_micro_usd?: number
+		readonly checked: boolean
+	}): ModelAdmission | { readonly check: SubagentSpendCheck } =>
+		sql.transaction(() => {
+			const assigned = subagentSpend.assignment(input.session_id)
+			if (assigned === null) {
+				return { allowed: false, reason: "budget_unavailable" }
+			}
+			const { turn } = assigned
+			const runLimit = input.from_parent
+				? (assigned.runLimit ?? runSpendLimitInTx(turn))
+				: undefined
+			const spend = { ...readStateInTx().state.spend, tenantBudgetBlocked: false }
+			const allowed: ModelAdmission =
+				runLimit === undefined && spend.limitMicroUsd === undefined
+					? { allowed: true }
+					: { allowed: true, capped: true }
+			if (subagentSpend.isCounted(input.request_id)) {
+				return allowed
+			}
+			const admission = checkLimitsInTx({ ...input, spend, stale: false, turn, runLimit })
+			if ("check" in admission) {
+				return admission
+			}
+			if (!admission.ok) {
+				return { allowed: false, reason: admission.stopReason }
+			}
+			subagentSpend.hold(
+				input.session_id,
+				input.request_id,
+				input.from_parent ? turn : null,
+				input.max_cost_micro_usd,
+			)
+			return allowed
+		})
+
+	/** Which of the session's limits is spent, its subagents' spend counted. Null while both leave room. */
+	const spentLimit = (turn: number): SpentLimit | null =>
+		sql.transaction(() => {
+			const { spend } = readStateInTx().state
+			const subagents = subagentSpend.spent(turn)
+			const own = checkSpendAdmission({
+				...spend,
+				tenantBudgetBlocked: false,
+				settledMicroUsd: spend.settledMicroUsd + subagents.settledMicroUsd,
+				unpricedRequests: spend.unpricedRequests + subagents.unpricedRequests,
+			})
+			if (!own.ok) {
+				return { limit: "session", reason: own.stopReason }
+			}
+			const runLimit = runSpendLimitInTx(turn)
+			return runLimit !== undefined &&
+				runtimeStore.turnModelSpend(turn) + subagents.runMicroUsd >= runLimit
+				? { limit: "run", reason: "budget_reached" }
+				: null
+		})
+
 	const admitModelRequest = (
 		input: {
 			readonly request_id: string
@@ -4969,10 +5149,10 @@ FROM session_meta WHERE id=1`,
 			readonly workspace_budget?: "open" | "guarded"
 			readonly unpriced_acks?: number
 			readonly max_cost_micro_usd?: number
-			readonly subagents_spent_micro_usd?: number
+			readonly checked?: boolean
 		},
 		atMs?: number,
-	): ModelAdmission =>
+	): ModelAdmission | { readonly check: SubagentSpendCheck } =>
 		sql.transaction(() => {
 			const stored = readStateInTx()
 			const state = stored.state
@@ -4982,7 +5162,6 @@ FROM session_meta WHERE id=1`,
 				...state.spend,
 				// What stopped a turn that is over does not hold here: the workspace's budgets were asked just now.
 				tenantBudgetBlocked: state.spend.tenantBudgetBlocked && state.status === "running",
-				settledMicroUsd: state.spend.settledMicroUsd + (input.subagents_spent_micro_usd ?? 0),
 			}
 			if (!acceptsModelRequest(state, input)) {
 				return { allowed: false, reason: "turn_ended" }
@@ -5009,16 +5188,10 @@ FROM session_meta WHERE id=1`,
 					"SELECT 1 FROM session_meta WHERE id=1 AND (unpriced_acks != ? OR EXISTS (SELECT 1 FROM tenant_outbox WHERE kind='usage_settlement' AND json_type(payload_json,'$.costMicroUsd')='null'))",
 					input.unpriced_acks ?? 0,
 				) !== undefined
-			const admission =
-				runLimit === undefined
-					? checkSpendAdmission(spend, stale)
-					: checkRunSpendAdmission(
-							spend,
-							stale,
-							runLimit,
-							runtimeStore.turnModelSpend(turn),
-							input.max_cost_micro_usd,
-						)
+			const admission = checkLimitsInTx({ ...input, spend, stale, turn, runLimit })
+			if ("check" in admission) {
+				return admission
+			}
 			if (!admission.ok) {
 				if (!contextChange) {
 					applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
@@ -5029,9 +5202,7 @@ FROM session_meta WHERE id=1`,
 			runtimeStore.beginModelRequest({
 				...input,
 				turn,
-				...(runLimit === undefined || input.max_cost_micro_usd === undefined
-					? {}
-					: { reserved_micro_usd: input.max_cost_micro_usd }),
+				reserved_micro_usd: input.max_cost_micro_usd ?? 0,
 			})
 			return allowed
 		})
@@ -5108,12 +5279,16 @@ FROM session_meta WHERE id=1`,
 		slot,
 		getMeta,
 		getState,
-		getSettledSpend,
+		getUnreportedSpend,
+		getTurnOpener,
 		getRunBudgetReport,
 		getSnapshot,
 		selectRuntime,
 		applyAction,
 		admitModelRequest,
+		admitSubagentRequest,
+		recordSubagentSpend: subagentSpend.recordSubagentSpend,
+		spentLimit,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,

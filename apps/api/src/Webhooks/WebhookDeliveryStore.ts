@@ -35,6 +35,15 @@ export class WebhookDeliveryStoreError extends Data.TaggedError("WebhookDelivery
 	}
 }
 
+// A webhook's object answers a failure as text, so these words are what its caller knows a full queue by.
+const QUEUE_FULL = "pending delivery queue is full"
+
+export const webhookQueueFull = (webhookId: WebhookId, limit: number) =>
+	new WebhookDeliveryStoreError({ cause: `Webhook ${webhookId} ${QUEUE_FULL} (${limit}).` })
+
+export const isWebhookQueueFull = (error: WebhookDeliveryStoreError): boolean =>
+	error.message.includes(QUEUE_FULL)
+
 /** Fails with the store's error when a call to a webhook object ends any way but an interrupt. */
 export const orStoreError = <A>(
 	answer: Effect.Effect<A>,

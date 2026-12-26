@@ -146,10 +146,29 @@ it("fails both required summaries of a pull request when static or typecheck is 
 	}
 })
 
+it("fails the required test check when the codebase metrics check did not pass", () => {
+	const green = {
+		STATIC: "success",
+		TYPECHECK: "success",
+		PACKAGES: "success",
+		JOURNEYS: "success",
+	}
+	for (const EVENT of ["pull_request", "push"]) {
+		const metrics = (METRICS: string) =>
+			summary("test", { ...green, EVENT, METRICS, DASHBOARD: "false" })
+		expect(metrics("success").passes).toBe(true)
+		for (const result of ["failure", "cancelled", "skipped"]) {
+			expect(metrics(result).passes).toBe(false)
+			expect(metrics(result).stdout).toContain(`codebase metrics check ended in ${result}`)
+		}
+	}
+})
+
 it("accepts skipped browser journeys only when the pull request leaves the Dashboard alone", () => {
 	const green = { EVENT: "pull_request", STATIC: "success", TYPECHECK: "success" }
 	const journeys = (DASHBOARD: string, JOURNEYS: string) =>
-		summary("test", { ...green, PACKAGES: "success", DASHBOARD, JOURNEYS }).passes
+		summary("test", { ...green, PACKAGES: "success", METRICS: "success", DASHBOARD, JOURNEYS })
+			.passes
 	expect(journeys("false", "skipped")).toBe(true)
 	expect(journeys("true", "success")).toBe(true)
 	expect(journeys("true", "failure")).toBe(false)
@@ -323,7 +342,7 @@ it("names a fixed runner image in every workflow", () => {
 	expect(floating).toEqual([])
 })
 
-it("counts the package tests in the result of every run", () => {
+it("counts the package tests and the codebase metrics in the result of every run", () => {
 	const summary = Schema.Struct({ needs: Schema.Array(Schema.String) })
 	const { jobs } = workflow(
 		"ci.yml",
@@ -331,4 +350,6 @@ it("counts the package tests in the result of every run", () => {
 	)
 	expect(jobs.test.needs).toContain("test-packages")
 	expect(jobs["main-result"].needs).toContain("test-packages")
+	expect(jobs.test.needs).toContain("codebase-metrics")
+	expect(jobs["main-result"].needs).toContain("codebase-metrics")
 })

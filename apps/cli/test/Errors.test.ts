@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { CheckfuConfigError } from "@checkfu/sdk/Errors"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
@@ -8,6 +9,7 @@ import {
 	FAILURE_EXIT_CODE,
 	NOT_FOUND_EXIT_CODE,
 	RETRY_EXIT_CODE,
+	USAGE_EXIT_CODE,
 	apiFailure,
 	formatApiErrorEnvelope,
 	formatClientError,
@@ -28,6 +30,18 @@ describe("formatClientError", () => {
 		expect(failure.message).toBe(
 			`${start} (GET http://127.0.0.1:9/v1/agents). Check the address and your network.`,
 		)
+	})
+
+	it("answers a header that cannot be sent as a wrong setting", () => {
+		const refused = new CheckfuConfigError({ message: "Invalid value for the x-test header." })
+		const reason = new HttpClientError.TransportError({
+			request: HttpClientRequest.post("http://127.0.0.1:9/v1/runs"),
+			cause: refused,
+			description: refused.message,
+		})
+		const failure = formatClientError(new HttpClientError.HttpClientError({ reason }))
+		expect(failure.exitCode).toBe(USAGE_EXIT_CODE)
+		expect(failure.message).toBe(refused.message)
 	})
 
 	it("says that a lost write may have been done", () => {

@@ -62,7 +62,7 @@ export const DEFAULT_YES_NO_SURE_AT = 0.7
 export const DEFAULT_CHOICE_SURE_AT = 0.67
 const DEFAULT_SCORE_SURE_AT = 0.7
 export const DEFAULT_DECIDE_MODEL = "jev-latest"
-const MAX_AUTOMATION_GRAPH_TEXT_LENGTH = 100_000
+export const MAX_AUTOMATION_GRAPH_TEXT_LENGTH = 100_000
 export const MAX_AUTOMATION_DELIVERY_BODY_LENGTH = 65_536
 
 export const DEFAULT_GRAPH = DEFAULT_AUTOMATION_GRAPH
@@ -1412,6 +1412,10 @@ export const decodeGraph = (text: string | undefined): Option.Option<AutomationG
 
 export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 	Option.getOrUndefined(Option.filter(encodeGraphJson(graph), fitsGraphText))
+
+/** The characters of JSON a graph takes to store. */
+export const graphTextLength = (graph: AutomationGraph): number =>
+	Option.getOrElse(encodeGraphJson(graph), () => "").length
 
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
 	encodeGraph(graph) === encodeGraph(DEFAULT_GRAPH)

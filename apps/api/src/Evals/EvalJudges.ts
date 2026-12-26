@@ -65,7 +65,8 @@ export const requireEvalJudges = Effect.fnUntraced(function* (
 
 /**
  * The judges of one case of an eval run: the decision model answers a rubric, the workflow sandbox runs a
- * code grader, and the session host Worker checks a reply against a JSON Schema. A refusal that may pass, or that a repaired key ends, is asked again; one that will not pass fails the grader.
+ * code grader, and the session host Worker checks a reply against a JSON Schema. A refusal that may pass, or that a
+ * repaired key ends, is asked again. One that will not pass fails the grader, and so does an answer that cannot be used.
  */
 export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJudgment) {
 	const judgment = yield* Judgment
@@ -102,7 +103,8 @@ export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJud
 					}),
 					Effect.catch((error) =>
 						Effect.gen(function* () {
-							if (error.error_type === JUDGMENT_REQUEST_REFUSED) {
+							// With `usage` the model answered and the question was billed: asked again, it bills again.
+							if (error.error_type === JUDGMENT_REQUEST_REFUSED || error.usage !== undefined) {
 								return graded("rubric", false, error.message)
 							}
 							const credential = grader.provider_credential_id

@@ -13,7 +13,7 @@ import { Schema } from "effect"
 import { firingLabel } from "../automation-firing-label.ts"
 import { RunHistoryFilter } from "../automation-run-filter.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
-import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
+import { missingValues, runFailure, runResult, runSourceLabel } from "../automation-run-label.ts"
 import { automationRunHistoryAnchor } from "../automation-run-path.ts"
 import { AutomationRunRow, RunPage } from "../effect-ui/AutomationReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -138,13 +138,15 @@ export const AutomationRunHistoryRows = Html.component({
 			}
 			const pageForRun = (run: number) =>
 				pages.find(({ rows }) => rows.some((row) => row.run === run))?.cursor ?? undefined
-			const runDetails = ({ id, run, session_id, error, status, steps, result }: RunRow) => {
+			const runDetails = (row: RunRow) => {
+				const { id, run, session_id, status, steps, result } = row
 				const bypass = status === "skipped" ? replayAgent : undefined
 				const rerun = bypass === undefined ? "Rerun" : "Run anyway"
 				const href =
 					session_id === null ? null : links.session(session_id, run, filter, pageForRun(run))
+				const failure = runFailure(row)
 				const detail =
-					result ?? error?.message ?? (status === "skipped" ? skipReason(steps?.at(-1)) : undefined)
+					result ?? failure ?? (status === "skipped" ? skipReason(steps?.at(-1)) : undefined)
 				return h.div.attrs(sx(styles.row)).children(
 					href === null
 						? detail === undefined
@@ -156,6 +158,7 @@ export const AutomationRunHistoryRows = Html.component({
 								.attrs(sx(ui.link))
 								.attr("aria-label", `Open session for run #${run}`)
 								.children("Open session"),
+					href === null || failure === null ? null : h.span.attrs(sx(ui.muted)).children(failure),
 					!canRerun || runIsInProgress(status) || status === "waiting"
 						? null
 						: rerunButton(h, {

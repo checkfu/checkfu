@@ -1,6 +1,7 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
+import { canonicalRepositoryUrl } from "@checkfu/sdk/Repository"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/Schemas"
 
@@ -196,7 +197,11 @@ export const automationProjectDefinition = ({
 		...unlessEmpty(
 			"resources",
 			resources?.map((resource) =>
-				resource.type === "file" ? normalizeFileMount(resource) : resource,
+				resource.type === "file"
+					? normalizeFileMount(resource)
+					: resource.type === "github_repository"
+						? { ...resource, url: canonicalRepositoryUrl(resource.url) }
+						: resource,
 			),
 		),
 		...unlessEmpty("vault_ids", vault_ids),

@@ -74,6 +74,8 @@ const WEBHOOK_EVENT_TEXT: Readonly<Record<WebhookEventName, string>> = {
 	"vault_credential.deleted": "A credential is deleted from a Vault.",
 	"vault_credential.reconnect_required":
 		"A connected account no longer works until its owner signs in again.",
+	"webhook.disabled":
+		"Another endpoint is turned off because its deliveries failed. An endpoint never hears this about itself.",
 	"webhook.test": "You send a test. An endpoint gets its tests without this choice too.",
 }
 

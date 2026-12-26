@@ -1475,6 +1475,7 @@ describe("Messaging an agent", () => {
 						type: "agent_message",
 						status: "completed",
 						text: "Reply to Hello",
+						stop_reason: null,
 					})
 					const second = yield* message({ input: "Again", key: "thread-1" })
 					expect(second.body).toMatchObject({

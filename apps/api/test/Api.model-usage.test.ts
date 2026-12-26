@@ -982,12 +982,20 @@ it.each([
 				expect(yield* call("GET", "/v1/usage")).toMatchObject({
 					totals: { requests: 1, total_tokens: 1010, cost_micro_usd: row.cost },
 				})
-				for (const _ of [2, 3]) {
-					expect(yield* run).toMatchObject({
-						status: "stopped",
-						stop_reason: { type: "budget_reached" },
-					})
+				const stopped = {
+					status: "stopped",
+					stop_reason: { type: "budget_reached" },
+					budget_stop: {
+						reason: "limit_reached",
+						budget: { id: budget.id, name: "Agent cap", scope_kind: "agent" },
+					},
 				}
+				for (const _ of [2, 3]) {
+					expect(yield* run).toMatchObject(stopped)
+				}
+				expect(
+					yield* call("POST", `/v1/agents/${agent.id}/message`, { input: "Go" }),
+				).toMatchObject({ ...stopped, text: null })
 				expect(answered).toBe(1)
 				expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({
 					spent_units: row.spent,
