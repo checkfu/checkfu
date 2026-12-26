@@ -60,3 +60,7 @@ export const UnansweredWrites = Context.Reference<Set<HttpClientRequest.HttpClie
 		defaultValue: () => new Set(),
 	},
 )
+
+/** For a write whose command says itself what a signal left undone. */
+export const saysItsOwnStop = <A, E, R>(write: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+	Effect.provideService(write, UnansweredWrites, new Set())

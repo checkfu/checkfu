@@ -42,7 +42,7 @@ import {
 } from "../Errors.ts"
 import { decodePayload } from "../Input.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
-import { withSigintHandler } from "../Signals.ts"
+import { saysItsOwnStop, withSigintHandler } from "../Signals.ts"
 import {
 	escapeTerminalControlCharacters,
 	stringifyTerminalSafeJson,
@@ -187,7 +187,7 @@ const sendConnectEventsWithRetry = <A>(
 	Effect.gen(function* () {
 		let hadUnconfirmedAttempt = options?.priorDeliveryUnconfirmed ?? false
 		return yield* Effect.suspend<A, ConnectClientError | typeof interruptTurnChanged, never>(() =>
-			options?.canSend?.() === false ? Effect.fail(interruptTurnChanged) : send,
+			options?.canSend?.() === false ? Effect.fail(interruptTurnChanged) : saysItsOwnStop(send),
 		).pipe(
 			Effect.tapError((err) =>
 				Effect.sync(() => {

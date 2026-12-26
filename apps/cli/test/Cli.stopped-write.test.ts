@@ -21,19 +21,30 @@ const SEND = [
 	'{"type":"user.interrupt"}',
 ]
 
+const UNANSWERED =
+	"Stopped before the server answered (POST {url}/v1/sessions/sess_1/events). It may have been done: look before you repeat it."
+
 describe.skipIf(process.platform === "win32")("a command stopped with Ctrl-C", () => {
 	it.each([
-		{ name: "a write without an answer", args: SEND, starts: false, warned: true },
-		{ name: "a write whose answer is not all there", args: SEND, starts: true, warned: true },
+		{ name: "a write without an answer", args: SEND, starts: false, says: [UNANSWERED] },
+		{ name: "a write whose answer is not all there", args: SEND, starts: true, says: [UNANSWERED] },
 		{
 			name: "a read",
 			args: ["sessions", "retrieve", "--session-id", "sess_1"],
 			starts: false,
-			warned: false,
+			says: [],
+		},
+		{
+			name: "a run, which has a message of its own",
+			args: ["run", "Hello", "--session", "sess_1"],
+			starts: false,
+			says: [
+				"Stopped waiting. The prompt may still be running. Check `checkfu sessions:runs list --session-id sess_1` before retrying.",
+			],
 		},
 	])(
-		"says for $name whether it may have been done",
-		async ({ args, starts, warned }) => {
+		"says what may have been done, once, for $name",
+		async ({ args, starts, says }) => {
 			const config = mkdtempSync(join(tmpdir(), "checkfu-stopped-"))
 			const server = createServer((_request, response) => {
 				if (starts) {
@@ -78,9 +89,9 @@ describe.skipIf(process.platform === "win32")("a command stopped with Ctrl-C", (
 				}
 				child.kill("SIGINT")
 				expect((await closed)[0]).toBe(INTERRUPTED_EXIT_CODE)
-				const said = `Stopped before the server answered (POST ${url}/v1/sessions/sess_1/events). It may have been done: look before you repeat it.\n`
-				expect(stderr.endsWith(said)).toBe(warned)
-				expect(stderr.includes("It may have been done")).toBe(warned)
+				expect(stderr.split("\n").filter((line) => /stopped|may/iu.test(line))).toEqual(
+					says.map((line) => line.replace("{url}", url)),
+				)
 			} finally {
 				child.kill("SIGKILL")
 				server.closeAllConnections()
