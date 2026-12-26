@@ -656,10 +656,21 @@ const makeCodeMode = (
 							false,
 						),
 					)
+					const session = `/v1/sessions/${String(answer["session_id"])}`
+					if (answer["status"] === "queued" || answer["status"] === "running") {
+						const read = `The agent has not finished. Read the answer with GET ${session}/runs/${String(answer["run_id"])} until its status is no longer queued or running`
+						return {
+							...answer,
+							next:
+								idempotency_key === undefined
+									? `${read}. Sending the message again starts another paid run.`
+									: `${read}, or repeat this call with the same idempotency_key to wait for the same run. Without that key, sending the message again starts another paid run.`,
+						}
+					}
 					if (answer["status"] !== "requires_action") {
 						return answer
 					}
-					const events = `/v1/sessions/${String(answer["session_id"])}/events`
+					const events = `${session}/events`
 					return {
 						...answer,
 						next: `The agent waits for an answer to a tool call. Read it with GET ${events}: stop_reason.event_ids of the newest session.status_idle names it. Answer with POST ${events}: user.tool_confirmation for an approval, user.custom_tool_result for a custom tool. Another message ends the wait without running the call.`,

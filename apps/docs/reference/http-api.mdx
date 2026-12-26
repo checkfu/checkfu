@@ -109,7 +109,7 @@ Send `Idempotency-Key` (`1`–`128` characters, no leading/trailing whitespace) 
 
 ## Write responses and consistency
 
-Creates return `201`; updates and archives return `200` with the saved resource. A `503` with `x-should-retry: true` is safe to retry with the same `Idempotency-Key`: either the write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release. List views are eventually consistent right after a write.
+Creates return `201`; updates and archives return `200` with the saved resource. A `503` with `x-should-retry: true` is safe to retry with the same `Idempotency-Key`: either the write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release. A read lost on its way to stored data answers the same. List views are eventually consistent right after a write.
 
 ## Archive and delete
 

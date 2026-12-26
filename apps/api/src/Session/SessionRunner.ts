@@ -330,6 +330,8 @@ export interface SessionRunnerService {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly actor?: string
+		/** The person whose turn sent a subagent this message. Only usage reads it: they did not write the message. */
+		readonly started_for?: string
 		readonly traceparent?: string
 		readonly event_id?: string
 		/** What the message does when a turn is running; it queues unless told to steer. */
@@ -2483,6 +2485,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							: {}),
 						...(input.incoming_event === undefined ? {} : { incoming_event: input.incoming_event }),
 						...(input.actor === undefined ? {} : { actor: input.actor }),
+						...(input.started_for === undefined ? {} : { started_for: input.started_for }),
 						...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
 					}
 					const willStartTurn = snapshot.state.status === "idle" && !snapshot.details.archived

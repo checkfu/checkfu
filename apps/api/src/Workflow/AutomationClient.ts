@@ -268,7 +268,6 @@ export const AutomationClientLive = Layer.effect(
 				keepRunAlive: () => call("keepRunAlive", (s) => s.keepRunAlive()),
 				armDrive: (delayMs) => call("armDrive", (s) => s.armDrive(delayMs)),
 				recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
-				listSteps: (limit) => call("listSteps", (s) => s.listSteps(limit)),
 				getWait: (waitId) => call("getWait", (s) => s.getWait(waitId)),
 				openWait: (input) => call("openWait", (s) => s.openWait(input)),
 				announced: (waitId) =>
@@ -425,7 +424,6 @@ export const makeAutomationClientFromStores = (
 			keepRunAlive: () => Effect.void,
 			armDrive: () => Effect.succeed(false),
 			recordStep: (input) => runSync(() => s().recordStep(input)),
-			listSteps: (limit) => runSync(() => s().listSteps(limit)),
 			getWait: (waitId) => runSync(() => s().getWait(waitId)),
 			openWait: (input) => runSync(() => s().openWait(input)),
 			announced: () => Effect.void,

@@ -4,11 +4,10 @@ import { Button, Callout, Field, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "effect/ui"
-import { Html, HtmlCommand } from "effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Effect, Option, Schema } from "effect"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { checkfu } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
@@ -76,10 +75,6 @@ const styles = stylex.create({
 	},
 })
 
-const NewEnvironment = Component.lazy("ExampleEnvironment", () =>
-	import("./NewEnvironment.ts").then(({ NewEnvironment }) => NewEnvironment),
-)
-
 const EnvironmentPage = Schema.Struct({
 	rows: Schema.Array(
 		Schema.Struct({
@@ -94,7 +89,6 @@ const EnvironmentPage = Schema.Struct({
 class ListEnvironments extends Query.InfiniteService<ListEnvironments>()(
 	"dashboard/AgentExampleEnvironments",
 	{
-		args: { created: Schema.NullOr(Schema.String) },
 		page: EnvironmentPage,
 		items: (page: typeof EnvironmentPage.Type) => page.rows,
 		key: ({ id }) => id,
@@ -135,14 +129,10 @@ class DeploymentUrl extends Query.Service<DeploymentUrl>()("dashboard/AgentExamp
 	)
 }
 class RetryExamples extends Command.Service<RetryExamples>()("dashboard/RetryAgentExamples", {
-	args: { created: Schema.NullOr(Schema.String) },
-	invalidates: ({ created }) => [ListEnvironments.entry({ created }), DeploymentUrl.entry({})],
+	invalidates: () => [ListEnvironments.entry({}), DeploymentUrl.entry({})],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
-
-const CreateEnvironmentTrigger = Html.ref("CreateExampleEnvironment", "button")
-const ExampleEnvironment = Html.ref("ExampleEnvironment", "select")
 
 const languages = ["TypeScript", "HTTP", "CLI"] as const
 const Language = Schema.Literals(languages)
@@ -152,10 +142,6 @@ const Message = UiSchema.TaggedEnum({
 	ChangedLanguage: { language: Language },
 	LoadMore: {},
 	Retry: {},
-	CreateEnvironment: {},
-	EnvironmentCreated: { id: Schema.String },
-	CancelEnvironment: {},
-	FocusEnvironment: {},
 })
 type Message = typeof Message.Type
 
@@ -170,8 +156,6 @@ export const AgentExamples = Html.component({
 	props: Schema.Struct({ id: Schema.String, version: Schema.Finite }),
 	model: Schema.Struct({
 		environment: Schema.NullOr(Schema.String),
-		creatingEnvironment: Schema.Boolean,
-		createdEnvironment: Schema.NullOr(Schema.String),
 		language: Language,
 		task: Schema.String,
 	}),
@@ -180,7 +164,7 @@ export const AgentExamples = Html.component({
 	queries: {
 		environments: {
 			query: ListEnvironments,
-			args: ({ model }) => ({ created: model.createdEnvironment }),
+			args: () => ({}),
 			dropPrevious: true,
 		},
 		url: { query: DeploymentUrl, args: () => ({}) },
@@ -189,8 +173,6 @@ export const AgentExamples = Html.component({
 	.make({
 		init: () => ({
 			environment: null,
-			creatingEnvironment: false,
-			createdEnvironment: null,
 			language: "TypeScript",
 			task: "Describe what you can help with.",
 		}),
@@ -202,27 +184,14 @@ export const AgentExamples = Html.component({
 			Retry: ($) =>
 				valueOf($.queries.environments)?.more._tag === "Failed"
 					? $.loadMore("environments")
-					: $.run(RetryExamples.make({ created: $.model.createdEnvironment })),
-			CreateEnvironment: ($) => $.evolve({ creatingEnvironment: true }),
-			CancelEnvironment: ($) =>
-				$.evolve({ creatingEnvironment: false }).run(
-					HtmlCommand.focus(CreateEnvironmentTrigger, ({ found }) =>
-						found ? Component.noop : Message.FocusEnvironment(),
-					),
-				),
-			FocusEnvironment: ($) => $.run(HtmlCommand.focus(ExampleEnvironment, () => Component.noop)),
-			EnvironmentCreated: ($, { id }) =>
-				$.evolve({
-					creatingEnvironment: false,
-					createdEnvironment: id,
-					environment: id,
-				}).run(focusWhenLost(ExampleEnvironment)),
+					: $.run(RetryExamples.make()),
 		},
-		view: (h, { environment, creatingEnvironment, createdEnvironment, language, task }) => {
+		view: (h, { environment, language, task }) => {
 			const { id, version } = h.props
 			const page = valueOf(h.queries.environments)
 			const items = (page?.items ?? []).filter(({ archived_at }) => archived_at === null)
 			const selected = selection(items, environment ?? undefined)
+			const usesDefault = page?.more._tag === "End" && items.length === 0
 			const selectionMissing =
 				selected.gone && page?.more._tag === "End" && !h.queries.environments.waiting
 			const urlError = errorOf(h.queries.url)
@@ -236,9 +205,8 @@ export const AgentExamples = Html.component({
 					? `Enter up to ${MAX_MESSAGE_TEXT_LENGTH.toLocaleString("en-US")} UTF-16 code units.`
 					: undefined
 			const code =
-				creatingEnvironment ||
 				baseUrl === undefined ||
-				selected.id === "" ||
+				(selected.id === "" && !usesDefault) ||
 				task.trim() === "" ||
 				taskError !== undefined
 					? undefined
@@ -246,7 +214,7 @@ export const AgentExamples = Html.component({
 							baseUrl,
 							agentId: id,
 							version,
-							environmentId: selected.id,
+							...(usesDefault ? {} : { environmentId: selected.id }),
 							task,
 						})[language]
 			const counts = new Map<string, number>()
@@ -265,89 +233,48 @@ export const AgentExamples = Html.component({
 								`Start a new session using agent v${version}. Set CHECKFU_API_KEY in your local shell to the API key you use to sign in. Add any workspace resources or MCP credentials your application needs to the request.`,
 							),
 					),
-					Field(
-						h,
-						{
-							id: "agent-example-environment",
-							label: "Example environment",
-							...(selectionMissing
-								? {
-										error:
-											"The example environment you chose is no longer available. Choose another.",
-									}
-								: {}),
-						},
-						(attrs) => [
-							Select(h)
-								.ref(ExampleEnvironment)
-								.attrs({ ...attrs, required: "" })
-								.value(selected.id)
-								.on("change", ({ value }) => Message.ChangedEnvironment({ id: value }))
-								.children(
-									selected.id === ""
-										? h.option
-												.attr("value", "")
-												.children(
-													page?.more._tag === "End" && items.length === 0
-														? "No environments yet"
-														: "Choose an environment",
-												)
-										: null,
-									items.map(({ id, name }) =>
-										h.option
-											.key(id)
-											.attr("value", id)
-											.children(
-												(counts.get(displayText(name)) ?? 0) > 1 ? `${name} · ${id}` : name,
+					usesDefault
+						? h.p
+								.attrs(sx(ui.hint))
+								.children("Its sessions run in the workspace’s default environment.")
+						: Field(
+								h,
+								{
+									id: "agent-example-environment",
+									label: "Example environment",
+									...(selectionMissing
+										? {
+												error:
+													"The example environment you chose is no longer available. Choose another.",
+											}
+										: {}),
+								},
+								(attrs) => [
+									Select(h)
+										.attrs({ ...attrs, required: "" })
+										.value(selected.id)
+										.on("change", ({ value }) => Message.ChangedEnvironment({ id: value }))
+										.children(
+											selected.id === ""
+												? h.option.attr("value", "").children("Choose an environment")
+												: null,
+											items.map(({ id, name }) =>
+												h.option
+													.key(id)
+													.attr("value", id)
+													.children(
+														(counts.get(displayText(name)) ?? 0) > 1 ? `${name} · ${id}` : name,
+													),
 											),
-									),
-								),
-						],
-					),
+										),
+								],
+							),
 					page === undefined || page.more._tag === "End"
 						? null
 						: Button(h, { size: "sm", variant: "ghost" })
 								.disabled(h.queries.environments.waiting || page.more._tag === "Loading")
 								.on("click", Message.LoadMore())
 								.children("Load more environments"),
-					selectionMissing && createdEnvironment === environment
-						? Button(h, { variant: "ghost", size: "sm" })
-								.on("click", Message.Retry())
-								.children("Reload environments")
-						: null,
-					creatingEnvironment
-						? NewEnvironment(h, {
-								props: { embedded: true },
-								onEmit: {
-									ChangedCreate: () => undefined,
-									Created: ({ id }) => Message.EnvironmentCreated({ id }),
-									Cancelled: () => Message.CancelEnvironment(),
-								},
-								fallback: (result) =>
-									h.div.children(
-										h.p
-											.attr("role", "status")
-											.children(
-												result._tag === "Failure"
-													? "Could not load environment setup. Reload to try again."
-													: "Loading environment setup…",
-											),
-										Button(h, { variant: "ghost" })
-											.on("click", Message.CancelEnvironment())
-											.children("Cancel environment setup"),
-									),
-							})
-						: page?.more._tag === "End" && items.length === 0
-							? h.p
-									.attrs(sx(ui.hint))
-									.children(
-										Button(h, { variant: "outline", size: "sm" })
-											.ref(CreateEnvironmentTrigger)
-											.on("click", Message.CreateEnvironment())
-											.children("Create an environment"),
-										" to generate an example.",
-									)
-							: null,
 					Field(
 						h,
 						{

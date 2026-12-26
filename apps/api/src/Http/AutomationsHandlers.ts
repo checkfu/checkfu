@@ -46,7 +46,7 @@ import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { WorkspaceId, defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import * as Clock from "effect/Clock"
@@ -317,6 +317,8 @@ const IdleTurnPayload = Schema.fromJsonString(
 	}),
 )
 const decodeIdleTurnPayload = Schema.decodeUnknownOption(IdleTurnPayload)
+const pausedTurn = (payloadJson: string): boolean =>
+	Option.getOrUndefined(decodeIdleTurnPayload(payloadJson))?.stop_reason.type === "requires_action"
 
 const decisionFeedbackKey = (id: AutomationId, node: string): string => `${id}:${node}`
 
@@ -572,7 +574,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				.listEvents({
 					turn: 1,
 					order: "desc",
-					limit: 1,
+					limit: 2,
 					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
 				})
 				.pipe(
@@ -580,7 +582,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						Effect.succeed({ data: [], nextAfterSeq: null, hasMore: false }),
 					),
 				)
-			const latest = page.data.find((ev) => ev.turn === 1)
+			const [last, before] = page.data.filter((ev) => ev.turn === 1)
+			// Archiving a session adds a termination to its latest turn, also when that turn had ended.
+			const latest =
+				last?.type === "session.status_terminated" &&
+				before?.type === "session.status_idle" &&
+				!pausedTurn(before.payloadJson)
+					? before
+					: last
 			if (latest === undefined) {
 				return undefined
 			}
@@ -2229,28 +2238,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const graph = graphOfSnapshot(
 				current.config.graphJson === "" ? undefined : current.config.graphJson,
 			)
-			const start =
-				requested ??
-				defaultAutomationReplayNode(graph.nodes) ??
-				(Object.values(graph.nodes).some(({ type }) => type === "agent") ? undefined : graph.start)
+			const start = requested ?? graph.start
+			const fingerprint = JSON.stringify([original, start])
 			if (key !== undefined) {
 				const commandId = yield* idempotentCommandId(digest, "rerun-automation", [position.id, key])
 				const prev = yield* readRunIdempotency(automations.forAutomation(position.id), commandId)
 				if (prev !== undefined) {
-					const expectedFingerprint = JSON.stringify([original, requested ?? start ?? ""])
-					if (
-						prev.fingerprint !== expectedFingerprint &&
-						prev.fingerprint !== JSON.stringify([original, start])
-					) {
+					if (prev.fingerprint !== fingerprint) {
 						return yield* reusedKey
 					}
 					return receipt(position.id, current.config.graphJson, prev.run)
 				}
 			}
-			if (start === undefined || !Object.hasOwn(graph.nodes, start)) {
+			if (!Object.hasOwn(graph.nodes, start)) {
 				return yield* reject(
 					400,
-					`${start === undefined ? "This workflow has several agent steps and no default." : `The published workflow has no step ${start}.`} Send start with one of its steps: ${Object.keys(graph.nodes).join(", ")}.`,
+					`The published workflow has no step ${start}. Send start with one of its steps: ${Object.keys(graph.nodes).join(", ")}.`,
 					{ code: ERROR_CODES.automationGraphUnusable },
 				)
 			}
@@ -2260,7 +2263,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: "rerun-automation",
-				fingerprint: JSON.stringify([original, requested ?? start]),
+				fingerprint,
 				graphJson: current.config.graphJson,
 				start: (slot) =>
 					executor.startRun({

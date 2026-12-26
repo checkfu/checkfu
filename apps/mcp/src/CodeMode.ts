@@ -151,7 +151,7 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "message",
 		title: "Message an agent",
 		description:
-			"Send an agent one message and get its answer in the same call. Pass the same key to continue the conversation. requires_action means the agent waits for an approval or a tool result: do what next says; send no new message.",
+			"Send an agent one message and get its answer in the same call. Pass the same key to continue the conversation. If next is set, the agent still works or waits for an approval or tool result: do what next says; send no new message.",
 		readOnly: false,
 		idempotent: false,
 		destructive: false,

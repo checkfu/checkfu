@@ -9,7 +9,7 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
 import { sessionPath } from "../session-navigation.ts"
-import { sessionModelId } from "../session-summary.ts"
+import { machineLabel, serviceLabel, sessionModelId } from "../session-summary.ts"
 
 const wide = "@media (min-width: 62rem)"
 const styles = stylex.create({
@@ -64,6 +64,19 @@ export const SessionInspectorSummary = Html.component({
 					["Environment", link(environmentHref).children(environmentName ?? "Open environment")],
 					["Model", sessionModelId(session)],
 					["Tokens", tokens.toLocaleString()],
+					...(session.machine === undefined
+						? []
+						: [["Machine", machineLabel(session.machine)] as const]),
+					...(session.services === undefined
+						? []
+						: [
+								[
+									"Services",
+									session.services.map((service) =>
+										h.div.key(service.name).children(serviceLabel(service)),
+									),
+								] as const,
+							]),
 					...(parentId === undefined
 						? []
 						: [

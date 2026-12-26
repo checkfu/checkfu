@@ -231,6 +231,7 @@ A `queued` run has `held_by` when the turn before it stopped at a spend limit or
 
 - **Structured output**: `output_schema` (up to 16,384 characters) validates the final reply (raw JSON or a single fenced JSON block), sets `run.output` and `run.output_grade`, and retries up to `output_schema_retries` (`0`–`5`) inside the same run when invalid. Cannot be combined with `while_running: "steer"`.
 - **Workspace diff**: `GET /v1/sessions/{session_id}/runs/{run_id}/diff` returns changed `files` and a unified `patch` for text files under 256 KiB (~500 changed lines; sets `patch_truncated` when trimmed).
+- **Warning**: `warning` is the last error the run went on after, such as an MCP server that did not answer, so that its tools were missing. It is `null` when there was none, and for a failed run.
 - **Trace pointers**: Runs include `text`, `usage`, up to 100 `tool_calls` (`tool_call_count` total), and `first_event_seq`..`last_event_seq`.
 - **Verify step**: `verify: {command, timeout_seconds?, cwd?, env?}` runs a command in the Session's machine after the agent's final reply, in the workspace the agent left. The run then carries `verification: {status, exit_code, duration_ms, output_excerpt}`, where `status` is `passed`, `failed`, `timed_out` or `error`. A failing check never changes how the run ended. A run without a verify step answers `verification: null`.
 
@@ -250,7 +251,7 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 - **A message from anyone ends the wait**: a `user.message` ends a turn that waits on `requires_action`, whoever sends it. The waiting calls never run, and a later answer to them is refused with `409`. If another person's message should not do that, have your app hold it back until the Session has left `requires_action`.
 - **Anyone may stop a turn**: a `user.interrupt` stops the running turn whoever it was started for, and its `actor` says who stopped it.
 - **Session tokens**: a [session token](#session-tokens) names its person when you mint it, so a browser does not send `actor`.
-- **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives the runs and model cost of the 100 people with the most runs, with `groups_truncated: true` when there are more. For everyone's cost, [add up the runs](/concepts/budgets#cost-per-person). A subagent's runs name no person.
+- **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives the runs and model cost of the 100 people with the most runs, with `groups_truncated: true` when there are more. For everyone's cost, [add up the runs](/concepts/budgets#cost-per-person). A subagent's runs name no person; what they used is in [that person's usage](/concepts/budgets#cost-per-person).
 - **Tool servers**: the caller token sent to a tool server that asks for one carries the turn's `actor` ([caller tokens](/concepts/tools#tell-a-tool-server-who-is-calling)).
 
 ### Search a person's earlier Sessions
@@ -378,7 +379,7 @@ Write one file into `/workspace` with `POST /v1/sessions/{session_id}/workspace/
 
 To edit a file only if nobody else has, pass the `sha256` you read as `expected_sha256` when you write, delete or move it. A different file answers `409`; changes elsewhere in the workspace do not. On a write, `expected_sha256: null` means that the file must be new.
 
-Run a command in the Session's machine without a turn, such as the project's own server, with `POST /v1/sessions/{session_id}/processes {command, cwd?, max_seconds?}`. `GET …/processes` lists what runs, the Agent's own background processes included; `GET …/processes/{process_id}/output?after=` reads output from a byte offset; `POST …/processes/{process_id}/stop` stops one. A process outlives turns and ends at `max_seconds` (default 1 hour) or when the machine sleeps. Starting one wakes the machine, which costs machine time, and a spent budget refuses it with `429`.
+Run a command in the Session's machine without a turn, such as the project's own server, with `POST /v1/sessions/{session_id}/processes {command, cwd?, max_seconds?}`. `GET …/processes` lists what runs, the Agent's own background processes included; `GET …/processes/{process_id}/output?after=` reads output from a byte offset; `POST …/processes/{process_id}/stop` stops one. A process outlives turns and ends at `max_seconds` (default 1 hour) or when the machine sleeps. Starting one wakes the machine, which costs machine time, and a spent budget refuses it with `429`. When a start answers `503`, read its message: if it says that the process may be running, list the processes before you start it again.
 
 Restore an idle Session to any saved commit with `POST /v1/sessions/{session_id}/workspace/restore` (creates a new commit so restores are reversible; returns `409` while running). Called right after a run ends, it waits for that turn's saves, such as its outputs, before it restores. Inside a turn, the agent has matching `workspace_history`, `workspace_diff`, and `workspace_restore` tools.
 

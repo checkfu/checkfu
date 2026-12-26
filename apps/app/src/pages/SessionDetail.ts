@@ -1136,6 +1136,7 @@ export const SessionDetail = Html.component({
 				waiting: ["Waiting on you", "yellow"],
 				running: ["Running", "blue"],
 				idle: ["Idle", "green"],
+				unsettled: ["Idle, not settled", "blue"],
 				terminated: ["Terminated", "red"],
 			} as const
 			const [label, tone] =
@@ -1146,7 +1147,9 @@ export const SessionDetail = Html.component({
 							? "terminated"
 							: waiting.size > 0
 								? "waiting"
-								: session.status
+								: session.status === "idle" && session.settled === false
+									? "unsettled"
+									: session.status
 				]
 			const captured = events.findLast((event) => captureTurnOf(event) !== undefined)
 			const outputTurn = captured === undefined ? 0 : (captureTurnOf(captured) ?? 0)

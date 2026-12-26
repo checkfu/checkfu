@@ -664,11 +664,7 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}
 }
 
-const integrationJourney = async (
-	apiFetch: typeof globalThis.fetch,
-	setup: "immediate" | "delayed" | "archived" = "immediate",
-) => {
-	const delayEnvironment = setup === "delayed"
+const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 	const observe = <A>(assert: () => A) => waitFor(assert, { timeout: 6000 })
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
@@ -682,99 +678,20 @@ const integrationJourney = async (
 	try {
 		const agent = await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" })
 		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
-		const initial = `/agents/${agent.id}?version=1`
-		let createAttempts = 0
-		let sessionWrites = 0
-		const forward: typeof fetch = async (input, init) => {
-			const request = new Request(input, init)
-			const { pathname } = new URL(request.url)
-			if (request.method === "POST" && pathname === "/v1/sessions") {
-				sessionWrites += 1
-			}
-			if (request.method === "POST" && pathname === "/v1/environments") {
-				createAttempts += 1
-				if (delayEnvironment && createAttempts === 1) {
-					return Response.json(
-						{ error: { type: "invalid_request_error", message: "Try the environment again." } },
-						{ status: 400 },
-					)
-				}
-				const saved = await apiFetch(request)
-				if (!saved.ok || setup !== "archived") {
-					return saved
-				}
-				const { id } = (await saved.clone().json()) as { id: string }
-				const created = await owner.environments.retrieve(id)
-				await owner.environments.archive(id, { version: 1 })
-				return Response.json(created, { status: 201 })
-			}
-			return apiFetch(request)
-		}
-		const empty = await open(forward, initial)
+		const empty = await open(apiFetch, `/agents/${agent.id}?version=1`)
 		try {
 			await observe(() => expect(button(empty.container, "Code examples")).toBeTruthy())
 			await click(button(empty.container, "Code examples"))
-			await observe(() => expect(button(empty.container, "Create an environment")).toBeTruthy())
-			expect(empty.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
-			const task = "Relis les notes dans le dossier 日本語."
-			await type(field(empty.container, "Example task"), task)
-			await click(button(empty.container, "CLI"))
-			await click(button(empty.container, "Create an environment"))
+			await click(await observe(() => button(empty.container, "CLI")))
 			await observe(() =>
-				expect(empty.container.ownerDocument.activeElement).toBe(field(empty.container, "Name")),
+				expect(empty.container.querySelector("pre code")?.textContent).toContain('"version":1'),
 			)
-			await click(button(empty.container, "Cancel environment setup"))
-			await observe(() =>
-				expect(empty.container.ownerDocument.activeElement).toBe(
-					button(empty.container, "Create an environment"),
-				),
-			)
-			expect(field(empty.container, "Example task").value).toBe(task)
-			await click(button(empty.container, "Create an environment"))
-			const environmentName = await observe(() => field(empty.container, "Name"))
-			await type(environmentName, "Workspace from code examples")
-			await submit(environmentName.closest("form"))
-			if (setup === "archived") {
-				await observe(() => expect(button(empty.container, "Reload environments")).toBeTruthy())
-				expect(empty.container.querySelector("pre code")).toBeNull()
-				expect(button(empty.container, "Create an environment")).toBeTruthy()
-				expect(field(empty.container, "Example task").value).toBe(task)
-				expect(empty.location().url).toContain(initial)
-				expect(createAttempts).toBe(1)
-				expect(sessionWrites).toBe(0)
-				return
-			}
-			if (delayEnvironment) {
-				await observe(() =>
-					expect(empty.container.textContent).toContain("Try the environment again."),
-				)
-				expect(field(empty.container, "Example task").value).toBe(task)
-				expect(field(empty.container, "Name").value).toBe("Workspace from code examples")
-				await submit(environmentName.closest("form"))
-			}
-			await observe(() =>
-				expect(empty.container.querySelector("pre code")?.textContent).toContain(task),
-			)
-			const { data } = await owner.environments.list()
-			const created = data.filter(({ name }) => name === "Workspace from code examples")
-			expect(created).toHaveLength(1)
-			expect(createAttempts).toBe(delayEnvironment ? 2 : 1)
-			expect(sessionWrites).toBe(0)
-			expect(empty.location().url).toContain(initial)
-			expect(field(empty.container, "Example task").value).toBe(task)
-			expect(button(empty.container, "CLI").getAttribute("aria-pressed")).toBe("true")
-			expect(empty.container.querySelector("pre code")?.textContent).toContain(created[0]?.id)
-			expect(empty.container.querySelector("pre code")?.textContent).toContain('"version":1')
-			await observe(() =>
-				expect(empty.container.ownerDocument.activeElement).toBe(
-					empty.container.querySelector("#agent-example-environment"),
-				),
+			expect(empty.container.querySelector("pre code")?.textContent).not.toContain("environment")
+			expect(empty.container.textContent).toContain(
+				"Its sessions run in the workspace’s default environment.",
 			)
 		} finally {
 			await empty.unmount()
-		}
-		if (delayEnvironment) {
-			return
 		}
 		const name = "Reports workspace"
 		const first = await owner.environments.create({ name })
@@ -1781,32 +1698,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 			expect(consoleErrors).toEqual([])
 		},
 	)
-	it(
-		"keeps the first Environment setup on the Agent through a failed create and delayed receipt",
-		{ timeout: 20_000, tags: ["acceptance"] },
-		async () => {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const server = yield* makeTestServer
-					yield* Effect.promise(() => integrationJourney(server.apiFetch, "delayed"))
-				}).pipe(Effect.scoped),
-			)
-			expect(consoleErrors).toEqual([])
-		},
-	)
-	it(
-		"keeps an Environment archived before the refreshed inventory out of Agent examples",
-		{ timeout: 20_000, tags: ["acceptance"] },
-		async () => {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const server = yield* makeTestServer
-					yield* Effect.promise(() => integrationJourney(server.apiFetch, "archived"))
-				}).pipe(Effect.scoped),
-			)
-			expect(consoleErrors).toEqual([])
-		},
-	)
+
 	it(
 		"creates automation context, retries a lost opening reply, and preserves pinned inputs through concurrent edits",
 		{ timeout: 30_000, tags: ["acceptance"] },
@@ -1906,6 +1798,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							await waitFor(() =>
 								expect(page.container.textContent).not.toContain("Create your first agent"),
 							)
+							await click(button(page.container, "New environment"))
 							await click(button(page.container, "Create environment"))
 							await waitFor(() =>
 								expect(page.container.querySelector('input[type="file"]')).not.toBeNull(),

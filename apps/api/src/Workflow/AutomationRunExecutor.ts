@@ -370,7 +370,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	})
 
 	const { openAgentSession, readSettledAgentTurn } = yield* makeAgentSessions({
-		automations,
 		withRuntime,
 		refusedByRunBudget,
 	})
