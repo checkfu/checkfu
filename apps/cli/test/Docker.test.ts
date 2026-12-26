@@ -8,6 +8,7 @@ import * as Fiber from "effect/Fiber"
 import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { readFileSync } from "node:fs"
@@ -128,6 +129,92 @@ describe("machine lifecycle", () => {
 			const failure = yield* Effect.flip(machines.removeAll)
 			expect(failure.message).toContain("busy")
 			expect(revoked()).toBe(true)
+		}),
+	)
+})
+
+describe("machines that something else removes at the same time", () => {
+	const leaving = (id: string) =>
+		`Error response from daemon: removal of container ${id} is already in progress`
+	const gone = (id: string) => `Error response from daemon: No such container: ${id}`
+	const denied = "Error response from daemon: permission denied"
+
+	/** Docker lists machines a and b, and refuses each `docker rm` with the next answer, the last one again and again. */
+	const refusing = (...answers: ReadonlyArray<ReadonlyArray<string>>) =>
+		Effect.gen(function* () {
+			let removals = 0
+			const fake = ChildProcessSpawner.make((command) => {
+				if (command._tag !== "StandardCommand") {
+					return Effect.die(new Error("expected command"))
+				}
+				if (command.args[0] !== "rm") {
+					return Effect.succeed(
+						makeFakeHandle({ exitCode: 0, stdoutChunks: [utf8.encode("a\nb\n")] }),
+					)
+				}
+				const lines = answers[Math.min(removals, answers.length - 1)] ?? []
+				removals += 1
+				return Effect.succeed(
+					makeFakeHandle({ exitCode: 1, stderrChunks: [utf8.encode(`${lines.join("\n")}\n`)] }),
+				)
+			})
+			const machines = yield* dockerMachines({
+				image: "sandbox:test",
+				environmentId: "env_1",
+				runnerId: "r1",
+			}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake))
+			return { machines, removals: () => removals }
+		})
+
+	it.effect("waits until they are gone when the runner stops", () =>
+		Effect.gen(function* () {
+			const { machines, removals } = yield* refusing(
+				[leaving("a"), leaving("b")],
+				[gone("a"), leaving("b")],
+				[gone("a"), gone("b")],
+			)
+			const stopped = yield* Effect.forkChild(machines.removeAll)
+			yield* TestClock.adjust("2 seconds")
+			yield* Fiber.join(stopped)
+			expect(removals()).toBe(3)
+		}),
+	)
+
+	it.effect("waits until a session's machine is gone", () =>
+		Effect.gen(function* () {
+			const { machines, removals } = yield* refusing([leaving("a")], [gone("a")])
+			const removed = yield* Effect.forkChild(machines.remove("ses"))
+			yield* TestClock.adjust("2 seconds")
+			expect((yield* Fiber.join(removed)).exitCode).toBe(0)
+			expect(removals()).toBe(2)
+		}),
+	)
+
+	it.effect("takes machines that went away after they were listed for removed", () =>
+		Effect.gen(function* () {
+			const { machines, removals } = yield* refusing([gone("a"), gone("b")])
+			yield* machines.removeAll
+			expect(removals()).toBe(1)
+		}),
+	)
+
+	it.effect("reports any other refusal at once, also beside one of these", () =>
+		Effect.gen(function* () {
+			for (const other of [leaving("a"), gone("a")]) {
+				const { machines, removals } = yield* refusing([other, denied])
+				const failure = yield* Effect.flip(machines.removeAll)
+				expect(failure.message).toContain("permission denied")
+				expect(removals()).toBe(1)
+			}
+		}),
+	)
+
+	it.effect("gives up on a machine that stays", () =>
+		Effect.gen(function* () {
+			const { machines } = yield* refusing([leaving("a")])
+			const stopped = yield* Effect.forkChild(Effect.flip(machines.removeAll))
+			yield* TestClock.adjust("3 minutes")
+			expect((yield* Fiber.join(stopped)).message).toContain("did not finish docker rm within")
 		}),
 	)
 })
