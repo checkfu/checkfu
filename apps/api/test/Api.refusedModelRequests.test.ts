@@ -143,3 +143,22 @@ it.each([504, 524])(
 				}),
 		),
 )
+
+it.each([429, 503])("tells a person to wait after a run that failed with HTTP %i", (status) =>
+	withApi(
+		() => status,
+		(call) =>
+			Effect.gen(function* () {
+				const agent = yield* call("POST", "/v1/agents", { name: "Agent", model: "gpt-4.1" })
+				const session = yield* call("POST", "/v1/sessions", { agent: agent.id })
+				expect(
+					yield* call("POST", `/v1/sessions/${session.id}/runs`, { prompt: "Go", wait: true }),
+				).toMatchObject({
+					status: "failed",
+					error: {
+						message: expect.stringMatching(/ Wait a while, then send the message again\.$/),
+					},
+				})
+			}),
+	),
+)
