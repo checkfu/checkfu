@@ -149,7 +149,11 @@ const exposed = (client: StoredOAuthClient) =>
 			origin === undefined || signIn === null
 				? ""
 				: yield* connectCallbackUrl(origin, signIn.api.authorization_endpoint)
-		return { ...client, redirect_uri } satisfies OAuthClient
+		return {
+			...client,
+			redirect_uri,
+			last_sign_in_failure: client.last_sign_in_failure ?? null,
+		} satisfies OAuthClient
 	})
 
 export const OAuthClientsLive = HttpApiBuilder.group(CheckfuApi, "oauth_clients", (handlers) =>

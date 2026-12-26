@@ -9601,6 +9601,14 @@ export type JsonUpdateMemoryBodyInput = {
 		| undefined
 }
 export type JsonAgentEffort = "low" | "medium" | "high" | "xhigh" | "max"
+export type JsonOAuthSignInFailure = {
+	readonly reason:
+		| "authorization_refused"
+		| "token_refused"
+		| "service_unavailable"
+		| "unusable_answer"
+	readonly at: string
+}
 export type JsonOAuthClientDeleted = { readonly id: string; readonly type: "oauth_client_deleted" }
 export type JsonOAuthClient = {
 	readonly id: string
@@ -9614,6 +9622,7 @@ export type JsonOAuthClient = {
 	readonly metadata: JsonResourceMetadata
 	readonly created_at: string
 	readonly updated_at: string
+	readonly last_sign_in_failure: JsonOAuthSignInFailure | null
 }
 export type JsonListOAuthClientsResponse = {
 	readonly data: ReadonlyArray<JsonOAuthClient>
@@ -15472,6 +15481,7 @@ export interface PromiseOperationTypes {
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
+			readonly last_sign_in_failure: JsonOAuthSignInFailure | null
 		}
 	}
 	"oauthClients.delete": {

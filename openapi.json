@@ -54961,6 +54961,17 @@
 					"updated_at": {
 						"type": "string",
 						"format": "date-time"
+					},
+					"last_sign_in_failure": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/OAuthSignInFailure"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Why the last sign-in with this client failed. Null after a sign-in succeeds or after its client ID, client secret, settings or scopes are updated. A person who denies access is not a failure."
 					}
 				},
 				"required": [
@@ -66013,6 +66024,27 @@
 					}
 				},
 				"required": ["from", "to"],
+				"additionalProperties": false
+			},
+			"OAuthSignInFailure": {
+				"type": "object",
+				"properties": {
+					"reason": {
+						"type": "string",
+						"enum": [
+							"authorization_refused",
+							"token_refused",
+							"service_unavailable",
+							"unusable_answer"
+						],
+						"description": "authorization_refused: the service sent the person back with an error, such as for a scope it does not know. token_refused: the service answered the code exchange with an error, most often for a wrong client secret. service_unavailable: no answer, or status 408, 429 or 5xx. unusable_answer: an answer without tokens Checkfu can use."
+					},
+					"at": {
+						"type": "string",
+						"format": "date-time"
+					}
+				},
+				"required": ["reason", "at"],
 				"additionalProperties": false
 			},
 			"OpenApiOperation": {

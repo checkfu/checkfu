@@ -225,6 +225,17 @@ Register one workspace OAuth client per service (`POST /v1/oauth_clients`); Chec
 
 After you change the client's secret at the service, update it with `POST /v1/oauth_clients/{oauth_client_id}`. People who signed in earlier stay signed in: when the service refuses the earlier secret, Checkfu refreshes their sign-in with the new one.
 
+When a sign-in fails, the person sees only that they are not connected. The reason is in `last_sign_in_failure` of the OAuth client (`GET /v1/oauth_clients/{oauth_client_id}`):
+
+| `reason`                | What to check                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `authorization_refused` | The service sent the person back with an error. Check the client's `scopes`.                                 |
+| `token_refused`         | The service refused the code exchange. Check `client_id`, `client_secret` and the registered `redirect_uri`. |
+| `service_unavailable`   | The service did not answer, or answered with status 408, 429 or 5xx. Try again later.                        |
+| `unusable_answer`       | The service answered without tokens Checkfu can use.                                                         |
+
+It is `null` again after a sign-in succeeds, or after you update the client's ID, secret, settings or scopes. A person who denies access does not set it. If the service shows its own error page and does not send the person back, nothing is recorded: check `client_id` and the registered `redirect_uri`.
+
 ### When a sign-in ends
 
 If a vendor revokes a refresh token, Checkfu refuses requests with that Credential, emits a `vault_credential.reconnect_required` [webhook](/concepts/webhooks#events), and fails Automation `http` steps with `http_credential_reconnect_required` and `tool` steps with `tool_credential_reconnect_required`. Send the user a fresh connect session for the same Vault and service. Signing in again replaces the tokens of a Credential that a connect link saved for that service and keeps its ID.
