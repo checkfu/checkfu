@@ -1,3 +1,4 @@
+import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -13,7 +14,7 @@ import { startTurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import type { TurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import { TEST_GITHUB_TOKEN, sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 import type { SessionResource } from "./WorkerdStack.ts"
-import { TEST_MODEL } from "./TestModel.ts"
+import { OTHER_TEST_MODEL, TEST_MODEL } from "./TestModel.ts"
 
 // Longer than the recovery alarm's 30 s interval, so a due alarm has fired and finished.
 const UNWATCHED_MS = 45_000
@@ -131,6 +132,51 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		const free = await run({ prompt: "[reply:free]" })
 		expect(free.body).toMatchObject({ status: "completed", text: "free" })
 	}, 120_000)
+
+	it("keeps the gateway failure and skips retries and backups until the caller clears the session cap", async () => {
+		const { apiJson, createResource } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Capped with a backup",
+			model: { id: TEST_MODEL, fallbacks: [{ id: OTHER_TEST_MODEL }] },
+		})
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environmentId,
+			model_spend_limit_micro_usd: 1_000_000,
+		})
+		const path = `/v1/sessions/${session.id}`
+		const run = (prompt: string) =>
+			apiJson<typeof SessionRunResource.Encoded>(`${path}/runs`, {
+				method: "POST",
+				body: { prompt, wait: true, timeout_ms: 60_000 },
+			})
+		const before = fakeOpenAI.requests.length
+		fakeOpenAI.setHandler((request) =>
+			request.lastUserText === "Read the report."
+				? { kind: "http_error", status: 522, message: "Connection timed out" }
+				: scripted(request),
+		)
+		const failed = await run("Read the report.")
+		expect(failed.body.status).toBe("failed")
+		expect(failed.body.error?.message).toContain("522")
+		expect((await run("[reply:blocked]")).body).toMatchObject({
+			status: "stopped",
+			stop_reason: { type: "budget_unavailable" },
+		})
+		expect((await apiJson(`${path}/usage`)).body).toMatchObject({
+			requests_started: 1,
+			unpriced_requests: 1,
+		})
+		expect(fakeOpenAI.requests).toHaveLength(before + 1)
+		expect(
+			(await apiJson(path, { method: "POST", body: { model_spend_limit_micro_usd: null } })).status,
+		).toBe(200)
+		expect((await run("[reply:resumed]")).body).toMatchObject({
+			status: "completed",
+			text: "resumed",
+		})
+		expect(fakeOpenAI.requests).toHaveLength(before + 2)
+	}, 180_000)
 
 	it("recovers a mid-step crash without repeating an already-completed tool call", async () => {
 		const { apiJson, createSession, listAllEvents, replyAfterTurn, waitForSession } = helpers()
