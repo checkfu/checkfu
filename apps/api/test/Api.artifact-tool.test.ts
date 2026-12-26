@@ -1821,11 +1821,15 @@ describe("saving the next version of a mounted artifact", () => {
 						nodes: {
 							fork: {
 								type: "parallel",
-								branches: { notes: { start: "save" } },
+								branches: {
+									notes: { type: "inline", start: "save" },
+									nothing: { type: "inline", start: "idle" },
+								},
 								then: { out: "done", error: null },
 							},
 							save: { ...save, then: { ...then, out: "saved" } },
 							saved: done,
+							idle: done,
 							done,
 						},
 					},
@@ -1840,7 +1844,12 @@ describe("saving the next version of a mounted artifact", () => {
 						["POST", "/v1/automations", { name, ...workflow }],
 						["PUT", `${path}/draft`, draft],
 						["POST", `${path}/draft/publish`, { revision: 1 }],
-						["POST", path, { ...workflow, metadata: { kept: "yes" } }],
+						// The save step is as it was published; only the end of the workflow changes.
+						[
+							"POST",
+							path,
+							{ ...workflow, nodes: { ...workflow.nodes, done: { ...done, result: "Kept" } } },
+						],
 					] as const
 					for (const [method, at, body] of changes) {
 						const refused = yield* send(automationsOnly, method, at, body)
