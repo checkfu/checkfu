@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { SessionId } from "@checkfu/domain/Session"
+import { decodeAgentTools } from "@checkfu/pi/session-protocol"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -327,3 +328,61 @@ it.each([
 		await world.closeAll()
 	}
 })
+
+it(
+	"leaves the custom tools that nobody would answer out of a subagent that copies its parent's agent",
+	{ timeout: 30_000 },
+	async () => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Ready", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = (path: string, body: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							const text = yield* Effect.promise(() => response.text())
+							expect(response.ok, text).toBe(true)
+							return JSON.parse(text) as { readonly id: string }
+						})
+					const custom = (name: string, url?: string) => ({
+						type: "custom",
+						name,
+						description: "Looks a value up.",
+						input_schema: { type: "object", properties: {} },
+						...(url === undefined ? {} : { url }),
+					})
+					const agent = yield* call("/v1/agents", {
+						name: "Lead",
+						model: "gpt-4o-mini",
+						subagents: {},
+						tools: [custom("ask_the_app"), custom("ask_the_url", "https://example.com/tools/look")],
+					})
+					const parent = yield* call("/v1/sessions", { agent: agent.id })
+					const child = yield* call("/v1/sessions", { agent: agent.id })
+					yield* world.sessionClient.service.forSession(SessionId.make(child.id)).patchDetails({
+						metadata_json: JSON.stringify({ parent_session_id: parent.id }),
+					})
+					const toolsOf = (session: string) =>
+						Effect.gen(function* () {
+							yield* call(`/v1/sessions/${session}/runs`, { prompt: "Go", wait: true })
+							return decodeAgentTools(world.requests.at(-1)?.tools ?? "").flatMap((tool) =>
+								tool.type === "custom" ? [tool.name] : [],
+							)
+						})
+					expect(yield* toolsOf(parent.id)).toEqual(["ask_the_app", "ask_the_url"])
+					expect(yield* toolsOf(child.id)).toEqual(["ask_the_url"])
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)

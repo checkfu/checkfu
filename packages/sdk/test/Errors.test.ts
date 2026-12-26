@@ -177,8 +177,9 @@ describe("errors for a non-2xx response", () => {
 	const bothFail = async (
 		fetch: () => Promise<Response>,
 		call: "retrieve" | "pause",
+		maxRetries = 0,
 	): Promise<ReadonlyArray<unknown>> => {
-		const options = { apiKey: "ck_test", baseURL: "http://localhost:1337", maxRetries: 0, fetch }
+		const options = { apiKey: "ck_test", baseURL: "http://localhost:1337", maxRetries, fetch }
 		const client = new Checkfu(options)
 		const promised: unknown = await (
 			call === "pause" ? client.automations.pause("auto_1") : client.agents.retrieve("agent_1")
@@ -223,6 +224,37 @@ describe("errors for a non-2xx response", () => {
 			}
 		},
 	)
+
+	it.each([
+		["a web page", "<!doctype html>\n<title>Sign in</title>", "text/html"],
+		["an empty body", "", "application/json"],
+	])("says that a write answered with %s may have been done", async (_, body, type) => {
+		const page = async () => new Response(body, { headers: { "content-type": type } })
+		for (const error of await bothFail(page, "pause")) {
+			expect(error).toMatchObject({
+				_tag: "APIConnectionError",
+				message: expect.stringMatching(
+					/[^.]\. It may have been done: look before you repeat it\.$/u,
+				),
+			})
+		}
+		for (const error of await bothFail(page, "retrieve")) {
+			expect(error).toMatchObject({
+				_tag: "APIConnectionError",
+				message: expect.not.stringContaining("may have been done"),
+			})
+		}
+	})
+
+	it("sends a write without a key once when a web page answers it", async () => {
+		let sent = 0
+		const fetch = async () => {
+			sent += 1
+			return new Response("<!doctype html>", { headers: { "content-type": "text/html" } })
+		}
+		await bothFail(fetch, "pause", 2)
+		expect(sent).toBe(2)
+	})
 
 	it.each([
 		[
@@ -386,9 +418,10 @@ describe("errors for a non-2xx response", () => {
 			[stalled],
 			[fails("ECONNRESET")],
 			[fails("ECONNRESET"), fails("ECONNREFUSED")],
+			[async () => new Response("<!doctype html>")],
 		]) {
 			for (const message of await messagesAfter(attempts, "create", 300, key)) {
-				expect(message).toMatch(/^(?:Request timed out|The connection failed)/u)
+				expect(message).toMatch(/^(?:Request timed out|The connection failed|Decode|Response )/u)
 				expect(message).not.toContain("may have been done")
 			}
 		}

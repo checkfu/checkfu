@@ -25,6 +25,7 @@ import {
 	readBoundedResponseText,
 	resolveWorkspaceId,
 	withWorkspaceHeader,
+	cancelResponseBody,
 } from "@checkfu/sdk/Transport"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -51,6 +52,7 @@ import {
 	formatClientError,
 	httpFailure,
 	interrupted,
+	isWrite,
 	networkFailure,
 } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
@@ -147,17 +149,20 @@ export const serverHint = (
 	failure: CliFailure,
 	{ url, from, keyFrom }: ServerInUse,
 ): string | undefined => {
+	const said = `The server is ${url} (${ADDRESS_SOURCE[from]}).`
 	switch (failure.server) {
 		case undefined:
 			return undefined
+		case "address_of_write":
+			return said
 		case "address":
-			return `The server is ${url} (${ADDRESS_SOURCE[from]}). ${
+			return `${said} ${
 				from === "flag" || from === "env"
 					? "Correct the address and run the command again."
 					: `Run \`${LOGIN_COMMAND}\` to use another one.`
 			}`
 		case "refused_key":
-			return `The server is ${url} (${ADDRESS_SOURCE[from]}). ${
+			return `${said} ${
 				keyFrom === "env"
 					? "It refused the key in CHECKFU_API_KEY. Export a key of that server."
 					: `It refused the saved key. Run \`${COMMAND} --base-url ${url} login\` to save a new one.`
@@ -395,13 +400,40 @@ const withErrorBodyLimit = (
 	)
 }
 
+/** A web page is no answer of the API, so a write that got one may have been done. */
+const refuseWebPage = (
+	response: HttpClientResponse.HttpClientResponse,
+): Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError> => {
+	const { request } = response
+	return response.status < 200 ||
+		response.status >= 300 ||
+		!isWrite(request) ||
+		!/^text\/html\b/iu.test(response.headers["content-type"] ?? "")
+		? Effect.succeed(response)
+		: Effect.andThen(
+				cancelResponseBody(response),
+				Effect.fail(
+					new HttpClientError.HttpClientError({
+						reason: new HttpClientError.DecodeError({
+							request,
+							response,
+							description: "a web page answered",
+						}),
+					}),
+				),
+			)
+}
+
 const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Duration) =>
 	HttpClient.transform(http, (answer, request) => {
 		// No answer can start before the whole body has arrived.
 		const { body } = request
 		const bytes = body._tag === "Empty" ? 0 : (body.contentLength ?? 0)
 		const waited = Duration.sum(limit, Duration.seconds(bytes / SLOWEST_UPLOAD_BYTES_PER_SECOND))
-		return Effect.timeoutOrElse(Effect.map(answer, withErrorBodyLimit), {
+		const checked = Effect.flatMap(answer, (response) =>
+			refuseWebPage(withErrorBodyLimit(response)),
+		)
+		return Effect.timeoutOrElse(checked, {
 			duration: waited,
 			orElse: () =>
 				Effect.fail(
