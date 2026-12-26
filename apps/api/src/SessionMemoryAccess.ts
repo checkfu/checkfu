@@ -230,6 +230,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 					(store) =>
 						Effect.map(statusOf(store), (status) => ({
 							name: store.mount_path.slice(store.mount_path.lastIndexOf("/") + 1),
+							id: store.memory_store_id,
 							access: accessOf(store, status),
 						})),
 					{ concurrency: MAX_SESSION_MEMORY_STORES },
