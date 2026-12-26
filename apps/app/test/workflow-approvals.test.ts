@@ -181,3 +181,14 @@ it("allows a refused visit to be retried while the list reloads", async () => {
 		await page.unmount()
 	}
 })
+
+it("says where an Agent's tool requests wait, which this page does not list", async () => {
+	vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ data: [], next_page: null })))
+	const page = await mountView("/automations/approvals", (container) =>
+		BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+	)
+	await page.findByText("No pending approvals.")
+	const link = page.getByRole("link", { name: "Sessions waiting on you" })
+	expect(link.getAttribute("href")).toBe("/sessions?status=waiting")
+	await page.unmount()
+})
