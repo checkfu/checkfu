@@ -16,14 +16,14 @@ const styles = stylex.create({
 /** The irreversible action a vault or credential is asking about. */
 export const Erasure = Schema.Literals(["archive", "delete"])
 
-export const ConfirmAction = <M>(
+export const ConfirmAction = <M, C extends View.Children<M> = readonly []>(
 	h: Html.H<M>,
 	options: {
 		id: string
 		label: string
 		description: string
 		/** What else the action changes, shown before its button. */
-		effects?: View.Content<M, never>
+		effects?: C
 		status?: string
 		pending: boolean
 		confirm: M

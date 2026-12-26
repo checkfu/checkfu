@@ -95,7 +95,7 @@ export const VaultUses = Html.component({
 						`${using.length} live Automation${many ? "s use" : " uses"} this vault. ${
 							h.props.credential
 								? "Runs that need this credential will fail."
-								: `${many ? "Their" : "Its"} next runs will fail until you choose another vault there.`
+								: `${many ? "Their" : "Its"} next runs will fail until you choose another vault there and resume ${many ? "them" : "it"}.`
 						}`,
 					),
 				h.ul.children(

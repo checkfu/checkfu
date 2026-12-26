@@ -898,17 +898,17 @@ export const VaultDetail = Html.component({
 											label: confirming === "archive" ? "Archive vault" : "Delete vault",
 											description:
 												confirming === "archive"
-													? "Archive this vault? Every secret in it is erased and cannot be brought back. Its records are kept."
-													: "Delete this vault? Every secret in it is erased and cannot be brought back.",
-											...(writable
-												? {
-														effects: VaultUses(h, {
+													? "Archive this vault? Every secret in it is erased and cannot be brought back. Sessions that use the vault lose them too. Its records are kept."
+													: "Delete this vault? Every secret in it is erased and cannot be brought back. Sessions that use the vault lose them too.",
+											effects: writable
+												? [
+														VaultUses(h, {
 															props: { vaultId: vault.id, credential: false },
 															fallback: (result) =>
 																loadingPart(h, result, "Automations that use it"),
 														}),
-													}
-												: {}),
+													]
+												: [],
 											pending: blocked,
 											confirm: Message.Confirm(),
 											cancel: Message.Cancel(),

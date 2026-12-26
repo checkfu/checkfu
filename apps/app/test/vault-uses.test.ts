@@ -71,10 +71,13 @@ const open = (automations: (page: string | null) => { status?: number; body: unk
 	return mountRoute(`/vaults/${vault.id}`).then((page) => ({ page, sent }))
 }
 const last = (container: HTMLElement, name: string) => {
-	const found = [...container.querySelectorAll("button")].filter(
+	const found = [...container.querySelectorAll("button")].findLast(
 		({ textContent }) => textContent === name,
 	)
-	return found.at(-1)
+	if (found === undefined) {
+		throw new Error(`No button "${name}"`)
+	}
+	return found
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -100,13 +103,17 @@ it("says which automations lose a vault before it is archived, over every page o
 	try {
 		await page.findByText("Registry", {}, { timeout: 10_000 })
 		await click(last(page.container, "Archive"))
-		await page.findByText(/6 live Automations use this vault\. Their next runs will fail/u)
+		await page.findByText(
+			/6 live Automations use this vault\. Their next runs will fail until you choose another vault there and resume them/u,
+		)
 		const links = [...page.container.querySelectorAll('a[href^="/automations/auto_"]')]
 		expect(links.map((link) => link.getAttribute("href"))).toEqual(
 			["auto_1", "auto_3", "auto_4", "auto_5", "auto_6"].map((id) => `/automations/${id}`),
 		)
 		expect(page.container.textContent).toContain("and 1 more")
-		expect(page.container.textContent).toContain("erased and cannot be brought back")
+		expect(page.container.textContent).toContain(
+			"erased and cannot be brought back. Sessions that use the vault lose them too.",
+		)
 	} finally {
 		await page.unmount()
 	}

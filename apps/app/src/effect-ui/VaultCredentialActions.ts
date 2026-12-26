@@ -167,16 +167,16 @@ export const VaultCredentialActions = Html.component({
 							label: confirming === "archive" ? "Archive credential" : "Delete credential",
 							description:
 								confirming === "archive"
-									? "Archive this credential? Its secret is erased and cannot be brought back. Its record is kept."
-									: "Delete this credential? Its secret is erased and cannot be brought back.",
-							...(active
-								? {
-										effects: VaultUses(h, {
+									? "Archive this credential? Its secret is erased and cannot be brought back. Sessions that use it lose it too. Its record is kept."
+									: "Delete this credential? Its secret is erased and cannot be brought back. Sessions that use it lose it too.",
+							effects: active
+								? [
+										VaultUses(h, {
 											props: { vaultId: h.props.vaultId, credential: true },
 											fallback: (result) => loadingPart(h, result, "Automations that use it"),
 										}),
-									}
-								: {}),
+									]
+								: [],
 							pending: busy,
 							confirm: Message.Confirm(),
 							cancel: Message.Cancel(),
