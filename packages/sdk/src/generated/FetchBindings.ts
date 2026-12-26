@@ -5083,6 +5083,24 @@ export class SessionsResource {
 		)
 	}
 
+	/** Build a command menu with the built-in context actions and the skills mounted by the session and its pinned agent version. POST to a built-in's route. For a skill, send a message such as 'Use the skill review to check this change.' The client handles the selection. Checkfu does not parse slash commands. */
+	listCommands(
+		sessionId: PromiseOperationTypes["sessions.listCommands"]["path"]["session_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.listCommands"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.listCommands",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/commands",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId } },
+			options,
+		)
+	}
+
 	/** Fork the session just before the turn's message and send that message again. The model runs anew, but no tool runs: each tool call is answered with the result the same call got in the recorded turn, and a call the turn did not make gets an error. The fork carries replay_of_session_id and replay_of_turn metadata; read its runs and events to compare. */
 	replayTurn(
 		sessionId: PromiseOperationTypes["sessions.replayTurn"]["path"]["session_id"],
@@ -9872,6 +9890,17 @@ export type JsonSessionHistoryImportResource = {
 	readonly session_id: string
 	readonly imported: number
 	readonly cursor: string
+}
+export type JsonSessionCommands = {
+	readonly commands: ReadonlyArray<
+		| {
+				readonly kind: "builtin"
+				readonly name: "compact" | "reset_context"
+				readonly description: string
+				readonly route: string
+		  }
+		| { readonly kind: "skill"; readonly name: string; readonly description: string }
+	>
 }
 export type JsonReplaySessionTurnBodyInput = { readonly turn: number }
 export type JsonResetSessionContextBodyInput = { readonly summary?: string | undefined }
@@ -16414,6 +16443,12 @@ export interface PromiseOperationTypes {
 			readonly next_page: string | null
 			readonly prev_page?: string | null
 		}
+	}
+	"sessions.listCommands": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionCommands
 	}
 	"sessions.replayTurn": {
 		readonly path: { readonly session_id: string }

@@ -8289,6 +8289,57 @@
 					}
 				}
 			},
+			"GET /v1/sessions/{session_id}/commands": {
+				"operationId": "sessions.listCommands",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["commands"],
+						"requiredFields": ["commands"],
+						"schemaHash": "6fdb76c7af065f011e916b58cb0d6703fbba533d58b5bca0a9c8ba73fd7d278e"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/sessions/{session_id}/events": {
 				"operationId": "sessions.listEvents",
 				"parameters": [
@@ -24785,6 +24836,7 @@
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
+					"SessionCommands",
 					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionErrorSessionEvent",
@@ -25050,6 +25102,7 @@
 					"SendSessionEventsResponse",
 					"Session",
 					"SessionBrowserLiveViewResource",
+					"SessionCommands",
 					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionEvent",
@@ -25357,6 +25410,7 @@
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
+					"SessionCommands",
 					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionErrorSessionEvent",
@@ -25622,6 +25676,7 @@
 					"SendSessionEventsResponse",
 					"Session",
 					"SessionBrowserLiveViewResource",
+					"SessionCommands",
 					"SessionContextChanged",
 					"SessionDeleted",
 					"SessionEvent",
@@ -27203,6 +27258,7 @@
 					"sessionsInputsList",
 					"sessionsInputsSteer",
 					"sessionsList",
+					"sessionsListCommands",
 					"sessionsOutputsHistory",
 					"sessionsOutputsRetrieve",
 					"sessionsProcessesList",
@@ -29442,6 +29498,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/sessions",
 				"kind": "paginated"
+			},
+			"sessions.listCommands": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/commands",
+				"kind": "unary"
 			},
 			"sessions.outputs.history": {
 				"httpMethod": "GET",
@@ -36251,6 +36312,18 @@
 				}
 			]
 		},
+		"checkfu sessions list-commands": {
+			"command": "checkfu sessions list-commands",
+			"args": [],
+			"flags": [
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions replay-turn": {
 			"command": "checkfu sessions replay-turn",
 			"args": [],
@@ -39822,6 +39895,13 @@
 				"path": "/v1/sessions/{session_id}/import-history",
 				"readOnly": false,
 				"idempotent": false,
+				"destructive": false
+			},
+			"sessions_listCommands": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/commands",
+				"readOnly": true,
+				"idempotent": true,
 				"destructive": false
 			},
 			"sessions_listEvents": {

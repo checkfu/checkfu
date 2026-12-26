@@ -849,6 +849,7 @@
 	],
 	"sessions.fork": ["POST", "/v1/sessions/{session_id}/fork", "body", true, false, []],
 	"sessions.replay_turn": ["POST", "/v1/sessions/{session_id}/replay", "body", false, false, []],
+	"sessions.list_commands": ["GET", "/v1/sessions/{session_id}/commands", "query", false, true, []],
 	"sessions.compact": ["POST", "/v1/sessions/{session_id}/compact", "body", true, false, []],
 	"sessions.reset_context": [
 		"POST",

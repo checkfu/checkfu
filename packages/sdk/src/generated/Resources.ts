@@ -1678,6 +1678,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "list">,
 		EndpointJsonBody<"sessions", "list">
 	>
+	readonly "sessions.listCommands": OperationShape<
+		EndpointParams<"sessions", "listCommands">,
+		EndpointQuery<"sessions", "listCommands">,
+		RequestBody<"sessions", "listCommands">,
+		EndpointSuccess<"sessions", "listCommands">,
+		EndpointJsonSuccess<"sessions", "listCommands">,
+		EndpointJsonBody<"sessions", "listCommands">
+	>
 	readonly "sessions.replayTurn": OperationShape<
 		EndpointParams<"sessions", "replayTurn">,
 		EndpointQuery<"sessions", "replayTurn">,
@@ -14181,6 +14189,46 @@ export class EffectSessionsResource {
 				query?.page,
 			)
 		})
+	}
+
+	/** Build a command menu with the built-in context actions and the skills mounted by the session and its pinned agent version. POST to a built-in's route. For a skill, send a message such as 'Use the skill review to check this change.' The client handles the selection. Checkfu does not parse slash commands. */
+	listCommands(
+		sessionId: PathParam<"sessions", "listCommands", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listCommands">>, CheckfuSdkError>
+	listCommands(
+		sessionId: PathParam<"sessions", "listCommands", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listCommands">, CheckfuSdkError>
+	listCommands(
+		sessionId: PathParam<"sessions", "listCommands", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listCommands">
+		| WithResponse<EndpointSuccess<"sessions", "listCommands">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listCommands", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.listCommands", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.listCommands",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listCommands({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
 	}
 
 	/** Fork the session just before the turn's message and send that message again. The model runs anew, but no tool runs: each tool call is answered with the result the same call got in the recorded turn, and a call the turn did not make gets an error. The fork carries replay_of_session_id and replay_of_turn metadata; read its runs and events to compare. */

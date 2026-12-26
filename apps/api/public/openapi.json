@@ -23612,6 +23612,84 @@
 				}
 			}
 		},
+		"/v1/sessions/{session_id}/commands": {
+			"get": {
+				"tags": ["sessions"],
+				"operationId": "sessions.listCommands",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SessionCommands"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/InvalidRequestError"
+					},
+					"401": {
+						"$ref": "#/components/responses/AuthenticationError"
+					},
+					"403": {
+						"$ref": "#/components/responses/PermissionError"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFoundError"
+					},
+					"409": {
+						"$ref": "#/components/responses/ConflictError"
+					},
+					"429": {
+						"$ref": "#/components/responses/RateLimitError"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					}
+				},
+				"description": "Build a command menu with the built-in context actions and the skills mounted by the session and its pinned agent version. POST to a built-in's route. For a skill, send a message such as 'Use the skill review to check this change.' The client handles the selection. Checkfu does not parse slash commands.",
+				"summary": "List a session's commands and skills",
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "listCommands",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "listCommands"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_listCommands"
+				},
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"],
+					"key_scope": "sessions:read"
+				}
+			}
+		},
 		"/v1/sessions/{session_id}/compact": {
 			"post": {
 				"tags": ["sessions"],
@@ -67602,6 +67680,59 @@
 					}
 				},
 				"required": ["type", "url", "expires_at"],
+				"additionalProperties": false
+			},
+			"SessionCommands": {
+				"type": "object",
+				"properties": {
+					"commands": {
+						"type": "array",
+						"items": {
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"kind": {
+											"type": "string",
+											"enum": ["builtin"]
+										},
+										"name": {
+											"type": "string",
+											"enum": ["compact", "reset_context"]
+										},
+										"description": {
+											"type": "string"
+										},
+										"route": {
+											"type": "string",
+											"description": "POST to this path on the same API."
+										}
+									},
+									"required": ["kind", "name", "description", "route"],
+									"additionalProperties": false
+								},
+								{
+									"type": "object",
+									"properties": {
+										"kind": {
+											"type": "string",
+											"enum": ["skill"]
+										},
+										"name": {
+											"type": "string"
+										},
+										"description": {
+											"type": "string"
+										}
+									},
+									"required": ["kind", "name", "description"],
+									"additionalProperties": false
+								}
+							]
+						}
+					}
+				},
+				"required": ["commands"],
 				"additionalProperties": false
 			},
 			"SessionContextChanged": {

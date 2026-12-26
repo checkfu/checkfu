@@ -13907,6 +13907,38 @@ const sessionsListCommand = CommandMake(
 	),
 )
 
+const sessionsListCommandsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions list-commands",
+	apiGroup: "sessions",
+	apiEndpoint: "listCommands",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsListCommandsCommand = CommandMake(
+	"list-commands",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsListCommandsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Build a command menu with the built-in context actions and the skills mounted by the session and its pinned agent version. POST to a built-in's route. For a skill, send a message such as 'Use the skill review to check this change.' The client handles the selection. Checkfu does not parse slash commands.",
+	),
+)
+
 const sessionsReplayTurnCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions replay-turn",
 	apiGroup: "sessions",
@@ -19606,6 +19638,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsForkCommand,
 				sessionsImportHistoryCommand,
 				sessionsListCommand,
+				sessionsListCommandsCommand,
 				sessionsReplayTurnCommand,
 				sessionsResetContextCommand,
 				sessionsRetrieveCommand,

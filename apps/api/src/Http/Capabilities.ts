@@ -26,6 +26,7 @@ const RELEASE_CAPABILITIES = [
 	"runner_mounts",
 	"self_hosted_runners",
 	"session_agent_version",
+	"session_commands",
 	"session_connect",
 	"session_effort",
 	"session_processes",

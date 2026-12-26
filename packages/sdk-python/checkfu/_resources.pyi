@@ -349,6 +349,8 @@ class Sessions[Result, Stream, Content]:
         "Fork a session"
     def replay_turn(self, session_id: str | int, /, *, body: Mapping[str, Any]) -> Result:
         "Replay a turn"
+    def list_commands(self, session_id: str | int, /) -> Result:
+        "List a session's commands and skills"
     def compact(self, session_id: str | int, /, *, body: Mapping[str, Any] = ..., idempotency_key: str | None = ...) -> Result:
         "Compact a session's context"
     def reset_context(self, session_id: str | int, /, *, body: Mapping[str, Any] = ...) -> Result:
