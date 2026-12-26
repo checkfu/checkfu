@@ -37312,6 +37312,7 @@
 					"group": "files",
 					"endpoint": "createUpload"
 				},
+				"x-checkfu-idempotent": true,
 				"x-checkfu-mcp": {
 					"name": "files_createUpload"
 				},

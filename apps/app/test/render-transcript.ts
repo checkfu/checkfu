@@ -1,5 +1,5 @@
 import { UiSchema } from "effect/ui"
-import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
+import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
 import { Html, HtmlServer } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { SessionTranscript } from "../src/pages/SessionTranscript.ts"
@@ -14,6 +14,7 @@ export const renderTranscript = async (
 		readonly preview?: SessionMessagePreview | null
 		readonly calls?: ToolCalls
 		readonly answers?: boolean
+		readonly accounts?: JsonSession["mcp_server_credentials"]
 	} = {},
 ) => {
 	const Transcript = Html.component({
@@ -44,6 +45,21 @@ export const renderTranscript = async (
 							}
 						: undefined,
 				null,
+				undefined,
+				options.accounts === undefined
+					? undefined
+					: {
+							sessionId: "sesn_1",
+							selected: null,
+							locatingRequest: false,
+							focusSelection: false,
+							mcpAccounts: options.accounts,
+							select: () => Message.Answer(),
+							loadEarlier: Message.Answer(),
+							hasEarlier: false,
+							canLoadEarlier: false,
+							loadingEarlier: false,
+						},
 			),
 	})
 	// This fixture asserts the resolved tool card, including its lazy module.

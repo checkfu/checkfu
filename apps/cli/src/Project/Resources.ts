@@ -389,12 +389,18 @@ export const environmentProblem = (
 }
 
 /** Why a resource edited outside the project is not overwritten. */
-export const remoteChanged = (fields: ReadonlyArray<string>, definition?: Definition) =>
+export const remoteChanged = (
+	fields: ReadonlyArray<string>,
+	definition?: Definition,
+	edited: ReadonlyArray<string> = [],
+) =>
 	`Remote configuration changed. This file differs from it in ${fields.join(", ")}. ${
+		edited.length === 0 ? "" : `Since the last apply, ${edited.join(", ")} changed remotely. `
+	}${
 		definition?.kind === "environment" && definition.body.config?.networking === undefined
 			? "It does not set config.networking, so config settings it leaves out are not listed and keep their remote values, even with --force. "
 			: ""
-	}If someone else applied it, pull their commit first. Update the file to match the remote configuration (--dry-run prints both values), or use --force to overwrite it.`
+	}If someone else applied it, pull their commit first. Update the file to match the remote configuration (--dry-run prints both values). To keep both, first apply the file with only the remote values, then your change. --force overwrites the remote configuration.`
 
 export const configurationChanges = (
 	current: Resource,

@@ -62,11 +62,18 @@ export const secretEnv = (name: string) =>
 		}),
 	)
 
-export const secretFromEnv = (name: string) =>
+/** The secret in the variable `flag` names. The name is not repeated: it may be the secret itself. */
+export const secretFromEnv = (name: string, flag: "--token-env" | "--signing-secret-env") =>
 	secretEnv(name).pipe(
+		Effect.orElseSucceed(Option.none<Redacted.Redacted>),
 		Effect.flatMap(
 			Option.match({
-				onNone: () => Effect.fail(usageError(`The environment variable ${name} is not set.`)),
+				onNone: () =>
+					Effect.fail(
+						usageError(
+							`The environment variable that ${flag} names is not set. Pass the name of a variable, not the secret itself.`,
+						),
+					),
 				onSome: Effect.succeed,
 			}),
 		),

@@ -3931,7 +3931,7 @@ const RootedFileMountPath = Schema.String.check(
 )
 
 const RequestedFileMountPath = Schema.Union([RelativeFileMountPath, RootedFileMountPath]).annotate({
-	message: `Expected a file path under ${FILE_MOUNT_ROOT}, such as reports/input.csv, of at most ${MAX_ARTIFACT_PATH_LENGTH} characters, without empty segments, . or .. segments, \\ or control characters`,
+	eitherForm: `Expected a file path under ${FILE_MOUNT_ROOT}, such as reports/input.csv, of at most ${MAX_ARTIFACT_PATH_LENGTH} characters, without empty segments, . or .. segments, \\ or control characters`,
 })
 
 export const FileMountParams = Schema.Struct({

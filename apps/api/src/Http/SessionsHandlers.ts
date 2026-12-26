@@ -1,3 +1,4 @@
+import { outliveInterrupt } from "../CloudflareWaitUntil.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
@@ -3475,46 +3476,51 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				yield* resolvePinnedAgent(payload.agent_id, agentVersion, workspaceId)
 				const runId = yield* randomId(random, "evrun")
 				const createdAt = yield* Clock.currentTimeMillis
-				const open = (evalCase: EvalSetBody["cases"][number]) =>
-					openEvalSession(evalCase, {
-						runId,
-						agentId: payload.agent_id,
-						agentVersion,
-						environmentId: payload.environment_id,
-						system: payload.system,
-					})
-				// Every case asks for the same session, so what refuses the first one refuses the run.
-				const first = yield* Effect.forEach(body.cases.slice(0, 1), open)
-				const launches = yield* Effect.forEach(
-					body.cases,
-					(evalCase, index) => {
-						const opened = first[index]
-						return planEvalCase(
-							evalCase,
-							opened === undefined ? open(evalCase) : Effect.succeed(opened),
+				// A caller who hangs up from here on would leave sessions with no run, or cases that nothing sends.
+				return yield* outliveInterrupt(
+					Effect.gen(function* () {
+						const open = (evalCase: EvalSetBody["cases"][number]) =>
+							openEvalSession(evalCase, {
+								runId,
+								agentId: payload.agent_id,
+								agentVersion,
+								environmentId: payload.environment_id,
+								system: payload.system,
+							})
+						// Every case asks for the same session, so what refuses the first one refuses the run.
+						const first = yield* Effect.forEach(body.cases.slice(0, 1), open)
+						const launches = yield* Effect.forEach(
+							body.cases,
+							(evalCase, index) => {
+								const opened = first[index]
+								return planEvalCase(
+									evalCase,
+									opened === undefined ? open(evalCase) : Effect.succeed(opened),
+								)
+							},
+							{ concurrency: 4 },
 						)
-					},
-					{ concurrency: 4 },
+						const stored = yield* tenant.createEvalRun(
+							{
+								workspace_id: workspaceId,
+								id: runId,
+								created_at: createdAt,
+								eval_set_id: set.id,
+								eval_set_version: set.version,
+								agent_id: payload.agent_id,
+								agent_version: agentVersion,
+								system_override: payload.system ?? null,
+								cases_json: encodeEvalCaseLaunches(launches),
+							},
+							key,
+						)
+						// A tenant object still on v0.0.9 answers the stored row, which has an id and no ok.
+						if ("error" in stored) {
+							return yield* reusedKey
+						}
+						return yield* readEvalRun(workspaceId, stored.id ?? runId)
+					}),
 				)
-				const stored = yield* tenant.createEvalRun(
-					{
-						workspace_id: workspaceId,
-						id: runId,
-						created_at: createdAt,
-						eval_set_id: set.id,
-						eval_set_version: set.version,
-						agent_id: payload.agent_id,
-						agent_version: agentVersion,
-						system_override: payload.system ?? null,
-						cases_json: encodeEvalCaseLaunches(launches),
-					},
-					key,
-				)
-				// A tenant object still on v0.0.9 answers the stored row, which has an id and no ok.
-				if ("error" in stored) {
-					return yield* reusedKey
-				}
-				return yield* readEvalRun(workspaceId, stored.id ?? runId)
 			})
 
 		const suggestionSet = (workspaceId: WorkspaceId, id: string) =>

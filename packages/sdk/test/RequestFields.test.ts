@@ -154,6 +154,17 @@ it("says how a file that is not an image reaches the session of a message", () =
 	)
 })
 
+it("gives a wait step's own advice when its fields fit neither form", () => {
+	expect(
+		refusalOf(AutomationNode, {
+			type: "wait",
+			seconds: 1,
+			until: { signal: "x" },
+			then: { out: null },
+		}),
+	).toContain("A wait step takes for (seconds)")
+})
+
 it("gives a step's own advice once for a field it does not take", () => {
 	const decode = Schema.decodeUnknownEffect(AutomationNode, { onExcessProperty: "error" })
 	const message = (node: unknown) => requestSchemaMessage(Effect.runSync(Effect.flip(decode(node))))
