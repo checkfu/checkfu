@@ -4199,6 +4199,7 @@ FROM session_meta WHERE id=1`,
 					state,
 					sessionId: meta.sessionId,
 					tenantId: meta.tenantId,
+					parentSessionId: meta.parentSessionId,
 				})
 
 			if (ending.type === "parked" && !stopped && !interrupted) {
