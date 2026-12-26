@@ -1838,6 +1838,60 @@ describe("YAML projects", () => {
 		)
 	})
 
+	it("settles an automation whose repositories are written as a clone or browser address", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					yield* fs.writeFileString(
+						path.join(root, "automation.yaml"),
+						[
+							"name: Report",
+							"agent: ./agent.yaml",
+							"environment_id: ./environment.yaml",
+							"initial_events: [{type: user.message, content: [{type: text, text: 'Draft a report.'}]}]",
+							"resources: [{type: github_repository, url: 'https://github.com/acme/api.git'}]",
+							"start: write",
+							"nodes:",
+							"  write:",
+							"    type: agent",
+							"    resources: [{type: github_repository, url: 'https://github.com/acme/web/'}]",
+						].join("\n"),
+					)
+					const apply = cli.run(
+						["apply", "--yes", "--lock-file", path.join(root, "checkfu-lock.json"), root],
+						{ fileSystem: NodeFileSystem.layer },
+					)
+					const automation = plan(yield* apply).find(({ file }) => file === "./automation.yaml")
+					expect(automation?.action).toBe("create")
+					const saved = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						automation?.id ?? "",
+					])
+					expect(JSON.parse(saved.stdout)).toMatchObject({
+						resources: [{ url: "https://github.com/acme/api" }],
+						nodes: { write: { resources: [{ url: "https://github.com/acme/web" }] } },
+					})
+					expect(plan(yield* apply).map(({ action }) => action)).toEqual([
+						"unchanged",
+						"unchanged",
+						"unchanged",
+					])
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
 	it("settles an agent whose OpenAPI toolset is read from a document, with no new version on the next apply", async () => {
 		const billing = {
 			openapi: "3.1.0",

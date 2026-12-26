@@ -14,6 +14,7 @@ import {
 	attachChannelToken,
 	forgetChannelToken,
 	catalogChannels,
+	listAll,
 	resolveVault,
 	storeChannelToken,
 	secretEnv,
@@ -22,7 +23,7 @@ import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { PlanRow } from "./Plan.ts"
-import { hashJson, remoteChanged } from "./Resources.ts"
+import { hashJson, pageQuery, remoteChanged } from "./Resources.ts"
 import type { ProjectChannel } from "./Source.ts"
 
 type Api = CheckfuClient["api"]
@@ -92,6 +93,20 @@ const readChannel = (api: Api, id: string) =>
 					: Effect.fail(formatClientError(error)),
 			),
 		)
+
+/** What a replaced channel takes with it: the new one has another ID, and links and codes belong to the old. */
+const lostLinks = (api: Api, id: string) =>
+	api.inbound_channels.list_identities({ params: { channel_id: id }, query: { limit: 100 } }).pipe(
+		Effect.map(({ data, next_page }) =>
+			data.length === 0
+				? "Its open pairing codes stop working."
+				: `Its ${next_page === null ? "" : "more than "}${data.length} linked ${data.length === 1 ? "sender loses" : "senders lose"} their link and its open pairing codes stop working. Link them again on the new channel.`,
+		),
+		// The count is only for the reader; a key without the right to read it still applies.
+		Effect.orElseSucceed(
+			() => "Its linked senders lose their link and its open pairing codes stop working.",
+		),
+	)
 
 const target = (
 	source: ProjectChannel,
@@ -300,7 +315,7 @@ export const planChannels = (
 							edited.length > 0
 								? `${edited.join(", ")} can only be set when a channel is created`
 								: "--rotate-secrets stores its secrets again"
-						}, so the channel is revoked and created again with a new receiver URL.`,
+						}, so the channel is revoked and created again with a new receiver URL. ${yield* lostLinks(api, remote.id)}`,
 					}),
 				)
 			} else {
@@ -347,9 +362,23 @@ export const planChannels = (
 		return { channels, removed } satisfies ChannelPlan
 	})
 
+/** Every channel of the workspace, or why they could not be read. A deployment with channels switched off has none to keep. */
+const workspaceChannels = (api: Api) =>
+	listAll<InboundChannel>((page) =>
+		api.inbound_channels.list(pageQuery(page)).pipe(Effect.mapError(formatClientError)),
+	).pipe(
+		Effect.catch(({ message }) =>
+			api.auth.capabilities().pipe(
+				Effect.map(({ capabilities }) => (capabilities.includes("channels") ? message : [])),
+				Effect.orElseSucceed(() => message),
+			),
+		),
+	)
+
 /**
- * The archives that would leave a project's channel answering with an archived agent or
+ * The archives that would leave a channel of the workspace answering with an archived agent or
  * environment, by the file of the resource being archived, with the channels that still use it.
+ * `unread` says why the channels outside the project are not known.
  */
 export const channelDependents = (
 	api: Api,
@@ -360,7 +389,7 @@ export const channelDependents = (
 	Effect.gen(function* () {
 		const dependents = new Map<string, Set<string>>()
 		if (archived.size === 0) {
-			return dependents
+			return { dependents, unread: undefined }
 		}
 		const uses = (label: string, ids: ReadonlyArray<string>) => {
 			for (const id of ids) {
@@ -390,16 +419,30 @@ export const channelDependents = (
 				uses(row.file, [remote.agent_id, remote.environment_id])
 			}
 		}
-		// A tracked channel outside the selection keeps the agent and environment it has.
+		const tracked = new Map(
+			Object.entries(state.resources).flatMap(([file, entry]) =>
+				entry.kind === "channel" ? [[entry.id, file] as const] : [],
+			),
+		)
+		const listed = yield* workspaceChannels(api)
+		const inspected = new Set<string>()
+		for (const { id, agent_id, environment_id } of typeof listed === "string" ? [] : listed) {
+			inspected.add(id)
+			const file = tracked.get(id)
+			if (file === undefined || !planned.has(file)) {
+				uses(file ?? id, [agent_id, environment_id])
+			}
+		}
+		// A known channel outside the selection can be retrieved when the listing does not have it.
 		for (const [file, entry] of Object.entries(state.resources)) {
-			if (entry.kind === "channel" && !planned.has(file)) {
+			if (entry.kind === "channel" && !planned.has(file) && !inspected.has(entry.id)) {
 				const remote = yield* readChannel(api, entry.id)
 				if (remote !== null) {
 					uses(file, [remote.agent_id, remote.environment_id])
 				}
 			}
 		}
-		return dependents
+		return { dependents, unread: typeof listed === "string" ? listed : undefined }
 	})
 
 const targetValue = (value: Target) => ("id" in value ? value.id : value.path)

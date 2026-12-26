@@ -8,7 +8,7 @@ import * as Option from "effect/Option"
 import { apiFailure, formatClientError, usageError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
-import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
+import { downloadTo, requireFullDownload } from "./Download.ts"
 
 export const artifactsDownloadCommand = Command.make(
 	"download",
@@ -35,7 +35,9 @@ export const artifactsDownloadCommand = Command.make(
 		output: Flag.String("output").pipe(
 			Flag.withAlias("o"),
 			Flag.withMetavar("PATH"),
-			Flag.withDescription("Where to write it (default: the file's name, in this directory)"),
+			Flag.withDescription(
+				"The file or folder to write it to (default: the file's name, in this directory)",
+			),
 			Flag.optional,
 		),
 	},
@@ -66,9 +68,9 @@ export const artifactsDownloadCommand = Command.make(
 					`Artifact ${artifact_id} version ${version} has no file "${name}".`,
 				)
 			}
-			const target = downloadTarget(output, file.path.slice(file.path.lastIndexOf("/") + 1))
-			const size = yield* downloadTo(
-				target,
+			const written = yield* downloadTo(
+				output,
+				file.path.slice(file.path.lastIndexOf("/") + 1),
 				Effect.gen(function* () {
 					const response = yield* client.api.artifacts.getFileContent({
 						params: { artifact_id, version },
@@ -79,6 +81,6 @@ export const artifactsDownloadCommand = Command.make(
 					return { body: streamResponseBody(response), file }
 				}),
 			)
-			yield* renderOutput({ artifact_id, version, file: file.path, path: target.path, size })
+			yield* renderOutput({ artifact_id, version, file: file.path, ...written })
 		}),
 ).pipe(Command.withDescription("Download an artifact version's file to a local path"))

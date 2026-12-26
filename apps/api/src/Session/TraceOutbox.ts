@@ -77,7 +77,7 @@ export const deliverTrace = (
 		const attempt = item.attempts + 1
 		const ok = status !== null && status >= 200 && status < 300
 		const retry =
-			!ok && attempt < 6 && (status === null || status === 408 || status === 429 || status >= 500)
+			!ok && attempt < 8 && (status === null || status === 408 || status === 429 || status >= 500)
 		yield* tenant.recordExport(workspace, id, {
 			status: ok ? "delivered" : retry ? "retrying" : "failed",
 			http_status: status,

@@ -5,7 +5,7 @@ import {
 	sendHeaders,
 	sentSecrets,
 } from "@checkfu/sdk/CredentialTarget"
-import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
+import { matchesRepositoryBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { scrubValue, secretForms } from "./Scrub.ts"
@@ -96,7 +96,7 @@ export const makeCredentialedFetch =
 			}
 		}
 		const binding = credentialBinding(held.auth)
-		if (!matchesBinding(binding, request.url)) {
+		if (!matchesRepositoryBinding(binding, request.url)) {
 			return {
 				refused: `The credential ${credentialId} is not for ${new URL(request.url).origin}.`,
 				status: 403,

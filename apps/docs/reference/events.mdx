@@ -181,7 +181,7 @@ curl --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events?limit=10
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 ```
 
-Supports `limit` (`1`–`100`, default `50`), `order` (`asc` or `desc`), `page`, repeatable `types` (or `types[]`), and the time filters `created_at[gt|gte|lt|lte]` (comparing `processed_at`). Each takes an RFC 3339 time with a time zone, such as `2026-12-18T00:00:00Z`, or a date, such as `2026-12-18`, which is read as its start in UTC; anything else answers `400`.
+Supports `limit` (`1`–`100`, default `50`), `order` (`asc` or `desc`), `page`, repeatable `types` (a direct HTTP call may also write `types[]`; the SDKs take only `types`), and the time filters `created_at[gt|gte|lt|lte]` (comparing `processed_at`). Each takes an RFC 3339 time with a time zone, such as `2026-12-18T00:00:00Z`, or a date, such as `2026-12-18`, which is read as its start in UTC; anything else answers `400`.
 
 Stream stored + live events over SSE with `GET /v1/sessions/{session_id}/events/stream`:
 

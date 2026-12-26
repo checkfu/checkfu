@@ -426,6 +426,7 @@ it.each([401, 429])(
 		})
 		const page = await mountRoute(`/webhooks/${webhook.id}`)
 		fireEvent.click(await page.findByRole("button", { name: "Rotate signing secret" }))
+		await page.findByText(/The previous secret keeps working for 24 hours\./u)
 		fireEvent.click(await page.findByRole("button", { name: "Rotate and reveal" }))
 		await page.findByText(/Could not confirm the rotation/u)
 		if (status === 401) {

@@ -88,6 +88,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"The previous release ignores it. The work then stays leased to the runner that did not get it, and after 30 seconds the session's call fails with the message that the runner stopped reporting.",
+		changes: [
+			"EnvironmentWork.heartbeat argument 4 (notReceived) is new and optional",
+			"SessionHostWorker.heartbeatWork.args[4] is new and optional",
+		],
+	},
+	{
 		reason: "The previous release ignores it. Without it a file is placed again, as before.",
 		changes: ["ArtifactFileInfo.identity is new and optional"],
 	},
@@ -708,6 +716,21 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: [
 			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue), is Schema.Record(Schema.String, MetadataValue).check(Metadat...",
 			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue).check( Metada..., is MetadataPairs.check(Schema.isMaxProperties(MAX_METADATA_P...",
+		],
+	},
+	{
+		reason:
+			"Only reading takes more: a stored address is read whatever its host, and refused when it is called. A request that names one, and the call itself, keep the rule of the previous release. Its Workers go on refusing a stored address that they refused before.",
+		changes: [
+			'OpenApiBaseUrl was publicHttpsUrl( "A base_url uses a public HTTPS address w..., is StoredBaseUrl.check( Schema.makeFilter((url) => hasPublic...',
+			'OpenApiToolset.base_url was publicHttpsUrl( "A base_url uses a public HTTPS address w..., is httpsUrl(BASE_URL_REFUSAL)',
+		],
+	},
+	{
+		reason:
+			"Only reading takes more: a channel's sender ID may be longer than the 200 characters a request may name. An API Worker of the previous release shows a message with a longer one as an unreadable event, and cannot answer its run.",
+		changes: [
+			"SessionEventFields.user.message.actor was Schema.String.check(Schema.isMinLength(1), Schema.isMaxLe..., is Schema.String",
 		],
 	},
 ]

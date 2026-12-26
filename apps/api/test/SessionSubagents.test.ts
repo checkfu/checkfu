@@ -598,7 +598,6 @@ describe("a session with a model spend limit", () => {
 							workspace_id: workspaceId,
 							agent_id: "agnt_1",
 							request_id: requestId,
-							model: "gpt-4o-mini",
 							status: "settled",
 							input_tokens: 0,
 							output_tokens: 0,
