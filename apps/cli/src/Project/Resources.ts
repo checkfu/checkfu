@@ -1,7 +1,7 @@
 import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { ResourceKind } from "@checkfu/authoring/project"
-import { AGENT_FIELD_DEFAULTS } from "@checkfu/sdk/AgentInput"
+import { AGENT_FIELD_DEFAULTS, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import {
 	memoryStoreProjectDefinition,
 	vaultProjectDefinition,
@@ -68,6 +68,7 @@ import * as Option from "effect/Option"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { listAll } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
 import {
@@ -333,7 +334,14 @@ export const configurationFields = (
 	body: Definition["body"] | ReturnType<typeof remoteBody>["body"],
 ) =>
 	kind === "agent"
-		? { ...AGENT_FIELD_DEFAULTS, metadata: {}, ...body }
+		? {
+				...AGENT_FIELD_DEFAULTS,
+				metadata: {},
+				...body,
+				...("model" in body
+					? { model: { effort: null, fallbacks: [], ...normalizeAgentModel(body.model) } }
+					: {}),
+			}
 		: kind === "automation"
 			? {
 					...automationSessionDefaults,
@@ -781,7 +789,16 @@ export const updateResource = (
 				version: current.version,
 			}).pipe(
 				Effect.flatMap((payload) =>
-					api.agents.update({ params: { agent_id: current.id }, payload }),
+					api.agents.update({
+						params: { agent_id: current.id },
+						// A server older than fallbacks refuses the field, so an empty list goes only to clear one.
+						payload:
+							typeof payload.model === "object" &&
+							payload.model.fallbacks?.length === 0 &&
+							!current.model.fallbacks?.length
+								? { ...payload, model: Struct.omit(payload.model, ["fallbacks"]) }
+								: payload,
+					}),
 				),
 				Effect.mapError(formatClientError),
 			)
