@@ -63,6 +63,11 @@ describe("the archive of a machine whose processes run", () => {
 
 	it.each([
 		["a file was cut short and filled with zeros", 1, CHANGED + SHRANK],
+		[
+			"the name of a file cut short reads like a message that is let through",
+			1,
+			`${CHANGED}tar: workspace/a: socket ignored: File shrank by 8 bytes; padding with zeros\n`,
+		],
 		["tar says something else", 1, "tar: unknown option\n"],
 		["tar says nothing", 1, ""],
 		["tar failed", 2, `${CHANGED}tar: Exiting with failure status due to previous errors\n`],
