@@ -53,8 +53,28 @@ const isStepMessage = (sessionId: SessionId, eventId: string) =>
 	[0, 1].some((index) => eventId === submittedSessionEventId(sessionId, `evt_initial_${index}`))
 
 /**
- * Ends a step's work in its session: takes its waiting messages back, and interrupts its turn if that is the
- * session's newest. Another person may use the session too, and that person's turn goes on.
+ * Whether the step's own message started a turn: a revision is sent before the run stores its turn. A message
+ * handed to a turn keeps its later place there, so only the first one counts.
+ */
+const startedByStep = Effect.fnUntraced(function* (
+	session: ReturnType<SessionClient["Service"]["forSession"]>,
+	sessionId: SessionId,
+	turn: number,
+) {
+	const { data } = yield* session.listEvents({
+		turn,
+		types: ["user.message"],
+		order: "desc",
+		limit: 100,
+	})
+	// A session object still on an earlier release lists every turn, and every type.
+	const first = data.filter((event) => event.turn === turn && event.type === "user.message").at(-1)
+	return first !== undefined && isStepMessage(sessionId, first.eventId)
+})
+
+/**
+ * Ends a step's work in its session: takes its waiting messages back, and interrupts the session's newest turn
+ * if that is the step's. Another person may use the session too, and that person's turn goes on.
  */
 export const stopStepTurn = Effect.fnUntraced(function* (
 	sessions: SessionClient["Service"],
@@ -69,7 +89,11 @@ export const stopStepTurn = Effect.fnUntraced(function* (
 			yield* session.cancelPendingInput(inputId)
 		}
 	}
-	if ((yield* session.getSnapshot())?.state.turn === turn) {
+	const newest = (yield* session.getSnapshot())?.state.turn
+	if (
+		newest !== undefined &&
+		(newest === turn || (yield* startedByStep(session, sessionId, newest)))
+	) {
 		yield* sessionRunner.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
 	}
 })

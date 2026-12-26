@@ -5898,6 +5898,93 @@ it.each([
 )
 
 it(
+	"sends a batch item's prompt after another person took its session's first turn",
+	{ timeout: 60_000 },
+	() => {
+		const blocker = Promise.withResolvers<void>()
+		const asked: Array<string> = []
+		const until = <A, R>(read: Effect.Effect<A, never, R>, done: (value: A) => boolean) =>
+			read.pipe(
+				Effect.repeat({ until: done, schedule: Schedule.spaced("20 millis"), times: 500 }),
+				Effect.tap((value) =>
+					Effect.sync(() => expect(done(value), JSON.stringify(value)).toBe(true)),
+				),
+			)
+		return run(
+			(apiFetch, _fireRunAlarm, fireSessionAlarm) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "A batch behind another person",
+						agent: agentId,
+						environment_id: environmentId,
+						start: "classify",
+						nodes: {
+							classify: {
+								type: "batch",
+								items: "{{trigger.body.items}}",
+								prompt: "Classify {{trigger.item}}.",
+								then: { out: "done", error: null },
+							},
+							done: { type: "end", result: "{{nodes.classify.output.done}} done" },
+						},
+					})
+					expect(saved.status, JSON.stringify(saved.body)).toBe(201)
+					const limits = { max_running_sessions: 1 }
+					const workspace = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+					expect((yield* call(apiFetch, "POST", workspace, { limits })).status).toBe(200)
+					const other = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+						agent: agentId,
+						environment_id: environmentId,
+					})
+					yield* call(apiFetch, "POST", `/v1/sessions/${other.body.id}/runs`, {
+						prompt: "Other work",
+					})
+					yield* until(Effect.succeed(asked), (texts) => texts.includes("Other work"))
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run_with_input`,
+						{ input: { items: ["a"] } },
+					)
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					const sessionId = `sess_${saved.body.id}_${queued.body.run}_classify_0`
+					const session = `/v1/sessions/${sessionId}`
+					yield* until(call(apiFetch, "GET", session), ({ status }) => status === 200)
+					const note = { prompt: "Note from Bob", actor: "bob", admission: "queue" }
+					expect((yield* call(apiFetch, "POST", `${session}/runs`, note)).status).toBe(201)
+					blocker.resolve()
+					const finished = yield* until(
+						Effect.forEach([other.body.id, sessionId], fireSessionAlarm, { discard: true }).pipe(
+							Effect.andThen(
+								call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+							),
+						),
+						({ body }) => body.status !== "queued" && body.status !== "running",
+					)
+					expect(finished.body).toMatchObject({ status: "succeeded", result: "1 done" })
+					expect(asked).toEqual(["Other work", "Note from Bob", "Classify a."])
+				}).pipe(Effect.ensuring(Effect.sync(() => blocker.resolve()))),
+			// The running limit counts by the time the sessions report.
+			Date.now,
+			undefined,
+			undefined,
+			undefined,
+			{
+				respond: async (model, context) => {
+					const text = extractLastUserText(context)
+					asked.push(text)
+					if (text === "Other work") {
+						await blocker.promise
+					}
+					return makeAssistantReply(model, null, `Done: ${text}`, 4, 2)
+				},
+			},
+		)
+	},
+)
+
+it(
 	"reads a new agent visit's reply separately from the previous visit's revision",
 	{ timeout: 60_000 },
 	() => {

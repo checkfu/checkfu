@@ -971,7 +971,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									state.turn,
 								)
 							: Effect.void,
-					{ discard: true },
+					{ concurrency: 10, discard: true },
 				)
 			}
 			const fiber = activeRunFibers.get(runId)
