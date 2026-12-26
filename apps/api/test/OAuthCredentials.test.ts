@@ -771,7 +771,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			fetch: async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
 		})
 		expect(await f.credentials.resolve(credential, server)).toMatchObject({
-			refused: "This connection needs authorization. Reconnect it from the dashboard.",
+			refused: `Credential ${credential} needs a sign-in. Reconnect it from its vault in the Dashboard.`,
 			reconnect: true,
 		})
 	})
