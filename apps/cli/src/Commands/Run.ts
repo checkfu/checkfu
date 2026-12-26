@@ -90,7 +90,12 @@ const isSettled = (run: Pick<SessionRunResource, "status">) =>
 
 /** A run as a command got it: whole, or as the answer to one message, which has only the first parts. */
 type CommandRun = Pick<SessionRunResource, "id" | "session_id" | "status" | "error" | "warning"> &
-	Partial<Pick<SessionRunResource, "stop_reason" | "held_by" | "output_grade" | "verification">>
+	Partial<
+		Pick<
+			SessionRunResource,
+			"stop_reason" | "budget_stop" | "held_by" | "output_grade" | "verification"
+		>
+	>
 
 /** How a run ends the command: a reply, one that did not pass a check, a refusal, a wait for an answer, or a turn that did not finish. */
 type RunEnding =
@@ -118,7 +123,40 @@ const unmetChecks = ({ output_grade, verification }: CommandRun): ReadonlyArray<
 	return reasons
 }
 
-const runEnding = (run: CommandRun): RunEnding => {
+const STOPPING_LIMITS = {
+	workspace: "A budget of the workspace",
+	automation_run: "The run_budget_micro_usd of the automation run",
+	run: "The model_spend_limit_micro_usd of this run",
+	session: "The model_spend_limit_micro_usd of the session",
+	parent_session: "A limit of the session that started this one",
+}
+
+/** The limit that stopped a run, and the command that lets the session go on where there is one. */
+const stoppingLimit = (
+	{ session_id, stop_reason, budget_stop }: CommandRun,
+	sessionKept: boolean,
+): string => {
+	if (budget_stop === undefined) {
+		return stop_reason?.type === "budget_reached"
+			? ` To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${session_id} --type session.status_idle --order desc --limit 1.`
+			: ""
+	}
+	const { budget, limit, reason } = budget_stop
+	const unpriced = "counts a request of unknown price, so what is left of it is not known."
+	if (budget !== null) {
+		return ` The ${budget.scope_kind} budget "${budget.name}" ${
+			reason === "limit_reached" ? "reached its hard limit." : unpriced
+		} Raise it with ${COMMAND} budgets update --budget-id ${budget.id} --hard-limit INT, or pause it with ${COMMAND} budgets pause --budget-id ${budget.id}.`
+	}
+	const named = limit === undefined ? "A spend limit" : STOPPING_LIMITS[limit]
+	const changeable = sessionKept && limit === "session"
+	const update = `${COMMAND} sessions update --session-id ${session_id} --model-spend-limit-micro-usd`
+	return reason === "limit_reached"
+		? ` ${named} was reached.${changeable ? ` Raise it with ${update} INT, then send a message to continue.` : ""}`
+		: ` ${named} ${unpriced}${changeable ? ` Remove it with ${update} null, then send a message to continue.` : ""}`
+}
+
+const runEnding = (run: CommandRun, sessionKept: boolean): RunEnding => {
 	switch (run.status) {
 		case "completed": {
 			if (run.stop_reason?.type === "refusal") {
@@ -156,11 +194,7 @@ const runEnding = (run: CommandRun): RunEnding => {
 			return run.error === null
 				? {
 						_tag: "Failed",
-						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${
-							run.stop_reason?.type === "budget_reached"
-								? ` To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${run.session_id} --type session.status_idle --order desc --limit 1.`
-								: ""
-						}`,
+						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${stoppingLimit(run, sessionKept)}`,
 						exitCode: FAILURE_EXIT_CODE,
 					}
 				: {
@@ -186,7 +220,7 @@ export const endWithRun = Effect.fnUntraced(function* (
 				: `Warning: the run went on without ${server}: ${message}`,
 		)
 	}
-	const ending = runEnding(run)
+	const ending = runEnding(run, sessionKept)
 	switch (ending._tag) {
 		case "Replied":
 			return
