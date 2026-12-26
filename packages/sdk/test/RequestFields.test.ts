@@ -1,10 +1,21 @@
 import { expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { UpdateAutomationBody } from "../src/Api.ts"
+import { CreateSessionBody, SendSessionEventsBody, UpdateAutomationBody } from "../src/Api.ts"
 import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
 import { ArtifactFilesInput, AutomationNode } from "../src/Schemas.ts"
+
+const refusalOf = (schema: Schema.Decoder<unknown>, body: unknown) =>
+	requestSchemaMessage(
+		Effect.runSync(
+			Effect.flip(
+				Effect.asVoid(
+					Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(body),
+				),
+			),
+		),
+	)
 
 it("lists the fields when no single correction fits, without exposing the value", () => {
 	const decode = Schema.decodeUnknownEffect(
@@ -70,7 +81,7 @@ it("describes only the union member that has every field that was sent", () => {
 	const message = (file: unknown) =>
 		requestSchemaMessage(Effect.runSync(Effect.flip(decode([file]))))
 	expect(message({ path: "../up.txt", content: "x" })).toBe(
-		"Expected a relative path without a leading /, empty segments, . or ..\n  at [0].path",
+		"Expected a relative path without a leading /, empty segments, . or .. segments, \\ or control characters\n  at [0].path",
 	)
 	expect(message({ path: "a.txt", content: "x", encoding: "hex" })).toBe(
 		'Expected "utf8" | "base64"\n  at [0].encoding',
@@ -106,6 +117,35 @@ it("lists each step type once when a workflow action has none of them", () => {
 	expect(message.match(/"memory"/g)).toHaveLength(1)
 	expect(requestSchemaMessage(Effect.runSync(Effect.flip(decode({ type: "agnt" }))))).toContain(
 		"Expected a workflow node whose type is one of",
+	)
+})
+
+it.each([
+	"reports//input.csv",
+	"../input.csv",
+	"",
+	"/",
+	String.raw`reports\input.csv`,
+	`/${"x".repeat(513)}`,
+])("gives one reason for a mount path that cannot be used: %s", (mount_path) => {
+	expect(
+		refusalOf(CreateSessionBody, {
+			agent: "agent_1",
+			environment_id: "env_1",
+			resources: [{ type: "file", file_id: "file_1", mount_path }],
+		}),
+	).toMatch(
+		/^Expected a file path under \/mnt\/session\/uploads, such as reports\/input\.csv, .*\n {2}at resources\[0\]\.mount_path$/,
+	)
+})
+
+it("says how a file that is not an image reaches the session of a message", () => {
+	expect(
+		refusalOf(SendSessionEventsBody, {
+			events: [{ type: "user.message", content: [{ type: "file", file_id: "file_1" }] }],
+		}),
+	).toBe(
+		'Expected "type" to be one of "text", "image". To give the session any other file, upload it and add it to the session as a file resource.\n  at events[0].content[0]',
 	)
 })
 

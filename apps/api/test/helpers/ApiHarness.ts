@@ -145,7 +145,7 @@ import type { PassthroughMount } from "@cloudflare/computer"
 import { makeMemoryMount } from "../../src/Workspace/MemoryMount.ts"
 import { makeSessionMemory } from "../../src/Workspace/SessionMemory.ts"
 import type { SessionMemory, SessionMemoryCalls } from "../../src/Workspace/SessionMemory.ts"
-import { repositoryTokenGate } from "../../src/Workspace/Repositories.ts"
+import { REPOSITORY_TOKEN_MISSING, repositoryTokenGate } from "../../src/Workspace/Repositories.ts"
 import { restoreWorkspace } from "../../src/Workspace/WorkspaceRestore.ts"
 import { pinWorkspaceEnvironment } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WORKSPACE_COMMIT_STEP } from "../../src/Session/SessionStore.ts"
@@ -1259,7 +1259,7 @@ export const makePiDurableTestLayer = (
 							return {
 								ok: false,
 								resource_id: repository.id,
-								message: "Repository token was not stored.",
+								message: REPOSITORY_TOKEN_MISSING,
 							}
 						}
 					}

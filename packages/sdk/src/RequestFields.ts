@@ -150,8 +150,9 @@ const fieldMessage = (
 			const tag =
 				issue._tag === "AnyOf" && issue.issues.length === 0 ? discriminator(issue.ast) : undefined
 			if (tag !== undefined) {
+				const advice = issue.ast.annotations?.["otherKind"]
 				return at(
-					`Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.`,
+					`Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.${typeof advice === "string" ? ` ${advice}` : ""}`,
 					path,
 				)
 			}
@@ -169,7 +170,11 @@ const fieldMessage = (
 				return fieldMessage(first, path)
 			}
 			const message = messageAt(first, path)
-			return others.every((other) => messageAt(other, path) === message) ? message : undefined
+			if (others.every((other) => messageAt(other, path) === message)) {
+				return message
+			}
+			const shared = issue._tag === "AnyOf" ? issue.ast.annotations?.message : undefined
+			return typeof shared === "string" ? at(shared, path) : undefined
 		}
 		case "MissingKey":
 			return issue.annotations?.messageMissingKey === undefined

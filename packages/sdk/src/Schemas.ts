@@ -1777,7 +1777,10 @@ export const ImageInputBlock = Schema.Struct({
 		"An image for the agent: a File ID, or base64 bytes that are saved as a File on receipt.",
 })
 export type ImageInputBlock = typeof ImageInputBlock.Type
-export const InputBlock = Schema.Union([TextBlock, ImageInputBlock])
+export const InputBlock = Schema.Union([TextBlock, ImageInputBlock]).annotate({
+	otherKind:
+		"To give the session any other file, upload it and add it to the session as a file resource.",
+})
 export type InputBlock = typeof InputBlock.Type
 
 /**
@@ -3308,7 +3311,7 @@ export const ArtifactName = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_ARTIFACT_NAME_LENGTH),
 )
 
-const PATH_EXPECTED = "a relative path without a leading /, empty segments, . or .."
+const PATH_EXPECTED = String.raw`a relative path without a leading /, empty segments, . or .. segments, \ or control characters`
 
 export const ArtifactPath = Schema.String.check(
 	Schema.isMinLength(1),
@@ -3339,7 +3342,7 @@ export const FileName = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_FILE_NAME_LENGTH),
 	Schema.makeFilter((name) => (name.isWellFormed() ? undefined : "Expected well-formed Unicode")),
 	Schema.isPattern(ARTIFACT_FILE_NAME, {
-		expected: String.raw`a file name without / or \, not . or ..`,
+		expected: String.raw`a file name without /, \ or control characters, not . or ..`,
 	}),
 )
 export type FileName = typeof FileName.Type
@@ -3900,10 +3903,14 @@ const RootedFileMountPath = Schema.String.check(
 	),
 )
 
+const RequestedFileMountPath = Schema.Union([RelativeFileMountPath, RootedFileMountPath]).annotate({
+	message: `Expected a file path under ${FILE_MOUNT_ROOT}, such as reports/input.csv, of at most ${MAX_ARTIFACT_PATH_LENGTH} characters, without empty segments, . or .. segments, \\ or control characters`,
+})
+
 export const FileMountParams = Schema.Struct({
 	...StoredFileMountParams.fields,
 	mount_path: Schema.optionalKey(
-		Schema.NullOr(Schema.Union([RelativeFileMountPath, RootedFileMountPath])).annotate({
+		Schema.NullOr(RequestedFileMountPath).annotate({
 			description: `Path under ${FILE_MOUNT_ROOT}, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.`,
 		}),
 	),
