@@ -14,6 +14,13 @@ Skip what does not concern you:
 - No Slack Channel: step 14 before the deploy.
 - No agent that starts background processes with `process_start`: step 15 before the deploy.
 
+If your app has `@checkfu/sdk` from npm: the newest version there before this release is 0.0.6. What this page says about the clients of 0.0.9 holds for it too, at the same steps. It also does not know the event type `user.message_cancelled` (step 5), nor some answers that a server of 0.0.9 already gives, above all these two:
+
+- `session_id` is `null` when you start, rerun or recover an automation that is a workflow. The Effect client of 0.0.6 then reports a failure although the run was started: look before you start it again.
+- `turn` of a sent `user.message` is `null` when the message has `scheduled_for`.
+
+Handle `null` in both places; the types of the new client ask for it.
+
 Before you deploy:
 
 1. Test the upgrade on a separate stage. There is no way back to 0.0.9 with `checkfu deploy --rollback`: the command stops with "This release has no verified rollback to the requested revision."
@@ -66,7 +73,7 @@ In the first minutes, and for up to 24 hours where a session, channel or environ
 As soon as the new server answers, and not before:
 
 - To keep the old limit on tool calls, set `max_tool_calls_per_turn: 64` on the agent. If the answer is 503, send it again some minutes later.
-- Upgrade every other installed `checkfu` command, such as the one in CI, but not runners, and every app on the Effect client: those of 0.0.9 cannot read an agent or a session from the new server, and they fail on an event type they do not know, such as `session.machine_used`, which any session gets whose turn uses its machine. `checkfu apply` of 0.0.9 stops with `Unknown field "harness"` on an agent it creates, even when your file has no such field. A create that such a client reports as failed may have been made: look before you repeat it.
+- Upgrade every other installed `checkfu` command, such as the one in CI, but not runners, and every app on the Effect client: those of 0.0.9 cannot read an agent or a session from the new server, and they fail on an event type they do not know, such as `session.machine_used`, which any session gets whose turn uses its machine. A create that such a client reports as failed may have been made: look before you repeat it.
 - Upgrade every app that calls `runWithLocalTools`. The one of 0.0.9 stops at an event type it does not know, and takes no option against it: your tool then does not run, and the session stays at `requires_action`. The new one returns with `stopReason: "requires_action"` when a call waits for somebody else: pass `onRequiresAction` if the script is to wait for an approval, and list in `tools` every custom tool it answers.
 - In an app that changes a session's model with `POST /v1/sessions/{session_id}/runtime`, drop `harness` from that request: 0.0.9 requires it and this release refuses it. The types of the 0.0.9 Promise client do not allow this: send it with `client.request({ method, path, body })` until you upgrade the client.
 - In an app that uses session tokens and names an `actor` anywhere, in a token's requests or when its server starts a turn, mint a new token for each person with that `actor`. 0.0.9 refuses the field when a token is minted. This release refuses an `actor` that the token was not minted for, and a token without one cannot answer an approval or a question in a turn started for a person. On the 0.0.9 Promise client, mint the token with `client.request` too.
@@ -76,7 +83,12 @@ After the deploy:
 
 1. If `CHECKFU_API_DOMAIN` is set, check that each OAuth client's `redirect_uri` is registered with the service. It changes for a client that was set up through another address of the server, such as one on `workers.dev`.
 2. Upgrade the runners on your own machines, each when no turn runs on it: `checkfu sessions list --status running` lists the sessions of a workspace with a turn running; look in each workspace that uses the runner's environment. Stop the old runner with Ctrl-C or SIGTERM, not by killing it, and give it 60 seconds to clean up: `docker stop`, for one, waits only 10 unless you pass `-t 90`. If it was killed, remove its containers first with `docker rm -f $(docker ps -aq --filter label=checkfu.runner=<runner id>)`, then what the note "Two self-hosted runners can share a Docker host" names. The runner ID is the host name unless you set `--runner-id`, and the runner prints it when it starts. Files in the containers that were not saved yet are lost, and if two runners on this host share the ID, the command removes the containers of both. Remove `--unrestricted-egress` from the start command. If it has `--allowed-hosts`, list `github.com` there for sessions that clone, fetch or push, and `api.github.com` for `gh` and the GitHub API, before you start the new runner; 0.0.9 accepts these entries too (note "A runner's --allowed-hosts also covers requests relayed through Checkfu").
-3. Upgrade the other apps on the Promise client, and delete `allowUnknownEventTypes` from them.
+3. Upgrade the other apps on the Promise client, and delete `allowUnknownEventTypes` from them. The new client answers an unknown query parameter with `BadRequestError`, where the old one ignored it. In JavaScript, look for options such as `signal` beside `after`; they had no effect there and belong in the third argument:
+
+   ```ts
+   client.sessions.events.stream(id, { after, signal }) // before
+   client.sessions.events.stream(id, { after }, { signal }) // now
+   ```
 4. Upgrade the apps on the Python client. Install it from the source of this release: `python -m pip install --force-reinstall ./packages/sdk-python`. To tell them apart whatever the version number says: the new one has `Checkfu.pages`, the old one does not. It needs Python 3.12, and it now reads `CHECKFU_WORKSPACE`: unset that variable where the app is to stay in the default workspace; an empty value is refused. Two more changes can stop a script; see the notes "Follow a session from Python for as long as it runs" and "Python rejects unsupported idempotency keys".
 5. To start one run for all the files a turn saves, instead of one for each file, change the Automation's `file.created` trigger to `session.outputs_recorded`. Release 0.0.9 does not accept that trigger.
 6. Unpause the Automations that you paused for this upgrade. Look at the `platform_triggers` of each one first. If the time of a one-time schedule passed while it was paused, unpausing answers 400 until you send a new `schedule` with it (note "Unpausing an Automation asks for a new time when its one-time run was missed").
