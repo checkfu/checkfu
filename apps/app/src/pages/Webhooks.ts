@@ -978,15 +978,16 @@ export const Webhooks = Html.component({
 									rows: directory?.items ?? [],
 									...(directory === undefined ? { pending: 5 } : {}),
 									rowKey: ({ id }) => id,
+									stackOnSmall: true,
 									empty: "No webhook endpoints.",
 									columns: [
 										{
 											key: "name",
 											heading: "Endpoint",
 											cell: ({ id, host, name }) =>
-												Anchor(h, endpointHref(id)).children(
-													name === "" ? host : `${host} · ${name}`,
-												),
+												Anchor(h, endpointHref(id))
+													.attrs(sx(ui.underlined, ui.cellText))
+													.children(name === "" ? host : `${host} · ${name}`),
 										},
 										{
 											key: "id",
