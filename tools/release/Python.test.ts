@@ -218,7 +218,7 @@ asyncio.run(later())
 )
 
 it.runIf(python)(
-	"runs the documented approval, schedule and file examples",
+	"runs the documented approval, schedule, file, automation and memory examples",
 	{ timeout: 60_000 },
 	async () => {
 		const docs = await readFile(
@@ -278,6 +278,22 @@ with Checkfu() as client:
     assert waiting["content"] == [{"type": "text", "text": "Look again."}], waiting
     client.sessions.inputs.cancel(session["id"], waiting["id"])
     assert list(client.pages(client.sessions.inputs.list, session["id"])) == []
+${example("run_with_input")}
+assert (run["status"], run["result"]) == ("succeeded", "Weekly inventory"), run
+with Checkfu() as client:
+    plain = client.agents.create(body={"name": "Reporter", "model": "openai/gpt-6-luna"})
+    report = client.automations.create(body={
+        "name": "Report",
+        "agent": plain["id"],
+        "environment_id": client.environments.create(body={"name": "reports"})["id"],
+        "initial_events": [{"type": "user.message", "content": [{"type": "text", "text": "Report."}]}],
+    })
+    begun = finished(client, client.automations.run(report["id"])["id"])
+    assert begun["status"] == "started" and client.sessions.retrieve(begun["session_id"])["id"], begun
+${example("memory_stores")}
+with Checkfu() as client:
+    saved = client.memory_stores.memories.retrieve(store["id"], memory["id"])
+    assert saved["content"] == "Prefers short answers.\\nTimezone: Europe/London\\n", saved
 `,
 					PI_API_KEY,
 				)
