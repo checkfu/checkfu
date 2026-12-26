@@ -249,6 +249,7 @@ export const ApiKeys = Html.component({
 		keys: {
 			query: ListApiKeys,
 			args: ({ props }) => ({ includeArchived: props.include_archived === "true" }),
+			dropPrevious: true,
 			onChange: (result) =>
 				Message.ChangedListQuery({
 					signedOut:
