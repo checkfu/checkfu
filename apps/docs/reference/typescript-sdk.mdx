@@ -11,6 +11,8 @@ npm install @checkfu/sdk
 
 Requires Node.js `22.0.0` or later, Cloudflare Workers, or modern browsers. The default entry (`@checkfu/sdk`) has zero runtime dependencies. Install `effect` only if you import `@checkfu/sdk/effect`.
 
+`npm install @checkfu/sdk effect` picks the version of `effect` that the SDK needs. In a project that already has another version, npm refuses to install the SDK. `npm view @checkfu/sdk peerDependencies` prints the version to use.
+
 Before running either example in Node.js, copy the API URL and key from the `config.json` path printed by `checkfu deploy`. Choose a model available on your deployment with `checkfu models list`. The examples read `CHECKFU_MODEL_ID` and pass it to `agents.create`.
 
 ```sh
@@ -51,6 +53,7 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 ```ts Effect
 import { CheckfuClient } from "@checkfu/sdk/effect"
 import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
 
 const program = Effect.gen(function* () {
 	const client = yield* CheckfuClient
@@ -58,7 +61,24 @@ const program = Effect.gen(function* () {
 		name: "Assistant",
 		model: process.env.CHECKFU_MODEL_ID!,
 	})
-	yield* Effect.log(agent.id)
+	const session = yield* client.sessions.create({ agent: agent.id })
+
+	yield* client.sessions.events.send(session.id, {
+		events: [
+			{ type: "user.message", content: [{ type: "text", text: "Write a short status report." }] },
+		],
+	})
+
+	yield* client.sessions.events.stream(session.id).pipe(
+		Stream.takeUntil(
+			(event) => event.type === "session.status_idle" || event.type === "session.status_terminated",
+		),
+		Stream.runForEach((event) =>
+			event.type === "agent.message"
+				? Effect.log(event.content.map((block) => block.text).join(""))
+				: Effect.void,
+		),
+	)
 }).pipe(Effect.catchTag("NotFoundError", (error) => Effect.logError(error.message)))
 
 await Effect.runPromise(program.pipe(Effect.provide(CheckfuClient.layerFetchFromEnv())))
@@ -181,7 +201,7 @@ await client.agents.archive(agentId, { version: 2 })
 
 - **Files & Artifacts:** `files.upload({ body, filename?, content_type? })` takes the file as `body`: a `File`, `Blob`, `Response`, stream, `Uint8Array` or `ArrayBuffer` (use `toFile(data, filename, { type })` to give a buffer or stream a name). `files.content` (alias `download`) and `artifacts.versions.content` return streamable `Response` objects; `.bytes` returns `Uint8Array`; `artifacts.versions.file` returns JSON text/base64.
 - **Usage:** `client.sessions.usage.retrieve(sessionId)` returns totals; `client.sessions.usage.requests.list(sessionId)` pages individual model receipts.
-- **Escape hatch:** `client.get`, `post`, `put`, `patch`, `delete`, and `client.request({ method, path, query, body })` share auth, retries, timeouts, `APIPromise` / `withResponse()`, and error classes with typed resource methods.
+- **Escape hatch:** `client.get`, `post`, `put`, `patch`, `delete`, and `client.request({ method, path, query, body })` share auth, retries, timeouts, `APIPromise` / `withResponse()`, and error classes with typed resource methods. The Effect client has `client.request({ method, path, query, body })`.
 - **Query parameters:** a resource method rejects with `BadRequestError` before sending when its query object holds a name the operation does not take, such as a misspelled filter. A name set to `undefined` or `null` is left out.
 
 ## Pagination
@@ -275,7 +295,88 @@ if (result.stopReason === "end_turn" && !result.interrupted) {
 }
 ```
 
-A turn that failed or was refused does not throw: `stopReason` says how it ended, such as `retries_exhausted` or `refusal`. The call has no time limit of its own; pass a `signal` to stop waiting.
+These helpers take the Promise client. A turn that failed or was refused does not throw: `stopReason` says how it ended, such as `retries_exhausted` or `refusal`. The call has no time limit of its own; pass a `signal` to stop waiting.
+
+### Answer a tool call in the Effect client
+
+Read the turn until it stops. When it stops with `requires_action`, send a `user.custom_tool_result` for each call and go on after the `seq` of that stop:
+
+```ts effect-tools.ts
+import { CheckfuClient } from "@checkfu/sdk/effect"
+import type { CheckfuSdkError } from "@checkfu/sdk/effect"
+import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
+
+const lookupOrder = (input: unknown) => Effect.succeed({ order: input, status: "shipped" })
+
+export const followTurn = (
+	sessionId: string,
+	after?: number,
+): Effect.Effect<void, CheckfuSdkError, CheckfuClient> =>
+	Effect.gen(function* () {
+		const client = yield* CheckfuClient
+		const events = yield* client.sessions.events.stream(sessionId, { after }).pipe(
+			Stream.takeUntil(
+				(event) =>
+					event.type === "session.status_idle" || event.type === "session.status_terminated",
+			),
+			Stream.runCollect,
+		)
+		for (const event of events) {
+			if (event.type === "agent.message") {
+				yield* Effect.log(event.content.map((block) => block.text).join(""))
+			}
+		}
+		const end = events.at(-1)
+		if (end?.type !== "session.status_idle" || end.stop_reason.type !== "requires_action") {
+			return
+		}
+		const waiting = new Set<string>(end.stop_reason.event_ids)
+		for (const event of events) {
+			if (event.type === "agent.custom_tool_use" && waiting.has(event.id)) {
+				const answer = yield* lookupOrder(event.input)
+				yield* client.sessions.events.send(sessionId, {
+					events: [
+						{
+							type: "user.custom_tool_result",
+							custom_tool_use_id: event.id,
+							content: [{ type: "text", text: JSON.stringify(answer) }],
+						},
+					],
+				})
+				waiting.delete(event.id)
+			}
+		}
+		// What is left waits for something else, such as an approval.
+		if (waiting.size === 0) {
+			yield* followTurn(sessionId, end.seq)
+		}
+	})
+```
+
+The agent must declare the tool, as in the example above.
+
+### Test code that uses the Effect client
+
+Provide a `CheckfuClient` with only the methods your code calls. The client is a class, so such a stand-in needs a cast:
+
+```ts stand-in.ts
+import { CheckfuClient } from "@checkfu/sdk/effect"
+import type { CheckfuClientService } from "@checkfu/sdk/effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+
+const StandIn = Layer.succeed(CheckfuClient, {
+	agents: { retrieve: () => Effect.succeed({ name: "Support" }) },
+} as unknown as CheckfuClientService)
+
+const agentName = Effect.gen(function* () {
+	const client = yield* CheckfuClient
+	return (yield* client.agents.retrieve("agent_123")).name
+})
+
+console.log(await Effect.runPromise(agentName.pipe(Effect.provide(StandIn))))
+```
 
 ## Minimal fetch client (`@checkfu/sdk/fetch`)
 
