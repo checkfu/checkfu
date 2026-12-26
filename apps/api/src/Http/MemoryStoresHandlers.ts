@@ -402,7 +402,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						{ field: "memory_store_id", id, deleting: true },
 						workspaceId,
 					)
-					// Archived first, so that no Automation saved meanwhile can mount it.
+					// This step alone decides: once the versions are being erased, a refusal would come too late.
 					const held = yield* refuseWhileClaimed(
 						workspaceId,
 						tenant.archiveMemoryStoreV2({ id, for_deletion: true }),
@@ -412,7 +412,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					}
 					// The versions go before the store: a failure here leaves one that a repeated request finds.
 					yield* eraseVersions
-					const deleted = yield* refuseWhileClaimed(workspaceId, tenant.deleteMemoryStoreV2(id))
+					const deleted = yield* tenant.deleteMemoryStoreV2(id)
 					if (deleted !== null) {
 						yield* tenant.recordListingRows([memoryStoreListingRow(deleted, DELETED)], [])
 						// A write that began before the store was marked may have saved one more.

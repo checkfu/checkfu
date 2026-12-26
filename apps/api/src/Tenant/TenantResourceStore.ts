@@ -415,8 +415,6 @@ export type TenantMemoryStoreMutationResult =
 type TenantInUse = Extract<TenantAgentMutationResult, { readonly status: "in_use" }>
 /** Result of archiving a memory store; `in_use` names the Automation that keeps it. */
 export type TenantMemoryStoreArchival = TenantMemoryStoreMutationResult | TenantInUse
-/** The deleted memory store, the Automation that keeps it, or null when there is none. */
-export type TenantMemoryStoreDeletion = TenantMemoryStoreRecord | TenantInUse | null
 
 /** Optimistic concurrency precondition checked before writing or deleting a memory entry. */
 export type TenantMemoryWritePrecondition =
@@ -2229,7 +2227,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, store: updated }
 		})
 
-	const eraseMemoryStore = (id: string, nowMs?: number): TenantMemoryStoreRecord | null =>
+	const deleteMemoryStoreV2 = (id: string, nowMs?: number): TenantMemoryStoreRecord | null =>
 		sql.transaction(() => {
 			const existing = getMemoryStoreV2(id)
 			if (existing === null) {
@@ -2245,9 +2243,6 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			sql.exec("DELETE FROM memory_consolidation_marks WHERE memory_store_id = ?", id)
 			return getMemoryStoreV2(id)
 		})
-
-	const deleteMemoryStoreV2 = (id: string, nowMs?: number): TenantMemoryStoreDeletion =>
-		sql.transaction(() => findLiveAutomationWithStore(id) ?? eraseMemoryStore(id, nowMs))
 
 	/**
 	 * Deletes a page of a workspace's memory stores and returns them, those deleted before included:
@@ -2268,7 +2263,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			limit,
 		).map(decodeMemoryStoreRow)
 		for (const store of page) {
-			eraseMemoryStore(store.id, nowMs)
+			deleteMemoryStoreV2(store.id, nowMs)
 		}
 		return page
 	}

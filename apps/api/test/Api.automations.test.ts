@@ -6753,6 +6753,57 @@ it("refuses an automation whose memory store is deleted while it is saved", () =
 		}),
 	))
 
+it("finishes the deletion of a memory store when an automation that reads it is saved midway", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const tenants = yield* TenantClient
+			const id = yield* memoryStore(apiFetch, "Read late")
+			yield* call(apiFetch, "POST", `/v1/memory_stores/${id}/memories`, {
+				path: "/notes.md",
+				content: "Old",
+			})
+			const saved: Array<number> = []
+			const save = Effect.map(
+				call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Reads late",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Go"),
+					start: "guide",
+					nodes: {
+						guide: {
+							type: "memory",
+							action: "read",
+							memory_store_id: id,
+							path: "/notes.md",
+							then: { out: null, error: null, missing: null },
+						},
+					},
+				}),
+				({ status }) => saved.push(status),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspace) => {
+						const tenant = tenants.forTenant(workspace)
+						return {
+							...tenant,
+							deleteMemoryStoreV2: (store) =>
+								Effect.andThen(Effect.orDie(save), tenant.deleteMemoryStoreV2(store)),
+						}
+					},
+				}),
+			)
+			const dropped = yield* dropStore(fetch, id)
+			expect(saved).toEqual([201])
+			expect(dropped.status, JSON.stringify(dropped.body)).toBe(200)
+			expect((yield* call(apiFetch, "GET", `/v1/memory_stores/${id}`)).status).toBe(404)
+			expect(yield* (yield* RepoClient).forLineage(`mem:${id}`).listRefs()).toEqual([])
+		}),
+	))
+
 it("renames an automation whose memory store was deleted before stores were kept", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

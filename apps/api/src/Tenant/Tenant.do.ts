@@ -87,7 +87,6 @@ import type {
 	TenantMemoryRecord,
 	TenantMemoryStoreCreateResult,
 	TenantMemoryStoreArchival,
-	TenantMemoryStoreDeletion,
 	TenantMemoryStoreMutationResult,
 	TenantMemoryStorePage,
 	TenantMemoryStoreRecord,
@@ -1093,7 +1092,7 @@ export type TenantObjectShape = {
 		readonly expected_configuration_version?: number
 		readonly for_deletion?: boolean
 	}) => Effect.Effect<TenantMemoryStoreArchival>
-	readonly deleteMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreDeletion>
+	readonly deleteMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
 	readonly deleteMemoryStorePage: (
 		workspaceId: string,
 		after: { readonly id: string; readonly created_at: number } | null,
