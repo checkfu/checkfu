@@ -144,7 +144,11 @@ const delegating = async (
 			request_id: string,
 			max_cost_micro_usd?: number,
 		) => Effect.Effect<unknown>
-		readonly settle: (session: string, request_id: string, cost: number) => Effect.Effect<unknown>
+		readonly settle: (
+			session: string,
+			request_id: string,
+			cost: number | null,
+		) => Effect.Effect<unknown>
 	}) => Effect.Effect<void>,
 	limits: { readonly session?: number; readonly run?: number } = {},
 	/** What the parent's next answers to its subagents fail with. */
@@ -232,8 +236,8 @@ const delegating = async (
 							input_tokens: 0,
 							output_tokens: 0,
 							total_tokens: 0,
-							cost_micro_usd,
-							priced: true,
+							cost_micro_usd: cost_micro_usd ?? 0,
+							priced: cost_micro_usd !== null,
 							record_workspace_budgets: true,
 						}),
 				})
@@ -323,6 +327,22 @@ it("frees what a subagent's request held when the subagent does not know the req
 		{ run: 1000 },
 	)
 })
+
+it.each(["parent", "subagent"] as const)(
+	"counts a request of the %s whose cost never became known at its most",
+	(payer) =>
+		delegating(
+			({ parent, first, second, begin, settle }) =>
+				Effect.gen(function* () {
+					const session = payer === "parent" ? parent : first
+					expect(yield* begin(session, "cut", 700)).toEqual(admitted)
+					yield* settle(session, "cut", null)
+					expect(yield* begin(second, "too much", 400)).toEqual(refused)
+					expect(yield* begin(second, "fits", 300)).toEqual(admitted)
+				}),
+			{ run: 1000 },
+		),
+)
 
 it("keeps a limit that a person set on the subagent's own Session", () =>
 	delegating(

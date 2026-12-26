@@ -78,7 +78,7 @@ export const makeSubagentSpendStore = (sql: DoSql, now: () => number) => {
 			}
 			if ("request_id" in report) {
 				sql.exec(
-					"INSERT INTO subagent_model_requests (request_id, session_id, turn, status, micro_usd, priced, started_at) VALUES (?, ?, ?, 'settled', ?, ?, ?) ON CONFLICT (request_id) DO UPDATE SET status = 'settled', micro_usd = excluded.micro_usd, priced = excluded.priced WHERE status = 'started'",
+					"INSERT INTO subagent_model_requests (request_id, session_id, turn, status, micro_usd, priced, started_at) VALUES (?, ?, ?, 'settled', ?, ?, ?) ON CONFLICT (request_id) DO UPDATE SET status = 'settled', micro_usd = CASE WHEN excluded.priced THEN excluded.micro_usd ELSE micro_usd END, priced = excluded.priced WHERE status = 'started'",
 					report.request_id,
 					report.session_id,
 					assigned.turn,
@@ -89,17 +89,17 @@ export const makeSubagentSpendStore = (sql: DoSql, now: () => number) => {
 				return
 			}
 			sql.exec(
-				"UPDATE subagent_sessions SET earlier_micro_usd = MAX(0, ? - (SELECT COALESCE(SUM(micro_usd), 0) FROM subagent_model_requests r WHERE r.session_id = subagent_sessions.session_id AND r.status = 'settled')) WHERE session_id = ? AND earlier_micro_usd IS NULL",
+				"UPDATE subagent_sessions SET earlier_micro_usd = MAX(0, ? - (SELECT COALESCE(SUM(micro_usd), 0) FROM subagent_model_requests r WHERE r.session_id = subagent_sessions.session_id AND r.status = 'settled' AND r.priced)) WHERE session_id = ? AND earlier_micro_usd IS NULL",
 				report.settled_micro_usd,
 				report.session_id,
 			)
 		})
 
-	/** What all subagents have settled, and what those under `turn` have spent, with requests in flight at their most. */
+	/** What all subagents have settled, and what those under `turn` have spent, with requests in flight or of unknown cost at their most. */
 	const spent = (turn: number) => {
 		const row = sqlOne(
 			sql,
-			"SELECT (SELECT COALESCE(SUM(earlier_micro_usd), 0) FROM subagent_sessions) + COALESCE(SUM(CASE WHEN status = 'settled' THEN micro_usd END), 0) AS settled, COALESCE(SUM(priced = 0), 0) AS unpriced, COALESCE(SUM(CASE WHEN turn = ? THEN micro_usd END), 0) AS run FROM subagent_model_requests",
+			"SELECT (SELECT COALESCE(SUM(earlier_micro_usd), 0) FROM subagent_sessions) + COALESCE(SUM(CASE WHEN status = 'settled' AND priced THEN micro_usd END), 0) AS settled, COALESCE(SUM(priced = 0), 0) AS unpriced, COALESCE(SUM(CASE WHEN turn = ? THEN micro_usd END), 0) AS run FROM subagent_model_requests",
 			turn,
 		)
 		return row === undefined

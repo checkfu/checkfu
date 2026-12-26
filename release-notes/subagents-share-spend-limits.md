@@ -1,6 +1,6 @@
 # A model spend limit holds a turn and its subagents together
 
-A run's `model_spend_limit_micro_usd` now counts what the run's subagents spend, and a Session's `model_spend_limit_micro_usd` is one amount for the Session and all its subagents. The parent Session keeps the count: a subagent asks it before each model request, so two subagents cannot both take the last of the money. A run's cap holds its subagents also after the run has ended.
+A run's `model_spend_limit_micro_usd` now counts what the run's subagents spend, and a Session's `model_spend_limit_micro_usd` is one amount for the Session and all its subagents. The parent Session keeps the count: a subagent asks it before each model request, so two subagents cannot both take the last of the money. A run's cap holds its subagents also after the run has ended, and counts a request whose cost never became known at the most it may have cost.
 
 A subagent whose request no longer fits ends its turn with stop reason `budget_reached`. If the parent Session cannot be reached, the turn ends with `budget_unavailable`. A limit that you set on a subagent's own Session still holds, in addition to its parent's.
 
