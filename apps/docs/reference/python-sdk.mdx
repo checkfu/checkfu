@@ -206,7 +206,7 @@ def remind(session_id, text, delay):
 
 ## Files
 
-`client.files.upload(data, filename="report.pdf")` returns the File. It also takes `content_type` and `expires_in_seconds`. `data` is `bytes`, another buffer or a file opened with `"rb"`. An open file is read from where it stands, 8 MiB at a time, so a large one does not fill the memory. When the upload fails, the file stands there again, and you can pass it a second time. A pipe or another file that cannot seek raises `TypeError`: read it and pass its bytes. `client.files.download(file_id)` returns the bytes and keeps the whole file in memory.
+`client.files.upload(data, filename="report.pdf")` returns the File. It also takes `content_type` and `expires_in_seconds`. `data` is `bytes`, another buffer or a file opened with `"rb"`. An open file is read from where it stands, 8 MiB at a time, so a large one does not fill the memory. A file that was already read to its end raises `ValueError`: call `seek(0)` on it first. When the upload fails, the file stands there again, and you can pass it a second time. A pipe or another file that cannot seek raises `TypeError`: read it and pass its bytes. `client.files.download(file_id)` returns the bytes and keeps the whole file in memory.
 
 To give an agent a file, name it when you create the Session. The agent reads it at `/mnt/session/uploads/orders.csv`:
 

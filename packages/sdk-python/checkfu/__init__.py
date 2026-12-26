@@ -334,7 +334,15 @@ def _upload_source(data):
     start = data.tell()
     size = data.seek(0, os.SEEK_END) - start
     data.seek(start)
+    if size <= 0 < start:
+        raise ValueError("The file has nothing left to read, it stands at its end. Call seek(0) on it to upload all of it")
     return data, start, size
+
+
+def _empty_upload(fields):
+    """The request for a file without bytes. An upload in parts has at least one."""
+    headers = {"Content-Type": "application/octet-stream", "Idempotency-Key": str(uuid.uuid4())}
+    return dict(method="POST", url="/v1/files", params=fields, headers=headers, content=b"")
 
 
 def _put_back(file, start, error):
@@ -866,6 +874,8 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         time, and stands where it stood before when the upload fails.
         """
         file, start, size = _upload_source(data)
+        if size == 0:
+            return _decode(self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = self.files.create_upload(body={**fields, "size": size})
@@ -991,6 +1001,8 @@ class AsyncCheckfu(
         time, and stands where it stood before when the upload fails.
         """
         file, start, size = _upload_source(data)
+        if size == 0:
+            return _decode(await self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = await self.files.create_upload(body={**fields, "size": size})

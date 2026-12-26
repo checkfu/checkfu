@@ -511,7 +511,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, AttributeError, TypeError, RuntimeError, httpx.TransportError) as error:
+                except (APIError, AttributeError, TypeError, ValueError, RuntimeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -773,6 +773,28 @@ class Calls(BothClients):
             for result, sent, _ in await self.both([lost, *done], lambda api: api.files.upload(b"abc", filename="a")):
                 self.assertEqual(result, {"id": "file_1"})
                 self.assertEqual([r.url.path.rpartition("/")[2] for r in sent], ["uploads", "uploads", "1", "complete"])
+
+    async def test_uploads_an_empty_file_in_one_request(self):
+        answers = [dict(status_code=503), dict(status_code=201, json={"id": "file_1"})]
+        for source in (lambda: b"", io.BytesIO):
+            upload = lambda api: api.files.upload(source(), filename="a.csv", content_type="text/csv")
+            for result, sent, _ in await self.both(answers, upload):
+                self.assertEqual(result, {"id": "file_1"})
+                self.assertEqual({(r.method, r.url.path, r.content) for r in sent}, {("POST", "/v1/files", b"")})
+                self.assertEqual(dict(sent[0].url.params), {"filename": "a.csv", "content_type": "text/csv"})
+                self.assertEqual(len({request.headers["idempotency-key"] for request in sent}), 1)
+
+    async def test_says_when_an_open_file_was_already_read(self):
+        def read():
+            file = io.BytesIO(b"abc")
+            file.read()
+            return file
+
+        for result, sent, _ in await self.both([], lambda api: api.files.upload(read(), filename="a")):
+            self.assertIsInstance(result, ValueError)
+            self.assertIn("nothing left to read", str(result))
+            self.assertIn("seek(0)", str(result))
+            self.assertEqual(sent, [])
 
     async def test_uploads_any_buffer(self):
         answers = [
