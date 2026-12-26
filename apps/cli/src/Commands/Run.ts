@@ -141,6 +141,14 @@ const runEnding = (run: CommandRun): RunEnding => {
 					exitCode: RETRY_EXIT_CODE,
 				}
 			}
+			// An interrupted turn has the stop reason of a reply; only its status says that it was stopped.
+			if (run.status === "stopped" && run.error === null && run.stop_reason?.type === "end_turn") {
+				return {
+					_tag: "Failed",
+					message: `Session ${run.session_id} run ${run.id} was interrupted.`,
+					exitCode: FAILURE_EXIT_CODE,
+				}
+			}
 			const reason = run.stop_reason ? ` (${run.stop_reason.type})` : ""
 			return run.error === null
 				? {

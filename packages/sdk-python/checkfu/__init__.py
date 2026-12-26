@@ -409,12 +409,15 @@ class LocalToolsResult:
     """How the turn of a prompt ended. `text` is the agent's last message in it.
 
     With the stop reason `requires_action`, `pending_ids` are the calls that wait for someone else.
+    `interrupted` is True when an interrupt ended the turn: its stop reason is `end_turn`, as after a reply.
+    A server that does not say so yet leaves it False.
     """
 
     text: str
     stop_reason: str
     pending_ids: Sequence[str]
     tool_runs: Sequence[LocalToolRun]
+    interrupted: bool = False
 
 
 # The API counts a result's length in UTF-16 units.
@@ -455,6 +458,7 @@ class _LocalTurn:
         self._text = ""
         self._runs = []
         self._stopped = None
+        self._interrupted = False
 
     def read(self, event):
         """The function and input of each call to answer now, by call ID."""
@@ -497,6 +501,7 @@ class _LocalTurn:
         elif kind == "user.custom_tool_result":
             self._answered.add(event["custom_tool_use_id"])
         elif kind == "session.status_idle":
+            self._interrupted = event.get("interrupted", False)
             return self._idle(event["stop_reason"])
         return {}
 
@@ -538,7 +543,7 @@ class _LocalTurn:
         if self._stopped is None:
             return None
         reason, pending = self._stopped
-        return LocalToolsResult(self._text, reason, pending, tuple(self._runs))
+        return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted)
 
 
 def _setting(name, value):

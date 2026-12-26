@@ -493,5 +493,99 @@
 			{ "type": "session.status_idle", "turn": 2, "stop_reason": { "type": "end_turn" } }
 		],
 		"result": { "text": "Mine.", "stop_reason": "end_turn", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "says that an interrupt ended the turn",
+		"events": [
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "I will start with"
+					}
+				]
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "end_turn"
+				},
+				"interrupted": true
+			}
+		],
+		"result": {
+			"text": "I will start with",
+			"stop_reason": "end_turn",
+			"interrupted": true,
+			"pending_ids": [],
+			"tool_runs": []
+		}
+	},
+	{
+		"name": "does not report the interrupt of an earlier turn",
+		"events": [
+			{
+				"type": "session.status_idle",
+				"turn": 1,
+				"stop_reason": {
+					"type": "end_turn"
+				},
+				"interrupted": true
+			},
+			{
+				"type": "user.message_steered",
+				"steered_event_id": "msg_2",
+				"turn": 2
+			},
+			{
+				"type": "session.status_running",
+				"turn": 2
+			},
+			{
+				"type": "user.message_requeued",
+				"requeued_event_id": "msg_2",
+				"turn": 3
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": {
+					"type": "end_turn"
+				},
+				"interrupted": true
+			},
+			{
+				"type": "session.status_running",
+				"turn": 3
+			},
+			{
+				"type": "agent.message",
+				"content": [
+					{
+						"type": "text",
+						"text": "Here."
+					}
+				]
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 3,
+				"stop_reason": {
+					"type": "end_turn"
+				}
+			}
+		],
+		"result": {
+			"text": "Here.",
+			"stop_reason": "end_turn",
+			"pending_ids": [],
+			"tool_runs": []
+		}
 	}
 ]
