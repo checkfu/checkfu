@@ -265,6 +265,7 @@ export type TenantAutomationResourceClaimResult =
 	| { readonly status: "memory_store_not_found"; readonly id: string }
 	| { readonly status: "memory_store_archived"; readonly id: string }
 
+/** A memory store that an Automation names, as its claim records it. */
 export interface AutomationMemoryStoreRef {
 	readonly id: string
 	/** The Automation only reads it, which an archived store still allows. */
@@ -412,7 +413,9 @@ export type TenantMemoryStoreMutationResult =
 	| { readonly status: "configuration_conflict" }
 
 type TenantInUse = Extract<TenantAgentMutationResult, { readonly status: "in_use" }>
+/** Result of archiving a memory store; `in_use` names the Automation that keeps it. */
 export type TenantMemoryStoreArchival = TenantMemoryStoreMutationResult | TenantInUse
+/** The deleted memory store, the Automation that keeps it, or null when there is none. */
 export type TenantMemoryStoreDeletion = TenantMemoryStoreRecord | TenantInUse | null
 
 /** Optimistic concurrency precondition checked before writing or deleting a memory entry. */
