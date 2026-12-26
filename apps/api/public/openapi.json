@@ -59463,9 +59463,13 @@
 							"credential_unavailable",
 							"message_expired",
 							"message_too_long",
-							"session_unavailable"
+							"session_unavailable",
+							"agent_archived",
+							"workspace_paused",
+							"turn_failed",
+							"not_in_conversation"
 						],
-						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters."
+						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters. `turn_failed` is a turn that failed, reached a limit or was stopped by a restart; its session is the event's `session_id`. `not_in_conversation` says that the bot is not in the chat."
 					},
 					"conversation_id": {
 						"type": "string",

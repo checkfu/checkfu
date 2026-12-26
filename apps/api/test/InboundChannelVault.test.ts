@@ -1108,3 +1108,39 @@ it.effect("sends a typing indication only on a channel that defines one", () =>
 		])
 	}),
 )
+
+it.effect.each([
+	["token_revoked", "credential"],
+	["account_inactive", "credential"],
+	["not_in_channel", "absent"],
+	["channel_not_found", "absent"],
+	["msg_too_long", "refused"],
+	["constructor", "refused"],
+] as const)("reads Slack's %s as %s, for text and for buttons", ([error, status]) =>
+	Effect.gen(function* () {
+		const channel = makeInboundChannelVault({
+			sendRule: () => Effect.succeed(null),
+			hasCredential: () => Effect.succeed(true),
+			authorization: () => Effect.succeed("held"),
+			send: () =>
+				Effect.succeed({
+					ok: true,
+					status: 200,
+					content_type: "application/json",
+					location: null,
+					body: JSON.stringify({ ok: false, error }),
+				} satisfies ApiAnswer),
+			file: () => Effect.die(new Error("No file is read.")),
+		})
+		const scope = {
+			workspaceId: "workspace-a",
+			credential: { vault_id: "vault-a", credential_id: "bot" },
+			authorization: "held",
+		}
+		const address = { route: "T1", space: "C1", thread: null }
+		const buttons = { text: "Approve?", actions: [{ id: "y", label: "Approve" }] }
+		for (const content of ["Hello", buttons]) {
+			expect(yield* channel.reply(scope, "slack", address, content, "reply")).toEqual({ status })
+		}
+	}),
+)

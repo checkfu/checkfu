@@ -138,6 +138,8 @@ export const inWorld = async (
 			answers: (reply: string) => ChannelSendFailure | undefined
 			/** What the agent says in its next turn. */
 			says: () => string
+			/** Whether the model provider refuses the agent's calls. */
+			modelDown: boolean
 			/** Runs once a session took a message, before the channel hears of it. */
 			taken: Effect.Effect<void>
 		}
@@ -152,15 +154,19 @@ export const inWorld = async (
 	/** The model keys and provider addresses that workspaces save. */
 	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, platform.says(), 1, 1),
-	)
+	const { layer, closeAll } = makePiDurableTestLayer(async (model) => {
+		if (platform.modelDown) {
+			throw new Error("The model provider refused the key sk-secret.")
+		}
+		return makeAssistantReply(model, null, platform.says(), 1, 1)
+	})
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
 	const platform: World["platform"] = {
 		access: "active",
 		answers: () => undefined,
 		says: () => "ok",
+		modelDown: false,
 		taken: Effect.void,
 	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }

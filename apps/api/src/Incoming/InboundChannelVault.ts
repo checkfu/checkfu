@@ -113,10 +113,10 @@ interface ChannelTransport {
 
 /**
  * Why a message did not reach the chat. `throttled` and `unavailable` are sent again; `uncertain`
- * had no answer, so the message may have arrived and is not.
+ * had no answer, so the message may have arrived and is not. `absent` says the bot is not in the chat.
  */
 export type ChannelSendFailure =
-	| { readonly status: "refused" | "credential" | "uncertain" }
+	| { readonly status: "refused" | "credential" | "uncertain" | "absent" }
 	| { readonly status: "throttled" | "unavailable"; readonly retryAfterMs?: number }
 export type ChannelSendOutcome =
 	| { readonly status: "sent"; readonly messageId?: string }
@@ -124,6 +124,29 @@ export type ChannelSendOutcome =
 
 const SENT: ChannelSendOutcome = { status: "sent" }
 const REFUSED: ChannelSendOutcome = { status: "refused" }
+
+const decodeRefusal = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ error: Schema.String })),
+)
+/** What the error word Slack sends with a 200 says about a refused message. Any other word is a plain refusal. */
+const refusalOf = (source: CatalogChannelSource, body: string): ChannelSendOutcome => {
+	if (source !== "slack") {
+		return REFUSED
+	}
+	switch (Option.getOrUndefined(decodeRefusal(body))?.error) {
+		case "account_inactive":
+		case "invalid_auth":
+		case "not_authed":
+		case "token_expired":
+		case "token_revoked":
+			return { status: "credential" }
+		case "channel_not_found":
+		case "not_in_channel":
+			return { status: "absent" }
+		default:
+			return REFUSED
+	}
+}
 
 /** The failure a vendor's answer stands for, with the wait a 429 or 5xx asked for. */
 export const channelSendFailure = (
@@ -855,12 +878,16 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			if (!("response" in answer)) {
 				return answer
 			}
+			const refused = answer.response.clone()
 			const read = yield* Effect.promise(() =>
 				typeof content === "string"
 					? readChannelReply(source, answer.response)
 					: readChannelAction(source, answer.response),
 			)
-			return !read.ok ? REFUSED : read.id === null ? SENT : { ...SENT, messageId: read.id }
+			if (!read.ok) {
+				return refusalOf(source, yield* Effect.promise(() => refused.text()))
+			}
+			return read.id === null ? SENT : { ...SENT, messageId: read.id }
 		}),
 		/** Replaces a message's buttons with text; null where the vendor cannot edit a message. */
 		update: Effect.fnUntraced(function* (

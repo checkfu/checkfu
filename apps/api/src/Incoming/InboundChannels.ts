@@ -659,12 +659,17 @@ type DeliveryFailure =
 	| "message_expired"
 	| "message_too_long"
 	| "session_unavailable"
+	| "agent_archived"
+	| "workspace_paused"
+	| "turn_failed"
+	| "not_in_conversation"
 const REPLY_FAILURES = {
 	refused: "reply_refused",
 	throttled: "reply_throttled",
 	unavailable: "reply_unavailable",
 	uncertain: "reply_unconfirmed",
 	credential: "credential_unavailable",
+	absent: "not_in_conversation",
 } as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
@@ -1175,7 +1180,7 @@ const channelObject = Effect.gen(function* () {
 
 	const readPublishedTurnReply = (sessionId: SessionId, targetTurn: number) =>
 		Effect.gen(function* () {
-			let reply: string | undefined
+			let reply: { readonly text: string; readonly failed: boolean } | undefined
 			let pendingReply: string | undefined
 			let settled: "requires_action" | "stopped" | "silent" | undefined
 			yield* readEvents(
@@ -1210,11 +1215,14 @@ const channelObject = Effect.gen(function* () {
 						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
 						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
 						if (stopType === "refusal") {
-							reply = REFUSAL_REPLY
+							reply = { text: REFUSAL_REPLY, failed: false }
 							return true
 						}
 						if (stopType !== "requires_action" && pendingReply !== undefined) {
-							reply = pendingReply
+							reply = {
+								text: pendingReply,
+								failed: stopType !== "end_turn" && !interruptedByUser(event.payloadJson),
+							}
 							return true
 						}
 						settled =
@@ -1231,12 +1239,12 @@ const channelObject = Effect.gen(function* () {
 				},
 			)
 			if (reply !== undefined) {
-				return { type: "reply", text: reply } as const
+				return { type: "reply", ...reply } as const
 			}
 			return settled === undefined
 				? undefined
 				: settled === "stopped"
-					? ({ type: "reply", text: STOPPED_REPLY } as const)
+					? ({ type: "reply", text: STOPPED_REPLY, failed: true } as const)
 					: ({ type: settled } as const)
 		})
 
@@ -1389,8 +1397,13 @@ const channelObject = Effect.gen(function* () {
 				job: string,
 				reason: DeliveryFailure,
 				sender?: string,
+				session?: SessionId,
 			) {
-				yield* record(channel.id, "failed", thread, { reason, ...senderOf(sender) })
+				yield* record(channel.id, "failed", thread, {
+					reason,
+					...senderOf(sender),
+					...(session === undefined ? {} : { session_id: session }),
+				})
 				if (webhookEvents === undefined) {
 					return
 				}
@@ -1786,7 +1799,10 @@ const channelObject = Effect.gen(function* () {
 				}
 				const agent = yield* target(owned.channel, owned.workspaceId)
 				if (agent === null) {
-					return null
+					const bound = yield* tenants
+						.forTenant(owned.workspaceId)
+						.getAgentV2(owned.channel.agent_id)
+					return bound?.status === "archived" ? ("agent_archived" as const) : null
 				}
 				// A test is no traffic, so it stays out of an experiment.
 				const { version, experimentId } = yield* unpinnedVersion(
@@ -2246,7 +2262,7 @@ const channelObject = Effect.gen(function* () {
 						wait.thread === job.thread &&
 						wait.turn < job.turn &&
 						unsent(wait) &&
-						(yield* readPublishedTurnReply(job.session, wait.turn))?.text !== undefined
+						(yield* readPublishedTurnReply(job.session, wait.turn))?.type === "reply"
 					) {
 						return key
 					}
@@ -2343,8 +2359,7 @@ const channelObject = Effect.gen(function* () {
 					yield* storage.delete(key)
 					return
 				}
-				const text = turn?.text
-				if (text === undefined) {
+				if (turn?.type !== "reply") {
 					// While it is polled every two seconds, an indication every other poll keeps it showing.
 					const polls = (yield* reply.getStatus(key))?.progress ?? 0
 					if (waited < QUICK_REPLY_MS && polls % 2 === 0) {
@@ -2359,6 +2374,7 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(reply, key, key, later)
 					return
 				}
+				const { text } = turn
 				// Held past its token, a Discord reply needs the bot's own right to post, which it may lack.
 				const behind =
 					owned.channel.type === "discord" && discordTokenUsable(job.receivedAt, now)
@@ -2421,7 +2437,11 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
-				yield* record(owned.channel.id, "replied", job.thread, { session_id: job.session })
+				if (turn.failed) {
+					yield* reportFailure(owned, job.thread, key, "turn_failed", undefined, job.session)
+				} else {
+					yield* record(owned.channel.id, "replied", job.thread, { session_id: job.session })
+				}
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
 				"replyToChannelTurn",
@@ -2971,6 +2991,9 @@ const channelObject = Effect.gen(function* () {
 				if (session === "retry") {
 					return "retry"
 				}
+				if (session === "agent_archived") {
+					return "agent_archived"
+				}
 				if (session === null) {
 					return "session_unavailable"
 				}
@@ -3136,11 +3159,10 @@ const channelObject = Effect.gen(function* () {
 							}),
 					while_running: "steer",
 				})
-				if (
-					sent.status === "not_found" ||
-					sent.status === "terminated" ||
-					sent.status === "workspace_paused"
-				) {
+				if (sent.status === "workspace_paused") {
+					return "workspace_paused"
+				}
+				if (sent.status === "not_found" || sent.status === "terminated") {
 					return "session_unavailable"
 				}
 				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
@@ -5669,7 +5691,9 @@ const channelObject = Effect.gen(function* () {
 										metadata: { inbound_channel_id: owned.channel.id, channel_test: "true" },
 									},
 								)
-								return session === null || session === "retry" ? "unavailable" : session
+								return session === null || session === "retry" || session === "agent_archived"
+									? "unavailable"
+									: session
 							}),
 						),
 					),

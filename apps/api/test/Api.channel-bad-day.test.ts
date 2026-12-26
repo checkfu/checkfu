@@ -14,6 +14,7 @@ const Events = Schema.Struct({
 			type: Schema.optionalKey(Schema.String),
 			outcome: Schema.optionalKey(Schema.String),
 			reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+			session_id: Schema.optionalKey(Schema.String),
 		}),
 	),
 })
@@ -49,6 +50,7 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status, JSON.stringify(body)).toBeLessThan(300)
 					},
 				),
+			archiveAgent: call("POST", `/v1/agents/${target.agent_id}/archive`, undefined, workspace),
 			update: (payload: unknown) => call("POST", path, payload, workspace),
 			admission: (new_work: "paused" | "allowed") =>
 				call("POST", `/v1/workspaces/${workspace}`, { admission: { new_work } }),
@@ -71,6 +73,15 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status).toBe(200)
 					},
 				),
+			/** The sessions that failed events of the log name. */
+			failedSessions: Effect.map(read(`${path}/events`, Events), ({ data }) =>
+				data.flatMap(({ outcome, session_id }) =>
+					outcome === "failed" && session_id !== undefined ? [session_id] : [],
+				),
+			),
+			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
+				data.map(({ session_id }) => session_id),
+			),
 			passed: () => passed,
 			/** Lets the channel work while `minutes` of its clock go by. */
 			pass: (minutes: number) =>
@@ -274,13 +285,45 @@ it("answers the next message once a paused workspace takes work again", { timeou
 			yield* pass(1)
 			expect(world.replies).toHaveLength(2)
 			expect((yield* log).toSorted()).toEqual([
-				"failed session_unavailable",
+				"failed workspace_paused",
 				"received",
 				"received",
 				"received",
 				"replied",
 				"replied",
 			])
+		}),
+	),
+)
+
+it(
+	"logs a turn that failed as failed, and tells the person nothing of the cause",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.modelDown = true
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					"I stopped before I could finish that request. You can ask again.",
+				])
+				expect((yield* log).toSorted()).toEqual(["failed turn_failed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it("names an archived agent as the reason a message is dropped", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, archiveAgent, pass, log } = yield* openChannel(world)
+			yield* archiveAgent
+			yield* say("1")
+			yield* pass(1)
+			expect(world.replies).toEqual([])
+			expect((yield* log).toSorted()).toEqual(["failed agent_archived", "received"])
 		}),
 	),
 )
