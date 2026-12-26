@@ -539,7 +539,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_calibration",
 		title: "Compare thresholds for a workflow decision",
 		description:
-			"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
+			"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`.",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/nodes/{node}/calibration",
 		readOnly: true,
