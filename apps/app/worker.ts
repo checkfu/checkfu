@@ -1,5 +1,6 @@
 import {
 	authenticateDashboardSession,
+	readDashboardCookie,
 	cookie,
 	issueSession,
 	sessionCommand,
@@ -10,12 +11,14 @@ import {
 import {
 	AGENT_SCOPE_CHANGED,
 	AUTOMATION_SCOPE_CHANGED,
-	DASHBOARD_KEY_HEADER,
 	DASHBOARD_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_RELOAD,
 	DASHBOARD_SCOPE_REQUEST,
+	OTHER_KEY,
+	OTHER_KEY_STATUS,
 } from "./session-scope.ts"
+import { DASHBOARD_KEY_HEADER } from "./tab-key.ts"
 import { clientAuthorization } from "./client-authorization.ts"
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
@@ -174,9 +177,25 @@ const boundedText = async (request: Request, limit: number): Promise<string | un
 	}
 }
 
+const KEY_MESSAGE = "signed-in-key"
+
 const keyHeader = async (subject: string) => ({
-	[DASHBOARD_KEY_HEADER]: await signOwnerMessage(subject, "signed-in-key"),
+	[DASHBOARD_KEY_HEADER]: await signOwnerMessage(subject, KEY_MESSAGE),
 })
+
+const openedWithOtherKey = async (
+	request: Request,
+	url: URL,
+	env: Env,
+	now: number,
+): Promise<boolean> => {
+	const opened = request.headers.get(DASHBOARD_KEY_HEADER)
+	if (opened === null || url.pathname === "/auth/sign-in" || url.pathname === "/auth/sign-out") {
+		return false
+	}
+	const subject = (await readDashboardCookie(request, env, now))?.subject
+	return subject !== undefined && !(await verifyOwnerMessage(subject, KEY_MESSAGE, opened))
+}
 
 const signIn = async (request: Request, env: Env, now: number): Promise<Response> => {
 	if (
@@ -258,6 +277,7 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 	headers.delete("x-api-key")
 	headers.delete("authorization")
 	headers.delete(DASHBOARD_SCOPE_HEADER)
+	headers.delete(DASHBOARD_KEY_HEADER)
 	if (cookieWorkspace !== undefined) {
 		headers.set(WORKSPACE_HEADER, cookieWorkspace)
 	}
@@ -331,6 +351,12 @@ export default {
 		}
 		if (unsafe && request.headers.get("origin") !== url.origin) {
 			return new Response(null, { status: 403 })
+		}
+		if (unsafe && (await openedWithOtherKey(request, url, env, now))) {
+			return Response.json(
+				{ error: { type: DASHBOARD_SCOPE_CHANGED, message: OTHER_KEY } },
+				{ status: OTHER_KEY_STATUS, headers: NO_STORE },
+			)
 		}
 		if (url.pathname === "/dashboard/openapi-preview") {
 			if (request.method !== "POST") {

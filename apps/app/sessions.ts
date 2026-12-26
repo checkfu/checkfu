@@ -82,11 +82,8 @@ const sessionFrom = (request: Request): string | undefined => {
 	return undefined
 }
 
-export const authenticateDashboardSession = async (
-	request: Request,
-	env: SessionEnv,
-	now: number,
-) => {
+/** What the cookie holds. It does not ask whether the session is still active. */
+export const readDashboardCookie = async (request: Request, env: SessionEnv, now: number) => {
 	const value = sessionFrom(request)
 	const secret = env.CHECKFU_DASHBOARD_SECRET
 	if (!secret || !env.OWNER_API || !value) {
@@ -124,12 +121,21 @@ export const authenticateDashboardSession = async (
 		return undefined
 	}
 	const [token, subject] = new TextDecoder().decode(bytes).split(".")
-	if (!token || !subject) {
+	return token && subject ? { browserBinding: binding, token, subject } : undefined
+}
+
+export const authenticateDashboardSession = async (
+	request: Request,
+	env: SessionEnv,
+	now: number,
+) => {
+	const held = await readDashboardCookie(request, env, now)
+	if (held === undefined) {
 		return undefined
 	}
-	const result = await sessionCommand(env, { type: "inspect", token })
+	const result = await sessionCommand(env, { type: "inspect", token: held.token })
 	return result?.type === "active"
-		? { browserBinding: binding, token, subject, id: result.id, workspace: result.workspace_id }
+		? { ...held, id: result.id, workspace: result.workspace_id }
 		: undefined
 }
 export const signOwnerMessage = async (apiKey: string, message: string): Promise<string> =>
