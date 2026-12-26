@@ -39071,7 +39071,7 @@
 			"automations_testAutomation": {
 				"method": "POST",
 				"path": "/v1/automations/test",
-				"readOnly": true,
+				"readOnly": false,
 				"idempotent": false,
 				"destructive": false
 			},
