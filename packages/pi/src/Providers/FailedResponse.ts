@@ -19,7 +19,7 @@ const token = (value: unknown): string | undefined =>
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024
 const DIAGNOSTIC_TIMEOUT_MS = 500
 
-const diagnosticBody = async (body: ReadableStream<Uint8Array> | null) => {
+export const readProviderBody = async (body: ReadableStream<Uint8Array> | null) => {
 	if (body === null) {
 		return ""
 	}
@@ -61,7 +61,7 @@ const diagnosticBody = async (body: ReadableStream<Uint8Array> | null) => {
 export const readFailedResponse = async (clone: Response): Promise<FailedResponse> => {
 	const requestId =
 		token(clone.headers.get("request-id")) ?? token(clone.headers.get("x-request-id"))
-	const body = await diagnosticBody(clone.body).catch(() => undefined)
+	const body = await readProviderBody(clone.body).catch(() => undefined)
 	const details = { status: clone.status, ...(requestId === undefined ? {} : { requestId }) }
 	if (body === undefined) {
 		return { ...details, message: "Provider error body unavailable." }

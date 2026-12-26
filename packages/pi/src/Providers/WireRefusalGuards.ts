@@ -11,6 +11,7 @@ import {
 	OPENAI_INCOMPLETE_CONTENT_FILTER_ERROR,
 	isRefusalAssistantMessage,
 } from "./Refusals.ts"
+import { recoverOpenRouterCost } from "./OpenRouterReceipt.ts"
 import { prepareSdkHeaderIsolation, resolveGuardedFetch } from "./WireTransport.ts"
 import type { WireFormatOptions, WrappedStreamOverrides } from "./WireTransport.ts"
 
@@ -345,6 +346,14 @@ export const runOpenAICompletionsRefusalGuard = (
 		try {
 			const inner = await start(overrides)
 			for await (const event of inner) {
+				if (event.type === "done" && model.provider === "openrouter") {
+					await recoverOpenRouterCost(
+						event.message,
+						wireOptions?.expectedBaseUrl ?? model.baseUrl,
+						options,
+						wireOptions?.fetch,
+					)
+				}
 				if (
 					event.type === "done" &&
 					sawRefusalDelta &&

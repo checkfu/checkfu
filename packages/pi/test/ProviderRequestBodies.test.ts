@@ -1,6 +1,8 @@
 import type { Context } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "vitest"
 import { createProviderModels } from "../src/Providers/ProviderRegistry.ts"
+import type { SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
+import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import { BUILTIN_PROVIDERS } from "../src/Providers/Providers.ts"
 
 const usage = {
@@ -152,13 +154,31 @@ describe("what each built-in provider sends", () => {
 	})
 })
 
+const metered = (provider: ReturnType<typeof createProviderModels>) => {
+	const settled: Array<SettleUsageInput> = []
+	const models = recordModelRequests(
+		provider,
+		"sess_price",
+		() => 1,
+		() => ({ type: "catalog", source: "test", explicitlyFree: false }),
+		{
+			begin: async () => undefined,
+			settle: async (input) => {
+				settled.push(input)
+				return undefined
+			},
+		},
+	)
+	return { models, settled }
+}
+
 it.each([
 	{ cached: 4, expected: { input: 14, cacheRead: 4, cacheWrite: 2, output: 5, totalTokens: 25 } },
 	{ cached: 21, expected: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, totalTokens: 0 } },
 ])(
 	"keeps valid token counts on a failed Responses event with $cached cached tokens",
 	async ({ cached, expected }) => {
-		const models = createProviderModels({ env })
+		const { models, settled } = metered(createProviderModels({ env }))
 		const model = models.getModel("openai", "gpt-5.5")
 		if (!model) {
 			throw new Error("Missing model")
@@ -190,5 +210,103 @@ it.each([
 		expect(message.stopReason).toBe("error")
 		expect(message.errorMessage).toContain("interrupted generation")
 		expect(message.usage).toMatchObject(expected)
+		expect(settled).toMatchObject([
+			{
+				usage_known: expected.totalTokens > 0,
+				input_tokens: expected.input,
+				output_tokens: expected.output,
+				cache_read_input_tokens: expected.cacheRead,
+				cache_creation_input_tokens: expected.cacheWrite,
+			},
+		])
+	},
+)
+
+it.each([
+	"missing",
+	"reported",
+	"mismatch",
+	"unavailable",
+	"byok",
+	"custom",
+	"managed",
+	"negative",
+	"invalid-id",
+] as const)(
+	"uses only a matching OpenRouter generation receipt when a price is absent (%s)",
+	async (kind) => {
+		const id = kind === "invalid-id" ? "gen-foo&secret" : "gen-test-987"
+		const requests: Array<Request> = []
+		const send: typeof fetch = async (input, init) => {
+			const req = new Request(input, init)
+			requests.push(req)
+			if (req.method === "GET") {
+				if (kind === "unavailable") {
+					return new Response("", { status: 404 })
+				}
+				return Response.json({
+					data: {
+						id: kind === "mismatch" ? "gen-other" : id,
+						is_byok: kind === "byok",
+						total_cost: kind === "negative" ? -1 : 0.031,
+					},
+				})
+			}
+			const chunk = {
+				id,
+				model: "openai/gpt-5.5",
+				object: "chat.completion.chunk",
+				choices: [
+					{ index: 0, delta: { role: "assistant", content: "Done" }, finish_reason: "stop" },
+				],
+				usage: {
+					prompt_tokens: 12,
+					completion_tokens: 4,
+					total_tokens: 16,
+					...(kind === "reported" ? { cost: 0.012, is_byok: false } : {}),
+				},
+			}
+			return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			})
+		}
+		const { models, settled } = metered(
+			createProviderModels({
+				env,
+				...(kind === "managed" ? { managedProviderFetch: () => send } : {}),
+				...(kind === "custom"
+					? { baseUrlOverrides: { openrouter: "http://127.0.0.1:9898/api/v1" } }
+					: {}),
+			}),
+		)
+		const model = models.getModel("openrouter", "openai/gpt-5.5")
+		if (!model) {
+			throw new Error("Missing model")
+		}
+		const message = await models.completeSimple(
+			model,
+			{ messages: [{ role: "user", content: "Hello", timestamp: 1 }] },
+			{ fetch: send, maxRetries: 0 },
+		)
+		const lookup = !["reported", "managed", "custom", "invalid-id"].includes(kind)
+		expect(message.stopReason).toBe("stop")
+		expect(requests.map((req) => req.method)).toEqual(lookup ? ["POST", "GET"] : ["POST"])
+		if (lookup) {
+			expect(requests[1]?.url).toBe("https://openrouter.ai/api/v1/generation?id=" + id)
+			expect(requests[1]?.headers.get("authorization")).toBe("Bearer " + env.OPENROUTER_API_KEY)
+			expect(requests[1]?.redirect).toBe("error")
+		}
+		if (kind === "reported" || kind === "missing") {
+			expect(settled).toMatchObject([
+				{ cost: { type: "provider_reported", micro_usd: kind === "reported" ? 12_000 : 31_000 } },
+			])
+			expect(message.usage.cost).toMatchObject({
+				totalFromProvider: true,
+				total: kind === "reported" ? 0.012 : 0.031,
+			})
+		} else {
+			expect(settled).toHaveLength(1)
+			expect(message.usage.cost.totalFromProvider).not.toBe(true)
+		}
 	},
 )
