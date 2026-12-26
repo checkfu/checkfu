@@ -780,7 +780,7 @@ const AgentDetail = Html.component({
 							(agent.warnings ?? []).map(({ type, message }) => h.p.key(type).children(message)),
 						),
 				// An experiment needs a second version.
-				active && !readOnly && !editing && agent.version > 1
+				active && !readOnly && agent.version > 1
 					? AgentExperiment(h, {
 							key: agent.id,
 							props: { id: agent.id },
