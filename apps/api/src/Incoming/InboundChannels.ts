@@ -1345,14 +1345,24 @@ const channelObject = Effect.gen(function* () {
 				thread: string,
 				job: string,
 				reason: DeliveryFailure,
-				sender?: string,
-				session?: SessionId,
+				about: {
+					readonly sender?: string | undefined
+					readonly session?: SessionId
+					/** Stores that what failed is over, together with the log line, so a stop leaves both or neither. */
+					readonly ended?: Effect.Effect<unknown>
+				} = {},
 			) {
-				yield* record(channel.id, "failed", thread, {
-					reason,
-					...senderOf(sender),
-					...(session === undefined ? {} : { session_id: session }),
-				})
+				const { sender, session, ended = Effect.void } = about
+				yield* storage.transaction(
+					Effect.andThen(
+						ended,
+						record(channel.id, "failed", thread, {
+							reason,
+							...senderOf(sender),
+							...(session === undefined ? {} : { session_id: session }),
+						}),
+					),
+				)
 				if (webhookEvents === undefined) {
 					return
 				}
@@ -2159,10 +2169,15 @@ const channelObject = Effect.gen(function* () {
 			})
 
 			const replyChat = (owned: Binding): ReplyChat => ({
-				report: (job, at, reason) =>
-					reportFailure(owned, job.thread, at, reason, undefined, job.session),
-				replied: (job) =>
-					record(owned.channel.id, "replied", job.thread, { session_id: job.session }),
+				report: (job, at, reason, ended) =>
+					reportFailure(owned, job.thread, at, reason, { session: job.session, ended }),
+				replied: (job, ended) =>
+					storage.transaction(
+						Effect.andThen(
+							ended,
+							record(owned.channel.id, "replied", job.thread, { session_id: job.session }),
+						),
+					),
 				open: Effect.fnUntraced(function* (now) {
 					const resource = owned.resource
 					if (
@@ -4074,7 +4089,7 @@ const channelObject = Effect.gen(function* () {
 					yield* record(owned.channel.id, "deduplicated", thread, senderOf(sender))
 					return
 				}
-				yield* reportFailure(owned, thread, deliveryId, "message_too_long", sender)
+				yield* reportFailure(owned, thread, deliveryId, "message_too_long", { sender })
 				yield* storage.put(key, true)
 				yield* forget.schedule(key, {
 					after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),

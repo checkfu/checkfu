@@ -55,6 +55,8 @@ const makeQueue = Effect.gen(function* () {
 		asked: [] as Array<string>,
 		reported: [] as Array<ReplyFailure>,
 		replied: 0,
+		/** How many log lines the channel stops at before it writes them. */
+		stops: 0,
 	}
 	const open: Open = {
 		approvals: () =>
@@ -81,9 +83,21 @@ const makeQueue = Effect.gen(function* () {
 				return outcome
 			}),
 	}
+	const logged = (ended: Effect.Effect<unknown>, line: () => void) =>
+		storage.transaction(
+			Effect.andThen(
+				ended,
+				Effect.sync(() => {
+					if (world.stops-- > 0) {
+						throw new Error("The object stopped.")
+					}
+					line()
+				}),
+			),
+		)
 	const chat: ReplyChat = {
-		report: (_job, _key, reason) => Effect.sync(() => void world.reported.push(reason)),
-		replied: () => Effect.sync(() => void (world.replied += 1)),
+		report: (_job, _at, reason, ended) => logged(ended, () => void world.reported.push(reason)),
+		replied: (_job, ended) => logged(ended, () => void (world.replied += 1)),
 		open: () => Effect.sync(() => (world.access === "active" ? open : world.access)),
 	}
 	const reply: Callback.Callback<string> = yield* Callback.makeCallback("reply", (key: string) =>
@@ -337,4 +351,26 @@ it(
 			expect((yield* storage.list({ prefix: "reply:" })).size).toBe(0)
 		}),
 	),
+)
+
+it.each([
+	["sent", "sent", "reply_unconfirmed"],
+	["refused", "refused", "reply_unconfirmed"],
+] as const)(
+	"logs one line for a reply that was %s, though writing it stopped once",
+	(_, status, reason) =>
+		check(({ world, storage, owe, pass }) =>
+			Effect.gen(function* () {
+				world.turns.set(1, says("Answer"))
+				world.send = () => Effect.succeed({ status } as const)
+				world.stops = 1
+				yield* owe(1)
+				yield* pass(MINUTE)
+				expect(world.tried).toHaveLength(1)
+				expect([world.replied, world.reported]).toEqual([0, [reason]])
+				expect([...(yield* storage.list<object>({ prefix: "reply:" })).values()]).toMatchObject([
+					{ state: "done" },
+				])
+			}),
+		)(),
 )

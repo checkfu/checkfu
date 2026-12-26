@@ -150,9 +150,18 @@ interface OpenChat {
 }
 
 export interface ReplyChat {
-	/** Logs a failure and sends its webhook event, whose ID comes from `at` and the reason. */
-	readonly report: (job: ReplyJob, at: string, reason: ReplyFailure) => Effect.Effect<void>
-	readonly replied: (job: ReplyJob) => Effect.Effect<void>
+	/**
+	 * Logs a failure together with `ended`, which stores that it is over, so a stop leaves both or neither.
+	 * Then sends its webhook event, whose ID comes from `at` and the reason.
+	 */
+	readonly report: (
+		job: ReplyJob,
+		at: string,
+		reason: ReplyFailure,
+		ended: Effect.Effect<unknown>,
+	) => Effect.Effect<void>
+	/** Logs an answer together with `ended`. */
+	readonly replied: (job: ReplyJob, ended: Effect.Effect<unknown>) => Effect.Effect<void>
 	/** `closed` takes no reply any more, `ended` lost its credential, `unavailable` is asked again later. */
 	readonly open: (now: number) => Effect.Effect<OpenChat | "closed" | "ended" | "unavailable">
 }
@@ -219,11 +228,10 @@ export const makeChannelReplies = (given: {
 			const [first = ""] = request.calls
 			const call = request.calls.find((id) => waiting.has(id))
 			const report = (status: keyof typeof REPLY_FAILURES) =>
-				chat.report(job, `${key}:approval:${first}`, REPLY_FAILURES[status])
+				chat.report(job, `${key}:approval:${first}`, REPLY_FAILURES[status], keep(others))
 			if (request.sending) {
 				// The channel stopped during this send. It may have arrived, so it is not repeated.
 				yield* report("uncertain")
-				yield* keep(others)
 				continue
 			}
 			let token = request.token
@@ -250,10 +258,7 @@ export const makeChannelReplies = (given: {
 					return next.at
 				}
 			}
-			if (outcome.status !== "sent") {
-				yield* report(outcome.status)
-			}
-			yield* keep(others)
+			yield* outcome.status === "sent" ? keep(others) : report(outcome.status)
 		}
 	})
 
@@ -356,14 +361,12 @@ export const makeChannelReplies = (given: {
 		}
 		if (job.state === "sending") {
 			// The channel stopped during this send. It may have arrived, so it is not repeated.
-			yield* chat.report(job, key, REPLY_FAILURES.uncertain)
-			yield* finish(key, job)
+			yield* chat.report(job, key, REPLY_FAILURES.uncertain, finish(key, job))
 			return
 		}
 		const now = yield* Clock.currentTimeMillis
 		if (now - job.receivedAt >= REPLY_MS) {
-			yield* chat.report(job, key, "message_expired")
-			yield* storage.delete(key)
+			yield* chat.report(job, key, "message_expired", storage.delete(key))
 			return
 		}
 		const waited = now - (job.resumedAt ?? job.receivedAt)
@@ -374,8 +377,7 @@ export const makeChannelReplies = (given: {
 			return
 		}
 		if (open === "ended") {
-			yield* chat.report(job, key, "credential_unavailable")
-			yield* storage.delete(key)
+			yield* chat.report(job, key, "credential_unavailable", storage.delete(key))
 			return
 		}
 		if (open === "unavailable") {
@@ -442,15 +444,13 @@ export const makeChannelReplies = (given: {
 					return
 				}
 			}
-			yield* finish(key, job)
-			yield* chat.report(job, key, REPLY_FAILURES[outcome.status])
+			yield* chat.report(job, key, REPLY_FAILURES[outcome.status], finish(key, job))
 			return
 		}
-		yield* finish(key, job)
 		if (turn.failed) {
-			yield* chat.report(job, key, "turn_failed")
+			yield* chat.report(job, key, "turn_failed", finish(key, job))
 		} else {
-			yield* chat.replied(job)
+			yield* chat.replied(job, finish(key, job))
 		}
 	})
 
