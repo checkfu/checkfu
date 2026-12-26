@@ -1,5 +1,4 @@
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
-import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
@@ -10,7 +9,6 @@ import { Command, Component, Head, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage } from "../api.ts"
-import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { loadAgentSource } from "../agent-source.ts"
 import { agentStyles as styles } from "../agent-styles.ts"
 import { sourceStyles } from "../agent-definition-styles.ts"
@@ -178,11 +176,7 @@ class ExportAgent extends Command.Service<ExportAgent>()("dashboard/ExportSavedA
 	static readonly layer = this.toLayer((agent) =>
 		Effect.promise(async () => {
 			try {
-				const [{ downloadAgentProject }, baseUrl] = await Promise.all([
-					import("../agent-export.ts"),
-					deploymentApiUrl(),
-				])
-				await downloadAgentProject(agent, baseUrl)
+				await (await import("../agent-export.ts")).downloadAgentProject(agent)
 				return Message.Exported()
 			} catch (error) {
 				return Message.FailedExport({ error: errorMessage(error) })
@@ -199,6 +193,11 @@ class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAge
 	static readonly layer = this.toLayer(({ id, version }) =>
 		Effect.promise(async () => {
 			try {
+				const agentWrites = await import("../resource-writes-api.ts")
+					.then((module) => module.agentWrites)
+					.catch(() => {
+						throw new Error("Could not load the archive action. Nothing was archived. Try again.")
+					})
 				await agentWrites.archive(id, version)
 				return Message.Archived()
 			} catch (error) {
