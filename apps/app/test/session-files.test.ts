@@ -105,6 +105,48 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
+it("shows the first files of a long capture, and how many were not saved", () =>
+	withOutput(
+		{
+			...saved,
+			files: Array.from({ length: 31 }, (_, index) => ({
+				...file,
+				id: `file_${index}`,
+				filename: `row ${index}.csv`,
+				origin: { ...file.origin, turn: index === 30 ? 3 : 2 },
+			})),
+			skipped: [
+				...Array.from({ length: 6 }, (_, index) => ({
+					path: `link ${index}`,
+					reason: "Not a regular file.",
+				})),
+				{
+					path: "/mnt/session/outputs",
+					reason: "601 files past the first 500, in path order, were not saved.",
+				},
+			],
+		},
+		(container) => {
+			expect(container.querySelectorAll('[aria-label^="Download "]')).toHaveLength(20)
+			expect(container.textContent).toContain("The newest 20 of 31 files.")
+			expect(container.querySelector('[aria-label^="Download "]')?.getAttribute("aria-label")).toBe(
+				"Download row 30.csv",
+			)
+			const all = [...container.querySelectorAll("a")].find(
+				(link) => link.textContent === "See all files of this session",
+			)
+			expect(all?.getAttribute("href")).toBe(`/files?session_id=${sessionId}`)
+			const skipped = container.querySelector("details")
+			expect(skipped?.open).toBe(false)
+			expect(skipped?.querySelector("summary")?.textContent).toBe(
+				"Not everything was saved (7 reasons)",
+			)
+			expect(skipped?.textContent).toContain("link 5")
+			expect(skipped?.textContent).toContain("601 files past the first 500")
+			return Promise.resolve()
+		},
+	))
+
 it.each([
 	{ result: none, text: "No files saved yet." },
 	{ result: { ...saved, files: [] }, text: "No files available from turn 3" },
