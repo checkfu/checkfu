@@ -1399,6 +1399,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					engaged: machine.engaged,
 					inMachine: machine.inMachine,
 					memory: makeSessionMemoryWriteBack(memory),
+					processes: () => (awakeMachine()?.processes ?? "none") !== "none",
 				})
 
 				const runBash = async (
@@ -2492,7 +2493,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										const starts = call.type === "start"
 										if (starts) {
 											await initializeWorkspace((await workspace()).fs)
-											await machineMounts.ensure(signal)
+											try {
+												await machineMounts.ensure(signal)
+											} catch (error) {
+												signal.throwIfAborted()
+												return (
+													failedProcessCall(error) ?? {
+														type: "unavailable" as const,
+														reason: `The process was not started, because the session's mounts could not be put in place: ${messageOf(error)}`,
+													}
+												)
+											}
 										} else {
 											await runPromise(checkLater)
 										}

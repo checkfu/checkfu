@@ -12,6 +12,7 @@ import type {
 	MemoryWriteBackPort,
 	SandboxMountPlanInput,
 	SandboxMountSnapshot,
+	UnsavedMemory,
 } from "./MountMaterializer.ts"
 import type { InSandbox } from "./SandboxMount.ts"
 
@@ -24,6 +25,9 @@ const REPLACED =
 const KEPT =
 	"The mounted folders were left as they are for this command. The next one saves the changes again, then refreshes the folders."
 
+const outdatedNote = (path: string) =>
+	`${path} was changed or removed in the store, so its file was replaced or removed here. A process that already had the file open still writes to the old one, which is not saved.`
+
 export interface MountStateStore {
 	readonly get: <A>(key: string) => A | undefined
 	readonly put: (key: string, value: unknown) => void
@@ -31,6 +35,8 @@ export interface MountStateStore {
 }
 
 type MemorySaved = Pick<MemorySyncReport, "notSaved" | "unanswered">
+
+const NOTHING_UNSAVED: UnsavedMemory = { files: [], stores: [] }
 
 const writable = (snapshot: SandboxMountSnapshot | undefined) =>
 	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
@@ -46,6 +52,8 @@ export const makeMachineMounts = (options: {
 	readonly engaged: () => boolean
 	readonly inMachine: InSandbox
 	readonly memory: MemoryWriteBackPort
+	/** Whether a background process may be running in the machine. */
+	readonly processes: () => boolean
 }) => {
 	const { kv } = options
 	const state = () => decodePersistedMountState(kv.get<unknown>(MOUNT_STATE))
@@ -84,10 +92,12 @@ export const makeMachineMounts = (options: {
 		return next
 	}
 
-	const saveMemory = async (signal: AbortSignal | undefined): Promise<MemorySaved> => {
+	const saveMemory = async (
+		signal: AbortSignal | undefined,
+	): Promise<MemorySaved & { readonly unsaved: UnsavedMemory }> => {
 		const { snapshot, machine } = state()
 		if (snapshot === undefined || !writable(snapshot) || !options.engaged()) {
-			return { notSaved: [], unanswered: false }
+			return { notSaved: [], unanswered: false, unsaved: NOTHING_UNSAVED }
 		}
 		const report = await options.inMachine(
 			(sandbox) =>
@@ -101,7 +111,7 @@ export const makeMachineMounts = (options: {
 			// The machine that had these files is gone. What the new one lacks was not removed.
 			kv.delete(MOUNT_STATE)
 			setLostChanges([...lostChanges(), REPLACED])
-			return { notSaved: [], unanswered: false }
+			return { notSaved: [], unanswered: false, unsaved: NOTHING_UNSAVED }
 		}
 		write(state().materialized, report.nextSnapshot, machine)
 		if (!report.unanswered) {
@@ -125,11 +135,22 @@ export const makeMachineMounts = (options: {
 	const place = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
 		signal.throwIfAborted()
 		// A process left running may have written memory since the last command saved it.
-		const { notSaved, unanswered } = await saveMemory(signal).catch(async () => {
+		const {
+			notSaved,
+			unanswered,
+			unsaved: files,
+		} = await saveMemory(signal).catch(async () => {
 			signal.throwIfAborted()
 			// Asked of a machine that is gone, the first try fails; the second finds the one after it.
 			return (await sameMachine(signal))
-				? { notSaved: [MEMORY_UNREAD], unanswered: true }
+				? {
+						notSaved: [MEMORY_UNREAD],
+						unanswered: true,
+						unsaved: {
+							files: [],
+							stores: state().snapshot?.memoryStores.map(({ name }) => name) ?? [],
+						},
+					}
 				: saveMemory(signal)
 		})
 		const unsaved = notTold(notSaved)
@@ -142,7 +163,7 @@ export const makeMachineMounts = (options: {
 		const plan = await options.load(signal)
 		leftOut = memoryLeftOut(plan)
 		const hasAny = hasMaterializedMounts(plan)
-		const { materialized } = state()
+		const { materialized, snapshot } = state()
 		if (!hasAny && !materialized) {
 			return unsaved
 		}
@@ -154,17 +175,40 @@ export const makeMachineMounts = (options: {
 		const placed = await options.inMachine(
 			(sandbox) =>
 				Effect.map(
-					materializeSandboxMounts(sandbox, {
-						...plan,
-						...(materialized ? { cleanMissing: true } : {}),
-					}),
-					(snapshot) => ({ snapshot, machine: sandbox.incarnation }),
+					materializeSandboxMounts(
+						sandbox,
+						{ ...plan, ...(materialized ? { cleanMissing: true } : {}) },
+						{ snapshot, unsaved: files },
+					),
+					(mounts) => ({ mounts, machine: sandbox.incarnation }),
 				),
 			signal,
 			{ internal: true },
 		)
-		write(hasAny, placed.snapshot, placed.machine)
+		write(hasAny, placed.mounts, placed.machine)
+		if (options.processes()) {
+			setLostChanges([...lostChanges(), ...placed.mounts.outdated.map(outdatedNote)])
+		}
 		return []
+	}
+
+	/**
+	 * Places the mounts before a command. Commands beside it keep the folders as they are, unless
+	 * they wait for a machine that is gone and this one has not had its mounts.
+	 */
+	const prepare = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
+		if (users > 0) {
+			const { materialized, machine } = state()
+			if (
+				materialized &&
+				machine !== undefined &&
+				// Asked of a machine that is gone, the first try fails; the second finds the one after it.
+				(await sameMachine(signal).catch(() => sameMachine(signal)))
+			) {
+				return []
+			}
+		}
+		return place(signal)
 	}
 
 	/** Saves what changed in the machine's memory folders. */
@@ -191,7 +235,7 @@ export const makeMachineMounts = (options: {
 			work: (unsaved: ReadonlyArray<string>, leftOut: ReadonlyArray<string>) => Promise<A>,
 		): Promise<A> => {
 			const unsaved = await inTurn(async () => {
-				const reasons = users === 0 ? await place(signal) : []
+				const reasons = await prepare(signal)
 				users += 1
 				return [...new Set([...lostChanges(), ...reasons])]
 			})
@@ -205,25 +249,11 @@ export const makeMachineMounts = (options: {
 				users -= 1
 			}
 		},
-		/**
-		 * Puts the mounts in a machine that lacks them. Placing clears the folders, so those already
-		 * there are left to the processes that use them. The next command tells what was not saved.
-		 */
+		/** Places the mounts for a process that outlives its call. The next command tells what was not saved. */
 		ensure: (signal: AbortSignal): Promise<void> =>
 			inTurn(async () => {
-				if (users > 0) {
-					return
-				}
-				const { materialized, machine } = state()
-				const placed =
-					materialized &&
-					machine !== undefined &&
-					// Asked of a machine that is gone, the first try fails; the second finds the one after it.
-					(await sameMachine(signal).catch(() => sameMachine(signal)))
-				if (!placed) {
-					const unsaved = await place(signal)
-					setLostChanges([...lostChanges(), ...unsaved])
-				}
+				const unsaved = await prepare(signal)
+				setLostChanges([...lostChanges(), ...unsaved])
 			}),
 		/** The machine is gone, and its files with it; the next command is told what was not saved. */
 		forget: (notSaved: ReadonlyArray<string> = []) => {

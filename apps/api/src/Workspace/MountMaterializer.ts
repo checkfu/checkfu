@@ -1,7 +1,6 @@
 import { MEMORY_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT } from "@checkfu/domain/Session"
 import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
-import * as Arr from "effect/Array"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
@@ -13,19 +12,12 @@ import { sha256Hex } from "../Sha256Hex.ts"
 import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
-import type { SessionArtifacts } from "./SessionArtifacts.ts"
+import { placeMounts, toBytes } from "./MountPlacement.ts"
+import type { FileToPlace, MountContent, StoredContent, UnsavedFile } from "./MountPlacement.ts"
+import type { ArtifactFileInfo, SessionArtifacts } from "./SessionArtifacts.ts"
 import type { MemoryOutcome, SessionMemory } from "./SessionMemory.ts"
 import type { WorkspaceToolResult } from "@checkfu/pi/workspace"
 
-const READ_CHUNK_BYTES = 256 * 1024
-/** Bytes of a stored file read and written at once; a larger file is staged in parts and joined. */
-export const MOUNT_PART_BYTES = 4 * 1024 * 1024
-const MOUNT_STAGING = "/tmp/checkfu-mount-"
-const JOIN_PARTS = `cat "$1"/* > "$2"`
-/** Most paths one command names. */
-const MOUNT_BATCH_FILES = 100
-/** Splits stdin into files, given each one's path and size. `head -c` may read past its count. */
-const WRITE_FILES = `while [ "$#" -gt 0 ]; do { [ "$2" = 0 ] || dd bs="$2" count=1 iflag=fullblock status=none; } > "$1" || exit 1; shift 2; done`
 const MAX_MEMORY_SCAN_FILES = MAX_MEMORIES_PER_STORE
 const MAX_MEMORY_SCAN_VISITED_ENTRIES = 10_000
 const MAX_MEMORY_SCAN_DEPTH = 64
@@ -33,12 +25,9 @@ const MAX_MEMORY_SCAN_STDOUT_BYTES = 2 * 1024 * 1024
 const MAX_MEMORY_INLINE_BATCH_BYTES = 512 * 1024
 const MAX_MEMORY_READ_BATCH_BYTES = 512 * 1024
 const MAX_MEMORY_READ_BATCH_FILES = 32
-const textDecoder = new TextDecoder()
-
 interface MaterializedSkill {
 	readonly name: string
-	readonly content: string
-	readonly files?: ReadonlyArray<MaterializedFile>
+	readonly files: ReadonlyArray<MaterializedFile>
 }
 
 const MAX_POSIX_SEGMENT_BYTES = 255
@@ -51,18 +40,15 @@ const fitsPosixPathSegments = (relativePath: string): boolean =>
 		.split("/")
 		.every((segment) => textEncoder.encode(segment).byteLength <= MAX_POSIX_SEGMENT_BYTES)
 
-/** A mounted file's bytes left in storage, read in bounded parts while it is written. */
-interface StoredContent {
-	readonly _tag: "Stored"
-	readonly size: number
-	readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array | null, SandboxError>
-}
-
-type MountContent = string | Uint8Array | StoredContent
+/** Whether a command can see this memory: a save looks only so many folders deep. */
+const fitsMemoryFolder = (relativePath: string): boolean =>
+	fitsPosixPathSegments(relativePath) && relativePath.split("/").length - 1 <= MAX_MEMORY_SCAN_DEPTH
 
 interface MaterializedFile {
 	readonly relativePath: string
 	readonly content: MountContent
+	/** The same for the same bytes; left out when the answer that named the file did not say. */
+	readonly identity?: string | undefined
 }
 
 interface MaterializedMountEntry {
@@ -72,6 +58,7 @@ interface MaterializedMountEntry {
 
 interface MaterializedMemoryStore {
 	readonly name: string
+	readonly id?: string | undefined
 	readonly access: "read_write" | "read_only"
 	readonly files: ReadonlyArray<{
 		readonly relativePath: string
@@ -99,33 +86,20 @@ const toMountRelativePath = (memoryPath: string): string =>
 const toCanonicalMemoryPath = (relativePath: string): string =>
 	relativePath.startsWith("/") ? relativePath : `/${relativePath}`
 
-const readAllArtifactBytes = async (
-	artifacts: SessionArtifacts,
-	mountPath: string,
-	filePath: string,
-	size: number,
-): Promise<Uint8Array> => {
-	const result = new Uint8Array(size)
-	let offset = 0
-	while (offset < size) {
-		const length = Math.min(READ_CHUNK_BYTES, size - offset)
-		const chunk = await artifacts.read(mountPath, filePath, offset, length)
-		if (chunk === null) {
-			throw new Error(`Mounted file ${mountPath}/${filePath} is no longer available.`)
-		}
-		result.set(chunk, offset)
-		offset += chunk.byteLength
-		if (chunk.byteLength === 0) {
-			break
-		}
-	}
-	return result.subarray(0, offset)
-}
-
 const storedArtifact = (
 	artifacts: SessionArtifacts,
 	mountPath: string,
-	file: { readonly path: string; readonly size: number },
+	file: ArtifactFileInfo,
+): MaterializedFile => ({
+	relativePath: file.path,
+	identity: file.identity,
+	content: storedBytes(artifacts, mountPath, file),
+})
+
+const storedBytes = (
+	artifacts: SessionArtifacts,
+	mountPath: string,
+	file: ArtifactFileInfo,
 ): StoredContent => ({
 	_tag: "Stored",
 	size: file.size,
@@ -157,49 +131,26 @@ export const loadSessionMountPlan = (
 				if (mountPath.startsWith(`${SKILL_MOUNT_ROOT}/`)) {
 					const name = mountPath.slice(SKILL_MOUNT_ROOT.length + 1)
 					const files = await artifacts.files(mountPath, null)
-					let skillContent = ""
-					const extra: Array<MaterializedFile> = []
-					for (const file of files) {
-						if (file.path === "SKILL.md") {
-							const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
-							skillContent = textDecoder.decode(bytes)
-						} else {
-							extra.push({
-								relativePath: file.path,
-								content: storedArtifact(artifacts, mountPath, file),
-							})
-						}
-					}
-					if (skillContent !== "" || extra.length > 0) {
+					if (files.length > 0) {
 						skills.push({
 							name,
-							content: skillContent,
-							...(extra.length > 0 ? { files: extra } : {}),
+							files: files.map((file) => storedArtifact(artifacts, mountPath, file)),
 						})
 					}
 					continue
 				}
 				if (mountPath === FILE_MOUNT_ROOT) {
 					const files = await artifacts.files(mountPath, null)
-					for (const file of files) {
-						uploads.push({
-							relativePath: file.path,
-							content: storedArtifact(artifacts, mountPath, file),
-						})
-					}
+					uploads.push(...files.map((file) => storedArtifact(artifacts, mountPath, file)))
 					continue
 				}
 				if (mountPath.startsWith(`${ARTIFACT_MOUNT_ROOT}/`)) {
 					const name = mountPath.slice(ARTIFACT_MOUNT_ROOT.length + 1)
 					const files = await artifacts.files(mountPath, null)
-					const materialized: Array<MaterializedFile> = []
-					for (const file of files) {
-						materialized.push({
-							relativePath: file.path,
-							content: storedArtifact(artifacts, mountPath, file),
-						})
-					}
-					artifactEntries.push({ name, files: materialized })
+					artifactEntries.push({
+						name,
+						files: files.map((file) => storedArtifact(artifacts, mountPath, file)),
+					})
 				}
 			}
 
@@ -218,6 +169,7 @@ export const loadSessionMountPlan = (
 				}
 				memoryStores.push({
 					name: store.name,
+					id: store.id,
 					access: store.access,
 					files: materialized,
 				})
@@ -414,6 +366,13 @@ export interface MemoryWriteBackPort {
 	) => Effect.Effect<void, SandboxError | MemoryRefused>
 }
 
+/** What a save left unsaved in the folders, for the next placement to put right. */
+export interface UnsavedMemory {
+	readonly files: ReadonlyArray<UnsavedFile & { readonly store: string }>
+	/** Stores whose folder could not be looked through. */
+	readonly stores: ReadonlyArray<string>
+}
+
 export interface MemorySyncReport {
 	readonly written: ReadonlyArray<string>
 	readonly deleted: ReadonlyArray<string>
@@ -423,6 +382,7 @@ export interface MemorySyncReport {
 	readonly notSaved: ReadonlyArray<string>
 	/** Whether the store did not answer for some of them, so that saving them again may work. */
 	readonly unanswered: boolean
+	readonly unsaved: UnsavedMemory
 	readonly nextSnapshot: SandboxMountSnapshot
 }
 
@@ -450,315 +410,128 @@ const assertSafeRelativePath = (label: string, relativePath: string): void => {
 	}
 }
 
-const toBytes = (content: string | Uint8Array): Uint8Array =>
-	typeof content === "string" ? textEncoder.encode(content) : content
-
-const parentDirectoryOf = (path: string): string => {
-	const slash = path.lastIndexOf("/")
-	return slash <= 0 ? "/" : path.slice(0, slash)
-}
-
-const readPart = (path: string, content: StoredContent, offset: number, length: number) =>
-	content.read(offset, length).pipe(
-		Effect.filterOrFail(
-			(bytes): bytes is Uint8Array => bytes !== null && bytes.byteLength === length,
-			() => new SandboxError({ message: `Mounted file ${path} is no longer available.` }),
-		),
-	)
-
-const writeStored = (
-	sandbox: Sandbox,
-	path: string,
-	content: StoredContent,
-): Effect.Effect<void, SandboxError> => {
-	const staging = `${MOUNT_STAGING}${crypto.randomUUID()}`
-	return Effect.gen(function* () {
-		yield* sandbox.exec(["mkdir", "-p", "--", staging])
-		const parts = Math.ceil(content.size / MOUNT_PART_BYTES)
-		for (let part = 0; part < parts; part += 1) {
-			const offset = part * MOUNT_PART_BYTES
-			const bytes = yield* readPart(
-				path,
-				content,
-				offset,
-				Math.min(MOUNT_PART_BYTES, content.size - offset),
-			)
-			yield* sandbox.writeFile(`${staging}/${String(part).padStart(8, "0")}`, bytes)
-		}
-		const joined = yield* sandbox.exec(["sh", "-c", JOIN_PARTS, "sh", staging, path])
-		if (joined.exitCode !== 0) {
-			return yield* new SandboxError({
-				message: `Could not write mounted file ${path}: ${joined.stderr.trim()}`,
-			})
-		}
-	}).pipe(Effect.ensuring(Effect.ignore(sandbox.exec(["rm", "-rf", "--", staging]))))
-}
-
-interface FileToWrite {
-	readonly path: string
-	readonly content: MountContent
-}
-
-const runOnPaths = (
-	sandbox: Sandbox,
-	command: ReadonlyArray<string>,
-	paths: ReadonlyArray<string>,
-): Effect.Effect<void, SandboxError> =>
-	Effect.forEach(
-		Arr.chunksOf(paths, MOUNT_BATCH_FILES),
-		(some) => sandbox.exec([...command, "--", ...some]),
-		{ discard: true },
-	)
-
-/** Writes a mount's files, many to a command: each command is a round trip to the machine. */
-const writeFiles = (
-	sandbox: Sandbox,
-	files: ReadonlyArray<FileToWrite>,
-	mode: string,
-): Effect.Effect<void, SandboxError> =>
-	Effect.gen(function* () {
-		const paths = files.map(({ path }) => path)
-		yield* runOnPaths(sandbox, ["mkdir", "-p"], [...new Set(paths.map(parentDirectoryOf))])
-		let batch: Array<{ readonly path: string; readonly bytes: Uint8Array }> = []
-		let batchBytes = 0
-		const flush = Effect.gen(function* () {
-			if (batch.length === 0) {
-				return
-			}
-			const stdin = new Uint8Array(batchBytes)
-			let offset = 0
-			for (const { bytes } of batch) {
-				stdin.set(bytes, offset)
-				offset += bytes.byteLength
-			}
-			const written = yield* sandbox.exec(
-				[
-					"sh",
-					"-c",
-					WRITE_FILES,
-					"sh",
-					...batch.flatMap(({ path, bytes }) => [path, String(bytes.byteLength)]),
-				],
-				{ stdin },
-			)
-			if (written.exitCode !== 0) {
-				return yield* new SandboxError({
-					message: `Could not write mounted files: ${written.stderr.trim()}`,
-				})
-			}
-			batch = []
-			batchBytes = 0
-		})
-		for (const { path, content } of files) {
-			const stored = typeof content !== "string" && "_tag" in content
-			if (stored && content.size > MOUNT_PART_BYTES) {
-				yield* writeStored(sandbox, path, content)
-				continue
-			}
-			const bytes = stored ? yield* readPart(path, content, 0, content.size) : toBytes(content)
-			if (batch.length === MOUNT_BATCH_FILES || batchBytes + bytes.byteLength > MOUNT_PART_BYTES) {
-				yield* flush
-			}
-			batch.push({ path, bytes })
-			batchBytes += bytes.byteLength
-		}
-		yield* flush
-		yield* runOnPaths(sandbox, ["chmod", mode], paths)
-	})
-
-const collectDirectoriesUnder = (
-	root: string,
-	filePaths: ReadonlyArray<string>,
-): ReadonlyArray<string> => {
-	const dirs = new Set<string>([root])
-	for (const path of filePaths) {
-		let current = parentDirectoryOf(path)
-		while (current.length > root.length && current.startsWith(`${root}/`)) {
-			dirs.add(current)
-			current = parentDirectoryOf(current)
-		}
-	}
-	return [...dirs].sort((a, b) => b.length - a.length)
-}
-
-const lockReadOnlyTree = (
-	sandbox: Sandbox,
-	root: string,
-	filePaths: ReadonlyArray<string>,
-): Effect.Effect<void, SandboxError> =>
-	Effect.gen(function* () {
-		yield* runOnPaths(sandbox, ["chmod", "0555"], collectDirectoriesUnder(root, filePaths))
-		yield* sandbox.exec(["chown", "-R", "root:root", "--", root])
-	})
-
-const setWritableDirectoryModes = (
-	sandbox: Sandbox,
-	root: string,
-	filePaths: ReadonlyArray<string>,
-): Effect.Effect<void, SandboxError> =>
-	Effect.gen(function* () {
-		yield* runOnPaths(sandbox, ["chmod", "0775"], collectDirectoriesUnder(root, filePaths))
-		yield* sandbox.exec([
-			"sh",
-			"-c",
-			'if id -u "$1" >/dev/null 2>&1; then chown -RP "$1:$1" -- "$2"; fi',
-			"sh",
-			AGENT_UNIX_USER,
-			root,
-		])
-	})
-
 /** The folders and files of memory that `materializeSandboxMounts` leaves out for their names. */
 export const memoryLeftOut = ({ memoryStores = [] }: SandboxMountPlanInput): Array<string> =>
 	memoryStores.flatMap(({ name, files }) =>
 		fitsPosixPathSegments(name)
 			? files
-					.filter(({ relativePath }) => !fitsPosixPathSegments(relativePath))
+					.filter(({ relativePath }) => !fitsMemoryFolder(relativePath))
 					.map(({ relativePath }) => `${MEMORY_MOUNT_ROOT}/${name}/${relativePath}`)
 			: [`${MEMORY_MOUNT_ROOT}/${name}`],
 	)
 
+/** The files of named mounts, by their path below the root that the mounts share. */
+const named = (
+	label: string,
+	entries: ReadonlyArray<MaterializedMountEntry>,
+): ReadonlyArray<FileToPlace> =>
+	entries.flatMap(({ name, files }) => {
+		assertSafeMountName(label, name)
+		return files.map((file) => {
+			assertSafeRelativePath(`${label} '${name}'`, file.relativePath)
+			return {
+				relativePath: `${name}/${file.relativePath}`,
+				content: file.content,
+				identity: file.identity ?? null,
+			}
+		})
+	})
+
+/** What the last save knows of the memory folders in this machine. */
+export interface MemoryBefore {
+	readonly snapshot: SandboxMountSnapshot | undefined
+	readonly unsaved: UnsavedMemory
+}
+
+export interface MaterializedMounts extends SandboxMountSnapshot {
+	/** Memory files whose saved text gave way to the store's newer one, or that the store removed. */
+	readonly outdated: ReadonlyArray<string>
+}
+
 /**
- * Materializes skills, session uploads, artifacts, and memory stores as real files inside a
- * SandboxMachine container before a turn starts. Read-only mounts are owned by `root:root` with
- * `0555`/`0444` modes so non-root harness processes receive kernel `EACCES` on mutation; writable
- * memory stores are owned by `harness:agent` with `0775`/`0664` modes.
+ * Makes the skills, uploads, artifacts and memory stores of the plan real files in the machine and
+ * leaves those that already are as they lie. Read-only mounts are root's, with modes 0555 and 0444;
+ * writable memory stores are the agent's, with 0775 and 0664. The snapshot it returns has a hash
+ * only for memory that is in place, so that a save takes no other for one the agent removed.
  */
 export const materializeSandboxMounts = (
 	sandbox: Sandbox,
 	input: SandboxMountPlanInput,
-): Effect.Effect<SandboxMountSnapshot, SandboxError> =>
+	before?: MemoryBefore,
+): Effect.Effect<MaterializedMounts, SandboxError> =>
 	Effect.gen(function* () {
-		let writtenFiles = 0
-
-		const skills = input.skills ?? []
-		if (skills.length > 0) {
-			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
-			yield* sandbox.exec(["mkdir", "-p", "--", SKILL_MOUNT_ROOT])
-			const files: Array<FileToWrite> = []
-			for (const skill of skills) {
-				assertSafeMountName("skill", skill.name)
-				const skillRoot = `${SKILL_MOUNT_ROOT}/${skill.name}`
-				const skillMd = `${skillRoot}/SKILL.md`
-				files.push({ path: skillMd, content: skill.content })
-				for (const extra of skill.files ?? []) {
-					assertSafeRelativePath(`skill '${skill.name}'`, extra.relativePath)
-					if (!fitsPosixPathSegments(extra.relativePath)) {
+		const { skills = [], uploads = [], artifacts = [], memoryStores = [] } = input
+		const fitting = (files: ReadonlyArray<FileToPlace>) =>
+			files.filter(({ relativePath }) => fitsPosixPathSegments(relativePath))
+		for (const { relativePath } of uploads) {
+			assertSafeRelativePath("session upload", relativePath)
+		}
+		const readOnly = [
+			{ root: SKILL_MOUNT_ROOT, folders: [], files: fitting(named("skill", skills)) },
+			{
+				root: FILE_MOUNT_ROOT,
+				folders: [],
+				files: fitting(uploads.map((file) => ({ ...file, identity: file.identity ?? null }))),
+			},
+			{
+				root: ARTIFACT_MOUNT_ROOT,
+				folders: artifacts.map(({ name }) => name).filter(fitsPosixPathSegments),
+				files: fitting(named("artifact", artifacts)),
+			},
+		]
+		for (const { name, files } of memoryStores) {
+			assertSafeMountName("memory", name)
+			for (const { relativePath } of files) {
+				assertSafeRelativePath(`memory '${name}'`, relativePath)
+			}
+		}
+		const stores = yield* Effect.forEach(
+			memoryStores.filter(({ name }) => fitsPosixPathSegments(name)),
+			({ name, id, access, files }) =>
+				Effect.gen(function* () {
+					const saved = before?.snapshot?.memoryStores.find((store) => store.name === name)
+					return {
+						name,
+						id: id ?? null,
+						access,
+						afresh: before?.unsaved.stores.includes(name) === true,
+						before: saved?.hashes,
+						unsaved: before?.unsaved.files.filter(({ store }) => store === name) ?? [],
+						files: yield* Effect.forEach(
+							files.filter(({ relativePath }) => fitsMemoryFolder(relativePath)),
+							({ relativePath, content }) =>
+								Effect.map(
+									Effect.promise(() => sha256Hex(new Uint8Array(toBytes(content)))),
+									(identity) => ({ relativePath, content, identity }),
+								),
+						),
+					}
+				}),
+		)
+		const { kept, outdated } = yield* placeMounts(sandbox, {
+			readOnly,
+			memoryRoot: MEMORY_MOUNT_ROOT,
+			stores,
+			removeEmptyRoots: input.cleanMissing === true,
+		})
+		return {
+			writtenFiles: [...readOnly, ...stores].reduce((sum, { files }) => sum + files.length, 0),
+			outdated: outdated.map(([store, path]) => `${store}/${path}`),
+			memoryStores: stores.map(({ name, access, files }) => {
+				const hashes = new Map(files.map((file) => [file.relativePath, file.identity]))
+				for (const [store, path, sha256] of kept) {
+					if (store !== name) {
 						continue
 					}
-					const extraPath = `${skillRoot}/${extra.relativePath}`
-					files.push({ path: extraPath, content: extra.content })
-				}
-			}
-			yield* writeFiles(sandbox, files, "0444")
-			writtenFiles += files.length
-			yield* lockReadOnlyTree(
-				sandbox,
-				SKILL_MOUNT_ROOT,
-				files.map(({ path }) => path),
-			)
-		} else if (input.cleanMissing === true) {
-			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
-		}
-
-		const uploads = input.uploads ?? []
-		if (uploads.length > 0) {
-			yield* sandbox.exec(["rm", "-rf", "--", FILE_MOUNT_ROOT])
-			yield* sandbox.exec(["mkdir", "-p", "--", FILE_MOUNT_ROOT])
-			const files: Array<FileToWrite> = []
-			for (const upload of uploads) {
-				assertSafeRelativePath("session upload", upload.relativePath)
-				if (!fitsPosixPathSegments(upload.relativePath)) {
-					continue
-				}
-				const uploadPath = `${FILE_MOUNT_ROOT}/${upload.relativePath}`
-				files.push({ path: uploadPath, content: upload.content })
-			}
-			yield* writeFiles(sandbox, files, "0444")
-			writtenFiles += files.length
-			yield* lockReadOnlyTree(
-				sandbox,
-				FILE_MOUNT_ROOT,
-				files.map(({ path }) => path),
-			)
-		} else if (input.cleanMissing === true) {
-			yield* sandbox.exec(["rm", "-rf", "--", FILE_MOUNT_ROOT])
-		}
-
-		const artifacts = input.artifacts ?? []
-		if (artifacts.length > 0) {
-			yield* sandbox.exec(["rm", "-rf", "--", ARTIFACT_MOUNT_ROOT])
-			yield* sandbox.exec(["mkdir", "-p", "--", ARTIFACT_MOUNT_ROOT])
-			const files: Array<FileToWrite> = []
-			const artifactPaths: Array<string> = []
-			for (const artifact of artifacts) {
-				assertSafeMountName("artifact", artifact.name)
-				if (!fitsPosixPathSegments(artifact.name)) {
-					continue
-				}
-				const artifactRoot = `${ARTIFACT_MOUNT_ROOT}/${artifact.name}`
-				yield* sandbox.exec(["mkdir", "-p", "--", artifactRoot])
-				artifactPaths.push(`${artifactRoot}/.keep`)
-				for (const file of artifact.files) {
-					assertSafeRelativePath(`artifact '${artifact.name}'`, file.relativePath)
-					if (!fitsPosixPathSegments(file.relativePath)) {
-						continue
+					if (sha256 === null) {
+						hashes.delete(path)
+					} else {
+						hashes.set(path, sha256)
 					}
-					const artifactPath = `${artifactRoot}/${file.relativePath}`
-					files.push({ path: artifactPath, content: file.content })
-					artifactPaths.push(artifactPath)
 				}
-			}
-			yield* writeFiles(sandbox, files, "0444")
-			writtenFiles += files.length
-			yield* lockReadOnlyTree(sandbox, ARTIFACT_MOUNT_ROOT, artifactPaths)
-		} else if (input.cleanMissing === true) {
-			yield* sandbox.exec(["rm", "-rf", "--", ARTIFACT_MOUNT_ROOT])
+				return { name, access, hashes }
+			}),
 		}
-
-		const memoryStores = input.memoryStores ?? []
-		const baselines: Array<MemoryStoreBaseline> = []
-		if (memoryStores.length > 0) {
-			yield* sandbox.exec(["rm", "-rf", "--", MEMORY_MOUNT_ROOT])
-			yield* sandbox.exec(["mkdir", "-p", "--", MEMORY_MOUNT_ROOT])
-			yield* sandbox.exec(["chmod", "0755", "--", MEMORY_MOUNT_ROOT])
-			yield* sandbox.exec(["chown", "root:root", "--", MEMORY_MOUNT_ROOT])
-			for (const store of memoryStores) {
-				assertSafeMountName("memory", store.name)
-				if (!fitsPosixPathSegments(store.name)) {
-					continue
-				}
-				const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
-				yield* sandbox.exec(["mkdir", "-p", "--", storeRoot])
-				const hashes = new Map<string, string>()
-				const mode = store.access === "read_only" ? "0444" : "0664"
-				const files: Array<FileToWrite> = []
-				for (const file of store.files) {
-					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
-					// Left out of the hashes too, so the next save does not take it for one the agent removed.
-					if (!fitsPosixPathSegments(file.relativePath)) {
-						continue
-					}
-					const bytes = toBytes(file.content)
-					const hash = yield* Effect.promise(() => sha256Hex(new Uint8Array(bytes)))
-					hashes.set(file.relativePath, hash)
-					files.push({ path: `${storeRoot}/${file.relativePath}`, content: bytes })
-				}
-				yield* writeFiles(sandbox, files, mode)
-				writtenFiles += files.length
-				const storePaths = files.map(({ path }) => path)
-				if (store.access === "read_only") {
-					yield* lockReadOnlyTree(sandbox, storeRoot, storePaths)
-				} else {
-					yield* setWritableDirectoryModes(sandbox, storeRoot, storePaths)
-				}
-				baselines.push({ name: store.name, access: store.access, hashes })
-			}
-		} else if (input.cleanMissing === true) {
-			yield* sandbox.exec(["rm", "-rf", "--", MEMORY_MOUNT_ROOT])
-		}
-
-		return { memoryStores: baselines, writtenFiles }
 	})
 
 /** A memory file's text, or why it cannot be saved as a memory. */
@@ -811,6 +584,9 @@ def read_bounded(fd, max_bytes, root_dev):
     if len(buf) > max_bytes:
         return ("too_large", len(buf))
     return ("ok", bytes(buf))
+
+def stat_of(found):
+    return f"{found.st_ino}:{found.st_size}:{found.st_ctime_ns}"
 
 def is_safe_segment(seg):
     if seg in ("", ".", "..") or "/" in seg or "\\x00" in seg:
@@ -879,7 +655,12 @@ try:
                 if not (stat.S_ISREG(lst.st_mode) or stat.S_ISDIR(lst.st_mode)):
                     continue
                 if not is_safe_segment(name):
-                    emit({"status": "bad_name", "path": os.fsencode(rel).decode("utf-8", "replace")})
+                    emit({
+                        "status": "bad_name",
+                        "path": os.fsencode(rel).decode("utf-8", "replace"),
+                        "raw": rel,
+                        "stat": stat_of(lst),
+                    })
                     continue
                 if stat.S_ISDIR(lst.st_mode):
                     if depth + 1 > max_depth:
@@ -918,7 +699,7 @@ try:
                 if kind == "skip":
                     continue
                 if kind == "too_large":
-                    emit({"status": "too_large", "path": rel, "size": payload})
+                    emit({"status": "too_large", "path": rel, "size": payload, "stat": stat_of(lst)})
                     continue
                 digest = hashlib.sha256(payload).hexdigest()
                 if baseline.get(rel) == digest:
@@ -1041,8 +822,15 @@ const ScanRecordSchema = Schema.Union([
 		status: Schema.Literal("too_large"),
 		path: Schema.String,
 		size: Schema.Finite,
+		stat: Schema.String,
 	}),
-	Schema.Struct({ status: Schema.Literal("bad_name"), path: Schema.String }),
+	Schema.Struct({
+		status: Schema.Literal("bad_name"),
+		path: Schema.String,
+		/** The path as the machine's script reads it back; `path` is for people. */
+		raw: Schema.String,
+		stat: Schema.String,
+	}),
 	Schema.Struct({ status: Schema.Literal("done") }),
 ])
 
@@ -1175,7 +963,7 @@ export const withLeftOutMemory = (
 ): WorkspaceToolResult =>
 	withNote(
 		result,
-		`Commands do not see this memory, because a file or folder name in it is longer than ${MAX_POSIX_SEGMENT_BYTES} bytes. It is still in the store, and the read and edit tools reach it:`,
+		`Commands do not see this memory, because a file or folder name in it is longer than ${MAX_POSIX_SEGMENT_BYTES} bytes, or it lies more than ${MAX_MEMORY_SCAN_DEPTH} folders deep. It is still in the store, and the read and edit tools reach it:`,
 		namedUpTo(leftOut),
 	)
 
@@ -1206,6 +994,8 @@ export const syncMemoryMountsBack = (
 			readonly records: ReadonlyArray<Exclude<ScanRecord, { readonly status: "done" }>>
 			readonly unsaved: ReadonlyArray<{ readonly path: string; readonly reason: string }>
 		}> = []
+		const unsavedFiles: Array<UnsavedFile & { readonly store: string }> = []
+		const unsavedStores: Array<string> = []
 
 		for (const store of snapshot.memoryStores) {
 			if (store.access === "read_only") {
@@ -1236,6 +1026,7 @@ export const syncMemoryMountsBack = (
 			const overLimit = overLimitReason(store.name, listing.exitCode)
 			if (overLimit !== undefined) {
 				notSaved.push(overLimit)
+				unsavedStores.push(store.name)
 				keptAsWas.push(store)
 				continue
 			}
@@ -1261,7 +1052,13 @@ export const syncMemoryMountsBack = (
 				if (record.status === "done") {
 					continue
 				}
-				if (record.status === "bad_name" || !isSafeMountRelativePath(record.path)) {
+				if (record.status === "bad_name") {
+					unsavedFiles.push({
+						store: store.name,
+						path: record.raw,
+						sha256: null,
+						stat: record.stat,
+					})
 					unsaved.push({
 						path: record.path,
 						reason: `Memory path '${store.name}/${record.path}' has a name that is not valid UTF-8 text.`,
@@ -1269,8 +1066,19 @@ export const syncMemoryMountsBack = (
 					continue
 				}
 				if (record.status === "too_large") {
+					unsavedFiles.push({
+						store: store.name,
+						path: record.path,
+						sha256: null,
+						stat: record.stat,
+					})
 					unsaved.push({ path: record.path, reason: tooLargeReason(store.name, record.path) })
 					continue
+				}
+				if (!isSafeMountRelativePath(record.path)) {
+					return yield* new SandboxError({
+						message: `Incomplete memory store scan for '${store.name}': unsafe path '${record.path}'.`,
+					})
 				}
 				if (seen.has(record.path)) {
 					return yield* new SandboxError({
@@ -1328,9 +1136,18 @@ export const syncMemoryMountsBack = (
 						nextHashes.set(relativePath, nextHash)
 						return
 					}
+					const keepUnsaved = (reason: string) => {
+						unsavedFiles.push({
+							store: store.name,
+							path: relativePath,
+							sha256: nextHash,
+							stat: null,
+						})
+						keepStored(relativePath, reason)
+					}
 					const memory = memoryTextOf(store.name, relativePath, bytes)
 					if (memory._tag === "NotSaved") {
-						keepStored(relativePath, memory.reason)
+						keepUnsaved(memory.reason)
 						return
 					}
 					yield* writer.write(store.name, relativePath, memory.text, baselineHash).pipe(
@@ -1339,7 +1156,7 @@ export const syncMemoryMountsBack = (
 								nextHashes.set(relativePath, nextHash)
 								written.push(`${store.name}/${relativePath}`)
 							},
-							onFailure: (error) => keepStored(relativePath, reasonUnwritten(error)),
+							onFailure: (error) => keepUnsaved(reasonUnwritten(error)),
 						}),
 					)
 				})
@@ -1495,6 +1312,7 @@ export const syncMemoryMountsBack = (
 			skippedReadOnly,
 			notSaved,
 			unanswered,
+			unsaved: { files: unsavedFiles, stores: unsavedStores },
 			nextSnapshot: { memoryStores: nextBaselines, writtenFiles: snapshot.writtenFiles },
 		}
 	})

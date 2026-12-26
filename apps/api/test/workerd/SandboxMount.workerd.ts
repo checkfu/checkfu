@@ -1886,7 +1886,9 @@ server.listen(18443, "127.0.0.1");
 			// Materialize read-only mounts and one writable memory store.
 			await Effect.runPromise(
 				materializeSandboxMounts(isolatedSandbox, {
-					skills: [{ name: "sec", content: "# Read-only skill\n" }],
+					skills: [
+						{ name: "sec", files: [{ relativePath: "SKILL.md", content: "# Read-only skill\n" }] },
+					],
 					uploads: [{ relativePath: "input.csv", content: "k,v\n1,2\n" }],
 					artifacts: [{ name: "report", files: [{ relativePath: "out.txt", content: "ok\n" }] }],
 					memoryStores: [
