@@ -1132,6 +1132,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "sessions", name: "list", httpMethod: "GET", path: "/v1/sessions" },
 			{
 				group: "sessions",
+				name: "list-commands",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/commands",
+			},
+			{
+				group: "sessions",
 				name: "replay-turn",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/replay",
