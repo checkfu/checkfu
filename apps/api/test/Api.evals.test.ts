@@ -14,6 +14,7 @@ import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { EvalRunClaim } from "../src/Tenant/TenantEvalStore.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeMetrics } from "../src/Metrics.ts"
 import {
 	AUTH_HEADERS,
 	extractLastUserText,
@@ -917,6 +918,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 				/** Deliveries still to be made, with why one failed. */
 				readonly pending: Effect.Effect<ReadonlyArray<unknown>>
 				readonly announced: Effect.Effect<ReadonlyArray<string>>
+				/** The kinds of delivery an operator was told are stuck. */
+				readonly stuck: ReadonlyArray<string>
 			}) => Effect.Effect<void>,
 			/** Called when grading reads another case's session; it may throw. */
 			beforeCaseRead: () => void = () => undefined,
@@ -927,6 +930,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 		async () => {
 			const gate = Promise.withResolvers<void>()
 			const asked: Array<string> = []
+			const stuck: Array<string> = []
 			let replying = 0
 			const network: typeof fetch = async (input, init) => {
 				const sent = await new Request(input, init).text()
@@ -951,6 +955,13 @@ describe("Eval runs that settle with nobody reading them", () => {
 				},
 				{
 					systemOneNetwork: network,
+					sessionMetrics: makeMetrics(({ indexes, blobs }) =>
+						Effect.sync(() => {
+							if (indexes?.[0] === "outbox_delivery_stuck") {
+								stuck.push(String(blobs?.[2]))
+							}
+						}),
+					),
 					webhookPublicationCompleted: (event) => published(event),
 					wrapSessionClient: (client) => ({
 						forSession: (id) => {
@@ -1038,6 +1049,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 							apiFetch,
 							run: run.body,
 							asked,
+							stuck,
 							settle: (until = () => false) =>
 								Effect.gen(function* () {
 									yield* reply
@@ -1136,6 +1148,35 @@ describe("Eval runs that settle with nobody reading them", () => {
 			}),
 		),
 		15_000,
+	)
+
+	it(
+		"asks nothing while the workspace is paused, and completes by itself after a pause of hours",
+		settling(yes, ({ apiFetch, run, asked, settle, later, announced, stuck }) =>
+			Effect.gen(function* () {
+				const admission = (new_work: string) =>
+					Effect.gen(function* () {
+						const set = yield* call(apiFetch, "POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+							admission: { new_work },
+						})
+						expect(set.status).toBe(200)
+					})
+				yield* admission("paused")
+				let flushes = 0
+				yield* settle(() => ++flushes > 20)
+				for (let hour = 0; hour < 14; hour++) {
+					yield* later(HOUR)
+				}
+				expect(asked).toEqual([])
+				expect(yield* announced).toEqual([])
+				expect(stuck).toEqual([])
+				yield* admission("allowed")
+				yield* later(HOUR)
+				expect(asked.toSorted()).toEqual(cases)
+				expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+			}),
+		),
+		20_000,
 	)
 
 	it("keeps the grades a stalled pass was given, so the next one asks only for the rest", () => {

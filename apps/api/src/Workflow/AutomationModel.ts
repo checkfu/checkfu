@@ -42,6 +42,21 @@ const tokensOf = Schema.decodeUnknownOption(
 		completion_tokens: Schema.optionalKey(NonNegativeInt),
 	}),
 )
+// Providers disagree on where they state the prompt tokens they read from their cache.
+const cachedTokensOf = Schema.decodeUnknownOption(
+	Schema.Struct({
+		prompt_tokens_details: Schema.optionalKey(
+			Schema.NullOr(
+				Schema.Struct({
+					cached_tokens: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+					cache_write_tokens: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+				}),
+			),
+		),
+		prompt_cache_hit_tokens: Schema.optionalKey(NonNegativeInt),
+		cached_tokens: Schema.optionalKey(NonNegativeInt),
+	}),
+)
 const jsonOf = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const utf8 = new TextEncoder()
 const refuse = (error_type: string, message: string) =>
@@ -65,18 +80,30 @@ const refusedBy = (status: number): string => {
 }
 
 // What the provider billed for an answered request: the tokens it reported and the cost it
-// stated. A reply that states no cost is priced from its model's listed price, every prompt
-// token at the full input price: USD per million tokens is micro-USD per token.
+// stated. A reply that states no cost is priced from its model's listed price: USD per million
+// tokens is micro-USD per token.
 const usageOf = (usage: unknown, listed: ListedTokenPrice | undefined): WorkflowModelUsage => {
 	const tokens = Option.getOrUndefined(tokensOf(usage))
 	const stated = openRouterReplyCost(usage).micro_usd
+	const cache = Option.getOrUndefined(cachedTokensOf(usage))
+	const read =
+		cache?.prompt_tokens_details?.cached_tokens ??
+		cache?.prompt_cache_hit_tokens ??
+		cache?.cached_tokens ??
+		0
+	const written = cache?.prompt_tokens_details?.cache_write_tokens ?? 0
 	const cost =
 		stated !== null ||
 		listed === undefined ||
 		tokens?.prompt_tokens === undefined ||
 		tokens.completion_tokens === undefined
 			? stated
-			: Math.ceil(tokens.prompt_tokens * listed.input + tokens.completion_tokens * listed.output)
+			: Math.ceil(
+					Math.max(0, tokens.prompt_tokens - read - written) * listed.input +
+						read * (listed.cache_read ?? listed.input) +
+						written * (listed.cache_write ?? listed.input) +
+						tokens.completion_tokens * listed.output,
+				)
 	return {
 		...(tokens?.prompt_tokens === undefined ? {} : { input_tokens: tokens.prompt_tokens }),
 		...(tokens?.completion_tokens === undefined ? {} : { output_tokens: tokens.completion_tokens }),

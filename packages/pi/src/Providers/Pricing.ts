@@ -7,7 +7,7 @@ import { correctedPriceSource } from "./PriceCorrections.ts"
 import { allProviders, findProvider } from "./Providers.ts"
 import { OPERATOR_PRICE_SOURCE, refreshedRates } from "../Protocol/Pricing.ts"
 import type { RefreshedModelRates, RefreshedPriceTable } from "../Protocol/Pricing.ts"
-import type { ProviderRuntimeConfig } from "./Types.ts"
+import type { ProviderRuntimeConfig, ProviderSpec } from "./Types.ts"
 
 export type ModelPriceEvidence =
 	| {
@@ -41,6 +41,12 @@ const keepsCatalogPrice = (cost: Model<Api>["cost"]): boolean =>
 
 const listedPlan = (plan: ResolvedProviderModelPlan | undefined) =>
 	plan === undefined || plan.kind === "synthesized" || !plan.cataloged ? undefined : plan
+
+/** What the catalog lists for a provider's model, once its table has loaded, zero included. */
+export const listedCost = (spec: ProviderSpec, modelId: string): Model<Api>["cost"] | undefined => {
+	const plan = listedPlan(resolveProviderModelPlan(spec, modelId, 0))
+	return plan === undefined ? undefined : catalogCost(plan)
+}
 
 /** The models of a refreshed table that keep a catalog price whose four base rates differ from the table's. */
 export const catalogPricesBehind = (
