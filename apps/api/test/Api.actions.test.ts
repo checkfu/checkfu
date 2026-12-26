@@ -283,6 +283,8 @@ interface Ev {
 	readonly truncated?: boolean
 	readonly is_error?: boolean
 	readonly evaluated_permission?: string
+	readonly expires_at?: string
+	readonly created_at: string
 	readonly result?: string
 	readonly deny_message?: string
 	readonly turn?: number
@@ -1246,6 +1248,11 @@ describe("tool calls that wait on an answer", () => {
 				yield* send(call, id, [message("mixed")])
 				const paused = yield* until(call, id, waiting(1), "no pause")
 				const mcp = find(paused, "agent.mcp_tool_use")
+				for (const use of [mcp, find(paused, "agent.custom_tool_use")]) {
+					const waits = Date.parse(use.expires_at ?? "") - Date.parse(use.created_at)
+					expect(waits).toBeGreaterThan(55_000)
+					expect(waits).toBeLessThanOrEqual(60_000)
+				}
 				const runner = yield* SessionRunner
 				const now = yield* Clock.currentTimeMillis
 				yield* runner.expireUnansweredActions(
@@ -1270,6 +1277,48 @@ describe("tool calls that wait on an answer", () => {
 				})
 				expect(cleared.body.version).toBe(2)
 				expect(cleared.body.requires_action_timeout_seconds).toBeUndefined()
+			}),
+		)
+	}, 30_000)
+
+	it("names on the waiting call the moment it stops waiting, which an answer to another call does not move", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* call("POST", "/v1/agents", {
+					name: "Operator",
+					model: "gpt-4o-mini",
+					mcp_servers: [DOCS],
+					tools: [LOOKUP],
+					requires_action_timeout_seconds: 60,
+				})
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const id = (yield* call("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: env.body.id,
+				})).body.id as string
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const left = find(paused, "agent.mcp_tool_use")
+				yield* Effect.sleep("50 millis")
+				yield* send(call, id, [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: find(paused, "agent.custom_tool_use").id,
+						content: [{ type: "text", text: "shipped" }],
+					},
+				])
+				const between = yield* until(call, id, waiting(2), "no refreshed pending calls")
+				expect(find(between, "agent.mcp_tool_use")).toEqual(left)
+				const runner = yield* SessionRunner
+				const expireAt = (at: number) =>
+					runner.expireUnansweredActions(SessionId.make(id), DEFAULT_WORKSPACE_ID, at)
+				const deadline = Date.parse(left.expires_at ?? "")
+				yield* expireAt(deadline - 1)
+				expect(ended(yield* events(call, id))).toBe(false)
+				yield* expireAt(deadline)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(lastMessage(all)).toContain(UNANSWERED_CONFIRMATION)
+				expect(ran).toEqual([])
 			}),
 		)
 	}, 30_000)
@@ -2593,6 +2642,30 @@ describe("custom tools", () => {
 				expect(ran.map(({ type }) => type)).not.toContain("session.agent_updated")
 				expect(yield* move).toMatchObject({ status: 200, body: { agent: { version: 2 } } })
 				expect((yield* events(call, id)).at(-1)?.type).toBe("session.agent_updated")
+			}),
+		)
+	}, 30_000)
+
+	it("refuses an answer of the other kind, and the call goes on waiting for its own", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const custom = find(paused, "agent.custom_tool_use")
+				const mcp = find(paused, "agent.mcp_tool_use")
+				const result = (custom_tool_use_id: string) => ({
+					type: "user.custom_tool_result",
+					custom_tool_use_id,
+					content: [{ type: "text", text: "shipped" }],
+				})
+				expect((yield* send(call, id, [confirm(custom.id, "allow")])).status).toBe(409)
+				expect((yield* send(call, id, [result(mcp.id)])).status).toBe(409)
+				expect(yield* events(call, id)).toEqual(paused)
+				expect((yield* send(call, id, [result(custom.id)])).status).toBe(200)
+				expect((yield* send(call, id, [confirm(mcp.id, "allow")])).status).toBe(200)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(lastMessage(all)).toBe("saw ok:shipped | ok:deployed a")
 			}),
 		)
 	}, 30_000)

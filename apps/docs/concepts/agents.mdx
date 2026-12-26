@@ -163,7 +163,7 @@ checkfu agents rollback --agent-id "$AGENT_ID" --current-version 5 --to-version 
 
 The equivalent request is `POST /v1/agents/{agent_id}/rollback` with `{"version":5,"to_version":2}`. A stale current version returns `409`. Review the latest version before trying again.
 
-A version whose Skill, subagent or memory store is gone or archived returns `400`, and the message names what is missing. Update the Agent with the old settings instead, and leave out the missing part. A memory store that the current version names too does not stop the rollback.
+A version returns `400` when its Skill, subagent or memory store is gone or archived, when its model credential was deleted, or when its model is no longer offered. The message names what is missing. To get the other settings back, send them in an update without the missing part. A memory store that the current version names too does not stop the rollback, and neither do model settings that are all the same as the current version's.
 
 New Sessions default to the latest version, or to the version a running [experiment](#experiments) assigns. Pin an earlier version explicitly when needed:
 
