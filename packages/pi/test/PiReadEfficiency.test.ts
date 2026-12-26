@@ -1,196 +1,15 @@
-import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript"
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { ROOT_CONVERSATION_ID, defineExtension, defineTool } from "@earendil-works/pi-durable"
-import type {
-	AgentChange,
-	Harness,
-	SignalResult,
-	SignalToken,
-	Storage,
-	TaskId,
-	UserInput,
-} from "@earendil-works/pi-durable"
-import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
+import type { Storage } from "@earendil-works/pi-durable"
 import { obj, str } from "@earendil-works/pi-schema"
+import { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as Latch from "effect/Latch"
 import { describe, expect, it, vi } from "vitest"
 
-vi.mock("agents/lifecycle", () => {
-	class LifecycleCapability {
-		readonly name: string
-		lifecycle!: {
-			readonly ctx: { readonly storage: WorkerObjectState["storage"] }
-			readonly jobs: {
-				readonly get: (id: string) => { readonly time: number } | undefined
-				readonly push: (job: { readonly id: string; readonly time: number }) => Promise<void>
-			}
-		}
-		constructor(name: string) {
-			this.name = name
-		}
-	}
+vi.mock("agents/lifecycle", () => import("./helpers/Lifecycle.ts"))
 
-	class Lifecycle {
-		readonly #host: { readonly ctx: WorkerObjectState }
-		readonly #jobs = new Map<string, { readonly id: string; readonly time: number }>()
-		readonly #capabilities: Array<LifecycleCapability> = []
-
-		constructor(host: { readonly ctx: WorkerObjectState }) {
-			this.#host = host
-		}
-
-		use(capability: LifecycleCapability) {
-			capability.lifecycle = {
-				ctx: this.#host.ctx,
-				jobs: {
-					get: (id) => this.#jobs.get(id),
-					push: async (job) => {
-						this.#jobs.set(job.id, job)
-					},
-				},
-			}
-			this.#capabilities.push(capability)
-			return this
-		}
-
-		async alarm() {
-			return undefined
-		}
-	}
-
-	return { Lifecycle, LifecycleCapability }
-})
-
-const harnessHook = vi.hoisted(() => ({
-	latest: undefined as { readonly reopen: () => Promise<void> } | undefined,
-}))
-
-vi.mock("agents/harness/pi", () => {
-	class PiHarness {
-		readonly #factory: (args: {
-			readonly storage: Storage
-			readonly context: typeof BACKGROUND_CONTEXT
-			readonly onWake: () => void
-		}) => Promise<Harness>
-		lifecycle!: { readonly ctx: { readonly storage: WorkerObjectState["storage"] } }
-		#opened: Promise<Harness> | undefined
-
-		constructor(options: {
-			readonly harness: (args: {
-				readonly storage: Storage
-				readonly context: typeof BACKGROUND_CONTEXT
-				readonly onWake: () => void
-			}) => Promise<Harness>
-		}) {
-			this.#factory = options.harness
-			harnessHook.latest = {
-				reopen: async () => {
-					await this.dispose()
-					await this.pi()
-				},
-			}
-		}
-
-		async pi(): Promise<Harness> {
-			if (this.#opened === undefined) {
-				this.#opened = (async () => {
-					const storage = await openDurableObjectSqliteStorage(this.lifecycle.ctx.storage, {
-						prefix: "pi_",
-					})
-					const opened = await this.#factory({
-						storage,
-						context: BACKGROUND_CONTEXT,
-						onWake: () => undefined,
-					})
-					opened.resume()
-					return opened
-				})()
-			}
-			return this.#opened
-		}
-
-		async root(options?: { readonly agent?: AgentChange }) {
-			const pi = await this.pi()
-			const existing = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-			if (existing === undefined) {
-				await pi.root(
-					BACKGROUND_CONTEXT,
-					options?.agent === undefined ? {} : { agent: options.agent },
-				)
-				return { created: true }
-			}
-			return { created: false }
-		}
-
-		async submit(
-			input: UserInput,
-			options?: {
-				readonly operationId?: string
-				readonly whenBusy?: "followUp" | "steer" | "reject"
-				readonly onAbort?: "withdraw" | "keep"
-			},
-		) {
-			const pi = await this.pi()
-			const root = await pi.root(BACKGROUND_CONTEXT)
-			await root.submit(
-				{
-					type: "input",
-					content: input,
-					whenBusy: options?.whenBusy ?? "followUp",
-					onAbort: options?.onAbort ?? "keep",
-					...(options?.operationId === undefined ? {} : { requestId: options.operationId }),
-				},
-				BACKGROUND_CONTEXT,
-			)
-		}
-
-		async wait(operationId: string, options?: { readonly signal?: AbortSignal }) {
-			const pi = await this.pi()
-			const ctx =
-				options?.signal === undefined
-					? BACKGROUND_CONTEXT
-					: withAbortSignal(options.signal, BACKGROUND_CONTEXT)
-			const record = await pi.commit(
-				(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, operationId),
-				ctx,
-			)
-			if (record === undefined) {
-				return { status: "unanswered" as const, reason: "not_found" }
-			}
-			const submission = await pi.submission(record.id, ctx)
-			if (submission === undefined) {
-				return { status: "unanswered" as const, reason: "not_found" }
-			}
-			const settled = await submission.wait(ctx)
-			return settled.status === "done"
-				? { status: "done" as const }
-				: { status: "unanswered" as const, reason: settled.reason }
-		}
-
-		async signal<T>(
-			taskId: TaskId,
-			token: SignalToken<T>,
-			key: string,
-			value: T,
-		): Promise<SignalResult> {
-			const pi = await this.pi()
-			return pi.signal(taskId, token, key, value, BACKGROUND_CONTEXT)
-		}
-
-		async dispose(): Promise<void> {
-			const opened = this.#opened
-			this.#opened = undefined
-			if (opened !== undefined) {
-				const pi = await opened.catch(() => undefined)
-				await pi?.close(BACKGROUND_CONTEXT)
-			}
-		}
-	}
-
-	return { PiHarness }
-})
 import { toolLimitLog } from "../src/Harness/ToolLimit.ts"
 import { actionsExtension, customToolsExtension, parkedActions } from "../src/Pi/PiActions.ts"
 import {
@@ -219,7 +38,6 @@ import {
 	makeTestObjectState,
 	openObjectDatabase,
 } from "./helpers/DurableObjectState.ts"
-import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import type { StoredProviderAddress } from "../src/Providers/Credentials.ts"
 import { MAX_TOOL_CALLS_PER_TURN } from "../src/Protocol/SessionFields.ts"
 import type { ToolEvent } from "../src/Protocol/SessionFields.ts"
@@ -2217,6 +2035,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 
 	it("resets turnCalls and fence caches when PiHarness reopens after a storage error", async () => {
 		const fakeDo = makeTestObjectState("sess_reopen_cache")
+		const opened = vi.spyOn(PiHarness.prototype, "pi")
 		const models = makeScriptedPiModels(async (model) =>
 			makeAssistantReply(model, null, "ok", 4, 2),
 		)
@@ -2268,8 +2087,10 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 			)
 
 			// Trigger PiHarness reopen (calls factory with harnessOpened === true -> invalidateKvCaches()).
-			expect(harnessHook.latest).toBeDefined()
-			await harnessHook.latest!.reopen()
+			const harness = opened.mock.contexts.at(-1) as PiHarness | undefined
+			expect(harness).toBeDefined()
+			await harness!.dispose()
+			await harness!.pi()
 
 			// After reopen, turnCalls.reset() forces a fresh SQLite read for turn 1.
 			fakeDo.sqlQueries.length = 0
@@ -2282,6 +2103,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 			const recovered = await Effect.runPromise(session.recoverTurn("turn:reopen-check"))
 			expect(recovered).toEqual({ ok: false, error: { _tag: "TurnInterrupted" } })
 		} finally {
+			opened.mockRestore()
 			fakeDo.close()
 		}
 	})
