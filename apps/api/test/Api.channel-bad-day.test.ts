@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { afterEach, expect, it, vi } from "vitest"
-import { channelIn, idIn, inWorld, message, openWorkspace } from "./helpers/ChannelWorld.ts"
+import { channelIn, idIn, inWorld, message, openWorkspace, press } from "./helpers/ChannelWorld.ts"
 import type { World } from "./helpers/ChannelWorld.ts"
 
 const Conversations = Schema.Struct({
@@ -11,9 +11,11 @@ const Conversations = Schema.Struct({
 const Events = Schema.Struct({
 	data: Schema.Array(
 		Schema.Struct({
+			id: Schema.String,
 			type: Schema.optionalKey(Schema.String),
 			outcome: Schema.optionalKey(Schema.String),
 			reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+			session_id: Schema.optionalKey(Schema.String),
 		}),
 	),
 })
@@ -71,6 +73,45 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status).toBe(200)
 					},
 				),
+			/** `user` presses Approve under the approval request that was sent `nth`. */
+			approve: (nth: number, user = "UONE") =>
+				Effect.map(
+					world.deliver(
+						channel.path,
+						secret,
+						press(user, world.platform.buttons[nth]?.[0] ?? "", `1760000009.0000${10 + nth}`),
+					),
+					(status) => {
+						expect(status).toBe(200)
+					},
+				),
+			/** Someone with access to the workspace approves the first call that waits. */
+			approveBySession: Effect.gen(function* () {
+				const { data } = yield* read(`${path}/conversations`, Conversations)
+				const session = data[0]?.session_id ?? ""
+				const events = yield* read(`/v1/sessions/${session}/events`, Events)
+				yield* Effect.forEach(
+					events.data.filter(({ type }) => type === "agent.mcp_tool_use").slice(0, 1),
+					({ id }) =>
+						call(
+							"POST",
+							`/v1/sessions/${session}/events`,
+							{
+								events: [{ type: "user.tool_confirmation", tool_use_id: id, result: "allow" }],
+							},
+							workspace,
+						),
+				)
+			}),
+			/** The sessions that failed events of the log name. */
+			failedSessions: Effect.map(read(`${path}/events`, Events), ({ data }) =>
+				data.flatMap(({ outcome, session_id }) =>
+					outcome === "failed" && session_id !== undefined ? [session_id] : [],
+				),
+			),
+			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
+				data.map(({ session_id }) => session_id),
+			),
 			passed: () => passed,
 			/** Lets the channel work while `minutes` of its clock go by. */
 			pass: (minutes: number) =>
@@ -281,6 +322,149 @@ it("answers the next message once a paused workspace takes work again", { timeou
 				"replied",
 				"replied",
 			])
+		}),
+	),
+)
+
+const asking = "I need approval to use publish"
+
+it.each([{ status: "throttled" }, { status: "unavailable" }] as const)(
+	"asks for approval once the platform stops answering %o, and the first request's button still works",
+	{ timeout: 90_000 },
+	(failure) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass, passed, log } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.answers = () => (passed() < 5 * 60_000 ? failure : undefined)
+				yield* say("1")
+				yield* pass(4)
+				expect(world.replies).toHaveLength(0)
+				yield* pass(6)
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+				expect(world.platform.buttons.length).toBeGreaterThan(2)
+				expect(new Set(world.platform.buttons.map(String)).size).toBe(1)
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
+			}),
+		),
+)
+
+it(
+	"asks for approval once when the platform's answer is lost, and logs that it may not be shown",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.answers = (text) =>
+					text.includes(asking) ? { status: "uncertain" } : undefined
+				yield* say("1")
+				yield* pass(3)
+				expect(world.platform.buttons).toHaveLength(1)
+				expect((yield* log).toSorted()).toEqual(["failed reply_unconfirmed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies).toEqual(["Approved.", "ok"])
+			}),
+		),
+)
+
+it(
+	"asks for no approval that was given in the session during an outage, and still for the other call",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, approveBySession, pass, passed, log } = yield* openChannel(world)
+				world.platform.asks = 2
+				world.platform.answers = () =>
+					passed() < 3 * 60_000 ? { status: "unavailable" } : undefined
+				yield* say("1")
+				yield* pass(2)
+				yield* approveBySession
+				yield* pass(6)
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+				yield* approve(world.platform.buttons.length - 1)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
+			}),
+		),
+)
+
+it(
+	"gives an approval request up after the tries of a reply, and logs which session waits",
+	{ timeout: 120_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.answers = () => ({ status: "unavailable" })
+				yield* say("1")
+				yield* pass(25)
+				expect(world.platform.buttons).toHaveLength(11)
+				expect((yield* log).toSorted()).toEqual(["failed reply_unavailable", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"asks in text where the platform refuses buttons, again after an outage, and never after a stop during the send",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log } = yield* openChannel(world)
+				world.platform.asks = 1
+				const texts: Array<string> = []
+				world.platform.answers = (text) => {
+					if (world.platform.buttons.length > texts.length && texts.length === 0) {
+						texts.push(text)
+						return { status: "refused" }
+					}
+					texts.push(text)
+					if (texts.length === 2) {
+						return { status: "throttled" }
+					}
+					throw new Error("The channel stopped here.")
+				}
+				yield* say("1")
+				yield* pass(3)
+				expect(world.platform.buttons).toHaveLength(1)
+				expect(texts).toHaveLength(3)
+				expect(texts.at(-1)).toContain("Someone with access to this workspace can approve")
+				expect((yield* log).toSorted()).toEqual(["failed reply_unconfirmed", "received"])
+			}),
+		),
+)
+
+it("asks about two waiting calls in order after an outage, once each", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, approve, pass, passed, log } = yield* openChannel(world)
+			world.platform.asks = 2
+			world.platform.answers = () =>
+				passed() < 2 * 60_000 ? { status: "throttled", retryAfterMs: 50_000 } : undefined
+			yield* say("1")
+			yield* pass(4)
+			expect(world.replies).toEqual([
+				expect.stringContaining(asking),
+				expect.stringContaining(asking),
+			])
+			expect(world.platform.buttons.length).toBeLessThan(7)
+			expect(new Set(world.platform.buttons.map(String)).size).toBe(2)
+			yield* approve(world.platform.buttons.length - 1)
+			yield* approve(0)
+			yield* pass(1)
+			expect(world.replies.slice(2)).toEqual(["Approved.", "Approved.", "ok"])
+			expect((yield* log).toSorted()).toEqual(["received", "replied"])
 		}),
 	),
 )
