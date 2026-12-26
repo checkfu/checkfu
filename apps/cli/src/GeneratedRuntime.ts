@@ -72,6 +72,8 @@ interface GeneratedFlagDescriptor {
 	readonly required: boolean
 	readonly min?: number
 	readonly max?: number
+	/** One object of the list this flag takes, inside its list. */
+	readonly listExample?: string
 }
 
 export interface GeneratedOperationDescriptor {
@@ -239,6 +241,11 @@ const listForm = (
 	const value = flag === undefined ? undefined : flags[flag.wireName]
 	if (flag === undefined || value === undefined || Array.isArray(value)) {
 		return Effect.undefined
+	}
+	if (typeof value === "string" && flag.listExample !== undefined) {
+		return Effect.succeed(
+			`--${flag.flagName} takes a list of objects. Write it like --${flag.flagName} '${flag.listExample}'.`,
+		)
 	}
 	const entries =
 		typeof value === "string" ? value.split(",").map((entry) => entry.trim()) : [value]
