@@ -2,7 +2,7 @@ import type { AskUserInput } from "@checkfu/pi/session-protocol"
 import { emptySessionFold, foldSessionEvents } from "@checkfu/sdk/SessionFold"
 import { describe, expect, it } from "vitest"
 import { describeWaitingCall } from "../src/Commands/SessionsConnect.ts"
-import { readTypedAnswer } from "../src/Commands/SessionsConnectAnswer.ts"
+import { answerForm, readTypedAnswer } from "../src/Commands/SessionsConnectAnswer.ts"
 import type { WaitingCall } from "../src/Commands/SessionsConnectAnswer.ts"
 
 const deploy: WaitingCall = {
@@ -194,6 +194,7 @@ describe("answers typed in sessions connect", () => {
 		})
 		expect(read("/answer three", { sevt_q: question({ options }) })).toMatchObject({
 			_tag: "refuse",
+			reason: 'The question takes no text. Its options: "one", "two".',
 		})
 		expect(
 			read("/answer one, two", { sevt_q: question({ options, multi_select: true }) }),
@@ -201,5 +202,18 @@ describe("answers typed in sessions connect", () => {
 		expect(read("/answer blue", { sevt_q: question({}) })).toMatchObject({
 			event: { selection: [], text: "blue" },
 		})
+	})
+
+	it("says what each waiting call takes as its answer", () => {
+		expect(
+			[
+				lookup,
+				question({}),
+				question({ options }),
+				question({ options, multi_select: true }),
+				question({ options, allow_text: true }),
+				{ ...lookup, server: "docs" },
+			].map(answerForm),
+		).toEqual(["TEXT", "TEXT", "OPTION", "OPTION[,OPTION]", "OPTION or TEXT", "JSON"])
 	})
 })
