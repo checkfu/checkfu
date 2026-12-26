@@ -1047,7 +1047,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
+	/** Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
 	retrieve(
 		automationRunId: PromiseOperationTypes["automationRuns.retrieve"]["path"]["automation_run_id"],
 		params?: PromiseOperationTypes["automationRuns.retrieve"]["query"],
@@ -4586,7 +4586,7 @@ export class SessionsRunsResource {
 		)
 	}
 
-	/** List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	list(
 		sessionId: PromiseOperationTypes["sessions.runs.list"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.runs.list"]["query"],
@@ -5228,6 +5228,7 @@ export class UsageResource {
 					"agent_id",
 					"session_id",
 					"automation_id",
+					"actor",
 					"limit",
 					"page",
 					"group_by",
@@ -10557,6 +10558,7 @@ export type JsonSessionStatusIdleEvent = {
 		readonly category: string | null
 		readonly explanation: string | null
 	} | null
+	readonly interrupted?: true
 	readonly budget_stop?: {
 		readonly reason: "limit_reached" | "unpriced_request"
 		readonly budget: {
@@ -17162,6 +17164,7 @@ export interface PromiseOperationTypes {
 							readonly category: string | null
 							readonly explanation: string | null
 						} | null
+						readonly interrupted?: true
 						readonly budget_stop?: {
 							readonly reason: "limit_reached" | "unpriced_request"
 							readonly budget: {
@@ -18103,6 +18106,7 @@ export interface PromiseOperationTypes {
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
 			readonly automation_id?: string | undefined
+			readonly actor?: string | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 			readonly group_by?: "agent" | "model" | "session" | "actor" | undefined

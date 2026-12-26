@@ -382,6 +382,8 @@ describe("agent revision navigation", () => {
 	}
 	const agentPath = `/agents/${agent.id}`
 	const agentApiPath = `/v1${agentPath}`
+	/** Read once for the current agent, and not again for each step between its versions. */
+	const experimentPath = `${agentApiPath}/experiment`
 	const session: JsonSession = {
 		id: "sesn_1",
 		type: "session",
@@ -468,6 +470,11 @@ describe("agent revision navigation", () => {
 					return { body: { data: [], next_page: null } }
 				case `/v1/automations/${automation.id}`:
 					return { body: automation }
+				case experimentPath:
+					return {
+						status: 404,
+						body: { error: { type: "not_found_error", message: "No matching experiment." } },
+					}
 				case `${agentApiPath}/profiles`:
 					return { body: { data: [{ name: "stable", version: 1, generation: 1 }] } }
 				case `${agentApiPath}/versions`:
@@ -882,6 +889,7 @@ describe("agent revision navigation", () => {
 		expect(view.agentRequests()).toEqual([
 			`${agentApiPath}?version=1`,
 			agentApiPath,
+			experimentPath,
 			`${agentApiPath}?version=1`,
 			agentApiPath,
 		])
@@ -918,7 +926,7 @@ describe("agent revision navigation", () => {
 			history.focus()
 			await vi.advanceTimersByTimeAsync(51)
 			expect(document.activeElement).toBe(history)
-			expect(view.agentRequests()).toEqual([agentApiPath])
+			expect(view.agentRequests()).toEqual([agentApiPath, experimentPath])
 		} finally {
 			vi.useRealTimers()
 		}
@@ -931,6 +939,7 @@ describe("agent revision navigation", () => {
 		await view.findByText("stable", undefined, routeRenderWait)
 		expect(view.agentRequests()).toEqual([
 			agentApiPath,
+			experimentPath,
 			`${agentApiPath}/profiles`,
 			`${agentApiPath}/versions?limit=10`,
 		])
@@ -958,6 +967,7 @@ describe("agent revision navigation", () => {
 				.filter((path) => !path.includes("/versions?") && path !== `${agentApiPath}/profiles`),
 		).toEqual([
 			agentApiPath,
+			experimentPath,
 			`${agentApiPath}?version=2`,
 			`${agentApiPath}?version=1`,
 			agentApiPath,

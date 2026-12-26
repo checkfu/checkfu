@@ -341,6 +341,7 @@ it(
 				yield* waitFor(call, first, "running", 1)
 				const queuedAt = yield* Clock.currentTimeMillis
 				expect((yield* send(second, message("late", "queue"))).status).toBe(200)
+				const late = yield* waitingInput(call, second)
 
 				yield* Effect.promise(() =>
 					hosted.sessionClient
@@ -362,6 +363,15 @@ it(
 				})
 				expect((yield* call("GET", `/v1/sessions/${second}/inputs`)).body).toMatchObject({
 					data: [],
+				})
+
+				expect(yield* call("DELETE", `/v1/sessions/${second}/inputs/${late}`)).toMatchObject({
+					status: 404,
+					body: {
+						error: {
+							message: `No message ${late} waits in session ${second}. It joined a turn, was cancelled or was dropped after an hour in the queue, or was never sent to this session.`,
+						},
+					},
 				})
 
 				expect((yield* call("GET", `/v1/sessions/${second}/runs`)).body).toMatchObject({ data: [] })

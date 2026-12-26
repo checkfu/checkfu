@@ -340,6 +340,12 @@ export type TenantObjectShape = {
 		filter: TenantUsageLedgerFilter,
 		options?: TenantUsageListOptions,
 	) => Effect.Effect<TenantUsageListResult>
+	/** A method of its own: an object still on older code would drop the person and answer for everyone. */
+	readonly listActorUsageRows: (
+		actor: string,
+		filter: TenantUsageLedgerFilter,
+		options?: TenantUsageListOptions,
+	) => Effect.Effect<TenantUsageListResult>
 	readonly aggregateUsageLedgerSeries: (
 		filter: TenantUsageLedgerFilter,
 		granularity: TenantUsageSeriesGranularity,

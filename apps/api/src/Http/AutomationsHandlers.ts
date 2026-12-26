@@ -89,9 +89,13 @@ import {
 	withoutRunContents,
 	withoutStepContents,
 	nodeVisitKey,
+	withOpeningError,
 } from "../Workflow/AutomationRunRecords.ts"
 import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	AUTOMATION_AT_CAPACITY,
+	AutomationRunExecutor,
+} from "../Workflow/AutomationRunExecutorService.ts"
 import { runStanding, savedAnswer, waitRefusal } from "../Workflow/WaitRefusal.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -682,7 +686,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const ws = workspaceId ?? (yield* CurrentWorkspace)
 			const position = automationRunPosition(raw)
 			if (position === undefined) {
-				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
+				const session = raw.startsWith("srun_")
+					? raw.slice("srun_".length, raw.lastIndexOf("_"))
+					: undefined
+				return yield* reject(
+					404,
+					session === undefined
+						? `Automation run ${raw} not found.`
+						: `Automation run ${raw} not found. The ID names a run of a session: read it at GET /v1/sessions/${session}/runs/${raw}.`,
+					{ resource_id: raw },
+				)
 			}
 			const { meta, details } = yield* automations.forRun(raw).getRecord()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
@@ -849,7 +862,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const branchDetails = yield* branchStub.getDetails()
 				const branchProgress = parseRunProgress(branchDetails.progress_json)
 				if (current.id === branchId) {
-					return { steps: branchProgress.steps, endingAbove: current.endingAbove }
+					return {
+						steps: withOpeningError(
+							branchProgress.steps,
+							parseRunOutcome(branchMeta.outputsJson)?.error,
+						),
+						endingAbove: current.endingAbove,
+					}
 				}
 				const state = { meta: branchMeta, details: branchDetails }
 				const endingAbove = current.endingAbove ?? (isEnding(state) ? state : undefined)
@@ -2090,10 +2109,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* rejectWorkspacePaused(params.workspaceId)
 			}
 			if (result.status === "at_capacity") {
-				return yield* rateLimited(
-					"This automation has too many unfinished runs.",
-					result.retry_at_ms,
-				)
+				return yield* rateLimited(AUTOMATION_AT_CAPACITY, result.retry_at_ms)
 			}
 			if (result.status === "starting") {
 				return yield* rateLimited("Another request is still starting this run.", result.retry_at_ms)
@@ -2397,7 +2413,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const runRecord = yield* findRunById(source, workspaceId)
 			if (runRecord.status !== "failed") {
-				return yield* reject(409, "This run did not fail, so it has no step to recover.")
+				return yield* reject(
+					409,
+					runRecord.first_turn?.status === "failed" || runRecord.first_turn?.status === "terminated"
+						? "The turn failed in the session this run opened, so the run has no step to recover. Rerun it to run the current workflow again with the same delivery."
+						: "This run did not fail, so it has no step to recover.",
+				)
 			}
 			const point = yield* executor.findRecoverableStep({ run_id: source })
 			if (point === undefined) {

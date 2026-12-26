@@ -953,7 +953,9 @@ describe("Checkfu Code Mode MCP server", () => {
 							].map((path) => ({ method: "GET", path })),
 						},
 					})
-					expect(JSON.stringify(allowed.content)).not.toContain("is not available over MCP")
+					expect(JSON.stringify(allowed.content)).not.toMatch(
+						/is not available over MCP|MCP has no endpoint/u,
+					)
 				} finally {
 					await client.close()
 				}

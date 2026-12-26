@@ -525,10 +525,17 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
+						if (query.actor !== undefined && query.group_by === "model") {
+							return yield* reject(
+								400,
+								"group_by=model cannot be used with actor: daily totals are not kept per person and model.",
+							)
+						}
 						const result = yield* usageStore.list(
 							{
 								workspace_id: workspaceId,
 								...(yield* usageRange(query)),
+								...(query.actor === undefined ? {} : { actor: query.actor }),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
 								...(query.automation_id === undefined

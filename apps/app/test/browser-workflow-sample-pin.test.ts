@@ -70,20 +70,26 @@ it.skipIf(!required && !chrome)(
 								await expect.poll(() => sampleReads).toContain(200)
 								await page.click("Pin this run's input")
 								await page.text("Pinned input from run #1")
-								await expect
-									.poll(() => client.automations.retrieveSample(automation.id))
-									.toMatchObject({
-										revision: 1,
-										sample: { run_id: first.id, delivery: { body: input } },
-									})
+								expect(await client.automations.retrieveSample(automation.id)).toMatchObject({
+									revision: 1,
+									sample: { run_id: first.id, delivery: { body: input } },
+								})
 								await browser.send("Page.navigate", { url })
 								await page.click("Edit workflow")
 								await page.click("Load pinned input")
 								expect(JSON.parse(await loadedSample())).toEqual(input)
 								await page.click("Unpin input")
-								await expect
-									.poll(() => client.automations.retrieveSample(automation.id))
-									.toMatchObject({ revision: 2, sample: null })
+								await until(
+									() =>
+										browser.evaluate<boolean>(
+											`![...document.querySelectorAll("button")].some(button => button.textContent.trim() === "Unpin input")`,
+										),
+									"the page without a pinned input",
+								)
+								expect(await client.automations.retrieveSample(automation.id)).toMatchObject({
+									revision: 2,
+									sample: null,
+								})
 							}),
 						)
 						expect((await client.automations.retrieve(automation.id)).revision).toBe(
