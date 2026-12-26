@@ -104,7 +104,7 @@ import type { SessionClientService } from "../../src/Session/SessionClient.ts"
 import { EvalSettlement, makeEvalSettlement } from "../../src/Evals/EvalSettlement.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
 import { SessionVersionMoverLive } from "../../src/Http/SessionVersionMoverLive.ts"
-import { SessionEventBusLive } from "../../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../../src/Session/SessionRunner.ts"
 import type { WebhookHttpSender } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { makeWebhooksTestSupport } from "./WebhookTestLayer.ts"
@@ -382,6 +382,7 @@ export const checkfuWithHarness = <E, R>(
 	const fileStore = makeFileStoreMemory()
 	const artifactStore = makeArtifactStoreMemory()
 	const usageStore = makeUsageStoreMemory()
+	const sessionEventBusLayer = SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer))
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const harnessLayer = late.capture(
@@ -391,7 +392,7 @@ export const checkfuWithHarness = <E, R>(
 				tenantClient.layer,
 				sessionClient.layer,
 				fileStore.layer,
-				SessionEventBusLive,
+				sessionEventBusLayer,
 			]),
 		),
 	)
@@ -401,7 +402,7 @@ export const checkfuWithHarness = <E, R>(
 			sessionClient.layer,
 			tenantClient.layer,
 			repoClient.layer,
-			SessionEventBusLive,
+			sessionEventBusLayer,
 			usageStore.layer,
 			WebhookEventsNoop,
 			OutputsUnsaved,
@@ -428,7 +429,7 @@ export const checkfuWithHarness = <E, R>(
 		tenantClient.layer,
 		repoClient.layer,
 		sessionClient.layer,
-		SessionEventBusLive,
+		sessionEventBusLayer,
 		sessionRunnerLayer,
 		automationClient.layer,
 		automationRunExecutorLayer,
@@ -1433,6 +1434,7 @@ export const makePiDurableTestLayer = (
 		return wrapSessionClient === undefined ? baseService : wrapSessionClient(baseService)
 	})()
 	const sessionClientLayer = Layer.succeed(SessionClient, wrappedSessionService)
+	const sessionEventBusLayer = SessionEventBusRemoteLive.pipe(Layer.provide(sessionClientLayer))
 	const skillReaderLayer = Layer.succeed(SkillReader, {
 		read: (markdown) => Effect.promise(() => readSkill(markdown)),
 	})
@@ -1452,7 +1454,7 @@ export const makePiDurableTestLayer = (
 				sessionClientLayer,
 				fileStore.layer,
 				WebhookEventsRuntimeLive,
-				SessionEventBusLive,
+				sessionEventBusLayer,
 			]),
 		),
 	)
@@ -1462,7 +1464,7 @@ export const makePiDurableTestLayer = (
 			sessionClientLayer,
 			tenantClient.layer,
 			repoClient.layer,
-			SessionEventBusLive,
+			sessionEventBusLayer,
 			usageLayer,
 			WebhookEventsRuntimeLive,
 			OutputsSaverLayer,
@@ -1563,7 +1565,7 @@ export const makePiDurableTestLayer = (
 		traceTestLayer,
 		listingStore,
 		repoClient.layer,
-		SessionEventBusLive,
+		sessionEventBusLayer,
 		automationClient.layer,
 		AutomationRunExecutorRuntimeLive,
 		usageLayer,

@@ -77,6 +77,7 @@ import {
 	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import type { SseEventData } from "./helpers/ApiHarness.ts"
 
 const appendTestNotice = (
 	runner: SessionRunnerService,
@@ -1800,6 +1801,89 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 			await closeAll()
 		}
 	})
+
+	it.each([
+		{ at: "during a model call that stops", stops: true, tool: false },
+		{ at: "during a model call that does not stop", stops: false, tool: false },
+		{ at: "while the turn waits for a tool result", stops: true, tool: true },
+	])(
+		"sends an open stream, and one that resumes, the end of a turn interrupted $at",
+		async ({ stops, tool }) => {
+			const release = Promise.withResolvers<void>()
+			const { layer, closeAll } = makePiDurableTestLayer(
+				async (model, _context, signal) => {
+					if (tool) {
+						return {
+							...makeAssistantReply(model, null, "", 1, 1),
+							content: [{ type: "toolCall" as const, id: "call_1", name: "lookup", arguments: {} }],
+							stopReason: "toolUse" as const,
+						}
+					}
+					if (stops) {
+						signal?.addEventListener("abort", () => release.resolve(), { once: true })
+					}
+					await release.promise
+					return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
+				},
+				{ mcpTools: [] },
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const session = yield* createIdleSession(apiFetch, undefined, {
+							tools: [
+								{
+									type: "custom",
+									name: "lookup",
+									description: "Looks an order up",
+									input_schema: { type: "object", properties: {} },
+								},
+							],
+						})
+						const send = (event: unknown) =>
+							sendRequest(apiFetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}/events`,
+								headers: AUTH_HEADERS,
+								body: { events: [event] },
+							})
+						const readUntil = (after: number, last: (event: SseEventData) => boolean) =>
+							Effect.gen(function* () {
+								const response = yield* sendRequest(apiFetch, {
+									method: "GET",
+									path: `/v1/sessions/${session.id}/events/stream?after=${after}`,
+									headers: AUTH_HEADERS,
+								})
+								return yield* Effect.promise(() => readSseUntil(response, last)).pipe(
+									Effect.timeout("5 seconds"),
+								)
+							})
+						const ended = (event: SseEventData) =>
+							event.type === "session.status_idle" && event["interrupted"] === true
+
+						const open = yield* Effect.forkScoped(readUntil(0, ended))
+						yield* send({ type: "user.message", content: [{ type: "text", text: "work" }] })
+						yield* readUntil(0, ({ type }) =>
+							tool ? type === "session.status_idle" : type === "span.model_request_start",
+						)
+						expect((yield* send({ type: "user.interrupt" })).status).toBe(200)
+
+						const frames = yield* Fiber.join(open)
+						expect(frames.at(-1)?.data).toMatchObject({ stop_reason: { type: "end_turn" } })
+						const resumed = yield* readUntil(Number(frames.at(-2)?.id), ended)
+						expect(resumed).toEqual(frames.slice(-1))
+					}).pipe(
+						Effect.ensuring(Effect.sync(() => release.resolve())),
+						Effect.scoped,
+						Effect.provide(layer),
+					),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+	)
 
 	it("answers an archive while the workspace discard is still waiting, and discards it once that can finish", async () => {
 		const { layer, closeAll, discardedWorkspaces, setBeforeDiscard } = makePiDurableTestLayer(

@@ -48,19 +48,26 @@ const SignInMessage = UiSchema.TaggedEnum({
 const SignInEvent = UiSchema.TaggedEnum({ Authenticated: {} })
 const signInErrors = {
 	empty: "Enter your deployment API key.",
-	rejected: "That key was not accepted. Use the API key for this deployment.",
+	rejected:
+		"That key was not accepted. It may have been revoked, or your access to this workspace may have ended. Use an API key of this deployment.",
 	oversized: "That entry is too long. Paste only the API key.",
 	limited: "Too many sign-in attempts from your network. Wait 10 seconds, then try again.",
 	failed: "Could not reach the API. Try again.",
 }
 
 class Authenticate extends Command.Service<Authenticate>()("dashboard/Authenticate", {
-	args: { key: Schema.Redacted(Schema.String) },
+	args: {
+		key: Schema.Redacted(Schema.String),
+		overPage: Schema.Boolean,
+		next: Schema.String,
+	},
 	success: SignInMessage,
 }) {
-	static readonly layer = this.toLayer(({ key }) =>
+	static readonly layer = this.toLayer(({ key, overPage, next }) =>
 		Effect.promise(async () => {
-			const result = await signIn(Redacted.value(key)).catch(() => "failed" as const)
+			const result = await signIn(Redacted.value(key), { overPage, next }).catch(
+				() => "failed" as const,
+			)
 			if (result === "ok") {
 				return SignInMessage.SucceededAuthenticate()
 			}
@@ -85,7 +92,14 @@ export const SignIn = Html.component({
 	.make({
 		init: () => ({ error: null }),
 		update: {
-			SubmittedKey: ($, { key }) => $.evolve({ error: null }).run(Authenticate.make({ key })),
+			SubmittedKey: ($, { key }) =>
+				$.evolve({ error: null }).run(
+					Authenticate.make({
+						key,
+						overPage: $.props.embedded === true,
+						next: $.props.redirect ?? "/sessions",
+					}),
+				),
 			SucceededAuthenticate: ($) =>
 				$.props.embedded === true
 					? $.emit(SignInEvent.Authenticated())
@@ -95,7 +109,9 @@ export const SignIn = Html.component({
 		},
 		view: (h, { error }) => {
 			const embedded = h.props.embedded === true
-			const description = h.props.description
+			const description = [h.props.description, "Use the same API key to keep what you entered."]
+				.filter(Boolean)
+				.join(" ")
 			const idPrefix = h.props.idPrefix ?? "sign-in"
 			const descriptionId = `${idPrefix}-description`
 			const form = h.form
@@ -110,9 +126,7 @@ export const SignIn = Html.component({
 								.attrs(sx(styles.intro))
 								.children(
 									h.h2.attrs(sx(styles.title)).children("Sign in to continue"),
-									description === undefined
-										? null
-										: h.p.attrs({ id: descriptionId, ...sx(ui.body) }).children(description),
+									h.p.attrs({ id: descriptionId, ...sx(ui.body) }).children(description),
 								)
 						: h.h1.attrs(sx(styles.title)).children("Sign in to Checkfu"),
 					Field(
@@ -128,10 +142,9 @@ export const SignIn = Html.component({
 								.onMount(FocusOnMount({ enabled: embedded }))
 								.attrs({
 									...attrs,
-									"aria-describedby":
-										embedded && description !== undefined
-											? [descriptionId, attrs["aria-describedby"]].filter(Boolean).join(" ")
-											: attrs["aria-describedby"],
+									"aria-describedby": embedded
+										? [descriptionId, attrs["aria-describedby"]].filter(Boolean).join(" ")
+										: attrs["aria-describedby"],
 									type: "password",
 									autocomplete: "current-password",
 									name: "key",

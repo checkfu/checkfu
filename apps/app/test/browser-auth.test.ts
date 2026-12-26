@@ -179,7 +179,7 @@ it.skipIf(!required && !chrome)(
 						["x".repeat(4200), "That entry is too long. Paste only the API key."],
 						[
 							"ck_wrong_deployment_fixture",
-							"That key was not accepted. Use the API key for this deployment.",
+							"That key was not accepted. It may have been revoked, or your access to this workspace may have ended. Use an API key of this deployment.",
 						],
 					] as const) {
 						await replaceKey(entry)

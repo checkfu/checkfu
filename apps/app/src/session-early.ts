@@ -1,4 +1,5 @@
 import { dashboardFetch } from "./dashboard-fetch.ts"
+import { loadAfresh, visitWithKey } from "./signed-in-key.ts"
 
 declare global {
 	interface Window {
@@ -14,6 +15,9 @@ export const signedIn = async (): Promise<boolean> => {
 	const response = await answer
 	if (response.status !== 401 && !response.ok) {
 		throw new Error(`Could not reach the dashboard (${response.status}).`)
+	}
+	if (response.ok && !visitWithKey(response)) {
+		return loadAfresh()
 	}
 	return response.ok
 }

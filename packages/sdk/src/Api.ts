@@ -7319,6 +7319,7 @@ const ChannelIdentityParams = Schema.Struct({
 const InboundChannels = HttpApiGroup.make("inbound_channels")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/inbound_channels", {
+			headers: IdempotencyHeaders,
 			payload: CreateInboundChannel,
 			success: InboundChannel.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
