@@ -184,7 +184,7 @@ const fieldMessage = (
 			if (others.every((other) => messageAt(other, path) === message)) {
 				return message
 			}
-			const shared = issue._tag === "AnyOf" ? issue.ast.annotations?.message : undefined
+			const shared = issue._tag === "AnyOf" ? issue.ast.annotations?.["eitherForm"] : undefined
 			return typeof shared === "string" ? at(shared, path) : undefined
 		}
 		case "MissingKey":

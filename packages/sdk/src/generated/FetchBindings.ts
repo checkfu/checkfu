@@ -2406,12 +2406,7 @@ export class FilesResource {
 	): APIPromise<WithRequestId<PromiseOperationTypes["files.createUpload"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{
-				id: "files.createUpload",
-				method: "POST",
-				path: "/v1/files/uploads",
-				safety: "pre-commit-only",
-			},
+			{ id: "files.createUpload", method: "POST", path: "/v1/files/uploads", safety: "idempotent" },
 			{ body: params },
 			options,
 		)

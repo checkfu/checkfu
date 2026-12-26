@@ -69,6 +69,8 @@ class AnswerApproval extends Command.Service<AnswerApproval>()("dashboard/Answer
 	)
 }
 
+const WAITING_SESSIONS = "/sessions?status=waiting"
+
 const visitKey = (runId: string, node: string, visit?: number, branchId?: string) =>
 	JSON.stringify([runId, node, visit, branchId])
 
@@ -205,6 +207,13 @@ export const WorkflowApprovals = Html.component({
 						Button(h, { variant: "outline" }).on("click", Message.Refresh()).children("Refresh"),
 					],
 				}),
+				h.p.children(
+					"Approval steps of your workflows. When an Agent asks before using a tool, the request waits in its Session: ",
+					routeLink(h, WAITING_SESSIONS, Message.Navigate({ href: WAITING_SESSIONS }))
+						.attrs(sx(ui.underlined))
+						.children("Sessions waiting on you"),
+					".",
+				),
 				error === undefined
 					? null
 					: Callout(h, "error", refused === null ? [error] : [`${error} `, view(refused)]),

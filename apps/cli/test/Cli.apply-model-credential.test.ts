@@ -168,6 +168,23 @@ it("keeps the credential when its line is taken out, and removes it with null", 
 		}),
 	))
 
+it("names what else changed remotely, and not a credential the file leaves out", () =>
+	inProject(({ cli, run, row, save, agent, choose }) =>
+		Effect.gen(function* () {
+			yield* save("Review models")
+			const { id = "" } = yield* row(unnamed, "--yes")
+			yield* choose(id, yield* save("Other key"))
+			const { version } = yield* agent(id)
+			const edited = yield* cli.run(["agents", "update", "--agent-id", id], {
+				stdin: JSON.stringify({ version, system: "Start with the numbers." }),
+			})
+			expect(edited.exitCode, edited.stderr).toBe(0)
+			const stopped = yield* run(`${unnamed}description: Reviews\n`, "--yes")
+			expect(stopped.exitCode, stopped.stdout).toBe(USAGE_EXIT_CODE)
+			expect(stopped.stderr).toContain("Since the last apply, system changed remotely.")
+		}),
+	))
+
 it.each(["an ID", "null"])("stops when the credential of a file that says %s was changed", (says) =>
 	inProject(({ run, row, save, agent, choose }) =>
 		Effect.gen(function* () {

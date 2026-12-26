@@ -1,4 +1,5 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { agentProjectDefinition } from "@checkfu/authoring/project"
 import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Cache from "effect/Cache"
 import * as Effect from "effect/Effect"
@@ -62,6 +63,11 @@ interface PlannedResource {
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
 
+const withoutCredential = (agent: Extract<Resource, { readonly type: "agent" }>) => ({
+	...agent,
+	model: Struct.omit(agent.model, ["provider_credential_id"]),
+})
+
 /** The hash of an Agent without regard to its credential, for a file that names none. */
 const openHashOf = (remote: Resource): string =>
 	hashOf(
@@ -82,7 +88,31 @@ const isAsApplied = (remote: Resource, hash: string, desired?: Definition): bool
 	(remote.type === "agent" &&
 		desired !== undefined &&
 		unnamedCredential(remote, desired.body) !== undefined &&
-		hashOf({ ...remote, model: Struct.omit(remote.model, ["provider_credential_id"]) }) === hash)
+		hashOf(withoutCredential(remote)) === hash)
+
+/** What changed on the server since the last apply. Only an Agent keeps the versions that say it. */
+const editedSince = (
+	api: CheckfuClient["api"],
+	current: Resource,
+	hash: string,
+	desired: Definition,
+) =>
+	current.type !== "agent"
+		? Effect.succeed([])
+		: api.agents.listVersions({ params: { agent_id: current.id }, query: { limit: 100 } }).pipe(
+				Effect.map(({ data }) => {
+					const applied = data.find((version) => isAsApplied(version, hash, desired))
+					const compared =
+						unnamedCredential(current, desired.body) === undefined
+							? current
+							: withoutCredential(current)
+					return applied === undefined
+						? []
+						: Object.keys(configurationChanges(applied, agentProjectDefinition(compared).body))
+				}),
+				// The plan is blocked either way, and says less without it.
+				Effect.orElseSucceed(() => []),
+			)
 
 const agentPin = (definition: Definition | undefined): AgentPin | undefined => {
 	const agent = definition?.kind === "automation" ? definition.body.agent : undefined
@@ -155,8 +185,8 @@ export const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 			: `memory-stores archive --memory-store-id ${id}`
 	}\`, then apply with --prune.${
 		kind === "vault"
-			? ""
-			: " If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
+			? " Archiving erases its secrets."
+			: " Archiving makes it read-only, and no new Session can mount it. If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
 	}`
 
 /** Why a create or an update that pins an Agent version of the project is refused: the Agent will have no such version. */
@@ -282,7 +312,11 @@ export const planProject = (
 									file,
 									action: "blocked",
 									id: current.id,
-									reason: remoteChanged(fields, definition),
+									reason: remoteChanged(
+										fields,
+										definition,
+										yield* editedSince(api, current, entry.hash, desired),
+									),
 									fields,
 								}
 							: { file, action: "update", id: current.id, fields }

@@ -1165,7 +1165,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		body: "{ filename: string, content_type?: string, size: integer, expires_in_seconds?: integer }",
 		bodyFields:
 			"filename: The file's name\ncontent_type: Media type; inferred from the filename extension when omitted\nsize: The file's exact size in bytes, at most 524288000\nexpires_in_seconds: Seconds after completion until the file is deleted automatically",
-		idempotent: false,
+		idempotent: true,
 		destructive: true,
 	},
 	{
