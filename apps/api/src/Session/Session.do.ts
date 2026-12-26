@@ -1155,9 +1155,10 @@ export const makeSessionObjectController = (
 			if (currentId === undefined || sessionId === currentId) {
 				return shape
 			}
-			return options.sessionClient !== undefined
-				? options.sessionClient.forSession(sessionId)
-				: shape
+			if (options.sessionClient === undefined) {
+				throw new Error(`Session ${currentId} has no client to reach session ${sessionId}.`)
+			}
+			return options.sessionClient.forSession(sessionId)
 		},
 	}
 

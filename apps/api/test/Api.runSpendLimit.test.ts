@@ -160,6 +160,8 @@ const delegating = async (
 ) => {
 	const entered = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
 	const resume = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+	const answered = <A>(answer: Effect.Effect<A>) =>
+		Effect.suspend(() => (failures.length === 0 ? answer : Effect.die(failures.shift())))
 	const world = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
 		{
@@ -168,12 +170,8 @@ const delegating = async (
 					const object = client.forSession(id)
 					return {
 						...object,
-						admitSubagentRequest: (input) =>
-							Effect.suspend(() =>
-								failures.length === 0
-									? object.admitSubagentRequest(input)
-									: Effect.die(failures.shift()),
-							),
+						admitSubagentRequest: (input) => answered(object.admitSubagentRequest(input)),
+						recordSubagentSpend: (report) => answered(object.recordSubagentSpend(report)),
 					}
 				},
 			}),
@@ -297,11 +295,11 @@ it("gives the last money of a run to one of two subagents that ask at once", () 
 		{ run: 800 },
 	))
 
-it("lets a subagent's request go when the parent's object lacks the method, and only then", () => {
+it("lets a subagent go on when the parent's object lacks a method, and only then", () => {
 	const failures: Array<unknown> = []
 	const reset = new Error("The object was reset.")
 	return delegating(
-		({ first, second, begin }) =>
+		({ first, second, begin, settle }) =>
 			Effect.gen(function* () {
 				failures.push(new ObjectUpdating({ method: "admitSubagentRequest" }))
 				expect(yield* begin(first, "updating", 5000)).toEqual({ allowed: true })
@@ -309,7 +307,17 @@ it("lets a subagent's request go when the parent's object lacks the method, and 
 				// The harness asks again; nothing was sent and nothing is held.
 				expect((yield* Effect.exit(begin(second, "unreachable", 900)))._tag).toBe("Failure")
 				expect(yield* begin(second, "unreachable", 900)).toEqual(admitted)
+				failures.push(new ObjectUpdating({ method: "recordSubagentSpend" }))
+				yield* settle(second, "unreachable", 100)
+				// The report did not arrive, so the request still counts at its most.
+				expect(yield* begin(first, "over", 200)).toEqual(refused)
 				expect(failures).toEqual([])
+
+				const answer = yield* sessionSubagent(first, 1, 0, '{"op":"start","task":"Research"}')
+				expect(answer).toMatchObject({
+					is_error: true,
+					text: expect.stringContaining("no subagents"),
+				})
 			}),
 		{ run: 1000 },
 		failures,

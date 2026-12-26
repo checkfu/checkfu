@@ -22,6 +22,7 @@ import {
 	SUBAGENT_MESSAGE_PREFIX,
 	SUBAGENT_PARENT_KEY,
 	SUBAGENT_TASK_PREFIX,
+	subagentParentOf,
 } from "./SubagentSpend.ts"
 import { isObjectUpdating } from "../Placement.ts"
 import { settledVersion } from "./UnpinnedVersion.ts"
@@ -162,6 +163,10 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		}
 		if (!isRunningTurn(parentSnapshot, turn)) {
 			return failed(TURN_ENDED)
+		}
+		// Spend is counted by the parent of a subagent, and by nobody above it.
+		if (subagentParentOf(parentSnapshot) !== undefined) {
+			return failed("A subagent has no subagents of its own.")
 		}
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
 		const children = yield* parent.listSubagentSessions()
