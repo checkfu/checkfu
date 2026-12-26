@@ -1182,6 +1182,12 @@ it("names each history action by run and replays the selected run, but not for a
 				trigger: { type: "manual" },
 				agent: automation.agent,
 				session_id: "sess_auto_1_" + run,
+				first_turn: {
+					event_seq: 5,
+					status: "failed",
+					stop_reason: "budget_reached",
+					updated_at: automation.created_at,
+				},
 				error: null,
 				created_at: automation.created_at,
 			}) satisfies JsonAutomationRun,
@@ -1210,6 +1216,7 @@ it("names each history action by run and replays the selected run, but not for a
 		for (const { run, session_id } of rows) {
 			const link = page.getByRole("link", { name: "Open session for run #" + run })
 			expect(link.getAttribute("href")).toContain("/sessions/" + session_id)
+			expect(link.parentElement?.textContent).toContain("Model budget limit reached")
 			expect(await page.findByRole("button", { name: "Rerun #" + run })).toBeDefined()
 		}
 		await click(page.getByRole("button", { name: "Rerun #1" }))

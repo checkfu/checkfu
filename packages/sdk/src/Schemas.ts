@@ -799,10 +799,9 @@ const MetadataKeys = Schema.makeFilter(
 )
 const MetadataValue = Schema.String.check(Schema.isMaxCodePoints(MAX_METADATA_VALUE_LENGTH))
 
-export const ResourceMetadata = Schema.Record(Schema.String, MetadataValue).check(
-	MetadataKeys,
-	Schema.isMaxProperties(MAX_METADATA_PAIRS),
-)
+const MetadataPairs = Schema.Record(Schema.String, MetadataValue).check(MetadataKeys)
+
+export const ResourceMetadata = MetadataPairs.check(Schema.isMaxProperties(MAX_METADATA_PAIRS))
 export type ResourceMetadata = typeof ResourceMetadata.Type
 
 const FilterableMetadataKeys = Schema.makeFilter(
@@ -817,6 +816,12 @@ const FilterableMetadataKeys = Schema.makeFilter(
 	},
 	{ toJsonSchema: () => [{}, true] },
 )
+
+/** A session's metadata as it is read: a fork and a replay keep the source's pairs and name the source in keys of their own. */
+export const SessionMetadata = MetadataPairs.annotate({
+	description:
+		"The session's metadata. A fork or replay also holds keys that name its source, beside the 16 pairs a request may set.",
+})
 
 /** Metadata as a request sets it: a key may not hold "=", where the list filter splits a pair. */
 export const ResourceMetadataInput = ResourceMetadata.check(FilterableMetadataKeys)
@@ -2776,7 +2781,7 @@ export const SessionSnapshot = Schema.Struct({
 		description:
 			"Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine",
 	}),
-	metadata: ResourceMetadata,
+	metadata: SessionMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
