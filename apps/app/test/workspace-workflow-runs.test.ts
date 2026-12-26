@@ -7,7 +7,12 @@ import { click, mountView, stubApi } from "./native-dom.ts"
 afterEach(() => vi.unstubAllGlobals())
 
 it.each([
-	{ status: "failed", outcome: "failed", first: "Failed", second: "Failed to start" },
+	{
+		status: "failed",
+		outcome: "failed",
+		first: "FailedModel budget limit reached",
+		second: "Failed to startArchived",
+	},
 	{ status: "succeeded", outcome: "completed", first: "Completed", second: "Completed" },
 	{ status: "waiting", outcome: "waiting", first: "Waiting", second: "Waiting" },
 ] as const)(
@@ -30,7 +35,15 @@ it.each([
 				automation_name: "Catalog",
 				run,
 				status: started ? "started" : status,
-				...(started ? { first_turn: { event_seq: 1, status: outcome, stop_reason: null } } : {}),
+				...(started
+					? {
+							first_turn: {
+								event_seq: 1,
+								status: outcome,
+								stop_reason: outcome === "failed" ? "budget_reached" : null,
+							},
+						}
+					: {}),
 				session_id: started ? "sess_1" : null,
 				error:
 					page && status === "failed" ? { type: "agent_unavailable", message: "Archived" } : null,

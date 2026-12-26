@@ -1,9 +1,9 @@
 import { sessionsEventsList, sessionsRunsList } from "@checkfu/sdk/fetch"
-import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
+import { runSessionStopIssue } from "../automation-run-label.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { SessionKey } from "./SessionCache.ts"
@@ -24,16 +24,6 @@ export const RunSessionActivity = Schema.Struct({
 	review: Schema.optionalKey(Schema.String),
 	issue: Schema.optionalKey(Schema.Struct({ turn: Schema.Int, reason: Schema.String })),
 })
-export const runSessionStopIssue = {
-	end_turn: null,
-	interrupted: "Interrupted",
-	retries_exhausted: "Failed",
-	budget_reached: "Model budget limit reached",
-	budget_unavailable: "Model spend could not be confirmed",
-	refusal: "Reply refused",
-	tool_limit: "Tool call limit reached",
-	requires_action: null,
-} satisfies Record<IdleStopReason["type"], string | null>
 export const runSessionActivityOf = (
 	event: JsonSessionEvent | undefined,
 ): typeof RunSessionActivity.Type | undefined => {
