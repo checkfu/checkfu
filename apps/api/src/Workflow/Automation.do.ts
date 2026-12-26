@@ -123,7 +123,6 @@ export type AutomationObjectShape = {
 		readonly status: AutomationConfigRecord["status"]
 		readonly graphJson: string
 		readonly maxConcurrency?: number
-		readonly reuseKey?: string | null
 		readonly scheduleCron?: string | null
 	}) => Effect.Effect<AutomationConfigRecord>
 	readonly changeDraft: (

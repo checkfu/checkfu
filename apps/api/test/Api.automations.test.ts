@@ -514,7 +514,6 @@ it(
 												status: "paused",
 												graphJson: config.graphJson,
 												maxConcurrency: config.maxConcurrency,
-												reuseKey: config.reuseKey,
 												scheduleCron: config.scheduleCron,
 											})
 											yield* stub.patchDetails({ pause_reason: PAUSED_MANUALLY })

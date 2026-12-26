@@ -19,7 +19,7 @@ import {
 } from "@checkfu/domain/Automation"
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
-import { SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
+import type { SessionId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { WorkspaceId, AutomationRunStep, AutomationNode } from "@checkfu/sdk/Schemas"
 import * as Duration from "effect/Duration"
@@ -29,13 +29,11 @@ import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { SessionClient } from "../Session/SessionClient.ts"
-import { keyedSession } from "../Session/SessionKey.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import type { AutomationClientService } from "./AutomationClient.ts"
-import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
-import { storedTriggerContext, parseRunPosition } from "./AutomationRunRecords.ts"
-import type { StoredRunTrigger, StoredRunPosition } from "./AutomationRunRecords.ts"
+import type { AutomationDetailsRecord } from "./AutomationStore.ts"
+import { storedTriggerContext } from "./AutomationRunRecords.ts"
+import type { StoredRunTrigger } from "./AutomationRunRecords.ts"
 import type { makeRunUsage } from "./AutomationRunUsage.ts"
 
 /** How often a turn the running-session limit refused is tried again. */
@@ -126,11 +124,9 @@ const decodeSessionErrorPayload = Schema.decodeUnknownOption(SessionErrorPayload
 
 /** Opens or finds the Session an agent step runs in, and reads how a turn of it ended. */
 export const makeAgentSessions = Effect.fnUntraced(function* ({
-	automations,
 	withRuntime,
 	refusedByRunBudget,
 }: {
-	readonly automations: AutomationClientService
 	readonly withRuntime: <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => Effect.Effect<A, E>
 	readonly refusedByRunBudget: ReturnType<typeof makeRunUsage>["refusedByRunBudget"]
 }) {
@@ -146,14 +142,13 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		readonly rootRunId: string
 		readonly branchId?: string
 		readonly automationName: string
-		readonly config: AutomationConfigRecord
 		readonly details: AutomationDetailsRecord
 		readonly trigger: StoredRunTrigger
 		readonly nodeId: string
 		readonly node: Extract<AutomationNode, { readonly type: "agent" }> | undefined
 		readonly steps: ReadonlyArray<AutomationRunStep>
 		readonly candidateSessionId: SessionId
-		/** A batch item's message, already rendered: its Session is its own, whatever the automation reuses. */
+		/** A batch item's message, already rendered: its Session is its own. */
 		readonly itemPrompt?: string
 		/** The model spend limit each batch item's Session starts with, in place of the Agent's default. */
 		readonly itemSpendLimit?: number
@@ -242,45 +237,13 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		// a batch item asks for a running slot once: its step tries again at its next pass
 		const slotTimeoutSeconds = params.itemPrompt === undefined ? (params.node?.timeout ?? 3600) : 0
 
-		const sessionKey =
-			params.itemPrompt !== undefined ||
-			params.config.reuseKey === null ||
-			params.config.reuseKey === ""
-				? undefined
-				: params.config.reuseKey
-		let sessionId = params.candidateSessionId
-		if (sessionKey !== undefined) {
-			// The key moves on once its Session is archived or deleted, so the run keeps the one it took
-			// for this step: a drive that takes the step up again asks that Session.
-			const runStub = automations.forRun(params.runId)
-			const position = parseRunPosition((yield* runStub.getDetails()).position_json)
-			const kept = position.keyed_session
-			if (kept?.step === params.candidateSessionId) {
-				sessionId = SessionId.make(kept.session_id)
-			} else {
-				sessionId = (yield* keyedSession(sessionKey, params.workspaceId, (id) =>
-					sessions.forSession(id).slot(),
-				).pipe(Effect.orDie)).id
-				yield* runStub.patchDetails({
-					position_json: JSON.stringify({
-						...position,
-						keyed_session: { step: params.candidateSessionId, session_id: sessionId },
-					} satisfies StoredRunPosition),
-				})
-			}
-		}
-		// A Session reused by key spends for several runs, so no one run's budget holds it.
-		const budgetedRun =
-			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
-		const endedRun =
-			params.endsRun === true && sessionKey === undefined ? { ends_run_id: params.runId } : {}
-		// The same for every drive of the step, so the Session keeps one message.
-		const eventId = `workflow-message/${params.candidateSessionId}`
-		const sessionName = sessionKey === undefined ? "session" : "reused session"
+		const sessionId = params.candidateSessionId
+		const budgetedRun = params.budgeted ? { budget_run_id: params.rootRunId } : {}
+		const endedRun = params.endsRun === true ? { ends_run_id: params.runId } : {}
 		const sessionGone = {
 			opened: false as const,
 			error_type: RESOURCE_UNAVAILABLE,
-			message: `The ${sessionName} was archived or deleted before it got the message.`,
+			message: "The session was archived or deleted before it got the message.",
 			unrecoverable: false,
 		}
 		const refusedBy = (refusal: MessageRefusal) => {
@@ -298,11 +261,11 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 						...(refusal.awaiting_action === true
 							? {
 									error_type: ERROR_CODES.sessionAwaitingAction,
-									message: `The ${sessionName} is waiting for an action and takes no message.`,
+									message: "The session is waiting for an action and takes no message.",
 								}
 							: {
 									error_type: ERROR_CODES.sessionQueueFull,
-									message: `The ${sessionName} has too many waiting messages.`,
+									message: "The session has too many waiting messages.",
 								}),
 						unrecoverable: false,
 					}
@@ -311,70 +274,6 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 					return sessionGone
 			}
 		}
-		const sendToKeyed = Effect.fnUntraced(function* () {
-			const sent = yield* whenRunningSlotFrees(
-				sessionRunner.sendUserMessage({
-					session_id: sessionId,
-					workspace_id: params.workspaceId,
-					automationId: params.automationId,
-					text: rendered.text,
-					event_id: eventId,
-				}),
-				(result) => result.status === "concurrency_limited",
-				slotTimeoutSeconds,
-			)
-			switch (sent.status) {
-				case "ok":
-					return {
-						opened: true as const,
-						session_id: sessionId,
-						turn: sent.turn,
-						agent: { id: agentId, version: agentVersion },
-					}
-				case "concurrency_limited":
-					return runningLimitReached(sent.limit)
-				default:
-					return refusedBy(sent)
-			}
-		})
-		if (sessionKey !== undefined) {
-			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
-			if (existing === null && (yield* sessions.forSession(sessionId).slot()) === "deleted") {
-				return sessionGone
-			}
-			if (existing !== null && existing.turn > 0) {
-				const opener = existing.automation_run
-				if (
-					params.node?.then === undefined &&
-					opener?.automation_id === params.automationId &&
-					opener.run_id === params.rootRunId &&
-					opener.branch_id === params.branchId &&
-					opener.node === params.nodeId
-				) {
-					// v0.0.9 opened it for this step and numbered its first messages: an incoming event, then the prompt.
-					const promptId = submittedSessionEventId(
-						sessionId,
-						`evt_initial_${incomingEvent === undefined ? 0 : 1}`,
-					)
-					const firstTurn = yield* sessions
-						.forSession(sessionId)
-						.readTurnEvents(1, ["user.message"])
-					const sentIds = new Set(
-						firstTurn.flatMap((event) => (event.type === "user.message" ? [event.eventId] : [])),
-					)
-					if (sentIds.has(promptId) && !sentIds.has(eventId)) {
-						return {
-							opened: true as const,
-							session_id: sessionId,
-							turn: 1,
-							agent: { id: agentId, version: agentVersion },
-						}
-					}
-				}
-				return yield* sendToKeyed()
-			}
-		}
-
 		// Resolve session inputs if present
 		const rawInputs =
 			params.details.session_inputs_json !== "" && params.details.session_inputs_json !== "{}"
@@ -416,7 +315,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 						...(incomingEvent === undefined
 							? []
 							: [{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent }]),
-						{ text: rendered.text, ...(sessionKey === undefined ? {} : { event_id: eventId }) },
+						{ text: rendered.text },
 					],
 					...(params.itemOutputSchema === undefined
 						? {}
@@ -427,10 +326,6 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			)
 			if (sent.concurrency_limited !== undefined) {
 				return runningLimitReached(sent.concurrency_limited.limit)
-			}
-			// Its first turn has started already: by an earlier drive of this step, or by another run.
-			if (sessionKey !== undefined && !sent.started) {
-				return yield* sendToKeyed()
 			}
 			if (sent.refused !== undefined) {
 				return refusedBy(sent.refused)
@@ -467,7 +362,6 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 						environment_id: environmentId,
 						title: params.automationName,
 						inputs,
-						...(sessionKey === undefined ? {} : { key: sessionKey }),
 						...(params.itemSpendLimit === undefined
 							? {}
 							: { model_spend_limit_micro_usd: params.itemSpendLimit }),
@@ -563,7 +457,6 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				mcp_server_credentials: [],
 				machine_credentials: [],
 				vault_ids: [],
-				...(sessionKey === undefined ? {} : { key: sessionKey }),
 				automation_run: {
 					automation_id: params.automationId,
 					run_id: params.rootRunId,
