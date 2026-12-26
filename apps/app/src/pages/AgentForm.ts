@@ -331,6 +331,7 @@ const FormModel = Schema.Struct({
 	openingDraft: Schema.Boolean,
 	draftTicket: Schema.NullOr(Schema.Int),
 	draftRestored: Schema.Boolean,
+	retried: Schema.Boolean,
 	signInRequired: Schema.Boolean,
 	credentialEditor: Schema.Literals(["closed", "open", "returning"]),
 	pending: Schema.Boolean,
@@ -486,6 +487,7 @@ export const AgentForm = Html.component({
 				openingDraft,
 				draftTicket: null,
 				draftRestored: false,
+				retried: false,
 				signInRequired: false,
 				credentialEditor: "closed",
 				pending: false,
@@ -666,7 +668,7 @@ export const AgentForm = Html.component({
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
 					: $.run(RefreshModels.make(modelArgs($.model))),
-			RetryDuplicateCheck: ($) => $.run(RetryDuplicateCheck.make()),
+			RetryDuplicateCheck: ($) => $.evolve({ retried: true }).run(RetryDuplicateCheck.make()),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			ChangedEdit: ($, { dirty, pending, signedOut }) =>
 				$.emit(AgentEditorEvents.ChangedEdit({ dirty, pending, signedOut })),
@@ -1119,7 +1121,14 @@ export const AgentForm = Html.component({
 									})
 								: null,
 							checkFailed
-								? checksFailed(h, h.queries.duplicates.waiting, Message.RetryDuplicateCheck())
+								? checksFailed(
+										h,
+										{
+											waiting: h.queries.duplicates.waiting,
+											retried: model.retried,
+										},
+										Message.RetryDuplicateCheck(),
+									)
 								: null,
 							h.div.attrs({ "data-form-buttons": "", ...sx(styles.formActions) }).children(
 								unchecked && !checkFailed
