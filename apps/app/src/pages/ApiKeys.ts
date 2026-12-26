@@ -6,7 +6,7 @@ import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -36,7 +36,6 @@ const styles = stylex.create({
 	secret: { overflowWrap: "anywhere" },
 	archiveFilter: { display: "flex", alignItems: "center", gap: space.sm },
 	loadMore: { alignSelf: "flex-start" },
-	columnName: { display: { default: "none", [screen.compact]: "inline" } },
 })
 
 const CreateTrigger = Html.ref("ApiKeys.createTrigger", "button")
@@ -352,13 +351,10 @@ export const ApiKeys = Html.component({
 			FailedArchive: ($, { message }) => $.evolve({ archiving: false, archiveError: message }),
 		},
 		view: (h, model) => {
-			// On a narrow screen the headings are out of sight, and two dates or two "Never" look alike.
-			const dated = (column: string, iso: string | null) => [
-				h.span.attrs({ "aria-hidden": "true", ...sx(styles.columnName) }).children(`${column} `),
+			const dated = (iso: string | null) =>
 				iso === null
 					? "Never"
-					: h.time.attr("datetime", iso).children(new Date(iso).toLocaleString()),
-			]
+					: h.time.attr("datetime", iso).children(new Date(iso).toLocaleString())
 			const {
 				creation,
 				name,
@@ -548,20 +544,23 @@ export const ApiKeys = Html.component({
 								{
 									key: "created",
 									heading: "Created",
+									namedWhenStacked: true,
 									style: ui.muted,
-									cell: ({ created }) => dated("Created", created),
+									cell: ({ created }) => dated(created),
 								},
 								{
 									key: "expires",
 									heading: "Expires",
+									namedWhenStacked: true,
 									style: ui.muted,
-									cell: ({ expires }) => dated("Expires", expires),
+									cell: ({ expires }) => dated(expires),
 								},
 								{
 									key: "lastUsed",
 									heading: "Last used",
+									namedWhenStacked: true,
 									style: ui.muted,
-									cell: ({ lastUsed }) => dated("Last used", lastUsed),
+									cell: ({ lastUsed }) => dated(lastUsed),
 								},
 								{
 									key: "archive",

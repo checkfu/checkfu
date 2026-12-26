@@ -150,13 +150,15 @@ Every HTTP API endpoint has a matching CLI command. Path parameters become flags
 | `2`   | Invalid arguments or configuration                                                                                                               |
 | `3`   | Action required (for example, turn paused on `requires_action`)                                                                                  |
 | `4`   | Not found (`404`)                                                                                                                                |
-| `5`   | Conflict (`409`, `412`)                                                                                                                          |
+| `5`   | Conflict (`409`, `412`), or a session was opened and its first message refused with `429`: do not run the command again                          |
 | `6`   | Authentication or permission denied (`401`, `403`)                                                                                               |
 | `7`   | A wait ended and the run still goes on: follow it, do not send the prompt again. Or a transient failure (`429`, `502`, `503`, `504`, or network) |
 | `130` | Ctrl-C                                                                                                                                           |
 | `143` | `SIGTERM`                                                                                                                                        |
 
 The message on `stderr` says which of the two a `7` is. After a wait that ended, follow the run with `checkfu sessions wait --session-id ID`. After a transient failure, repeat a command that only reads, one that got a `429`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
+
+When a workspace already runs all the Sessions it may, a command that opens a Session with its first message, such as `checkfu run`, `checkfu sessions create --initial-event` or `checkfu agents message`, leaves the Session without a turn and exits `5`. The message on `stderr` names the Session: send the message to it with `checkfu run --session ID` when another Session goes idle. Running the same command again would open one more. A script that repeats `sessions create` or `agents message` passes `--key` or `--idempotency-key`: the command then exits `7`, and a repeat finds the same Session.
 
 Two commands check an Automation and exit `1` when they find a fault, with the reason on `stderr` and the same answer on `stdout`:
 

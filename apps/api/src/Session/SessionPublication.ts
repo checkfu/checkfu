@@ -85,5 +85,5 @@ export const sessionWebhookEvent = (
 	resource_id: sessionId,
 	occurred_at: event.occurred_at,
 	workspace_id: WorkspaceId.make(workspaceId),
-	...(event.turn === undefined ? {} : { turn: event.turn }),
+	...(event.turn === undefined ? {} : { turn: event.turn, data: { turn: event.turn } }),
 })

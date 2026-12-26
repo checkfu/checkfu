@@ -40,6 +40,13 @@ type TenantAlarmCall =
 	| "writeMemoryV2"
 	| "commitConsolidation"
 
+const timed = <A>(call: (nowMs: number) => A) => Effect.map(Clock.currentTimeMillis, call)
+
+const stamped =
+	<Input extends object, A>(call: (input: Input & { readonly now_ms: number }) => A) =>
+	(input: Input) =>
+		timed((nowMs) => call({ ...input, now_ms: nowMs }))
+
 /** The calls a tenant's object answers from its store alone. */
 export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, TenantAlarmCall> => ({
 	verifyApiKey: (rawKey) =>
@@ -77,9 +84,7 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 		Effect.sync(() => s().listFailureIssues(filter, after, limit)),
 	getFailureIssue: (workspaceId, id) => Effect.sync(() => s().getFailureIssue(workspaceId, id)),
 	updateFailureIssue: (workspaceId, id, change) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateFailureIssue(workspaceId, id, change, nowMs),
-		),
+		timed((nowMs) => s().updateFailureIssue(workspaceId, id, change, nowMs)),
 	createExporter: (...args) => Effect.sync(() => s().createExporter(...args)),
 	listExporters: (...args) => Effect.sync(() => s().listExporters(...args)),
 	resealExporter: (...args) => Effect.sync(() => s().resealExporter(...args)),
@@ -122,79 +127,55 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 		Effect.sync(() => s().aggregateUsageLedgerSeries(filter, granularity)),
 	eraseWorkspaceRecords: (wsId) => Effect.sync(() => s().eraseWorkspaceRecords(wsId)),
 	getWorkspace: (id) => Effect.sync(() => s().getWorkspace(id)),
-	ensureDefaultWorkspace: () =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().ensureDefaultWorkspace(nowMs)),
-	updateWorkspace: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateWorkspace({ ...input, now_ms: nowMs }),
-		),
-	archiveWorkspace: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveWorkspace(id, nowMs)),
-	restoreWorkspace: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().restoreWorkspace(id, nowMs)),
-	beginWorkspaceStop: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().beginWorkspaceStop(id, nowMs)),
+	ensureDefaultWorkspace: () => timed((nowMs) => s().ensureDefaultWorkspace(nowMs)),
+	updateWorkspace: stamped((input) => s().updateWorkspace(input)),
+	archiveWorkspace: (id) => timed((nowMs) => s().archiveWorkspace(id, nowMs)),
+	restoreWorkspace: (id) => timed((nowMs) => s().restoreWorkspace(id, nowMs)),
+	beginWorkspaceStop: (id) => timed((nowMs) => s().beginWorkspaceStop(id, nowMs)),
 	completeWorkspaceStop: (id, requestedAt) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().completeWorkspaceStop(id, requestedAt, nowMs),
-		),
+		timed((nowMs) => s().completeWorkspaceStop(id, requestedAt, nowMs)),
 	beginWorkspaceErasure: (id, allowDefault) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().beginWorkspaceErasure(id, allowDefault, nowMs),
-		),
+		timed((nowMs) => s().beginWorkspaceErasure(id, allowDefault, nowMs)),
 	completeWorkspaceErasure: (id, done) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().completeWorkspaceErasure(id, done, nowMs)),
-	listWorkspaces: (options) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().listWorkspaces({ ...options, now_ms: nowMs }),
-		),
-	createNamedApiKey: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createNamedApiKey({ ...input, now_ms: nowMs }),
-		),
+		timed((nowMs) => s().completeWorkspaceErasure(id, done, nowMs)),
+	listWorkspaces: (options) => timed((nowMs) => s().listWorkspaces({ ...options, now_ms: nowMs })),
+	createNamedApiKey: stamped((input) => s().createNamedApiKey(input)),
 	getNamedApiKey: (id) => Effect.sync(() => s().getNamedApiKey(id)),
 	getNamedApiKeyByHash: (hash) => Effect.sync(() => s().getNamedApiKeyByHash(hash)),
-	recordNamedApiKeyUse: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().recordNamedApiKeyUse(id, nowMs)),
-	archiveNamedApiKey: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveNamedApiKey(id, nowMs)),
+	recordNamedApiKeyUse: (id) => timed((nowMs) => s().recordNamedApiKeyUse(id, nowMs)),
+	archiveNamedApiKey: (id) => timed((nowMs) => s().archiveNamedApiKey(id, nowMs)),
 	listNamedApiKeys: (options) => Effect.sync(() => s().listNamedApiKeys(options)),
 	getAuditChainHead: (wsId) => Effect.sync(() => s().getAuditChainHead(wsId)),
 	getWorkspaceBudget: (id) => Effect.sync(() => s().getWorkspaceBudget(id)),
-	updateWorkspaceBudget: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateWorkspaceBudget({ ...input, now_ms: nowMs }),
-		),
-	pauseWorkspaceBudget: (id, wsId) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().pauseWorkspaceBudget(id, wsId, nowMs)),
-	resumeWorkspaceBudget: (id, wsId) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().resumeWorkspaceBudget(id, wsId, nowMs)),
+	updateWorkspaceBudget: stamped((input) => s().updateWorkspaceBudget(input)),
+	pauseWorkspaceBudget: (id, wsId) => timed((nowMs) => s().pauseWorkspaceBudget(id, wsId, nowMs)),
+	resumeWorkspaceBudget: (id, wsId) => timed((nowMs) => s().resumeWorkspaceBudget(id, wsId, nowMs)),
 	archiveWorkspaceBudget: (id, wsId) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveWorkspaceBudget(id, wsId, nowMs)),
+		timed((nowMs) => s().archiveWorkspaceBudget(id, wsId, nowMs)),
 	listWorkspaceBudgets: (options) => Effect.sync(() => s().listWorkspaceBudgets(options)),
 	workspaceBudgetAdmission: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+		timed((nowMs) =>
 			s().workspaceBudgetAdmission({
 				...input,
 				now_ms: input.now_ms ?? nowMs,
 			}),
 		),
 	blockingWorkspaceBudget: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+		timed((nowMs) =>
 			s().blockingWorkspaceBudget({
 				...input,
 				now_ms: input.now_ms ?? nowMs,
 			}),
 		),
 	isRunawayOverWorkspaceBudget: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+		timed((nowMs) =>
 			s().isRunawayOverWorkspaceBudget({
 				...input,
 				now_ms: input.now_ms ?? nowMs,
 			}),
 		),
 	readTurnContext: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+		timed((nowMs) =>
 			s().readTurnContext({
 				...input,
 				now_ms: input.now_ms ?? nowMs,
@@ -216,12 +197,9 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	registerWebhookDirectory: (webhookId, wsId) =>
 		Effect.sync(() => s().registerWebhookDirectory(webhookId, wsId)),
 	lookupWebhookWorkspace: (webhookId) => Effect.sync(() => s().lookupWebhookWorkspace(webhookId)),
-	getWebhookEndpoint: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().getWebhookEndpoint(id, nowMs)),
+	getWebhookEndpoint: (id) => timed((nowMs) => s().getWebhookEndpoint(id, nowMs)),
 	listWebhookEndpoints: (options) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().listWebhookEndpoints({ ...options, now_ms: nowMs }),
-		),
+		timed((nowMs) => s().listWebhookEndpoints({ ...options, now_ms: nowMs })),
 	getWebhookSubscriptionAt: (webhookId, occurredAt) =>
 		Effect.sync(() => s().getWebhookSubscriptionAt(webhookId, occurredAt)),
 	listWebhookSubscriptionHistory: (webhookId) =>
@@ -234,14 +212,10 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	lookupMcpEventSubscriptionWorkspace: (subId) =>
 		Effect.sync(() => s().lookupMcpEventSubscriptionWorkspace(subId)),
 	getVault: (id) => Effect.sync(() => s().getVault(id)),
-	updateVault: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().updateVault({ ...input, now_ms: nowMs })),
-	archiveVault: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveVault({ ...input, now_ms: nowMs })),
-	deleteVault: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteVault({ ...input, now_ms: nowMs })),
-	confirmVaultSealed: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().confirmVaultSealed(id, nowMs)),
+	updateVault: stamped((input) => s().updateVault(input)),
+	archiveVault: stamped((input) => s().archiveVault(input)),
+	deleteVault: stamped((input) => s().deleteVault(input)),
+	confirmVaultSealed: (id) => timed((nowMs) => s().confirmVaultSealed(id, nowMs)),
 	listVaults: (options) => Effect.sync(() => s().listVaults(options)),
 	listPendingVaultSeals: () => Effect.sync(() => s().listPendingVaultSeals()),
 	getCredential: (id) => Effect.sync(() => s().getCredential(id)),
@@ -250,65 +224,24 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	listActiveCredentialsInVault: (vaultId) =>
 		Effect.sync(() => s().listActiveCredentialsInVault(vaultId)),
 	confirmCredentialStored: (input) => Effect.sync(() => s().confirmCredentialStored(input)),
-	rotateCredential: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().rotateCredential({ ...input, now_ms: nowMs }),
-		),
-	updateCredential: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateCredential({ ...input, now_ms: nowMs }),
-		),
-	archiveCredential: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().archiveCredential({ ...input, now_ms: nowMs }),
-		),
-	deleteCredential: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().deleteCredential({ ...input, now_ms: nowMs }),
-		),
-	confirmCredentialErased: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().confirmCredentialErased({ ...input, now_ms: nowMs }),
-		),
+	rotateCredential: stamped((input) => s().rotateCredential(input)),
+	updateCredential: stamped((input) => s().updateCredential(input)),
+	archiveCredential: stamped((input) => s().archiveCredential(input)),
+	deleteCredential: stamped((input) => s().deleteCredential(input)),
+	confirmCredentialErased: stamped((input) => s().confirmCredentialErased(input)),
 	listCredentials: (options) => Effect.sync(() => s().listCredentials(options)),
 	getMcpEventSubscription: (id) => Effect.sync(() => s().getMcpEventSubscription(id)),
-	configureMcpEventSubscription: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().configureMcpEventSubscription({ ...input, now_ms: nowMs }),
-		),
+	configureMcpEventSubscription: stamped((input) => s().configureMcpEventSubscription(input)),
 	listMcpEventSubscriptions: (options) => Effect.sync(() => s().listMcpEventSubscriptions(options)),
-	claimMcpEventLease: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().claimMcpEventLease({ ...input, now_ms: nowMs }),
-		),
-	settleMcpEventLease: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().settleMcpEventLease({ ...input, now_ms: nowMs }),
-		),
-	expireMcpEventLease: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().expireMcpEventLease({ ...input, now_ms: nowMs }),
-		),
+	claimMcpEventLease: stamped((input) => s().claimMcpEventLease(input)),
+	settleMcpEventLease: stamped((input) => s().settleMcpEventLease(input)),
+	expireMcpEventLease: stamped((input) => s().expireMcpEventLease(input)),
 	revokeMcpEventSubscription: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().revokeMcpEventSubscription({ id, now_ms: nowMs }),
-		),
-	claimMcpEventCleanup: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().claimMcpEventCleanup({ ...input, now_ms: nowMs }),
-		),
-	settleMcpEventCleanup: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().settleMcpEventCleanup({ ...input, now_ms: nowMs }),
-		),
-	expireMcpEventCleanup: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().expireMcpEventCleanup({ ...input, now_ms: nowMs }),
-		),
-	authorizeMcpEventDelivery: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().authorizeMcpEventDelivery({ ...input, now_ms: nowMs }),
-		),
+		timed((nowMs) => s().revokeMcpEventSubscription({ id, now_ms: nowMs })),
+	claimMcpEventCleanup: stamped((input) => s().claimMcpEventCleanup(input)),
+	settleMcpEventCleanup: stamped((input) => s().settleMcpEventCleanup(input)),
+	expireMcpEventCleanup: stamped((input) => s().expireMcpEventCleanup(input)),
+	authorizeMcpEventDelivery: stamped((input) => s().authorizeMcpEventDelivery(input)),
 	registerFileDirectory: (fileId, wsId) =>
 		Effect.sync(() => s().registerFileDirectory(fileId, wsId)),
 	lookupFileWorkspace: (fileId) => Effect.sync(() => s().lookupFileWorkspace(fileId)),
@@ -342,81 +275,49 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	keepFile: (id) => Effect.sync(() => s().keepFile(id)),
 	keepSessionImages: (sessionId) => Effect.sync(() => s().keepSessionImages(sessionId)),
 	getFiles: (ids) => Effect.sync(() => s().getFiles(ids)),
-	reserveFile: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().reserveFile({ ...input, now_ms: nowMs })),
+	reserveFile: stamped((input) => s().reserveFile(input)),
 	expireFileReservation: (id, reservation) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().expireFileReservation(id, reservation, nowMs),
-		),
+		timed((nowMs) => s().expireFileReservation(id, reservation, nowMs)),
 	pendingSessionCleanup: (workspace) => Effect.sync(() => s().pendingSessionCleanup(workspace)),
-	confirmSessionCleanup: (workspace, id) =>
-		Effect.sync(() => s().confirmSessionCleanup(workspace, id)),
+	confirmSessionCleanup: (...input) => Effect.sync(() => s().confirmSessionCleanup(...input)),
 	beginRecordErasure: (workspaceId) => Effect.sync(() => s().beginRecordErasure(workspaceId)),
 	confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
-	listFiles: (options) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().listFiles({ ...options, now_ms: nowMs })),
+	listFiles: (options) => timed((nowMs) => s().listFiles({ ...options, now_ms: nowMs })),
 	getEnvironmentV2: (id) => Effect.sync(() => s().getEnvironmentV2(id)),
-	updateEnvironmentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateEnvironmentV2({ ...input, now_ms: nowMs }),
-		),
-	setEnvironmentRunnerKey: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().setEnvironmentRunnerKey({ ...input, now_ms: nowMs }),
-		),
-	archiveEnvironmentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().archiveEnvironmentV2({ ...input, now_ms: nowMs }),
-		),
-	deleteEnvironmentV2: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteEnvironmentV2(id, nowMs)),
+	updateEnvironmentV2: stamped((input) => s().updateEnvironmentV2(input)),
+	setEnvironmentRunnerKey: stamped((input) => s().setEnvironmentRunnerKey(input)),
+	archiveEnvironmentV2: stamped((input) => s().archiveEnvironmentV2(input)),
+	deleteEnvironmentV2: (id) => timed((nowMs) => s().deleteEnvironmentV2(id, nowMs)),
 	listEnvironmentsV2: (options) => Effect.sync(() => s().listEnvironmentsV2(options)),
 	pageEnvironmentIds: (workspaceId, after, limit) =>
 		Effect.sync(() => s().pageEnvironmentIds(workspaceId, after, limit)),
 	getAgentV2: (id) => Effect.sync(() => s().getAgentV2(id)),
 	getAgentVersionV2: (agentId, version) =>
 		Effect.sync(() => s().getAgentVersionV2(agentId, version)),
-	updateAgentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().updateAgentV2({ ...input, now_ms: nowMs })),
+	updateAgentV2: stamped((input) => s().updateAgentV2(input)),
 	setAgentDraftV2: (input) => Effect.sync(() => s().setAgentDraftV2(input)),
-	archiveAgentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveAgentV2({ ...input, now_ms: nowMs })),
+	archiveAgentV2: stamped((input) => s().archiveAgentV2(input)),
 	listAgentsV2: (options) => Effect.sync(() => s().listAgentsV2(options)),
 	listAgentVersionsV2: (options) => Effect.sync(() => s().listAgentVersionsV2(options)),
 	getArtifactV2: (id) => Effect.sync(() => s().getArtifactV2(id)),
 	getArtifactVersionV2: (artifactId, version) =>
 		Effect.sync(() => s().getArtifactVersionV2(artifactId, version)),
-	reserveArtifactV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().reserveArtifactV2({ ...input, now_ms: nowMs }),
-		),
+	reserveArtifactV2: stamped((input) => s().reserveArtifactV2(input)),
 	expireArtifactReservationV2: (id, reservation) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().expireArtifactReservationV2(id, reservation, nowMs),
-		),
+		timed((nowMs) => s().expireArtifactReservationV2(id, reservation, nowMs)),
 	listArtifactsV2: (options) => Effect.sync(() => s().listArtifactsV2(options)),
 	listArtifactVersionsV2: (options) => Effect.sync(() => s().listArtifactVersionsV2(options)),
 	getMemoryStoreV2: (id) => Effect.sync(() => s().getMemoryStoreV2(id)),
-	updateMemoryStoreV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateMemoryStoreV2({ ...input, now_ms: nowMs }),
-		),
-	archiveMemoryStoreV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
-		),
+	updateMemoryStoreV2: stamped((input) => s().updateMemoryStoreV2(input)),
+	archiveMemoryStoreV2: stamped((input) => s().archiveMemoryStoreV2(input)),
 	deleteMemoryStorePage: (workspaceId, after, limit) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().deleteMemoryStorePage(workspaceId, after, limit, nowMs),
-		),
-	deleteMemoryStoreV2: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteMemoryStoreV2(id, nowMs)),
+		timed((nowMs) => s().deleteMemoryStorePage(workspaceId, after, limit, nowMs)),
+	deleteMemoryStoreV2: (id) => timed((nowMs) => s().deleteMemoryStoreV2(id, nowMs)),
 	listMemoryStoresV2: (options) => Effect.sync(() => s().listMemoryStoresV2(options)),
 	getMemoryV2: (storeId, memoryId) => Effect.sync(() => s().getMemoryV2(storeId, memoryId)),
 	getMemoryByPathV2: (storeId, path) => Effect.sync(() => s().getMemoryByPathV2(storeId, path)),
 	consolidationSources: (input) => Effect.sync(() => s().consolidationSources(input)),
-	deleteMemoryV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteMemoryV2({ ...input, now_ms: nowMs })),
+	deleteMemoryV2: stamped((input) => s().deleteMemoryV2(input)),
 	pageMemoryIndex: (options) => Effect.sync(() => s().pageMemoryIndex(options)),
 	claimAutomationResourceRefs: (input) => Effect.sync(() => s().claimAutomationResourceRefs(input)),
 	clearAutomationResourceRefs: (automationId) =>
@@ -430,86 +331,42 @@ export const tenantCallsWithoutAlarms = (s: () => TenantStore): TenantObjectShap
 	insertAuditChainRow: (row) => Effect.sync(() => s().insertAuditChainRow(row)),
 	recordUsageSettlement: (entry) => Effect.sync(() => s().recordUsageSettlement(entry).alerts),
 	recordTimeUsage: (entry) => Effect.sync(() => s().recordTimeUsage(entry).alerts),
-	recordRunIndex: (row) =>
-		Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-			Effect.sync(() => s().recordRunIndex(row, nowMs)),
-		),
-	claimRun: (input) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().claimRun(input, nowMs)),
-	createWorkspace: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createWorkspace({ ...input, now_ms: nowMs }),
-		),
+	recordRunIndex: (row) => timed((nowMs) => s().recordRunIndex(row, nowMs)),
+	claimRun: (input) => timed((nowMs) => s().claimRun(input, nowMs)),
+	createWorkspace: stamped((input) => s().createWorkspace(input)),
 	appendAuditChainRecord: (input) => Effect.sync(() => s().appendAuditChainRecord(input)),
-	createWorkspaceBudget: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createWorkspaceBudget({ ...input, now_ms: nowMs }),
-		),
+	createWorkspaceBudget: stamped((input) => s().createWorkspaceBudget(input)),
 	settleWorkspaceBudgets: (input) => Effect.sync(() => s().settleWorkspaceBudgets(input)),
 	createEvalRun: (...args) => Effect.sync(() => s().createEvalRun(...args)),
 	createWebhookEndpoint: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
-		),
+		timed((nowMs) => s().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs })),
 	updateWebhookEndpoint: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
-		),
+		timed((nowMs) => s().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs })),
 	pauseWebhookEndpoint: (id, wsId, nowMs) =>
-		Effect.map(Clock.currentTimeMillis, (clockNow) =>
-			s().pauseWebhookEndpoint(id, wsId, nowMs ?? clockNow),
-		),
+		timed((clockNow) => s().pauseWebhookEndpoint(id, wsId, nowMs ?? clockNow)),
 	resumeWebhookEndpoint: (id, wsId, nowMs) =>
-		Effect.map(Clock.currentTimeMillis, (clockNow) =>
-			s().resumeWebhookEndpoint(id, wsId, nowMs ?? clockNow),
-		),
+		timed((clockNow) => s().resumeWebhookEndpoint(id, wsId, nowMs ?? clockNow)),
 	rotateWebhookSecret: (input) => Effect.sync(() => s().rotateWebhookSecret(input)),
-	recordWebhookOutcome: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().recordWebhookOutcome({ ...input, now_ms: nowMs }),
-		),
-	deleteWebhookEndpoint: (id, wsId) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteWebhookEndpoint(id, wsId, nowMs)),
-	createVault: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createVault({ ...input, now_ms: nowMs })),
-	createCredential: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createCredential({ ...input, now_ms: nowMs }),
-		),
-	createFile: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createFile({ ...input, now_ms: nowMs })),
+	recordWebhookOutcome: stamped((input) => s().recordWebhookOutcome(input)),
+	deleteWebhookEndpoint: (id, wsId) => timed((nowMs) => s().deleteWebhookEndpoint(id, wsId, nowMs)),
+	createVault: stamped((input) => s().createVault(input)),
+	createCredential: stamped((input) => s().createCredential(input)),
+	createFile: stamped((input) => s().createFile(input)),
 	eraseWorkspaceBytePage: (workspaceId) =>
-		Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
-	deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
-	deleteSessionImages: (sessionId) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteSessionImages(sessionId, nowMs)),
-	createEnvironmentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createEnvironmentV2({ ...input, now_ms: nowMs }),
-		),
-	createAgentV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().createAgentV2({ ...input, now_ms: nowMs })),
-	createArtifactV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createArtifactV2({ ...input, now_ms: nowMs }),
-		),
-	addArtifactVersionV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().addArtifactVersionV2({ ...input, now_ms: nowMs }),
-		),
-	deleteArtifactV2: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteArtifactV2(id, nowMs)),
+		timed((now) => s().eraseWorkspaceBytePage(workspaceId, now)),
+	deleteFile: (id) => timed((nowMs) => s().deleteFile(id, nowMs)),
+	deleteSessionImages: (sessionId) => timed((nowMs) => s().deleteSessionImages(sessionId, nowMs)),
+	createEnvironmentV2: stamped((input) => s().createEnvironmentV2(input)),
+	createAgentV2: stamped((input) => s().createAgentV2(input)),
+	createArtifactV2: stamped((input) => s().createArtifactV2(input)),
+	addArtifactVersionV2: stamped((input) => s().addArtifactVersionV2(input)),
+	deleteArtifactV2: (id) => timed((nowMs) => s().deleteArtifactV2(id, nowMs)),
 	deleteUnusedArtifact: (workspaceId, id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().deleteUnusedArtifact(workspaceId, id, nowMs),
-		),
-	createMemoryStoreV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			s().createMemoryStoreV2({ ...input, now_ms: nowMs }),
-		),
-	writeMemoryV2: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().writeMemoryV2({ ...input, now_ms: nowMs })),
+		timed((nowMs) => s().deleteUnusedArtifact(workspaceId, id, nowMs)),
+	createMemoryStoreV2: stamped((input) => s().createMemoryStoreV2(input)),
+	writeMemoryV2: stamped((input) => s().writeMemoryV2(input)),
 	commitConsolidation: (input) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+		timed((nowMs) =>
 			s().commitConsolidation({
 				...input,
 				write: input.write === null ? null : { ...input.write, now_ms: nowMs },

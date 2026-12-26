@@ -108,7 +108,8 @@ const limitText = ({ limit, reason }: SpentLimit): string =>
 const RUN_BUDGET_TEXT = {
 	budget_reached: "The budget of the Automation run this session works for is spent",
 	budget_unavailable:
-		"The budget of the Automation run this session works for could not be read, or holds a request whose cost is unknown",
+		"The budget of the Automation run this session works for holds a request whose cost is unknown",
+	unread: "The budget of the Automation run this session works for could not be read",
 }
 
 // A parent object still on v0.0.9 cannot say; it lets the subagent's requests go too.
@@ -298,7 +299,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					const run = yield* reportToRun(
 						yield* unlessUpdating(parent.getRunBudgetReport(toolUseId(turn, taskId), turn)),
 					)
-					if (run === "budget_reached" || run === "budget_unavailable") {
+					if (run !== "open" && run !== "within") {
 						return failed(`${RUN_BUDGET_TEXT[run]}, so no subagent starts.`)
 					}
 				}

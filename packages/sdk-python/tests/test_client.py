@@ -796,6 +796,11 @@ class Calls(BothClients):
                 result.__notes__[-1], "The server may have made this change. Check before you send it again."
             )
 
+    async def test_says_nothing_of_a_change_when_listing_files_fails(self):
+        for lost in (dict(status_code=503), httpx.ReadError("cut")):
+            for result, _, _ in await self.both([lost] * 3, lambda api: api.files.list()):
+                self.assertNotIn("made this change", " ".join(getattr(result, "__notes__", [])))
+
     async def test_says_when_an_open_file_was_already_read(self):
         def read():
             file = io.BytesIO(b"abc")

@@ -1,7 +1,11 @@
-import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
+import { DASHBOARD_KEY_HEADER, DASHBOARD_WORKSPACE_HEADER } from "../tab-key.ts"
 
 /** The value the server gives for the key of this tab's sign-in. It is held in memory only. */
 let current: string | undefined
+let workspace: string | undefined
+
+/** The one workspace this tab's key belongs to. A root key has none, and chooses among all of them. */
+export const keyWorkspace = () => workspace
 
 /**
  * Whether what is typed in this tab stays. After a sign-in over a page it stays only for the key it was
@@ -22,6 +26,7 @@ export const visitWithKey = (response: Response): boolean => {
 	const before = current
 	const after = keyIn(response)
 	current = after ?? before
+	workspace = response.headers.get(DASHBOARD_WORKSPACE_HEADER) ?? undefined
 	return keepsTab(false, before, after)
 }
 

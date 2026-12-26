@@ -6415,7 +6415,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running.",
+				"description": "Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if an update could not set the model, fallbacks or model credential of that version, or if a skill, subagent or memory store of it is gone or archived. A memory store that the current version names too does not count, and neither do model settings that are all the same as the current version's. Returns 409 if the current version changed or an experiment is running.",
 				"summary": "Restore an earlier agent version",
 				"requestBody": {
 					"content": {
@@ -43016,7 +43016,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Delete a memory from its store",
+				"description": "Delete a memory from its store. After that no request returns it or its versions, but their text stays in the store's history until the store is deleted.",
 				"summary": "Delete a memory",
 				"x-forge-group-name": "memoryStores.memories",
 				"x-forge-method-name": "delete",
@@ -54160,7 +54160,7 @@
 							"reason": {
 								"type": "string",
 								"enum": ["limit_reached", "unpriced_request"],
-								"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
+								"description": "limit_reached: the spend reached the limit, or left too little for the next request under a run's limit. unpriced_request: a request whose price is not known counts under the limit, so what is left of it is not known."
 							},
 							"budget": {
 								"anyOf": [
@@ -54189,12 +54189,17 @@
 										"type": "null"
 									}
 								],
-								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
+								"description": "The workspace budget that stopped the turn. Null when another limit stopped it, which limit names, or when the budget no longer held once the turn had ended."
+							},
+							"limit": {
+								"type": "string",
+								"enum": ["workspace", "automation_run", "run", "session", "parent_session"],
+								"description": "Which limit stopped the turn. workspace: a budget of the workspace, named in budget. automation_run: the run_budget_micro_usd of the automation run the session works for, or of a run above it. run: the model_spend_limit_micro_usd of this run. session: the session's own model_spend_limit_micro_usd. parent_session: a limit of the session that started this one as a subagent. Older servers omit it."
 							}
 						},
 						"required": ["reason", "budget"],
 						"additionalProperties": false,
-						"description": "The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run."
+						"description": "The budget or spend limit that stopped the run, as on its session.status_idle event. Left out when a limit could not be read, and for every other run."
 					},
 					"held_by": {
 						"anyOf": [
@@ -54386,29 +54391,7 @@
 					"output_grade": {
 						"anyOf": [
 							{
-								"type": "object",
-								"properties": {
-									"status": {
-										"type": "string",
-										"enum": ["valid", "invalid"],
-										"description": "valid: the final reply matched output_schema. invalid: it did not."
-									},
-									"attempts": {
-										"type": "integer",
-										"minimum": 1,
-										"maximum": 9007199254740991,
-										"description": "Replies checked: the first and one for each correction sent back."
-									},
-									"errors": {
-										"type": "array",
-										"items": {
-											"type": "string"
-										},
-										"description": "Why the final reply did not match, or empty when it did."
-									}
-								},
-								"required": ["status", "attempts", "errors"],
-								"additionalProperties": false
+								"$ref": "#/components/schemas/OutputGrade"
 							},
 							{
 								"type": "null"
@@ -54901,7 +54884,7 @@
 							"reason": {
 								"type": "string",
 								"enum": ["limit_reached", "unpriced_request"],
-								"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
+								"description": "limit_reached: the spend reached the limit, or left too little for the next request under a run's limit. unpriced_request: a request whose price is not known counts under the limit, so what is left of it is not known."
 							},
 							"budget": {
 								"anyOf": [
@@ -54930,12 +54913,17 @@
 										"type": "null"
 									}
 								],
-								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
+								"description": "The workspace budget that stopped the turn. Null when another limit stopped it, which limit names, or when the budget no longer held once the turn had ended."
+							},
+							"limit": {
+								"type": "string",
+								"enum": ["workspace", "automation_run", "run", "session", "parent_session"],
+								"description": "Which limit stopped the turn. workspace: a budget of the workspace, named in budget. automation_run: the run_budget_micro_usd of the automation run the session works for, or of a run above it. run: the model_spend_limit_micro_usd of this run. session: the session's own model_spend_limit_micro_usd. parent_session: a limit of the session that started this one as a subagent. Older servers omit it."
 							}
 						},
 						"required": ["reason", "budget"],
 						"additionalProperties": false,
-						"description": "The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run."
+						"description": "The budget or spend limit that stopped the run, as on its session.status_idle event. Left out when a limit could not be read, and for every other run."
 					},
 					"error": {
 						"anyOf": [
@@ -66710,6 +66698,31 @@
 				"required": ["type", "name", "base_url", "operations"],
 				"additionalProperties": false
 			},
+			"OutputGrade": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["valid", "invalid"],
+						"description": "valid: the final reply matched output_schema. invalid: it did not."
+					},
+					"attempts": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "Replies checked: the first and one for each correction sent back."
+					},
+					"errors": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Why the final reply did not match, or empty when it did."
+					}
+				},
+				"required": ["status", "attempts", "errors"],
+				"additionalProperties": false
+			},
 			"RedactMemoryBody": {
 				"type": "object",
 				"properties": {
@@ -68806,7 +68819,7 @@
 							"reason": {
 								"type": "string",
 								"enum": ["limit_reached", "unpriced_request"],
-								"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
+								"description": "limit_reached: the spend reached the limit, or left too little for the next request under a run's limit. unpriced_request: a request whose price is not known counts under the limit, so what is left of it is not known."
 							},
 							"budget": {
 								"anyOf": [
@@ -68835,12 +68848,43 @@
 										"type": "null"
 									}
 								],
-								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
+								"description": "The workspace budget that stopped the turn. Null when another limit stopped it, which limit names, or when the budget no longer held once the turn had ended."
+							},
+							"limit": {
+								"type": "string",
+								"enum": ["workspace", "automation_run", "run", "session", "parent_session"],
+								"description": "Which limit stopped the turn. workspace: a budget of the workspace, named in budget. automation_run: the run_budget_micro_usd of the automation run the session works for, or of a run above it. run: the model_spend_limit_micro_usd of this run. session: the session's own model_spend_limit_micro_usd. parent_session: a limit of the session that started this one as a subagent. Older servers omit it."
 							}
 						},
 						"required": ["reason", "budget"],
 						"additionalProperties": false,
-						"description": "With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it."
+						"description": "With stop_reason budget_reached or budget_unavailable, the budget or spend limit that stopped the turn and why. Left out when a limit could not be read, for other stops and by older servers."
+					},
+					"output_grade": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": ["valid", "invalid"],
+								"description": "valid: the final reply matched output_schema. invalid: it did not."
+							},
+							"attempts": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991,
+								"description": "Replies checked: the first and one for each correction sent back."
+							},
+							"errors": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Why the final reply did not match, or empty when it did."
+							}
+						},
+						"required": ["status", "attempts", "errors"],
+						"additionalProperties": false,
+						"description": "Whether the reply matched the run's output_schema, as on the run. Left out for a run without output_schema, one that ended without a reply, and one from an older server."
 					},
 					"cancelled_event_ids": {
 						"type": "array",

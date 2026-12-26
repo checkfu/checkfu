@@ -8,6 +8,7 @@ import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import type { AnswerEdit, AnswerKind } from "../effect-ui/SessionActions.ts"
+import { budgetStopDescription } from "../budget-stop.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionPath, sessionToolAnchor } from "../session-navigation.ts"
 import { toolElapsedOf, turnElapsedOf } from "../session-timing.ts"
@@ -65,24 +66,6 @@ export interface AnswerView<M> {
 interface ToolReview {
 	readonly id: string
 	readonly request: number
-}
-
-type BudgetStop = NonNullable<
-	Extract<JsonSessionEvent, { readonly type: "session.status_idle" }>["budget_stop"]
->
-
-const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
-	if (budget === null) {
-		return reason === "limit_reached"
-			? "A spend limit of this session, its run or its parent session was reached. Raise the session's limit, or start a new run."
-			: "A request of unknown price ran under this session's spend limit."
-	}
-	const named = `The ${budget.scope_kind} budget “${budget.name}”`
-	return `${
-		reason === "limit_reached"
-			? `${named} reached its hard limit.`
-			: `${named} stopped it: a request of unknown price settled under it this window.`
-	} Raise its limit or pause it on the Budgets page, then send a message to continue.`
 }
 
 const textOf = (
@@ -298,6 +281,9 @@ function entry<M>(
 								),
 						],
 				description === null ? null : ` · ${description}`,
+				event.output_grade?.status === "invalid"
+					? ` · The reply does not match its output schema: ${event.output_grade.errors.join(" ")}`
+					: null,
 			)
 		}
 		case "session.status_queued":

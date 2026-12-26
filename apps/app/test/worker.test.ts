@@ -8,7 +8,7 @@ import {
 	DASHBOARD_SCOPE_REQUEST,
 	OTHER_KEY,
 } from "../session-scope.ts"
-import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
+import { DASHBOARD_KEY_HEADER, DASHBOARD_WORKSPACE_HEADER } from "../tab-key.ts"
 import worker from "../worker.ts"
 
 const KEY = "sk-test"
@@ -89,6 +89,20 @@ describe("app worker", () => {
 		expect(await named(KEY)).toBe(first)
 		expect(await named("sk-other")).not.toBe(first)
 		expect((await session(makeEnv().env)).headers.has(DASHBOARD_KEY_HEADER)).toBe(false)
+	})
+
+	it("names the workspace of a key that belongs to one, whatever the browser says", async () => {
+		const { env } = makeEnv()
+		const bound = {
+			...env,
+			OWNER_API: { dashboardSession: fixtureSessions(KEY, "ws_shop") },
+		}
+		const named = async (opened: typeof env) => {
+			const cookie = `${await sessionCookie(opened)}; checkfu_workspace=ws_alpha`
+			return (await session(opened, cookie)).headers.get(DASHBOARD_WORKSPACE_HEADER)
+		}
+		expect(await named(bound)).toBe("ws_shop")
+		expect(await named(env)).toBeNull()
 	})
 
 	it("binds independent browser sign-ins even when they occur in the same millisecond", async () => {

@@ -155,6 +155,12 @@ const stepWithReferences = (
 			return withField(step, "memory_store_id", idReference(step["memory_store_id"], files))
 		case "sessions":
 			return withField(step, "agent_id", idReference(step["agent_id"], files))
+		case "consolidate":
+			return withField(
+				withField(step, "agent_id", idReference(step["agent_id"], files)),
+				"memory_store_id",
+				idReference(step["memory_store_id"], files),
+			)
 		case "each":
 			return isJsonObject(action) ? withField(step, "do", stepWithReferences(action, files)) : step
 		default:

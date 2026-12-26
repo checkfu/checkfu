@@ -106,7 +106,10 @@ export const makeModelCheck = Effect.gen(function* () {
 						? null
 						: yield* registry.getProviderCredential(credentialId, workspaceId)
 				if (credential === null || credential.provider !== provider) {
-					return yield* reject(400, "Select an active credential for the model's provider.")
+					return yield* reject(
+						400,
+						`Model credential ${credentialId} is gone or not for the provider of "${model.id}". Select an active credential for the model's provider.`,
+					)
 				}
 				return model
 			}

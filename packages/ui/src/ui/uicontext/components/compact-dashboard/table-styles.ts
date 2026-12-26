@@ -74,5 +74,9 @@ export const tableStyles = stylex.create({
 		whiteSpace: { default: "nowrap", [screen.compact]: "normal" },
 		overflowWrap: { default: "normal", [screen.compact]: "anywhere" },
 	},
+	stackedName: {
+		display: { default: "none", [screen.compact]: "inline" },
+		color: color.mutedText,
+	},
 	stackedEmpty: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
 })

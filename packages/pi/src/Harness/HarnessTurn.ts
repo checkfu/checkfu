@@ -17,8 +17,8 @@ export const failedHarnessTurn = (
 	},
 })
 
-export const unavailableModelCredential = () =>
+export const unavailableModelCredential = (credentialId: string | undefined) =>
 	failedHarnessTurn(
 		"model_credential_unavailable",
-		"This session's model credential is no longer available. Choose an active one for the agent, or for the workspace's default model if the agent uses it, and start a new session.",
+		`Model credential ${credentialId} is no longer available. Choose an active one for the agent, or for the workspace's default model if the agent uses it, then start a new session or move this one to the new agent version (agent_version in POST /v1/sessions/{session_id}). A session or profile that names an older version still gets the old credential.`,
 	)

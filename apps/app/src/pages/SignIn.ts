@@ -162,6 +162,11 @@ export const SignIn = Html.component({
 							h.p
 								.attrs(sx(styles.helpText))
 								.children(
+									"If you were invited, use the key shown when you accepted. If you no longer have it, ask the person who invited you for another key.",
+								),
+							h.p
+								.attrs(sx(styles.helpText))
+								.children(
 									"After ",
 									h.code.children("checkfu deploy"),
 									", open the file listed next to API key in the deploy output. Copy its ",

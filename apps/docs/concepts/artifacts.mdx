@@ -136,7 +136,7 @@ SKILL_ID=$(checkfu --transform id -r artifacts create --name "Weekly report" \
 checkfu artifacts inspect-skill --artifact-id "$SKILL_ID"
 ```
 
-Repeat `--file` for each further file. `checkfu artifacts:versions create` saves a changed Skill as its next version. An Agent keeps the version it was given: name the Skill in its `skills` again to take the latest one, or with an earlier `version` to go back.
+Repeat `--file` for each further file. `checkfu artifacts:versions create` saves a changed Skill as its next version. An Agent keeps the version it was given: name the Skill in its `skills` again to take the latest one, or with an earlier `version` to go back. In an [Agent file](/guides/agents-as-code#references-and-metadata), write the new `version`: without one, `checkfu apply` keeps the saved version and names the newest in the plan row.
 
 ## Start from a template type
 

@@ -18,7 +18,7 @@ import {
 	OTHER_KEY,
 	OTHER_KEY_STATUS,
 } from "./session-scope.ts"
-import { DASHBOARD_KEY_HEADER } from "./tab-key.ts"
+import { DASHBOARD_KEY_HEADER, DASHBOARD_WORKSPACE_HEADER } from "./tab-key.ts"
 import { clientAuthorization } from "./client-authorization.ts"
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
@@ -412,8 +412,8 @@ export default {
 			)
 		}
 		if (url.pathname === "/auth/session" && request.method === "GET") {
-			const key = (await authenticateDashboardSession(request, env, now))?.subject
-			if (key === undefined) {
+			const session = await authenticateDashboardSession(request, env, now)
+			if (session === undefined) {
 				return new Response(null, { status: 401, headers: NO_STORE })
 			}
 			if (request.headers.get(DASHBOARD_SCOPE_HEADER) === DASHBOARD_SCOPE_REQUEST) {
@@ -424,13 +424,19 @@ export default {
 							status: 204,
 							headers: {
 								...NO_STORE,
-								[DASHBOARD_SCOPE_HEADER]: await signOwnerMessage(key, scope),
+								[DASHBOARD_SCOPE_HEADER]: await signOwnerMessage(session.subject, scope),
 							},
 						})
 			}
 			return new Response(null, {
 				status: 204,
-				headers: { ...NO_STORE, ...(await keyHeader(key)) },
+				headers: {
+					...NO_STORE,
+					...(await keyHeader(session.subject)),
+					...(session.workspace === null
+						? {}
+						: { [DASHBOARD_WORKSPACE_HEADER]: session.workspace }),
+				},
 			})
 		}
 		if (url.pathname === "/auth/deployment" && request.method === "GET") {

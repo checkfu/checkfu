@@ -926,7 +926,7 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 	}
 	const admitted = yield* admitPiTurn(backend, request)
 	if (admitted === "missing_model_credential") {
-		return unavailableModelCredential()
+		return unavailableModelCredential(request.modelCredentialId)
 	}
 	if (admitted === "missing_key") {
 		return {

@@ -341,6 +341,7 @@ import {
 	Budget,
 	BudgetAction,
 	BudgetStop,
+	OutputGrade,
 	BudgetId,
 	BudgetMetric,
 	BudgetName,
@@ -2103,7 +2104,7 @@ const SessionRunWarning = Schema.optionalKey(
 const SessionRunBudgetStop = Schema.optionalKey(
 	BudgetStop.annotate({
 		description:
-			"The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run.",
+			"The budget or spend limit that stopped the run, as on its session.status_idle event. Left out when a limit could not be read, and for every other run.",
 	}),
 )
 
@@ -2208,19 +2209,7 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"The agent's final reply parsed as JSON, when the run asked for output_schema and the reply matched it. Null otherwise.",
 	}),
-	output_grade: Schema.NullOr(
-		Schema.Struct({
-			status: Schema.Literals(["valid", "invalid"]).annotate({
-				description: "valid: the final reply matched output_schema. invalid: it did not.",
-			}),
-			attempts: PositiveInt.annotate({
-				description: "Replies checked: the first and one for each correction sent back.",
-			}),
-			errors: Schema.Array(Schema.String).annotate({
-				description: "Why the final reply did not match, or empty when it did.",
-			}),
-		}),
-	).annotate({
+	output_grade: Schema.NullOr(OutputGrade).annotate({
 		description:
 			"How the final reply measured against output_schema. Null when the run asked for none or has not completed.",
 	}),
@@ -5486,7 +5475,13 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	budget_stop: Schema.optionalKey(
 		BudgetStop.annotate({
 			description:
-				"With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it.",
+				"With stop_reason budget_reached or budget_unavailable, the budget or spend limit that stopped the turn and why. Left out when a limit could not be read, for other stops and by older servers.",
+		}),
+	),
+	output_grade: Schema.optionalKey(
+		OutputGrade.annotate({
+			description:
+				"Whether the reply matched the run's output_schema, as on the run. Left out for a run without output_schema, one that ended without a reply, and one from an older server.",
 		}),
 	),
 	cancelled_event_ids: Schema.optionalKey(CancelledEventIds),
@@ -8850,7 +8845,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Restore an earlier agent version")
 			.annotate(
 				OpenApi.Description,
-				"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running.",
+				"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if an update could not set the model, fallbacks or model credential of that version, or if a skill, subagent or memory store of it is gone or archived. A memory store that the current version names too does not count, and neither do model settings that are all the same as the current version's. Returns 409 if the current version changed or an experiment is running.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -13600,7 +13595,10 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			},
 		)
 			.annotate(OpenApi.Summary, "Delete a memory")
-			.annotate(OpenApi.Description, "Delete a memory from its store")
+			.annotate(
+				OpenApi.Description,
+				"Delete a memory from its store. After that no request returns it or its versions, but their text stays in the store's history until the store is deleted.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores.memories",
 				"x-forge-method-name": "delete",

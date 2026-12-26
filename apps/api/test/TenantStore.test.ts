@@ -1002,6 +1002,54 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("purges the bytes of a file it refuses because its session is deleted", async () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 21)
+		try {
+			const store = makeTenantStore(sql, () => at)
+			const workspace_id = "ws_cleanup"
+			sql.exec(
+				"INSERT INTO listing (kind, id, workspace_id, created_at, status) VALUES ('session', 'sess_gone', ?, ?, 2)",
+				workspace_id,
+				at,
+			)
+			const file = store.reserveFile({ id: "file_1", workspace_id })
+			assert(file.status === "reserved")
+			expect(
+				store.createFile({
+					id: "file_1",
+					workspace_id,
+					reservation: file.reservation,
+					filename: "a",
+					content_type: "text/plain",
+					size: 1,
+					sha256: "0".repeat(64),
+					origin_session_id: "sess_gone",
+					origin_turn: 1,
+					origin_path: "a",
+					expires_in_seconds: 0,
+					internal: false,
+					now_ms: at,
+				}),
+			).toEqual({ status: "session_deleted" })
+			const purged: Array<string> = []
+			await runTenantAlarmJobs(
+				store,
+				makeAlarmJobs(sql, { setAlarm: () => undefined }),
+				at + 60_000,
+				{
+					purge: async (_, id) => {
+						purged.push(id)
+					},
+				},
+			)
+			expect(purged).toEqual(["file_1"])
+			expect(store.listFiles({ workspace_id }).data).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
 	it("stops announcing an expired file after about a day of failures, with the file deleted once", async () => {
 		const { sql, close } = makeTestDoSql()
 		const end = Date.UTC(2026, 11, 21)

@@ -27,6 +27,7 @@ export {
 	credentialHostTarget,
 	matchesAnyTarget,
 	matchesBinding,
+	matchesRepositoryBinding,
 	matchesTarget,
 } from "./CredentialTargetUrl.ts"
 export type { TargetMatch } from "./CredentialTargetUrl.ts"

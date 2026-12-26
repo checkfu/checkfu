@@ -22452,7 +22452,7 @@
 					"warning"
 				],
 				"required": ["run_id", "session_id", "status", "text", "type"],
-				"schemaHash": "0f399892e4743dc5d2b4ec1ff5014ff3ba556b6aecf2fb6ff05501a12575f552"
+				"schemaHash": "cb4645d7a88c726676595cec6dc3026f6bd3d5d0f4ff07a74a7cfc91dd09a7c5"
 			},
 			"ApiOAuthVaultCredential": {
 				"fields": [
@@ -23396,6 +23396,7 @@
 					"model_request_start_id",
 					"model_usage",
 					"name",
+					"output_grade",
 					"permission_rule",
 					"permission_source",
 					"position",
@@ -23464,7 +23465,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "a11696a6f4e38f939604577a6ee04551f7c6f519e645326c30b9672546900f31"
+				"schemaHash": "00c3fa6636dc027d7aa6035ac7b97da911528b7f6e5499b293efef4cffd48afd"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23553,7 +23554,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "7e4ca5bbdc2aa37d62e58e084343e9799c1c2ec01f0765fe51c0a24f2c04871c"
+				"schemaHash": "97e1093a14a41ae61155b1a204a7b92a37c059e364a64660369965ba51eff070"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -23856,6 +23857,7 @@
 					"created_at",
 					"id",
 					"interrupted",
+					"output_grade",
 					"processed_at",
 					"seq",
 					"stop_details",
@@ -23865,7 +23867,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "7e9dab9e91bcd4b3f46b74b383372b23564abc8734949120ddd3f5a3d39d4424"
+				"schemaHash": "2c969ebe06cc8fb1cb8fbecf56c23f3f0b66a9cbc3752bbd8fa48edd94021be0"
 			},
 			"session.status_queued": {
 				"fields": ["created_at", "id", "position", "processed_at", "reason", "seq", "turn", "type"],
@@ -26274,6 +26276,7 @@
 					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PaginationCursorCycleError",
 					"parseApiErrorEnvelope",
 					"parseNormalizedApiUrl",
@@ -26758,6 +26761,7 @@
 					"OpenApiToolset",
 					"OperationShape",
 					"OtelExporterCreateParams",
+					"OutputGrade",
 					"PageEnvelope",
 					"ParamsByOperation",
 					"PathOf",
@@ -27946,6 +27950,7 @@
 					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PermissionPolicy",
 					"PermissionRule",
 					"PermissionSource",
@@ -28231,6 +28236,7 @@
 					"OpenApiSignIn",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PermissionPolicy",
 					"PermissionRule",
 					"PermissionSource",

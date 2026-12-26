@@ -94,7 +94,7 @@ const project = Effect.gen(function* () {
 				}),
 			),
 		)
-	return { cli, fs, path, root, run, row, save, agent, choose }
+	return { cli, fs, path, root, json, run, row, save, agent, choose }
 })
 
 const inProject = <E>(body: (fixture: Effect.Success<typeof project>) => Effect.Effect<void, E>) =>
@@ -329,5 +329,130 @@ it("compares the credential of an Automation's decide step as its file writes it
 				"update",
 				"unchanged",
 			])
+		}),
+	))
+
+it("keeps the Agent whose Sessions a consolidate step of the workspace reads", () =>
+	inProject(({ cli, fs, path, root, row, save, json }) =>
+		Effect.gen(function* () {
+			const credential = yield* save("Notes", "openai")
+			const { id: agentId = "" } = yield* row(unnamed, "--yes")
+			const store = yield* json(["memory-stores", "create", "--name", "Notes"])
+			const automation = yield* json(["automations", "create"], {
+				name: "Fold",
+				start: "fold",
+				nodes: {
+					fold: {
+						type: "consolidate",
+						agent_id: agentId,
+						memory_store_id: store.id,
+						path: "/notes.md",
+						model: "openai/gpt-4o-mini",
+						provider_credential_id: credential,
+						then: { out: null, none: null, conflict: null, error: null },
+					},
+				},
+			})
+			yield* fs.remove(path.join(root, file))
+			const planned = yield* cli.run(
+				[
+					"apply",
+					root,
+					"--lock-file",
+					path.join(root, "checkfu-lock.json"),
+					"--prune",
+					"--dry-run",
+				],
+				{ fileSystem: ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer)) },
+			)
+			expect(JSON.parse(planned.stdout), planned.stderr).toEqual([
+				expect.objectContaining({
+					file,
+					action: "blocked",
+					reason: `Automation dependencies in ${automation.id} must be resolved before archiving.`,
+				}),
+			])
+		}),
+	))
+
+it("applies, exports and prunes a consolidate step that names its Agent and Memory Store by file", () =>
+	inProject(({ cli, fs, path, root, save, json }) =>
+		Effect.gen(function* () {
+			const credential = yield* save("Notes", "openai")
+			const fold = "automations/fold.yaml"
+			const fileSystem = ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer))
+			const apply = (...flags: ReadonlyArray<string>) =>
+				cli
+					.run(["apply", root, "--lock-file", path.join(root, "checkfu-lock.json"), ...flags], {
+						fileSystem,
+					})
+					.pipe(
+						Effect.map((result) => {
+							expect(result.exitCode, result.stderr).toBe(0)
+							return (JSON.parse(result.stdout) as ReadonlyArray<Row>).map(
+								({ file, action, id }) => ({
+									file,
+									action,
+									id,
+								}),
+							)
+						}),
+					)
+			yield* fs.makeDirectory(path.join(root, "memory_stores"))
+			yield* fs.makeDirectory(path.join(root, "automations"))
+			yield* fs.writeFileString(path.join(root, file), unnamed)
+			yield* fs.writeFileString(path.join(root, "memory_stores/notes.yaml"), "name: Notes\n")
+			yield* fs.writeFileString(
+				path.join(root, fold),
+				JSON.stringify({
+					name: "Fold",
+					start: "fold",
+					nodes: {
+						fold: {
+							type: "consolidate",
+							agent_id: "../agents/one.yaml",
+							memory_store_id: "../memory_stores/notes.yaml",
+							path: "/notes.md",
+							model: "openai/gpt-4o-mini",
+							provider_credential_id: credential,
+							then: { out: null, none: null, conflict: null, error: null },
+						},
+					},
+				}),
+			)
+			const created = yield* apply("--yes")
+			expect(created.map(({ action }) => action)).toEqual(["create", "create", "create"])
+			const idOf = (name: string) => created.find((each) => each.file === `./${name}`)?.id ?? ""
+			const saved = yield* cli.run(["automations", "retrieve", "--automation-id", idOf(fold)])
+			expect(JSON.parse(saved.stdout)).toMatchObject({
+				nodes: {
+					fold: {
+						agent_id: idOf("agents/one.yaml"),
+						memory_store_id: idOf("memory_stores/notes.yaml"),
+					},
+				},
+			})
+			expect((yield* apply("--dry-run")).map(({ action }) => action)).toEqual([
+				"unchanged",
+				"unchanged",
+				"unchanged",
+			])
+
+			const folder = path.join(root, "exported")
+			const exported = yield* cli.run(["export", folder], { fileSystem })
+			expect(exported.exitCode, exported.stderr).toBe(0)
+			const written = yield* fs.readFileString(path.join(folder, "automations/fold.yaml"))
+			expect(written).toContain("agent_id: ../agents/one.")
+			expect(written).toContain("memory_store_id: ../memory_stores/notes.yaml")
+			yield* fs.remove(folder, { recursive: true })
+
+			yield* fs.remove(path.join(root, fold))
+			yield* fs.remove(path.join(root, file))
+			expect(
+				(yield* apply("--yes", "--prune")).map((each) => `${each.action} ${each.file}`),
+			).toEqual(["unchanged ./memory_stores/notes.yaml", `archive ./${fold}`, `archive ${file}`])
+			expect(
+				yield* json(["agents", "retrieve", "--agent-id", idOf("agents/one.yaml")]),
+			).toMatchObject({ archived_at: expect.any(String) })
 		}),
 	))

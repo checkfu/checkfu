@@ -148,7 +148,7 @@ Supports strict `output_schema` JSON validation. At-most-once execution: an inte
 
 ### `consolidate`
 
-Folds what an Agent's Sessions said since the last run into a notes file of a [Memory store](/concepts/memory-stores), one chunk at a time. Fields: `agent_id` (the Agent whose Sessions are read), `memory_store_id`, `path` (the notes file, such as `/notes.md`), `model`, `provider_credential_id` (as for a `model` step, its provider must serve Chat Completions), and optional `max_cost_micro_usd`, which stops the step after the chunk that brings its model spend to that amount.
+Folds what an Agent's Sessions said since the last run into a notes file of a [Memory store](/concepts/memory-stores), one chunk at a time. Fields: `agent_id` (the Agent whose Sessions are read), `memory_store_id` (in a project file, both also take a path to the resource's file), `path` (the notes file, such as `/notes.md`), `model`, `provider_credential_id` (as for a `model` step, its provider must serve Chat Completions), and optional `max_cost_micro_usd`, which stops the step after the chunk that brings its model spend to that amount.
 
 Each chunk is written together with how far each Session was read, so a later run starts where this one stopped. An edit made to the file meanwhile is merged; one that cannot be merged goes to the model once more, then to the `conflict` exit. Exits: `out`, `none` (no Session had anything new), `conflict`, `error`. Its model calls are metered and held to budgets like a `model` step's.
 
@@ -188,6 +188,8 @@ Every resource step also has an `error` exit. In YAML projects, `memory_store_id
 | Save Artifact / Skill | `type: artifact`, `action: save` | `artifact_id`, `expected_version` (a whole number, or a template that resolves to one, such as `{{nodes.read.output.version}}`), `files` of `{ path, content }` (the full file list; a Skill has `SKILL.md` at the root) | `{ version }` on `out`, or `conflict` when the current version has changed.                                                                 |
 | Read Sessions         | `type: sessions`                 | `agent_id`, `limit` (≤50), `status?`                                                                                                                                                                                     | `{ sessions, count }` on `out`, or `none` when no new Session matches. Each Session has its ID, title, creation time and recent transcript. |
 | Message Session       | `type: message`                  | `session_id`, `text`                                                                                                                                                                                                     | `{ session_id }` on `out`. The message can start another model turn in that Session.                                                        |
+
+When a Message Session step writes to the Session of a chat conversation, the Agent's answer is [not posted in the chat by itself](/concepts/channels#conversations-proactive-sends-typing-and-approvals).
 
 ## Testing, step preview, and calibration
 
