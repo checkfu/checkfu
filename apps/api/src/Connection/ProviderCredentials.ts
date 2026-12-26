@@ -50,6 +50,24 @@ export interface ListedTokenPrice {
 	readonly cache_write?: number
 }
 
+const listedPrice = async (
+	spec: CatalogProvider["spec"],
+	model: string,
+): Promise<ListedTokenPrice | undefined> => {
+	const { listedCost, loadModelTables } = await import("@checkfu/pi/provider-runtime")
+	await loadModelTables([spec.id])
+	const cost = listedCost(spec, model)
+	return cost === undefined
+		? undefined
+		: {
+				input: cost.input,
+				output: cost.output,
+				// Many lists say zero for a cache price they do not have: those tokens count as input.
+				...(cost.cacheRead > 0 ? { cache_read: cost.cacheRead } : {}),
+				...(cost.cacheWrite > 0 ? { cache_write: cost.cacheWrite } : {}),
+			}
+}
+
 const decodeChatRequest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
 
 /**
@@ -624,9 +642,11 @@ export const makeProviderCredentials = (
 			) {
 				return { response: new Response(null, { status: 403 }) }
 			}
-			const { listedCost, loadModelTables } = await import("@checkfu/pi/provider-runtime")
-			await loadModelTables([provider])
-			const listed = listedCost(saved.spec, sent.model)
+			// A router states each reply's cost. Any other reply is priced from its model's listed price.
+			// A listed zero is booked as 0, unlike in a session: as unpriced, one step would stop all work
+			// under a blocking budget.
+			const listed =
+				provider === "openrouter" ? undefined : await listedPrice(saved.spec, sent.model)
 			const request = new Request(route.url, {
 				method: "POST",
 				redirect: "manual",
@@ -635,21 +655,9 @@ export const makeProviderCredentials = (
 				signal: AbortSignal.timeout(90_000),
 			})
 			const dispatched = await dispatchWithCredential(id, provider, request, route)
-			// A router states each reply's cost. Any other reply is priced from its model's listed price.
-			// A listed zero is booked as 0, unlike in a session: as unpriced, one step would stop all work
-			// under a blocking budget in workspaces whose workflows run such models today.
-			return !dispatched.response.ok || provider === "openrouter" || listed === undefined
+			return !dispatched.response.ok || listed === undefined
 				? dispatched
-				: {
-						...dispatched,
-						listed_price: {
-							input: listed.input,
-							output: listed.output,
-							// Many lists say zero for a cache price they do not have: those tokens count as input.
-							...(listed.cacheRead > 0 ? { cache_read: listed.cacheRead } : {}),
-							...(listed.cacheWrite > 0 ? { cache_write: listed.cacheWrite } : {}),
-						},
-					}
+				: { ...dispatched, listed_price: listed }
 		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider
