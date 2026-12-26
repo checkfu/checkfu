@@ -163,6 +163,8 @@ checkfu agents rollback --agent-id "$AGENT_ID" --current-version 5 --to-version 
 
 The equivalent request is `POST /v1/agents/{agent_id}/rollback` with `{"version":5,"to_version":2}`. A stale current version returns `409`. Review the latest version before trying again.
 
+A version whose Skill, subagent or memory store is gone or archived returns `400`, and the message names what is missing. Update the Agent with the old settings instead, and leave out the missing part. A memory store that the current version names too does not stop the rollback.
+
 New Sessions default to the latest version, or to the version a running [experiment](#experiments) assigns. Pin an earlier version explicitly when needed:
 
 ```ts
@@ -184,7 +186,7 @@ checkfu agents get-profile --agent-id "$AGENT_ID" --name stable
 checkfu agents move-profile --agent-id "$AGENT_ID" --name stable --generation 1 --at-version 3
 ```
 
-Pass the generation you just read. Each move advances it. A profile following the latest version also advances when a version is published. While an [experiment](#experiments) runs, it stays on the baseline. Promoting moves it to the candidate, and discarding moves it to the version that restores the baseline. A stale move returns `409`. Read the profile again before deciding whether to move it.
+Pass the generation you just read. Each move advances it. A profile following the latest version also advances when a version is published. While an [experiment](#experiments) runs, it stays on the baseline. Promoting moves it to the candidate, and discarding moves it to the version that restores the baseline. A stale move returns `409`. A fixed version whose Skill, subagent or memory store is gone or archived returns `400`. Update the Agent with that version's settings, without the missing part, and point the profile at the new version. Read the profile again before deciding whether to move it.
 
 ```ts
 await client.sessions.create({

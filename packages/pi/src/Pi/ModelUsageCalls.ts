@@ -79,7 +79,7 @@ export type BeginUsageInput = (typeof ModelUsageCalls.beginModelUsage.args.Type)
 /** Request payload type for settling a completed model usage entry. */
 export type SettleUsageInput = (typeof ModelUsageCalls.settleModelUsage.args.Type)[0]
 
-/** Interface recording model request admission and settlement against a usage ledger. */
+/** Interface recording model request admission and settlement against a usage ledger. Named by the published type of `recordHarnessUsage`. @public */
 export interface ModelUsageRecorder {
 	/** Stops asking once `signal` aborts. Answers `capped` when a spend cap holds the turn. */
 	readonly begin: (input: BeginUsageInput, signal?: AbortSignal) => Promise<"capped" | undefined>

@@ -14,10 +14,13 @@ export interface DocsExample {
 
 const fence = /^([ \t]*)```ts\b([^\n]*)\n([\s\S]*?)^\1```[ \t]*$/gmu
 
-export const docsExamples = async (docs: string): Promise<ReadonlyArray<DocsExample>> => {
-	const documents = (await readdir(docs, { recursive: true }))
-		.filter((file) => file.endsWith(".mdx"))
-		.toSorted()
+/** The examples of every page under `docs`, and of the `others`, whose paths start there. */
+export const docsExamples = async (
+	docs: string,
+	others: ReadonlyArray<string>,
+): Promise<ReadonlyArray<DocsExample>> => {
+	const pages = (await readdir(docs, { recursive: true })).filter((file) => file.endsWith(".mdx"))
+	const documents = [...pages.toSorted(), ...others]
 	const examples = await Promise.all(
 		documents.map(async (document) => {
 			const text = await readFile(join(docs, document), "utf8")
@@ -30,7 +33,7 @@ export const docsExamples = async (docs: string): Promise<ReadonlyArray<DocsExam
 				taken.add(file)
 				const source = body.replaceAll(new RegExp(`^${indent}`, "gmu"), "")
 				return {
-					path: join(document.replaceAll(/[\\/]/gu, "-").replace(/\.mdx$/u, ""), basename(file)),
+					path: join(document.replace(/\.mdx?$/u, "").replaceAll(/[\\/.]+/gu, "-"), basename(file)),
 					source: /^(?:import|export) /mu.test(source) ? source : `${source}export {}\n`,
 					document,
 					line,

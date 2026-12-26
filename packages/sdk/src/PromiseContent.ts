@@ -221,7 +221,7 @@ export class Files extends FilesResource {
 				const key = resolveCallIdempotencyKey(runtime.config, options)
 				const filename = params.filename ?? inferFilename(body)
 				if (filename === undefined) {
-					throw missingFilename()
+					throw missingFilename(body)
 				}
 				const content_type = params.content_type ?? inferContentType(body)
 				const { controller, release } = linkSignals([options?.signal, runtime.lifecycle])

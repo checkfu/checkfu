@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { listAll } from "../ChannelSetup.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
+import { COMMAND } from "../Invocation.ts"
 import { channelHash, channelRequirements } from "../Project/Channels.ts"
 import { withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
@@ -271,6 +272,55 @@ const withFileReferences = (
 
 const toJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 
+interface ExportedResource {
+	readonly file: string
+	readonly kind: ResourceKind
+	readonly resource: Resource
+}
+
+/** What the files cannot carry, or carry in plain text. Names only: a variable's value may be a secret. */
+const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<string> => {
+	const names = (kept: (resource: Resource) => boolean) =>
+		resources.flatMap(({ resource }) => (kept(resource) ? [nameOf(resource)] : [])).join(", ")
+	const stores = names(({ type }) => type === "memory_store")
+	const vaults = names(({ type }) => type === "vault")
+	const paused = names((resource) => resource.type === "automation" && resource.status === "paused")
+	const variables = resources.flatMap(({ file, resource }) => {
+		if (resource.type !== "environment") {
+			return []
+		}
+		const { env, setup } = resource.config
+		const keys = new Set(
+			[env, ...(setup?.steps ?? []).map((step) => step.env)].flatMap((set) =>
+				Object.keys(set ?? {}),
+			),
+		)
+		return keys.size === 0 ? [] : [`./${file} (${[...keys].join(", ")})`]
+	})
+	return [
+		...(stores === ""
+			? []
+			: [
+					`Memory Stores are written without their memories: ${stores}. After applying to another workspace, add them with: ${COMMAND} memory-stores:memories create`,
+				]),
+		...(vaults === ""
+			? []
+			: [
+					`Vaults are written without their credentials: ${vaults}. After applying to another workspace, add them with: ${COMMAND} vaults:credentials create`,
+				]),
+		...(paused === ""
+			? []
+			: [
+					`Paused Automations are written without the pause: ${paused}. Applying to another workspace creates them active. Pause them there with: ${COMMAND} automations pause`,
+				]),
+		...(variables.length === 0
+			? []
+			: [
+					`These files hold the values of environment variables in plain text: ${variables.join(", ")}. Check them before you commit. Keep secrets in a Vault instead.`,
+				]),
+	]
+}
+
 const requireNewProject = (lockFile: string) =>
 	Effect.gen(function* () {
 		if ((yield* fileType(lockFile)) !== undefined) {
@@ -313,11 +363,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 		const { api, baseUrl } = client
 		const files = new Map<string, Exported>()
 		const taken = new Set<string>()
-		const resources: Array<{
-			readonly file: string
-			readonly kind: ResourceKind
-			readonly resource: Resource
-		}> = []
+		const resources: Array<ExportedResource> = []
 		for (const kind of kinds) {
 			for (const resource of yield* listResources(api, kind)) {
 				if (resource.archived_at !== null) {
@@ -488,11 +534,12 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				"Not exported: Artifacts, Files, Eval Sets, Goals and incoming integrations. References to them keep this workspace's IDs.",
 			)
 		}
+		yield* Effect.forEach(exportNotes(resources), writeStderrLine)
 		return yield* renderOutput(written)
 	})
 
 export const exportCommand = Command.make("export", flags, runExport).pipe(
 	Command.withDescription(
-		"Write the workspace's Agents, Environments, Automations, Memory Stores, Vaults, Webhooks, Budgets and Channels as the files checkfu apply reads, with a lockfile that matches them. Secrets are never written. Then checkfu apply --dry-run reports each one unchanged.",
+		"Write the workspace's Agents, Environments, Automations, Memory Stores, Vaults, Webhooks, Budgets and Channels as the files checkfu apply reads, with a lockfile that matches them. Vault credentials and memories are not written. Then checkfu apply --dry-run reports each one unchanged.",
 	),
 )

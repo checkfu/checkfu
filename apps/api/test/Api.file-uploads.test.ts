@@ -366,11 +366,15 @@ describe("Files API", () => {
 						sha256: sha256(data),
 						origin: { type: "upload" },
 					})
-					expect(store.objects.get(contentKey(upload.id))).toEqual(data)
+					// toEqual takes seconds for 8 MiB.
+					expect(
+						Buffer.compare(data, store.objects.get(contentKey(upload.id)) ?? new Uint8Array()),
+					).toBe(0)
 					expect(yield* json(yield* complete(sha256(data)))).toEqual(file)
 					expect((yield* call("GET", `/v1/files/${upload.id}/upload`)).status).toBe(404)
 					const download = yield* call("GET", `/v1/files/${upload.id}/content`)
-					expect(new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))).toEqual(data)
+					const downloaded = yield* Effect.promise(() => download.arrayBuffer())
+					expect(Buffer.compare(data, new Uint8Array(downloaded))).toBe(0)
 
 					const other = yield* json<UploadBody>(
 						yield* send({

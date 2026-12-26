@@ -125,10 +125,66 @@ const forReading = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
 	}
 }
 
-/** Without the flags of an unknown command, which are only unknown because the command is. */
-const causes = (errors: ReadonlyArray<CliError.CliError>): ReadonlyArray<CliError.CliError> => {
-	const unknown = errors.filter((error) => error._tag === "UnknownSubcommand")
-	return unknown.length === 0 ? errors : unknown
+const say = (userMessage: string) => new CliError.UserError({ cause: undefined, userMessage })
+
+/** The same error without the value that was typed. It may be a secret, and stderr ends up in logs. */
+const withoutValue = (error: CliError.CliError, command: string): CliError.CliError => {
+	if (error._tag === "UnexpectedArgument") {
+		const { length } = error.arguments
+		const words = length === 1 ? "last word that has" : `last ${length} words that have`
+		return say(
+			`\`${command}\` does not take the ${words} no flag. \`${command} --help\` lists its flags.`,
+		)
+	}
+	if (error._tag !== "InvalidValue" || error.value.length === 0) {
+		return error
+	}
+	const place = error.kind === "flag" ? `flag --${error.option}` : `argument <${error.option}>`
+	const expected = error.expected.startsWith("Invalid key=value format")
+		? "key=value, with neither part empty"
+		: error.expected.replace(`=${error.value}`, "")
+	return say(
+		`Invalid value for ${place}. ${/^Expected[ :]/u.test(expected) ? "" : "Expected: "}${expected}`,
+	)
+}
+
+/** The unknown flags by name, or one error without names when a name may be a value that starts with a dash. */
+const unknownFlags = (
+	errors: ReadonlyArray<CliError.UnrecognizedOption>,
+	command: string,
+): ReadonlyArray<CliError.CliError> =>
+	errors.filter(({ option }) => !option.startsWith("--")).length < 2 &&
+	errors.every(({ option }) => /^(?:-[^-]|--[a-z][a-z0-9-]{0,39})$/u.test(option))
+		? errors
+		: [
+				say(
+					`\`${command}\` does not know a flag that was given. \`${command} --help\` lists its flags.`,
+				),
+			]
+
+/** The errors to show. After an unknown command its flags are unknown too; after an unknown flag its value looks like a command. */
+const causes = (
+	errors: ReadonlyArray<CliError.CliError>,
+	commandPath: ReadonlyArray<string>,
+): ReadonlyArray<CliError.CliError> => {
+	const command = commandPath.join(" ")
+	const first = errors.find(
+		({ _tag }) => _tag === "UnknownSubcommand" || _tag === "UnrecognizedOption",
+	)
+	if (first?._tag === "UnknownSubcommand") {
+		return errors.filter(({ _tag }) => _tag === "UnknownSubcommand")
+	}
+	return [
+		...unknownFlags(
+			errors.filter((error) => error._tag === "UnrecognizedOption"),
+			command,
+		),
+		...errors.flatMap((error) =>
+			error._tag === "UnrecognizedOption" || error._tag === "UnknownSubcommand"
+				? []
+				: [withoutValue(error, command)],
+		),
+	]
 }
 
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
@@ -167,7 +223,7 @@ const StdioPresenterLive = Layer.effect(
 							const formatter = CliOutput.defaultFormatter({ colors: false })
 							yield* writeToSink(
 								stdio.stderr({ endOnDone: false }),
-								`${escapeTerminalControlCharacters(formatter.formatErrors(causes(event.errors)))}\n`,
+								`${escapeTerminalControlCharacters(formatter.formatErrors(causes(event.errors, event.commandPath)))}\n`,
 							)
 							return
 						}
@@ -177,21 +233,23 @@ const StdioPresenterLive = Layer.effect(
 	}),
 )
 
-/** What to type instead when a command got an ID on its own, as in `sessions retrieve sess_1`. */
-const idFlagHint = (
-	errors: ReadonlyArray<CliError.CliError>,
+/** What to type instead when a command got a value without its flag, as in `sessions retrieve sess_1`. */
+const bareValueHint = (
+	{ commandPath, errors: [only, ...others] }: CliError.ShowHelp,
 	args: ReadonlyArray<string>,
 ): string | undefined => {
-	const [only, ...others] = errors
-	const last = args.at(-1)
-	return only?._tag === "MissingOption" &&
-		others.length === 0 &&
-		only.option.endsWith("-id") &&
-		last !== undefined &&
-		/^[a-z]+_[\w-]+$/u.test(last) &&
-		args.at(-2)?.startsWith("-") === false
-		? `Did you mean --${only.option} ${last}?`
-		: undefined
+	const command = commandPath.slice(1).join(" ")
+	// `mcp add` takes a path of its own next to its required flag.
+	if (only?._tag !== "MissingOption" || others.length > 0 || command === "mcp add") {
+		return undefined
+	}
+	// The word after a flag may be its value.
+	const words = args.filter(
+		(arg, at) => !arg.startsWith("-") && !/^-[^=]*$/u.test(args[at - 1] ?? ""),
+	)
+	return words[commandPath.length - 1] === undefined
+		? undefined
+		: `A value has no flag before it. Did you mean --${only.option} ${only.option.endsWith("-id") ? "ID" : "VALUE"}?`
 }
 
 /** The global flags that take their value as the next argument. */
@@ -219,7 +277,10 @@ const unknownCommandWithHelp = (args: ReadonlyArray<string>): ReadonlyArray<stri
 		}
 		const next = commands.find(({ name }) => name === word)
 		if (next === undefined) {
-			return words.slice(0, at + 1)
+			// After an unknown flag the word may be that flag's value.
+			return /^-(?!-help$|h$)[^=]*$/u.test(args[args.indexOf(word) - 1] ?? "")
+				? undefined
+				: words.slice(0, at + 1)
 		}
 		group = next
 	}
@@ -286,7 +347,7 @@ const loginUrlHint = (
 	only?._tag === "UnexpectedArgument" &&
 	args[0] === "login" &&
 	URL.canParse(only.arguments[0] ?? "")
-		? `Did you mean ${COMMAND} --base-url ${only.arguments[0]} login?`
+		? `Did you mean ${COMMAND} --base-url URL login?`
 		: undefined
 
 /** How a project starts, for `checkfu init`. */
@@ -405,12 +466,12 @@ export const runCli = (
 							loginUrlHint(error.errors, given) ??
 							secretFlagHint(error.errors) ??
 							timeRangeHint(error.errors) ??
-							idFlagHint(error.errors, given)
+							bareValueHint(error, given)
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
 						}
 						return yield* usageError(
-							causes(error.errors)
+							causes(error.errors, error.commandPath)
 								.map((e) => e.message)
 								.join("; "),
 						)

@@ -5,6 +5,8 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 export const MemoryMountInfo = Schema.Struct({
 	name: Schema.String,
+	/** The store's ID; an API of before this field leaves it out. */
+	id: Schema.optionalKey(Schema.String),
 	access: Schema.Literals(["read_write", "read_only"]),
 })
 export type MemoryMountInfo = typeof MemoryMountInfo.Type
@@ -60,6 +62,8 @@ export const MEMORY_BUSY_MESSAGE = "The memory store is busy. Try again."
 const Session = Schema.String
 const StoreName = Schema.String
 const Path = Schema.String
+/** The store a change is for, whatever folder it has now; without it the change goes by the folder's name. */
+const ChangedStore = Schema.optionalKey(Schema.String)
 
 export const SessionMemoryCalls = {
 	memoryMounts: { args: Schema.Tuple([Session]), result: Schema.Array(MemoryMountInfo) },
@@ -80,15 +84,15 @@ export const SessionMemoryCalls = {
 		result: Schema.NullOr(MemoryRangeContent),
 	},
 	memoryWrite: {
-		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.Boolean]),
+		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.Boolean, ChangedStore]),
 		result: MemoryOutcome,
 	},
 	memoryReplace: {
-		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.String]),
+		args: Schema.Tuple([Session, StoreName, Path, Schema.String, Schema.String, ChangedStore]),
 		result: MemoryOutcome,
 	},
 	memoryRemove: {
-		args: Schema.Tuple([Session, StoreName, Path, Schema.NullOr(Schema.String)]),
+		args: Schema.Tuple([Session, StoreName, Path, Schema.NullOr(Schema.String), ChangedStore]),
 		result: MemoryOutcome,
 	},
 }
@@ -108,14 +112,21 @@ export interface SessionMemory {
 		path: string,
 		content: string,
 		exclusive: boolean,
+		storeId?: string,
 	) => Promise<MemoryOutcome>
 	readonly replace?: (
 		name: string,
 		path: string,
 		content: string,
 		expected: string,
+		storeId?: string,
 	) => Promise<MemoryOutcome>
-	readonly remove: (name: string, path: string, expected: string | null) => Promise<MemoryOutcome>
+	readonly remove: (
+		name: string,
+		path: string,
+		expected: string | null,
+		storeId?: string,
+	) => Promise<MemoryOutcome>
 }
 
 export interface SessionMemoryCalls {
@@ -168,21 +179,27 @@ export const makeSessionMemory = (
 		stat: (name, path) => calls.stat(name, path),
 		read: (name, path) => calls.read(name, path),
 		readRange: (name, path, range) => calls.readRange(name, path, range),
-		remove: (name, path, expected) => {
+		remove: (name, path, expected, storeId) => {
 			throwIfCallStopped()
-			return calls.remove(name, path, expected)
+			return calls.remove(name, path, expected, storeId)
 		},
 		list: (name) => calls.list(name),
-		write: async (name, path, content, exclusive) => {
+		write: async (name, path, content, exclusive, storeId) => {
 			throwIfCallStopped()
-			return calls.write(name, path, content, exclusive)
+			return calls.write(name, path, content, exclusive, storeId)
 		},
 		...(replaceCall === undefined
 			? {}
 			: {
-					replace: async (name: string, path: string, content: string, expected: string) => {
+					replace: async (
+						name: string,
+						path: string,
+						content: string,
+						expected: string,
+						storeId?: string,
+					) => {
 						throwIfCallStopped()
-						return replaceCall(name, path, content, expected)
+						return replaceCall(name, path, content, expected, storeId)
 					},
 				}),
 	}

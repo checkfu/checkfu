@@ -29,6 +29,7 @@ import {
 	APIConnectionTimeoutError,
 	isApiErrorEnvelope,
 	isTransientHttpStatus,
+	isLostConnection,
 	mapRawClientError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
@@ -47,7 +48,6 @@ import {
 import type { HeaderMap, HeadersLike } from "./Transport.ts"
 import { invalidRequest } from "./TransportCore.ts"
 import {
-	DEFAULT_MAX_SSE_RECONNECTS,
 	DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS,
 	DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS,
 	DEFAULT_SSE_IDLE_TIMEOUT_MS,
@@ -55,10 +55,13 @@ import {
 	DEFAULT_SSE_RECONNECT_DELAY_MS,
 	encodeEventId,
 	makeSseFrameHealthTracker,
+	maxSseReconnects,
 	noProgressBackoffMs,
 	retryDisconnectDelayMs,
 	serverRetryDelayMs,
 } from "./SseReconnect.ts"
+import { SseFollow } from "./SseFollow.ts"
+import { gaveUp } from "./SseGiveUp.ts"
 
 export type ApiSseError =
 	| ApiError
@@ -194,7 +197,7 @@ const isRetryableRawError = (error: SseConnectionError): boolean => {
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
 		if (reason._tag === "TransportError") {
-			return true
+			return isLostConnection(reason)
 		}
 		if (
 			reason._tag === "StatusCodeError" ||
@@ -211,13 +214,23 @@ const isRetryableRawError = (error: SseConnectionError): boolean => {
 
 const timeoutMs = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0)
 
+interface Follow {
+	readonly onLost: Effect.Effect<void>
+	readonly resumeAdvice: (cursor: string) => string | undefined
+}
+
 export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 	config: ApiSseStreamConfig<Event, E>,
+): Stream.Stream<Event, CheckfuSdkError> =>
+	followSse(config, { onLost: Effect.void, resumeAdvice: () => undefined })
+
+const followSse = <Event, E extends ApiSseError = ApiSseError>(
+	config: ApiSseStreamConfig<Event, E>,
+	follow: Follow,
 ): Stream.Stream<Event, CheckfuSdkError> => {
 	const options = config.options
 	const openTimeoutMs = timeoutMs(options?.openTimeoutMs ?? DEFAULT_SSE_OPEN_TIMEOUT_MS)
 	const idleTimeoutMs = timeoutMs(options?.idleTimeoutMs ?? DEFAULT_SSE_IDLE_TIMEOUT_MS)
-	const maxReconnects = Math.max(0, options?.maxReconnectAttempts ?? DEFAULT_MAX_SSE_RECONNECTS)
 	const baseDelayMs = Math.max(0, options?.baseReconnectDelayMs ?? DEFAULT_SSE_RECONNECT_DELAY_MS)
 	const errorBodyTimeoutMs = Math.max(
 		1,
@@ -239,6 +252,23 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 		pendingDelayMs: number
 		done: boolean
 		notifiedOpen: boolean
+	}
+
+	const mayReconnect = (state: LoopState) =>
+		state.attempt < maxSseReconnects(options?.maxReconnectAttempts, state.notifiedOpen)
+	const giveUp = (state: LoopState, error: CheckfuSdkError) =>
+		Effect.fail(
+			gaveUp(
+				error,
+				state.notifiedOpen && state.cursor !== undefined
+					? follow.resumeAdvice(state.cursor)
+					: undefined,
+			),
+		)
+	const reconnectAfter = (state: LoopState, delayMs: number) => {
+		state.attempt += 1
+		state.pendingDelayMs = delayMs
+		return Effect.as(state.attempt === 1 ? follow.onLost : Effect.void, Stream.empty)
 	}
 
 	type ParsedSseItem =
@@ -297,17 +327,18 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 
 				if (outcome._tag === "Failure") {
 					const rawErr = outcome.failure
-					if (isRetryableRawError(rawErr) && loopState.attempt < maxReconnects) {
+					if (!isRetryableRawError(rawErr)) {
+						return yield* Effect.fail(mapSseError(rawErr, lastResponse?.headers))
+					}
+					if (mayReconnect(loopState)) {
 						const nowMillis = yield* Clock.currentTimeMillis
 						const retryAfterMs = parseRetryAfterMs(lastResponse?.headers, nowMillis)
 						const delayMs =
 							retryAfterMs ??
 							retryDisconnectDelayMs(baseDelayMs, loopState.retryDelayMs, loopState.attempt)
-						loopState.attempt += 1
-						loopState.pendingDelayMs = delayMs
-						return Stream.empty
+						return yield* reconnectAfter(loopState, delayMs)
 					}
-					return yield* Effect.fail(mapSseError(rawErr, lastResponse?.headers))
+					return yield* giveUp(loopState, mapSseError(rawErr, lastResponse?.headers))
 				}
 
 				const response = outcome.success
@@ -324,18 +355,18 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 				}
 
 				if (response.status !== 200) {
-					if (isTransientHttpStatus(response.status) && loopState.attempt < maxReconnects) {
+					const transient = isTransientHttpStatus(response.status)
+					if (transient && mayReconnect(loopState)) {
 						yield* cancelResponseBody(response)
 						const nowMillis = yield* Clock.currentTimeMillis
 						const retryAfterMs = parseRetryAfterMs(response.headers, nowMillis)
 						const delayMs =
 							retryAfterMs ??
 							retryDisconnectDelayMs(baseDelayMs, loopState.retryDelayMs, loopState.attempt)
-						loopState.attempt += 1
-						loopState.pendingDelayMs = delayMs
-						return Stream.empty
+						return yield* reconnectAfter(loopState, delayMs)
 					}
-					return yield* Effect.fail(yield* decodeHttpErrorBody(response, errorBodyTimeoutMs))
+					const error = yield* decodeHttpErrorBody(response, errorBodyTimeoutMs)
+					return yield* transient ? giveUp(loopState, error) : Effect.fail(error)
 				}
 
 				const contentType =
@@ -534,17 +565,15 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 									loopState.attempt = 0
 									loopState.noProgressCloses = 0
 								}
-								if (!(loopState.attempt < maxReconnects)) {
-									return yield* Effect.fail(mapSseError(streamError, response.headers))
+								if (!mayReconnect(loopState)) {
+									return yield* giveUp(loopState, mapSseError(streamError, response.headers))
 								}
 								const delayMs = retryDisconnectDelayMs(
 									baseDelayMs,
 									loopState.retryDelayMs,
 									loopState.attempt,
 								)
-								loopState.attempt += 1
-								loopState.pendingDelayMs = delayMs
-								return Stream.empty
+								return yield* reconnectAfter(loopState, delayMs)
 							}
 							return yield* Effect.fail(mapSseError(streamError, response.headers))
 						}
@@ -559,20 +588,20 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 							const minIdleDelayMs = Math.min(Math.max(baseDelayMs, 1), 50)
 							loopState.pendingDelayMs = Math.max(loopState.retryDelayMs ?? 0, minIdleDelayMs)
 						} else {
-							if (!(loopState.attempt < maxReconnects)) {
-								return yield* Effect.fail(
+							if (!mayReconnect(loopState)) {
+								return yield* giveUp(
+									loopState,
 									new APIConnectionError({
 										message:
 											"The event stream closed without progress and exhausted its reconnect attempts.",
 									}),
 								)
 							}
-							loopState.attempt += 1
 							const streak = loopState.noProgressCloses
 							loopState.noProgressCloses = streak + 1
-							loopState.pendingDelayMs = Math.max(
-								loopState.retryDelayMs ?? 0,
-								noProgressBackoffMs(baseDelayMs, streak),
+							return yield* reconnectAfter(
+								loopState,
+								Math.max(loopState.retryDelayMs ?? 0, noProgressBackoffMs(baseDelayMs, streak)),
 							)
 						}
 						return Stream.empty
@@ -657,37 +686,41 @@ export function streamSessionEvents(
 			}
 			const sendQueryAfterOnInitialOpen = headerLastEventId === undefined
 			let lastEmittedSeq: number | undefined = effectiveCursor
-			return streamApiSse<SessionStreamEvent | UnknownSessionEvent>({
-				open: ({ cursor, reconnect }) =>
-					api.sessions.streamEvents({
-						params: { session_id: parsedSessionId },
-						query: {
-							...(sendQueryAfterOnInitialOpen && !reconnect && cursor !== undefined
-								? { after: cursor }
-								: {}),
-							...(eventDeltas === undefined ? {} : { "event_deltas[]": eventDeltas }),
-							...(params?.include === undefined ? {} : { include: params.include }),
-						},
-						responseMode: "response-only",
-					}),
-				decodeEvent: (rawData) =>
-					decodeSessionStreamEvent(rawData).pipe(
-						Effect.mapError(
-							(err) =>
-								new APIConnectionError({
-									message: `Invalid SSE event payload: ${err.message}`,
-									cause: err,
-									transient: false,
-								}),
+			const { onLost, resumeAdvice } = yield* SseFollow
+			return followSse<SessionStreamEvent | UnknownSessionEvent>(
+				{
+					open: ({ cursor, reconnect }) =>
+						api.sessions.streamEvents({
+							params: { session_id: parsedSessionId },
+							query: {
+								...(sendQueryAfterOnInitialOpen && !reconnect && cursor !== undefined
+									? { after: cursor }
+									: {}),
+								...(eventDeltas === undefined ? {} : { "event_deltas[]": eventDeltas }),
+								...(params?.include === undefined ? {} : { include: params.include }),
+							},
+							responseMode: "response-only",
+						}),
+					decodeEvent: (rawData) =>
+						decodeSessionStreamEvent(rawData).pipe(
+							Effect.mapError(
+								(err) =>
+									new APIConnectionError({
+										message: `Invalid SSE event payload: ${err.message}`,
+										cause: err,
+										transient: false,
+									}),
+							),
 						),
-					),
-				...(effectiveCursor !== undefined ? { initialCursor: String(effectiveCursor) } : {}),
-				getCursor: (event) => ("seq" in event ? String(event.seq) : undefined),
-				isCursorAdvance: (prev, next) => prev === undefined || Number(next) > Number(prev),
-				isTerminal: (event) => event.type === "session.archived",
-				defaultHeaders: baseHeaders,
-				options,
-			}).pipe(
+					...(effectiveCursor !== undefined ? { initialCursor: String(effectiveCursor) } : {}),
+					getCursor: (event) => ("seq" in event ? String(event.seq) : undefined),
+					isCursorAdvance: (prev, next) => prev === undefined || Number(next) > Number(prev),
+					isTerminal: (event) => event.type === "session.archived",
+					defaultHeaders: baseHeaders,
+					options,
+				},
+				{ onLost, resumeAdvice: (seq) => resumeAdvice(sessionId, seq) },
+			).pipe(
 				Stream.filter((event) => {
 					if (!("seq" in event)) {
 						return (eventDeltas?.length ?? 0) > 0

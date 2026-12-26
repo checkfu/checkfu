@@ -172,6 +172,10 @@ export const inWorld = async (
 			answers: (reply: string) => ChannelSendFailure | undefined
 			/** What the agent says in its next turn. */
 			says: () => string
+			/** What the agent waits for before it answers. */
+			thinks: Promise<void>
+			/** Whether a running turn takes a message that is steered to it. */
+			steers: boolean
 			/** Whether the model provider refuses the agent's calls. */
 			modelDown: boolean
 			/** Whether the limit of tool calls ends the agent's turns. */
@@ -207,6 +211,7 @@ export const inWorld = async (
 ) => {
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model, { messages }) => {
+			await platform.thinks
 			if (platform.modelDown) {
 				throw new Error("The model provider refused the key sk-secret.")
 			}
@@ -234,6 +239,7 @@ export const inWorld = async (
 			})),
 			metered: true,
 			toolLimitReached: () => platform.toolLimit,
+			steer: () => (platform.steers ? "steered" : "idle"),
 		},
 	)
 
@@ -244,6 +250,8 @@ export const inWorld = async (
 		access: "active",
 		answers: () => undefined,
 		says: () => "ok",
+		thinks: Promise.resolve(),
+		steers: false,
 		modelDown: false,
 		toolLimit: false,
 		tokens: 1,

@@ -1,5 +1,1 @@
-export {
-	isPublicHttpsWebhookUrl,
-	isPublicIpAddress,
-	parsePublicHttpsWebhookUrl,
-} from "@checkfu/sdk/WebhookUrl"
+export { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"

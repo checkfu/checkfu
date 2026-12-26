@@ -20,10 +20,58 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/alchemy.run.ts",
+				"$TURBO_ROOT$/apps/app/Website.ts",
+				"$TURBO_ROOT$/apps/app/client-authorization.ts",
+				"$TURBO_ROOT$/apps/app/oauth.ts",
 				"$TURBO_ROOT$/apps/app/package.json",
+				"$TURBO_ROOT$/apps/app/session-scope.ts",
+				"$TURBO_ROOT$/apps/app/sessions.ts",
+				"$TURBO_ROOT$/apps/app/src/oauth-form.ts",
+				"$TURBO_ROOT$/apps/app/src/pages/AutomationWorkflowRecipes.ts",
+				"$TURBO_ROOT$/apps/app/tab-key.ts",
+				"$TURBO_ROOT$/apps/app/test/helpers/DashboardSession.ts",
 				"$TURBO_ROOT$/apps/app/worker.ts",
+				"$TURBO_ROOT$/apps/cli/package.json",
+				"$TURBO_ROOT$/apps/cli/test/helpers/ProcessEnv.ts",
+				"$TURBO_ROOT$/apps/mcp/package.json",
+				"$TURBO_ROOT$/apps/mcp/src/**",
+				"$TURBO_ROOT$/examples/assistant/package.json",
+				"$TURBO_ROOT$/examples/assistant/src/Assistant.ts",
 				"$TURBO_ROOT$/packages/ui/package.json",
-				"$TURBO_ROOT$/packages/ui/src/theme-script.ts"
+				"$TURBO_ROOT$/packages/ui/src/theme-script.ts",
+				"$TURBO_ROOT$/tools/release/Build.ts",
+				"$TURBO_ROOT$/tools/release/CandidateDirectory.ts",
+				"$TURBO_ROOT$/tools/release/Journeys.ts",
+				"$TURBO_ROOT$/tools/release/ReleaseSource.ts",
+				"$TURBO_ROOT$/tools/release/VerifyDirectory.ts",
+				"$TURBO_ROOT$/tools/release/package.json"
+			]
+		},
+		"@checkfu/bench#typecheck": {
+			"dependsOn": ["^typecheck"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/api/package.json",
+				"$TURBO_ROOT$/apps/api/src/**",
+				"$TURBO_ROOT$/apps/api/test/helpers/DoSqlite.ts",
+				"$TURBO_ROOT$/packages/sdk/package.json",
+				"$TURBO_ROOT$/packages/sdk/src/Limits.ts"
+			]
+		},
+		"@checkfu/domain#typecheck": {
+			"dependsOn": ["^typecheck"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/tools/release/Journeys.ts",
+				"$TURBO_ROOT$/tools/release/package.json"
+			]
+		},
+		"@checkfu/release#typecheck": {
+			"dependsOn": ["^typecheck"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/app/package.json",
+				"$TURBO_ROOT$/apps/app/src/integration-examples.ts"
 			]
 		},
 		"@checkfu/api#test": {

@@ -1,11 +1,14 @@
 import type { ProjectLockfile } from "@checkfu/authoring/lockfile"
 import type { ProjectKind } from "@checkfu/authoring/project"
+import { upcomingOccurrences } from "@checkfu/domain/Automation"
 import { normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { isWorkspaceModelAlias } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Prompt from "effect/cli/Prompt"
+import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
@@ -21,9 +24,9 @@ import {
 	readLockfile,
 	withProjectLock,
 } from "../Project/Lockfile.ts"
-import { detailedPlan, planProject } from "../Project/Plan.ts"
+import { archiveFirst, detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
-import { listResources } from "../Project/Resources.ts"
+import { listResources, matchesConfiguration } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, loadProject, movedCandidates, probablyResource } from "../Project/Source.ts"
 import type { Definition, SkippedSource } from "../Project/Source.ts"
@@ -247,9 +250,89 @@ const warnRows = (plan: ProjectPlan, warnings: ReadonlyMap<string, string>): Pro
 	}
 }
 
+/** What starts an automation without a person, as the end of "It is active at once: …". */
+const ownStarts = (
+	{ schedule, platform_triggers, polling }: Extract<Definition, { kind: "automation" }>["body"],
+	now: number,
+): ReadonlyArray<string> => {
+	const scheduled = () => {
+		if (schedule === undefined || schedule === null) {
+			return []
+		}
+		if (schedule.type === "once") {
+			return [`it runs at ${schedule.at}`]
+		}
+		const { expression, timezone } = schedule
+		return upcomingOccurrences(expression, timezone, now, 1).map((at) => {
+			const local = DateTime.formatIsoZoned(DateTime.makeZonedUnsafe(at, { timeZone: timezone }))
+			return `its next run is ${local.slice(0, 16).replace("T", " ")} (${timezone})`
+		})
+	}
+	const events = (platform_triggers ?? []).map(({ event }) => event)
+	return [
+		...scheduled(),
+		...(events.length === 0 ? [] : [`it runs on ${events.join(", ")}`]),
+		...(polling === undefined || polling === null
+			? []
+			: [`it polls every ${polling.every_seconds} seconds`]),
+	]
+}
+
+/** A new automation starts by itself even when its workspace is not ready, so its row says so. */
+const startWarnings = ({ resources }: ProjectPlan, now: number): ReadonlyMap<string, string> =>
+	new Map(
+		resources.flatMap(({ row, desired, pending }) => {
+			const starts =
+				row.action === "create" && pending === undefined && desired.kind === "automation"
+					? ownStarts(desired.body, now)
+					: []
+			return starts.length === 0
+				? []
+				: [
+						[
+							row.file,
+							`It is active at once: ${starts.join(", and ")}. To hold it, run \`${COMMAND} automations pause --automation-id ID\` after it is created.`,
+						] as const,
+					]
+		}),
+	)
+
 const removals: ReadonlySet<PlanRow["action"]> = new Set(["archive", "delete", "revoke"])
 
-/** Why --prune must not remove a resource: a file that apply skipped may be its file, moved. */
+/**
+ * The new files that may be the missing file of a resource: those that say the same as the resource,
+ * or else those of its name. A channel has no name, so its service and token variable stand for it.
+ */
+const newFilesFor = (
+	plan: ProjectPlan,
+	missing: string,
+	tracked: ReadonlyMap<string, ProjectKind>,
+): ReadonlyArray<string> => {
+	const channel = plan.channels.removed.find(({ row }) => row.file === missing)
+	if (channel !== undefined) {
+		return plan.channels.channels.flatMap(({ row, source: { definition } }) =>
+			!tracked.has(row.file) &&
+			definition.channel === channel.remote?.type &&
+			definition.token_env === channel.lock.token_env
+				? [row.file]
+				: [],
+		)
+	}
+	const remote = plan.removed.find(({ row }) => row.file === missing)?.remote
+	if (remote === undefined || remote === null) {
+		return []
+	}
+	const named = plan.resources.filter(
+		({ row, desired }) =>
+			!tracked.has(row.file) &&
+			desired.kind === remote.type &&
+			labelOf(desired.body) === labelOf(remote),
+	)
+	const same = named.filter(({ desired }) => matchesConfiguration(remote, desired))
+	return (same.length > 0 ? same : named).map(({ row }) => row.file)
+}
+
+/** Why --prune must not remove a resource: a new file, or one that apply skipped, may be its file, moved. */
 const movedSources = (
 	plan: ProjectPlan,
 	skipped: ReadonlyArray<SkippedSource>,
@@ -257,21 +340,37 @@ const movedSources = (
 	lockFileName: string,
 ) =>
 	new Map(
-		plan.rows.flatMap(({ file, action }) => {
+		plan.rows.flatMap(({ file, action, id }) => {
 			const kind = tracked.get(file)
+			const byHand =
+				action === "blocked" && id !== undefined && (kind === "memory_store" || kind === "vault")
+					? archiveFirst(kind, id)
+					: undefined
+			if (kind === undefined || (byHand === undefined && !removals.has(action))) {
+				return []
+			}
+			const created = newFilesFor(plan, file, tracked)
 			const found =
-				kind === undefined || !removals.has(action)
-					? []
-					: movedCandidates(skipped, file, kind).map(({ key }) => key)
+				created.length > 0 ? created : movedCandidates(skipped, file, kind).map(({ key }) => key)
 			const [only, ...others] = found
 			if (only === undefined) {
 				return []
 			}
+			const otherwise =
+				byHand === undefined
+					? created.length === 0
+						? `If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`
+						: `If it is another resource, run \`${COMMAND} apply .\` without --prune first, then with it.`
+					: `If it is another resource: ${byHand}`
 			const newKey = others.length === 0 ? JSON.stringify(only) : "the path it has now"
 			return [
 				[
 					file,
-					`The file is missing, but apply skipped ${found.join(", ")}, which may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
+					`The file is missing, but ${
+						created.length === 0
+							? `apply skipped ${found.join(", ")}, which`
+							: `${found.join(", ")} ${others.length === 0 ? "is" : "are"} new and`
+					} may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. ${otherwise}`,
 				] as const,
 			]
 		}),
@@ -356,7 +455,10 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 		}
 		const plan = blockRows(
 			warnRows(
-				warnRows(planned, models.unlisted),
+				warnRows(
+					warnRows(planned, models.unlisted),
+					startWarnings(planned, yield* Clock.currentTimeMillis),
+				),
 				new Map(
 					Array.from(beside.reasons, ([file, reason]) => [
 						file,

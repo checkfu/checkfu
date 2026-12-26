@@ -1,5 +1,5 @@
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
-import { ResourceMetadata } from "@checkfu/sdk/Schemas"
+import { OAuthSignInFailure, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type { OAuthClientId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -10,7 +10,11 @@ import type {
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
 import { ConnectSignIn, StoredOAuthClient } from "./OAuthClientRegistry.ts"
-import type { OAuthClientChange, OAuthClientInput } from "./OAuthClientRegistry.ts"
+import type {
+	ConnectSignInOutcome,
+	OAuthClientChange,
+	OAuthClientInput,
+} from "./OAuthClientRegistry.ts"
 import { rewrapRows } from "./RewrapRows.ts"
 import type { CustodySql } from "./SecretCustody.ts"
 
@@ -36,8 +40,14 @@ const OAUTH_CLIENTS_SERVICE_INDEX =
 const OAUTH_CLIENTS_LIST_INDEX =
 	"CREATE INDEX IF NOT EXISTS oauth_clients_v1_list ON oauth_clients_v1 (workspace_id, created_at DESC, id) WHERE active = 1"
 
+const SIGN_IN_FAILURES_TABLE =
+	"CREATE TABLE IF NOT EXISTS oauth_client_sign_in_failures_v1 (id TEXT PRIMARY KEY, reason TEXT NOT NULL, at TEXT NOT NULL)"
+
 const columns = `id, 'oauth_client' AS type, service, client_id, settings, scopes, display_name,
-	metadata, created_at, updated_at`
+	metadata, created_at, updated_at,
+	(SELECT json_object('reason', failure.reason, 'at', failure.at)
+	 FROM oauth_client_sign_in_failures_v1 AS failure
+	 WHERE failure.id = oauth_clients_v1.id) AS last_sign_in_failure`
 
 const decodeRow = Schema.decodeUnknownOption(
 	Schema.Struct({
@@ -45,6 +55,7 @@ const decodeRow = Schema.decodeUnknownOption(
 		settings: Schema.fromJsonString(StoredOAuthClient.fields.settings),
 		scopes: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
 		metadata: Schema.fromJsonString(ResourceMetadata),
+		last_sign_in_failure: Schema.NullOr(Schema.fromJsonString(OAuthSignInFailure)),
 	}),
 )
 const decodeSecret = Schema.decodeUnknownOption(
@@ -74,6 +85,7 @@ export const makeOAuthClients = (
 		sql.exec(OAUTH_CLIENTS_TABLE)
 		sql.exec(OAUTH_CLIENTS_SERVICE_INDEX)
 		sql.exec(OAUTH_CLIENTS_LIST_INDEX)
+		sql.exec(SIGN_IN_FAILURES_TABLE)
 	})
 	const { cipher, scope } = encryption
 	const aad = (id: string) => `oauth_client:${scope}:${id}`
@@ -89,6 +101,9 @@ export const makeOAuthClients = (
 			),
 		)
 	const stamp = () => new Date(now()).toISOString()
+	const forgetFailure = (id: string) => {
+		sql.exec("DELETE FROM oauth_client_sign_in_failures_v1 WHERE id = ?", id)
+	}
 
 	return {
 		get,
@@ -226,6 +241,14 @@ export const makeOAuthClients = (
 					stamp(),
 					id,
 				)
+				if (
+					change.client_id !== undefined ||
+					change.client_secret !== undefined ||
+					change.settings !== undefined ||
+					change.scopes !== undefined
+				) {
+					forgetFailure(id)
+				}
 				const client = get(workspaceId, id)
 				return client === null ? { status: "missing" } : { status: "updated", client }
 			}),
@@ -246,7 +269,29 @@ export const makeOAuthClients = (
 					stamp(),
 					id,
 				)
+				forgetFailure(id)
 				return true
+			}),
+		/** Keeps how the last sign-in ended, unless the client was updated since that sign-in read it. */
+		recordSignIn: (
+			workspaceId: WorkspaceId,
+			id: OAuthClientId,
+			{ failure, updated_at }: ConnectSignInOutcome,
+		): void =>
+			sql.transaction(() => {
+				const client = get(workspaceId, id)
+				if (client === null || (updated_at !== null && updated_at !== client.updated_at)) {
+					return
+				}
+				forgetFailure(id)
+				if (failure !== null) {
+					sql.exec(
+						"INSERT INTO oauth_client_sign_in_failures_v1 (id, reason, at) VALUES (?, ?, ?)",
+						id,
+						failure,
+						stamp(),
+					)
+				}
 			}),
 		forService: (workspaceId: WorkspaceId, service: string) => {
 			const row = first(

@@ -1,4 +1,5 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { agentProjectDefinition } from "@checkfu/authoring/project"
 import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { CheckfuClient } from "../Client.ts"
@@ -57,6 +58,21 @@ interface PlannedResource {
 }
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
+
+/** What changed on the server since the last apply. Only an Agent keeps the versions that say it. */
+const editedSince = (api: CheckfuClient["api"], current: Resource, hash: string) =>
+	current.type !== "agent"
+		? Effect.succeed([])
+		: api.agents.listVersions({ params: { agent_id: current.id }, query: { limit: 100 } }).pipe(
+				Effect.map(({ data }) => {
+					const applied = data.find((version) => hashOf(version) === hash)
+					return applied === undefined
+						? []
+						: Object.keys(configurationChanges(applied, agentProjectDefinition(current).body))
+				}),
+				// The plan is blocked either way, and says less without it.
+				Effect.orElseSucceed(() => []),
+			)
 
 const agentPin = (definition: Definition | undefined): AgentPin | undefined => {
 	const agent = definition?.kind === "automation" ? definition.body.agent : undefined
@@ -122,15 +138,15 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 	return fingerprint(resolved) === pending.hash ? resolved : undefined
 }
 
-const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
+export const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 	`--prune does not archive a ${kind === "vault" ? "vault" : "memory store"}. If it is no longer needed, run \`checkfu ${
 		kind === "vault"
 			? `vaults archive --vault-id ${id}`
 			: `memory-stores archive --memory-store-id ${id}`
 	}\`, then apply with --prune.${
 		kind === "vault"
-			? ""
-			: " If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
+			? " Archiving erases its secrets."
+			: " Archiving makes it read-only, and no new Session can mount it. If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
 	}`
 
 /** Why a create or an update that pins an Agent version of the project is refused: the Agent will have no such version. */
@@ -247,7 +263,11 @@ export const planProject = (
 									file,
 									action: "blocked",
 									id: current.id,
-									reason: remoteChanged(fields, definition),
+									reason: remoteChanged(
+										fields,
+										definition,
+										yield* editedSince(api, current, entry.hash),
+									),
 									fields,
 								}
 							: { file, action: "update", id: current.id, fields }

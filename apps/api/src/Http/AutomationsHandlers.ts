@@ -458,20 +458,25 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			environmentId: string | null,
 			/** `saved` is for what the Automation names already: an Environment of it may even be deleted. */
 			accept: "live" | "archived" | "saved",
+			step?: string,
 		) {
+			const at = step === undefined ? "" : `${step}: `
 			const tenant = tenants.forTenant(workspaceId)
 			let resolvedAgentVersion = agentVersion
 			if (agentId !== null && agentId !== "") {
 				const agent = yield* tenant.getAgentV2(agentId)
 				if (agent === null || agent.workspace_id !== workspaceId) {
-					return yield* rejectUnavailableReference(404, `Agent ${agentId} not found.`)
+					return yield* rejectUnavailableReference(404, `${at}Agent ${agentId} not found.`)
 				}
 				if (accept === "live" && agent.status === "archived") {
 					return yield* rejectUnavailableReference(409, `Agent ${agentId} is archived.`)
 				}
 				const pinned = agentVersion ?? settledVersion(agent)
 				if (pinned < 1 || pinned > agent.version) {
-					return yield* rejectUnavailableReference(404, "Agent version not found.")
+					return yield* rejectUnavailableReference(
+						404,
+						`${at}Agent ${agentId} has no version ${pinned}.`,
+					)
 				}
 				resolvedAgentVersion = pinned
 			}
@@ -559,6 +564,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				purpose,
 			)
 			for (const [nodeId, node] of nodes) {
+				if (node.type === "batch" && node.agent !== undefined) {
+					const { agent_id, agent_version } = yield* agentOf(node.agent)
+					yield* validateAgentAndEnvironment(
+						workspaceId,
+						agent_id,
+						agent_version,
+						null,
+						"saved",
+						nodeId,
+					)
+				}
 				if (
 					node.type !== "agent" ||
 					(node.agent === undefined &&

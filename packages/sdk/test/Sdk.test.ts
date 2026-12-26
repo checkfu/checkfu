@@ -96,6 +96,7 @@ import {
 } from "../src/Effect.ts"
 import type { Op } from "../src/generated/Resources.ts"
 import type {
+	CheckfuOptions,
 	AgentCreateParams,
 	ApplicationToolStore,
 	ApplicationToolRecord,
@@ -5727,6 +5728,78 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
+		it.live.each([
+			{ label: "Effect", answer: "connection" },
+			{ label: "Effect", answer: "status" },
+			{ label: "Promise", answer: "connection" },
+			{ label: "Promise", answer: "status" },
+		] as const)(
+			"tries longer once a stream has opened and then says how to resume ($label client, $answer)",
+			({ label, answer }) =>
+				Effect.gen(function* () {
+					const follow = (opens: boolean, options: StreamSseOptions) =>
+						Effect.gen(function* () {
+							let calls = 0
+							const fetch: typeof globalThis.fetch = async () => {
+								calls += 1
+								if (opens && calls === 1) {
+									return eventStreamResponse(sseFrame(sampleUserMessageEvent(7)))
+								}
+								if (answer === "connection") {
+									throw new TypeError("network gone")
+								}
+								return jsonResponse(apiErrorBody("service_unavailable", "Try later."), 503)
+							}
+							const all = { baseReconnectDelayMs: 1, ...options }
+							const error =
+								label === "Effect"
+									? yield* Effect.flip(collectEvents(fetch, all))
+									: yield* Effect.promise(async () => {
+											const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+											try {
+												for await (const _ of await client.sessions.events.stream(
+													"sess_wait",
+													{},
+													{ baseReconnectDelayMs: 1, ...options, onOpen: undefined },
+												)) {
+													// Follow it to its end.
+												}
+												return undefined
+											} catch (error_) {
+												return error_
+											} finally {
+												await client.close()
+											}
+										})
+							return { calls, error }
+						})
+					const advice =
+						'To go on after the last event, call client.sessions.events.stream("sess_wait", { after: 7 }).'
+					const tag = answer === "connection" ? "APIConnectionError" : "ServiceUnavailableError"
+
+					const opened = yield* follow(true, {})
+					// The clean close after an event costs no attempt.
+					expect(opened.calls).toBe(10)
+					expect(opened.error).toMatchObject({
+						_tag: tag,
+						message: expect.stringMatching(/^(?:Try later\.|The connection failed.*) To go on/u),
+						...(answer === "status"
+							? { status: 503, body: { error: { message: "Try later." } } }
+							: {}),
+					})
+					expect(String(opened.error)).toContain(advice)
+
+					const never = yield* follow(false, {})
+					expect(never.calls).toBe(6)
+					expect(never.error).toMatchObject({ _tag: tag })
+					expect(String(never.error)).not.toContain("To go on")
+
+					const atOnce = yield* follow(true, { maxReconnectAttempts: 0 })
+					expect(atOnce.calls).toBe(2)
+					expect(String(atOnce.error)).toContain(advice)
+				}),
+		)
+
 		it.live("fails with a timeout when a stream stays silent through every reconnect", () =>
 			Effect.gen(function* () {
 				const signals: Array<AbortSignal> = []
@@ -6984,4 +7057,161 @@ it("applies the retry policy of each generated write method", async () => {
 		}
 		expect(counts).toEqual(expected)
 	}
+})
+
+describe("headers that cannot be sent", () => {
+	const value = "first-line\nsecond-line"
+	const cases: ReadonlyArray<{
+		readonly from: string
+		readonly names: string
+		readonly options: Pick<CheckfuOptions, "defaultHeaders"> & {
+			readonly apiKey?: string | (() => Promise<string>)
+		}
+	}> = [
+		{ from: "an API key", names: "authorization", options: { apiKey: value } },
+		{
+			from: "an API key function",
+			names: "authorization",
+			options: { apiKey: () => Promise.resolve(value) },
+		},
+		{
+			from: "a default header",
+			names: "x-tenant",
+			options: { defaultHeaders: { "x-tenant": value } },
+		},
+		{
+			from: "a pair of default headers",
+			names: "x-tenant",
+			options: { defaultHeaders: [["x-tenant", value]] },
+		},
+		{ from: "a header name", names: "header name", options: { defaultHeaders: { [value]: "x" } } },
+	]
+	const expectNamed = (error: unknown, names: string, sent: number) => {
+		expect(error).toMatchObject({ _tag: "CheckfuConfigError", retryable: false })
+		expect(error).toHaveProperty("message", expect.stringContaining(names))
+		expect(error).not.toHaveProperty("cause")
+		expect(reachableText(error).join("\n")).not.toContain("second-line")
+		expect(sent).toBe(0)
+	}
+	it.each(cases)("the Promise client names the header of $from", async ({ names, options }) => {
+		const fetch = vi.fn(async () => Response.json({ data: [], next_page: null }))
+		const client = () =>
+			new Checkfu({ apiKey: "ck_test", baseURL: "http://localhost:1337", fetch, ...options })
+		const error: unknown = await (async () => client().agents.list())().catch(
+			(error: unknown) => error,
+		)
+		expectNamed(error, names, fetch.mock.calls.length)
+		const stream: unknown = await (async () => {
+			for await (const _ of client().sessions.events.stream("sess_1")) {
+				break
+			}
+		})().catch((error: unknown) => error)
+		expectNamed(stream, names, fetch.mock.calls.length)
+	})
+	it.live.each(cases)("the Effect client names the header of $from", ({ names, options }) =>
+		Effect.gen(function* () {
+			const fetch = vi.fn(async () => Response.json({ data: [], next_page: null }))
+			const layer = CheckfuClient.layerFetch({
+				apiKey: "ck_test",
+				baseURL: "http://localhost:1337",
+				fetch,
+				...options,
+			})
+			const error = yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* client.agents.list()
+			}).pipe(Effect.provide(layer), Effect.flip)
+			expectNamed(error, names, fetch.mock.calls.length)
+			const stream = yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* Stream.runDrain(client.sessions.events.stream("sess_1"))
+			}).pipe(Effect.provide(layer), Effect.flip)
+			expectNamed(stream, names, fetch.mock.calls.length)
+		}),
+	)
+	it.live("a key function's own API error stays under this call's connection error", () =>
+		Effect.gen(function* () {
+			const own = new AuthenticationError({
+				status: 401,
+				errorType: "authentication_error",
+				message: "The key store refused the request.",
+			})
+			const layer = CheckfuClient.layerFetch({
+				apiKey: () => Promise.reject(own),
+				baseURL: "http://localhost:1337",
+				maxRetries: 0,
+			})
+			const error = yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* client.agents.list()
+			}).pipe(Effect.provide(layer), Effect.flip)
+			expect(error).toMatchObject({ _tag: "APIConnectionError", cause: own })
+		}),
+	)
+	it.live("an event stream asks for the key once when it cannot be sent", () =>
+		Effect.gen(function* () {
+			const apiKey = vi.fn(() => Promise.resolve(value))
+			const layer = CheckfuClient.layerFetch({ apiKey, baseURL: "http://localhost:1337" })
+			const error = yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* Stream.runDrain(
+					client.sessions.events.stream("sess_1", undefined, { baseReconnectDelayMs: 1 }),
+				)
+			}).pipe(Effect.provide(layer), Effect.flip)
+			expect(error._tag).toBe("CheckfuConfigError")
+			expect(apiKey).toHaveBeenCalledTimes(1)
+		}),
+	)
+	it("joins the values of default header pairs with one name", async () => {
+		const seen: Array<string | null> = []
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			defaultHeaders: [
+				["X-Tenant", "one"],
+				["x-tenant", "two"],
+			],
+			fetch: async (_url, init) => {
+				seen.push(new Headers(init?.headers).get("x-tenant"))
+				return Response.json({ data: [], next_page: null })
+			},
+		})
+		await client.agents.list()
+		expect(seen).toEqual(["one, two"])
+	})
+})
+
+describe("errors and printing of the Effect client", () => {
+	const layer = CheckfuClient.layerFetch({
+		apiKey: "ck_marked",
+		baseURL: "http://localhost:1337",
+		maxRetries: 0,
+		defaultHeaders: { "x-tenant": "tenant_marked" },
+		fetch: async () => {
+			throw new TypeError("fetch failed")
+		},
+	})
+	it.live("a connection error has the network's own error as its cause", () =>
+		Effect.gen(function* () {
+			const client = yield* CheckfuClient
+			const error = yield* Effect.flip(
+				client.agents.create({ name: "name_marked", model: "test/model" }),
+			)
+			expect(error).toMatchObject({
+				_tag: "APIConnectionError",
+				cause: { message: "fetch failed" },
+			})
+			expect(reachableText(error).join("\n")).not.toContain("_marked")
+		}).pipe(Effect.provide(layer)),
+	)
+	it.live("a printed client shows its resources and address", () =>
+		Effect.gen(function* () {
+			const client = yield* CheckfuClient
+			const shown: object = Object.assign({}, client)
+			expect(Object.getOwnPropertySymbols(shown)).toEqual([])
+			const texts = reachableText(shown).join("\n")
+			expect(texts).toContain("http://localhost:1337")
+			expect(texts).not.toContain("_marked")
+		}).pipe(Effect.provide(layer)),
+	)
 })

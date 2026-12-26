@@ -249,9 +249,14 @@ class GetEnvironment extends Query.Service<GetEnvironment>()("dashboard/GetEnvir
 	staleTime: 0,
 	refetchInterval: (result) => {
 		const environment = valueOf(result)
-		return environment?.config.type === "self_hosted" && environment.archived_at === null
-			? "15 seconds"
-			: undefined
+		if (environment === undefined || environment.archived_at !== null) {
+			return undefined
+		}
+		return environment.build?.state === "pending"
+			? "5 seconds"
+			: environment.config.type === "self_hosted"
+				? "15 seconds"
+				: undefined
 	},
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
@@ -266,7 +271,11 @@ const Message = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
 	RequestedRebuild: {},
 	Refetch: {},
-	QueryChanged: { version: Schema.NullOr(Schema.Finite), status: ReadStatus },
+	QueryChanged: {
+		version: Schema.NullOr(Schema.Finite),
+		building: Schema.Boolean,
+		status: ReadStatus,
+	},
 	Authenticated: {},
 	Edit: {},
 	Cancel: { confirmed: Schema.Boolean },
@@ -313,7 +322,7 @@ class RebuildEnvironment extends Command.Service<RebuildEnvironment>()(
 			} catch (error) {
 				return Message.Failed({
 					error: archiveFailureOf(error),
-					conflicted: false,
+					conflicted: error instanceof ApiError && error.status === 409,
 					signedOut: isSignedOut(error),
 				})
 			}
@@ -431,6 +440,7 @@ export const EnvironmentPage = Html.component({
 		edit: Schema.NullOr(Edit),
 		archiveReview: Schema.NullOr(Environment),
 		error: Schema.NullOr(ArchiveFailure),
+		rebuildRefused: Schema.Boolean,
 		recovery: Recovery,
 		closing: Schema.Boolean,
 	}),
@@ -442,7 +452,8 @@ export const EnvironmentPage = Html.component({
 			query: GetEnvironment,
 			args: ({ props: { id } }) => ({ id }),
 			onChange: (result) => {
-				const version = valueOf(result)?.version ?? null
+				const environment = valueOf(result)
+				const version = environment?.version ?? null
 				const error = errorOf(result)
 				const status = result.waiting
 					? "loading"
@@ -453,7 +464,11 @@ export const EnvironmentPage = Html.component({
 							: version === null
 								? "loading"
 								: "ready"
-				return Message.QueryChanged({ version, status })
+				return Message.QueryChanged({
+					version,
+					building: environment?.build?.state === "pending",
+					status,
+				})
 			},
 		},
 	},
@@ -473,6 +488,7 @@ export const EnvironmentPage = Html.component({
 			edit: null,
 			archiveReview: null,
 			error: null,
+			rebuildRefused: false,
 			writing: false,
 			recovery: null,
 			closing: false,
@@ -502,8 +518,11 @@ export const EnvironmentPage = Html.component({
 				$.evolve({ recovery: $.model.recovery === "retry" ? "checking" : $.model.recovery }).run(
 					RefreshEnvironment.make({ id: $.props.id }),
 				),
-			QueryChanged: ($, { version, status }) => {
-				const { edit, recovery } = $.model
+			QueryChanged: ($, { version, building, status }) => {
+				const { edit, recovery, rebuildRefused } = $.model
+				if (rebuildRefused && edit === null && status === "ready" && !building) {
+					return $.evolve({ error: null, rebuildRefused: false })
+				}
 				if (status === "signed-out") {
 					return edit === null ? $.run(returnToSignIn($.props)) : $.evolve({ recovery: "sign-in" })
 				}
@@ -653,12 +672,14 @@ export const EnvironmentPage = Html.component({
 				}
 				const next = $.evolve({
 					error,
+					rebuildRefused: conflicted && edit === null && $.model.archiveReview === null,
 					writing: false,
 					archiveReview: null,
 					edit: edit === null ? null : { ...edit, conflicted },
 				})
 				if ($.model.archiveReview === null) {
-					return next
+					// Only a rebuild fails outside of a form: another one may be running.
+					return edit === null ? next.run(RefreshEnvironment.make({ id: $.props.id })) : next
 				}
 				return next.run(
 					...(error.automationId === null ? [focusWhenLost(ArchiveTrigger)] : []),
@@ -913,17 +934,12 @@ function buildFacts(h: Html.H<Message>, current: Environment, blocked: boolean, 
 					: h.span
 							.attrs(sx(ui.hint))
 							.children(timeAgo(build.state === "pending" ? build.started_at : build.finished_at)),
-				current.archived_at !== null || running
+				current.archived_at !== null || running || build.state === "pending"
 					? null
-					: build.state === "pending"
-						? Button(h, { variant: "outline", size: "sm" })
-								.disabled(blocked)
-								.on("click", Message.Refetch())
-								.children("Refresh")
-						: Button(h, { variant: "outline", size: "sm" })
-								.disabled(blocked)
-								.on("click", Message.RequestedRebuild())
-								.children("Rebuild"),
+					: Button(h, { variant: "outline", size: "sm" })
+							.disabled(blocked)
+							.on("click", Message.RequestedRebuild())
+							.children("Rebuild"),
 			),
 		build.state === "failed" && !running
 			? h.pre.attrs(sx(styles.preformatted)).children(build.log_tail)

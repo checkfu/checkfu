@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -57,6 +58,13 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 					"POST",
 					`/v1/agents/${target.agent_id}`,
 					{ version: 1, default_model_spend_limit_micro_usd },
+					workspace,
+				),
+			limitAnswers: (requires_action_timeout_seconds: number) =>
+				call(
+					"POST",
+					`/v1/agents/${target.agent_id}`,
+					{ version: 1, requires_action_timeout_seconds },
 					workspace,
 				),
 			revoke: call("DELETE", path, undefined, workspace),
@@ -135,6 +143,28 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
 				data.map(({ session_id }) => session_id),
 			),
+			/** Sends a message to the first conversation's session from outside the channel. */
+			write: (text: string) =>
+				Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
+					call(
+						"POST",
+						`/v1/sessions/${data[0]?.session_id}/events`,
+						{ events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+						workspace,
+					),
+				),
+			/** Takes back, or steers to the running turn, the one message that waits in the first conversation. */
+			unqueue: (how: "taken back" | "steered") =>
+				Effect.gen(function* () {
+					const { data } = yield* read(`${path}/conversations`, Conversations)
+					const inputs = `/v1/sessions/${data[0]?.session_id}/inputs`
+					const waiting = yield* read(inputs, Events)
+					expect(waiting.data).toHaveLength(1)
+					const input = `${inputs}/${waiting.data[0]?.id}`
+					yield* how === "steered"
+						? call("POST", `${input}/steer`, undefined, workspace)
+						: call("DELETE", input, undefined, workspace)
+				}),
 			deleteSession: Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
 				call("DELETE", `/v1/sessions/${data[0]?.session_id}`, undefined, workspace),
 			),
@@ -142,6 +172,11 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 			skip: (hours: number) =>
 				Effect.sync(() => {
 					passed += hours * 60 * 60_000
+				}),
+			/** Sets the clock to a moment. */
+			setClock: (iso: string) =>
+				Effect.map(Clock.currentTimeMillis, (at) => {
+					passed += Date.parse(iso) - at
 				}),
 			passed: () => passed,
 			/** Lets the channel work while `minutes` of its clock go by. */
@@ -763,16 +798,48 @@ it(
 		),
 )
 
+it.each(["buttons", "text"] as const)(
+	"names the moment a waiting call ends in a request that arrives late: %s",
+	{ timeout: 90_000 },
+	(shown) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, passed, setClock, limitAnswers } = yield* openChannel(world)
+				yield* limitAnswers(20 * 60)
+				yield* setClock("2027-12-27T14:32:05Z")
+				world.platform.asks = 2
+				const reachable = passed() + 4 * 60_000
+				const noticed = (text: string) => text.includes("Someone with access to this workspace")
+				world.platform.answers = (text) =>
+					passed() < reachable
+						? { status: "unavailable" }
+						: shown === "text" && !noticed(text)
+							? { status: "refused" }
+							: undefined
+				yield* say("1")
+				yield* pass(10)
+				const [first = ""] = world.replies
+				expect(noticed(first)).toBe(shown === "text")
+				// The agent asks within its first minute, however late the request arrives.
+				expect(
+					["14:52", "14:53"].filter((time) => first.includes(`Answer by 27 Dec, ${time} UTC.`)),
+				).toHaveLength(1)
+			}),
+		),
+)
+
 it(
 	"says that a request expired when its button is pressed a day later, and runs nothing",
 	{ timeout: 90_000 },
 	() =>
 		inWorld((world) =>
 			Effect.gen(function* () {
-				const { say, approve, skip, pass } = yield* openChannel(world)
+				const { say, approve, skip, pass, setClock } = yield* openChannel(world)
+				yield* setClock("2027-12-27T14:32:05Z")
 				world.platform.asks = 1
 				yield* say("1")
 				yield* pass(1)
+				expect(world.replies).toEqual([expect.stringContaining("Answer by 28 Dec, 14:32 UTC.")])
 				yield* skip(25)
 				yield* pass(1)
 				yield* approve(0)
@@ -866,6 +933,96 @@ it.each([
 				expect(heard.ids.size).toBe(2)
 				expect((yield* log).toSorted()).toEqual(["failed reply_refused", "received"])
 				expect(yield* held).not.toContain("webhook-event:")
+			}),
+		),
+)
+
+it(
+	"owes no answer to a message that was taken back while it waited, and answers the next one",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, write, unqueue, pass, skip, log } = yield* openChannel(world)
+				const thinking = Promise.withResolvers<void>()
+				world.platform.thinks = thinking.promise
+				yield* say("1")
+				yield* pass(1)
+				yield* reply("2")
+				yield* pass(1)
+				yield* unqueue("taken back")
+				thinking.resolve()
+				yield* pass(1)
+				expect(world.replies).toEqual(["ok"])
+				world.platform.says = () => "for the console"
+				yield* write("From the console")
+				yield* pass(1)
+				world.platform.says = () => "third"
+				yield* reply("3")
+				yield* pass(1)
+				yield* skip(24)
+				yield* pass(6)
+				expect(world.replies).toEqual(["ok", "third"])
+				expect((yield* log).toSorted()).toEqual([
+					"received",
+					"received",
+					"received",
+					"replied",
+					"replied",
+				])
+			}),
+		),
+)
+
+it(
+	"answers a waiting message once from the running turn that it was steered to",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, write, unqueue, pass, skip, log } = yield* openChannel(world)
+				yield* say("1")
+				yield* pass(1)
+				const thinking = Promise.withResolvers<void>()
+				world.platform.thinks = thinking.promise
+				yield* write("From the console")
+				yield* reply("2")
+				yield* pass(1)
+				world.platform.steers = true
+				yield* unqueue("steered")
+				world.platform.says = () => "second"
+				thinking.resolve()
+				yield* pass(1)
+				yield* skip(24)
+				yield* pass(6)
+				expect(world.replies).toEqual(["ok", "second"])
+				expect((yield* log).toSorted()).toEqual(["received", "received", "replied", "replied"])
+			}),
+		),
+)
+
+it(
+	"answers once when a message is steered to the turn of another message of its chat",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, unqueue, pass, skip, log } = yield* openChannel(world)
+				const thinking = Promise.withResolvers<void>()
+				world.platform.thinks = thinking.promise
+				yield* say("1")
+				yield* pass(1)
+				yield* reply("2")
+				yield* pass(1)
+				world.platform.steers = true
+				yield* unqueue("steered")
+				world.platform.says = () => "both"
+				thinking.resolve()
+				yield* pass(1)
+				yield* skip(24)
+				yield* pass(6)
+				expect(world.replies).toEqual(["both"])
+				expect((yield* log).toSorted()).toEqual(["received", "received", "replied"])
 			}),
 		),
 )

@@ -651,7 +651,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						headers: AUTH_HEADERS,
 						body: {
 							name: "Huge Env",
-							description: "x".repeat(200_000),
+							description: "x".repeat(MAX_SESSION_BODY_BYTES),
 						},
 					})
 					expect(hugeEnvRes.status).toBe(413)

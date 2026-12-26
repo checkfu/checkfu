@@ -146,7 +146,10 @@ import { TenantDO } from "./TenantWorkerDef.ts"
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
 
-/** RPC surface exposed by a per-tenant `TenantDO` Durable Object. */
+/**
+ * RPC surface exposed by a per-tenant `TenantDO` Durable Object. `tools/release/CheckObjectCalls.ts`
+ * reads it as text to compare releases, so it is written out and not derived from the store.
+ */
 export type TenantObjectShape = {
 	readonly verifyApiKey: (rawKey: string) => Effect.Effect<ApiKeyRecord | null>
 	/** Refuses every token of the session issued before `notBefore` (seconds); answers the cutoff now kept. */

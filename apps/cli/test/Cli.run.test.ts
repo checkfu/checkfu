@@ -840,8 +840,9 @@ describe("checkfu run", () => {
 				const write = yield* run(...create)
 				expect(write.exitCode).toBe(1)
 				expect(write.stderr).toContain(
-					"The server answered, but not like a Checkfu API (POST http://localhost:1337/v1/agents). Check the URL, including its path. It may have been done: look before you repeat it.",
+					"The server answered, but not like a Checkfu API (POST http://localhost:1337/v1/agents",
 				)
+				expect(write.stderr).toContain("It may have been done: look before you repeat it.")
 				expect(write.stderr).toContain("The server is http://localhost:1337 (from --base-url).")
 				expect(write.stderr).not.toContain("run the command again")
 				const keyed = yield* run(...create, "--idempotency-key", "mine")
@@ -859,6 +860,31 @@ describe("checkfu run", () => {
 							? page()
 							: next(request),
 				})
+				expect(prompt.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+			}),
+		),
+	)
+
+	it.live("says that a write answered in a shape this CLI does not know may have been done", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const newer = (path: string) => ({
+					env,
+					interceptFetch: async (next: (request: Request) => Promise<Response>, request: Request) =>
+						request.method === "POST" && new URL(request.url).pathname.endsWith(path)
+							? Response.json({ type: "newer" }, { status: 201 })
+							: next(request),
+				})
+				const create = ["agents", "create", "--name", "A", "--model", "gpt-4o-mini"]
+				const write = yield* cli.run(create, newer("/agents"))
+				expect(write.exitCode).toBe(1)
+				expect(write.stderr).toContain("The server answered, but not like a Checkfu API (POST ")
+				expect(write.stderr).toContain("that this CLI is as new as the deployment")
+				expect(write.stderr).toContain("It may have been done: look before you repeat it.")
+				expect(write.stderr).not.toContain("run the command again")
+				const prompt = yield* cli.run(["run", "hello"], newer("/runs"))
 				expect(prompt.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
 			}),
 		),
