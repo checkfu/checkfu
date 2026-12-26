@@ -9144,7 +9144,7 @@ export type JsonEnvironmentSetupStepInput = {
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
 }
-export type JsonEnvironmentServiceInput = {
+export type JsonEnvironmentServiceInputInput = {
 	readonly command: string
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
@@ -9152,9 +9152,9 @@ export type JsonEnvironmentServiceInput = {
 	readonly ready: {
 		readonly command?: string | undefined
 		readonly tcp_port?: number | undefined
-		readonly timeout_seconds: number
+		readonly timeout_seconds?: number | undefined
 	}
-	readonly restart: "never" | "on_failure" | "always"
+	readonly restart?: "never" | "on_failure" | "always" | undefined
 }
 export type JsonCreateEnvironmentBodyInput = {
 	readonly name: string
@@ -9189,7 +9189,7 @@ export type JsonCreateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }
@@ -9214,6 +9214,18 @@ export type JsonImportDockerfileBodyInput = {
 	readonly dockerfile: string
 	readonly strict?: boolean | undefined
 	readonly context_files?: { readonly [key: string]: string } | undefined
+}
+export type JsonEnvironmentServiceInput = {
+	readonly command: string
+	readonly cwd?: string
+	readonly env?: { readonly [key: string]: string }
+	readonly name: string
+	readonly ready: {
+		readonly command?: string
+		readonly tcp_port?: number
+		readonly timeout_seconds?: number
+	}
+	readonly restart?: "never" | "on_failure" | "always"
 }
 export type JsonDockerfileUnmappedLine = {
 	readonly line: number
@@ -9245,7 +9257,7 @@ export type JsonDockerfileImportResult = {
 			readonly script?: string
 			readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 		}
-		readonly services?: ReadonlyArray<JsonEnvironmentService>
+		readonly services?: ReadonlyArray<JsonEnvironmentServiceInput>
 		readonly browser?: { readonly type: "cloud" } | { readonly type: "cdp"; readonly url: string }
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
@@ -9301,7 +9313,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }

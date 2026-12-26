@@ -1757,7 +1757,7 @@ describe("environment desiredBody", () => {
 			if (field === "type" || field === "networking") {
 				continue
 			}
-			const value = { set: field }
+			const value = field === "services" ? [] : { set: field }
 			const desired = desiredBody(
 				{
 					kind: "environment",

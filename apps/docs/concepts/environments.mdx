@@ -110,7 +110,7 @@ Use `config.services` for a database, cache or other foreground process the firs
 
 Give up to eight services distinct names. Each runs as the agent with an optional absolute `cwd` (default `/`) and optional `env` over the Environment's variables. Self-hosted images need bash and Python 3.9 or newer at `/usr/bin/python3`. Keep secrets out of commands, variables and logs.
 
-After setup or layer restore, services start together before the first command. Each waits up to 1–60 seconds for a connection to `127.0.0.1` on its `tcp_port` or for a `ready.command` to exit successfully. Set exactly one probe. A timeout stops the process and lets the agent continue. Choose `never`, `on_failure` (including timeout), or `always` to control retries. Retries back off to 30 seconds.
+After setup or layer restore, services start together before the first command. Each waits up to `ready.timeout_seconds` (`1` to `60`, default `30`) for a connection to `127.0.0.1` on its `tcp_port` or for a `ready.command` to exit successfully. Set exactly one probe. A timeout stops the process and lets the agent continue. `restart` controls retries: `on_failure` (the default, including a timeout), `never`, or `always`. Retries back off to 30 seconds.
 
 While the machine is attached, `GET /v1/sessions/{session_id}` and `process_list` report service names, states, restart counts and the last 1 KiB of combined output per service. Services do not keep an idle machine awake. They start again on the next machine and stay out of the setup layer. To stop all services on the next command, update the Environment with `"services": []`.
 
@@ -282,7 +282,7 @@ Each work item carries its environment's `limited` allowlist (`allowed_hosts`, p
 
 ## Updates
 
-Updates apply to the latest version and propagate to existing Sessions on their next turn. A running machine whose packages, files, setup or variables changed runs setup again before its next command; a new `instance_type` waits for the next container start. Pass `version` for optimistic locking (`409` on conflict). Without `networking`, fields left out of `config` keep their saved values. With `networking`, `config` replaces the saved configuration, so send `packages`, `env`, `files`, `setup`, `services`, `browser` and `machine` again to keep them. Leaving one out is how you remove it.
+Updates apply to the latest version and propagate to existing Sessions on their next turn. An update that changes nothing keeps the version. A running machine whose packages, files, setup or variables changed runs setup again before its next command; a new `instance_type` waits for the next container start. Pass `version` for optimistic locking (`409` on conflict). Without `networking`, fields left out of `config` keep their saved values. With `networking`, `config` replaces the saved configuration, so send `packages`, `env`, `files`, `setup`, `services`, `browser` and `machine` again to keep them. Leaving one out is how you remove it.
 
 ```ts
 await client.environments.update(environment.id, {

@@ -2513,6 +2513,38 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("applies a service without a readiness timeout and restart once, and then finds no change", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "cloud.yaml")
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, file], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					const write = (services?: ReadonlyArray<Schema.JsonObject>) =>
+						fs.writeFileString(
+							file,
+							stringify({
+								type: "environment",
+								name: "Cloud",
+								config: { type: "cloud", ...(services === undefined ? {} : { services }) },
+							}),
+						)
+					yield* write()
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+					yield* write([{ name: "web", command: "serve", ready: { tcp_port: 8032 } }])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("names the settings an Environment file leaves out, and blocks a change the API refuses", () =>
 		Effect.runPromise(
 			Effect.scoped(
