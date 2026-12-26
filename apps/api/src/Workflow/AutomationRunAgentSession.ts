@@ -19,6 +19,7 @@ import {
 } from "@checkfu/domain/Automation"
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
+import { submittedSessionEventId } from "@checkfu/domain/Session"
 import type { SessionId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { WorkspaceId, AutomationRunStep, AutomationNode } from "@checkfu/sdk/Schemas"
@@ -45,6 +46,33 @@ const SETTLEMENT_EVENTS = [
 	"session.status_idle",
 	"session.status_terminated",
 ]
+
+/** Whether a message in a step's own session is the step's: its first messages, or a revision. */
+const isStepMessage = (sessionId: SessionId, eventId: string) =>
+	eventId.startsWith("workflow-revision/") ||
+	[0, 1].some((index) => eventId === submittedSessionEventId(sessionId, `evt_initial_${index}`))
+
+/**
+ * Ends a step's work in its session: takes its waiting messages back, and interrupts its turn if that is the
+ * session's newest. Another person may use the session too, and that person's turn goes on.
+ */
+export const stopStepTurn = Effect.fnUntraced(function* (
+	sessions: SessionClient["Service"],
+	sessionRunner: SessionRunner["Service"],
+	workspaceId: WorkspaceId,
+	sessionId: SessionId,
+	turn: number,
+) {
+	const session = sessions.forSession(sessionId)
+	for (const { inputId } of yield* session.listPendingInputs()) {
+		if (isStepMessage(sessionId, inputId)) {
+			yield* session.cancelPendingInput(inputId)
+		}
+	}
+	if ((yield* session.getSnapshot())?.state.turn === turn) {
+		yield* sessionRunner.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
+	}
+})
 
 const stoppedTurns = new Map([
 	[
@@ -478,6 +506,26 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		return yield* startFirstTurn()
 	})
 
+	/** Whether someone took the step's message back while it waited for this turn. */
+	const tookMessageBack = Effect.fnUntraced(function* (sessionId: SessionId, turn: number) {
+		const page = yield* sessions.forSession(sessionId).listEvents({
+			turn,
+			types: ["user.message", "user.message_cancelled"],
+			limit: 100,
+		})
+		const events = page.data.filter((event) => event.turn === turn)
+		return (
+			events.some(
+				({ type, eventId }) =>
+					type === "user.message_cancelled" &&
+					isStepMessage(sessionId, eventId.slice(0, -"_cancelled".length)),
+			) &&
+			!events.some(
+				({ type, eventId }) => type === "user.message" && isStepMessage(sessionId, eventId),
+			)
+		)
+	})
+
 	const readSettledAgentTurn = Effect.fnUntraced(function* (
 		sessionId: SessionId,
 		turn: number,
@@ -492,13 +540,28 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			turn,
 			ask === undefined ? Duration.seconds(timeoutSeconds) : Duration.zero,
 		)
-		if (!settled.settled) {
+		const newest = settled.snapshot?.turn ?? turn
+		// Another person's waiting message starts its turn as soon as the step's ends.
+		const over = settled.settled || newest > turn
+		if ((over || newest < turn) && (yield* tookMessageBack(sessionId, turn))) {
+			return {
+				exit: "error" as const,
+				session_id: sessionId,
+				agent,
+				error: {
+					type: "workflow_agent_message_cancelled",
+					message:
+						"The step's message was taken back before the agent read it. Rerun it if that was not intended.",
+				},
+			}
+		}
+		if (!over) {
 			if (ask?.overdue === false) {
 				return undefined
 			}
-			yield* sessionRunner
-				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
-				.pipe(Effect.ignoreCause)
+			yield* stopStepTurn(sessions, sessionRunner, workspaceId, sessionId, turn).pipe(
+				Effect.ignoreCause,
+			)
 			return {
 				exit: "error" as const,
 				session_id: sessionId,
@@ -538,7 +601,10 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		const stopType =
 			idlePayload?.interrupted_by_user === true ? "interrupted" : idlePayload?.stop_reason?.type
 
-		if (settled.snapshot?.requires_action === true || stopType === "requires_action") {
+		if (
+			(newest === turn && settled.snapshot?.requires_action === true) ||
+			stopType === "requires_action"
+		) {
 			return {
 				exit: "needs_action" as const,
 				session_id: sessionId,
