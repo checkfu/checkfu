@@ -151,7 +151,12 @@ export const makeVaultMcp = (
 				const refusal = await exit(URL.canParse(url) ? new URL(url).href : url, scope)
 				outcome =
 					"refused" in refusal
-						? { ok: false, kind: refusal.kind, message: refusal.refused }
+						? {
+								ok: false,
+								kind: refusal.kind,
+								message: refusal.refused,
+								...(refusal.reconnect === true ? { reconnect: true as const } : {}),
+							}
 						: await ask(
 								await loaded(),
 								`${sessionKey}\n${credentialId}\n${url}\n${expectedAuthorization ?? ""}`,
