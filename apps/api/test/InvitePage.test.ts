@@ -47,7 +47,9 @@ describe("invitation page", () => {
 	it("asks for a new link only when the invitation cannot be used", async () => {
 		const page = open(() => Promise.resolve(new Response(null, { status: 404 })))
 		await page("accept").onclick?.()
-		expect(page("status").textContent).toContain("used or withdrawn")
+		expect(page("status").textContent).toContain(
+			"ask the person who invited you for another API key",
+		)
 		expect(page("accept").disabled).toBe(true)
 		expect(page("joined").hidden).toBe(true)
 	})
@@ -58,7 +60,7 @@ describe("invitation page", () => {
 	])("lets the person try again after %s", async (_, answer) => {
 		const page = open(answer)
 		await page("accept").onclick?.()
-		expect(page("status").textContent).toContain("try again")
+		expect(page("status").textContent).toBe("Could not accept the invitation. Try again.")
 		expect(page("accept").disabled).toBe(false)
 	})
 })

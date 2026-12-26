@@ -55,9 +55,15 @@ export const InvitesLive = HttpApiBuilder.group(CheckfuApi, "workspace_invites",
 						return yield* reject(404, "Active workspace not found.")
 					}
 					if (row === "conflict") {
+						const identifier = payload.identifier.toLowerCase()
+						const member = (yield* directory.membership(workspace))?.members.find(
+							(held) => held.identifier === identifier,
+						)
 						return yield* reject(
 							409,
-							`${payload.identifier.toLowerCase()} is already a member or invited, or the workspace has 100 members and pending invitations.`,
+							member === undefined
+								? `${identifier} is already invited, or the workspace has 100 members and pending invitations.`
+								: `${identifier} is already a member. For another key, create one with member_id ${member.id}.`,
 						)
 					}
 					yield* auditSavedChange({

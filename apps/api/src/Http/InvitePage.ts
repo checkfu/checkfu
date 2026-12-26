@@ -15,13 +15,13 @@ accept.onclick=async()=>{
  status.textContent="Accepting…"
  try{
  const result=await ask()
- if(!result){status.textContent="This invitation was used or withdrawn, or it is older than 24 hours. Ask the person who invited you for a new link.";return}
+ if(!result){status.textContent="This invitation was used or withdrawn, or it is older than 24 hours. If you already accepted it, ask the person who invited you for another API key, otherwise for a new link.";return}
  status.textContent="You joined "+result.api_key.workspace_id+" as "+result.member.role+". Copy your API key now. It won’t appear again."
  accept.hidden=true
  find("joined").hidden=false
  key.value=result.api_key.secret
  key.select()
- }catch{status.textContent="Could not reach Checkfu. Check your connection and try again.";accept.disabled=false}
+ }catch{status.textContent="Could not accept the invitation. Try again.";accept.disabled=false}
 }
 copy.onclick=async()=>{
  key.select()
