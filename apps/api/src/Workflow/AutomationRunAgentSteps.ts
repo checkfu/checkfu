@@ -1,6 +1,7 @@
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import {
 	DEFAULT_DECIDE_MODEL,
+	DEFAULT_YES_NO_SURE_AT,
 	JUDGMENT_UNAVAILABLE,
 	WORKFLOW_PARKED,
 	WorkflowResources,
@@ -50,7 +51,6 @@ import {
 import type { AgentSessions } from "./AutomationRunAgentSession.ts"
 
 const utf8 = new TextEncoder()
-const DEFAULT_YES_NO_SURE_AT = 0.7
 
 /** The outcome of a batch item whose reply was checked against the step's output schema. */
 const checkedBatchItem = (sessionId: string, graded: TurnOutput | undefined): RunBatchItemState => {

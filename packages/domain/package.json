@@ -27,7 +27,6 @@
 		"./Agent/Agent.id": "./src/Agent/Agent.id.ts",
 		"./Artifact/Artifact.id": "./src/Artifact/Artifact.id.ts",
 		"./Automation/Automation.id": "./src/Automation/Automation.id.ts",
-		"./Automation/AutomationCapacity.id": "./src/Automation/AutomationCapacity.id.ts",
 		"./Automation/CatalogPoll.external": "./src/Automation/CatalogPoll.external.ts",
 		"./Automation/Schedule": "./src/Automation/Schedule.ts",
 		"./Automation/SessionAutomationCustody": "./src/Automation/SessionAutomationCustody.ts",
