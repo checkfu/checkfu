@@ -67,3 +67,44 @@ it("keeps nothing of a deleted set but the sessions its cases ran in", () => {
 		close()
 	}
 })
+
+it("lists runs with what their totals need, and without the replies and grades", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		applyMigrations(sql, TENANT_MIGRATIONS)
+		const store = makeTenantEvalStore(sql, () => 1000)
+		for (const [index, id] of ["evalrun_done", "evalrun_running"].entries()) {
+			store.createEvalRun({
+				workspace_id: "wrkspc_a",
+				id,
+				eval_set_id: "evalset_a",
+				eval_set_version: 1,
+				agent_id: "agent_a",
+				agent_version: 1,
+				system_override: null,
+				cases_json: "[]",
+				created_at: 1000 + index,
+			})
+		}
+		const result = { case_id: "a", passed: true, usage: { input_tokens: 3 }, latency_ms: null }
+		const results_json = JSON.stringify([
+			{ ...result, text: "a long reply", grades: [{ type: "rubric", passed: true, reason: null }] },
+			{ ...result, case_id: "b", passed: null, text: null, grades: [] },
+		])
+		store.completeEvalRun({
+			workspace_id: "wrkspc_a",
+			id: "evalrun_done",
+			completed_at: 2000,
+			results_json,
+		})
+		const totals = [
+			{ ...result, text: null, grades: [] },
+			{ ...result, case_id: "b", passed: null, text: null, grades: [] },
+		]
+		const listed = store.listEvalRuns("wrkspc_a", "evalset_a", { limit: 10 })
+		expect(listed.map((row) => row.results_json)).toEqual([null, JSON.stringify(totals)])
+		expect(store.getEvalRun("wrkspc_a", "evalrun_done")?.results_json).toBe(results_json)
+	} finally {
+		close()
+	}
+})
