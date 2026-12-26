@@ -246,6 +246,25 @@ func TestRestoreOfAnUnusableArchiveSaysSoAndLeavesNothingBehind(t *testing.T) {
 	}
 }
 
+func TestRestoreTellsAFailedWriteFromAnUnusableArchive(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	proxy := newMockStorageProxy(t)
+	proxy.objects["/dep-cache/session"] = makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "app/node_modules/a/index.js"}, body: "1"},
+	})
+	ws := t.TempDir()
+	app := filepath.Join(ws, "app")
+	if err := os.Mkdir(app, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewWithConfig(Config{StorageBaseURL: proxy.server.URL}).Restore(context.Background(), RestoreRequest{TargetDir: ws})
+	if err == nil || errors.Is(err, ErrArchiveUnusable) || errors.Is(err, ErrUpstream) {
+		t.Fatalf("Restore error = %v, want a failed write", err)
+	}
+}
+
 func TestRestoreTellsAFailedDownloadFromAnUnusableArchive(t *testing.T) {
 	ctx := context.Background()
 	archive := makeTestArchive(t, []testTarEntry{
@@ -270,8 +289,8 @@ func TestRestoreTellsAFailedDownloadFromAnUnusableArchive(t *testing.T) {
 			t.Cleanup(server.Close)
 			client := NewWithConfig(Config{StorageBaseURL: server.URL})
 			_, err := client.Restore(ctx, RestoreRequest{TargetDir: t.TempDir()})
-			if err == nil || errors.Is(err, ErrArchiveUnusable) {
-				t.Fatalf("Restore error = %v, want a failed download", err)
+			if !errors.Is(err, ErrUpstream) || errors.Is(err, ErrArchiveUnusable) {
+				t.Fatalf("Restore error = %v, want ErrUpstream", err)
 			}
 		})
 	}

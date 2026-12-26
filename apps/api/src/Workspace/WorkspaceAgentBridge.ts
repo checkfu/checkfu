@@ -115,14 +115,13 @@ type DepCacheRestoreResult = typeof DepCacheRestoreResponseSchema.Type
 type DepCacheSaveResult = typeof DepCacheSaveResponseSchema.Type
 
 const decodeRefusal = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ code: Schema.String, error: Schema.String })),
+	Schema.fromJsonString(Schema.Struct({ code: Schema.String })),
 )
 
 /** The workspace agent answered a request with an error. */
 class WorkspaceAgentRefused extends Data.TaggedError("WorkspaceAgentRefused")<{
 	readonly message: string
 	readonly code: string
-	readonly reason: string
 }> {}
 
 const isWorkspaceAgentRefused = (error: unknown): error is WorkspaceAgentRefused =>
@@ -137,16 +136,18 @@ const UNUSABLE_ARCHIVE_CODES = new Set([
 ])
 
 /**
- * Whether a restore failed on the dependency archive itself, so that every later one fails too. An agent image
- * without the code `archive_unusable` answers `internal_error` for a file in a folder's place, and for a broken
- * download as well, so only the reason tells them apart there.
+ * What a failed restore says of the dependency archive. An `unusable` one fails at every start. After an
+ * `unknown` failure, such as a full disk, or a broken download on an earlier agent image, it may be good.
+ * Undefined when the storage or the agent did not answer: the next start can restore it.
  */
-export const isUnusableDepArchive = (error: unknown): boolean =>
-	isWorkspaceAgentRefused(error) &&
-	(UNUSABLE_ARCHIVE_CODES.has(error.code) ||
-		(error.code === "internal_error" &&
-			(error.reason.endsWith(" is not a directory") ||
-				error.reason.startsWith("depcache: cannot overwrite directory "))))
+export const failedDepRestore = (error: unknown): "unusable" | "unknown" | undefined =>
+	!isWorkspaceAgentRefused(error)
+		? undefined
+		: UNUSABLE_ARCHIVE_CODES.has(error.code)
+			? "unusable"
+			: error.code === "internal_error"
+				? "unknown"
+				: undefined
 
 export interface WorkspaceAgentTransport {
 	readonly request: (input: {
@@ -233,7 +234,6 @@ export const makeWorkspaceAgentClient = (
 			throw new WorkspaceAgentRefused({
 				message: `workspace-agent ${method} ${path} failed (${res.status}): ${res.body}`,
 				code: refusal?.code ?? "",
-				reason: refusal?.error ?? "",
 			})
 		}
 		return res.body

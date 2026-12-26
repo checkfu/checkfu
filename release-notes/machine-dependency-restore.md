@@ -4,6 +4,6 @@ A Session's machine starts with all other files when its saved dependency folder
 
 When the last dependency folder of a workspace is deleted, the next machine starts without one.
 
-If the storage does not answer, the start fails and is tried again, and the saved folders are kept.
+The saved folders are kept when they may be good. If the storage does not answer, the start fails and is tried again. If the machine could not write them, for example because its disk is full, no later save replaces them until a machine has restored them.
 
 Config changes: none

@@ -44,10 +44,10 @@ var (
 	ErrUnsupportedEntry = errors.New("depcache: unsupported archive entry type")
 	// ErrArchiveLimitExceeded is returned when an archive exceeds the decompressed byte or entry count cap.
 	ErrArchiveLimitExceeded = errors.New("depcache: archive decompression limit exceeded")
-	// ErrArchiveUnusable is returned when the archive arrived but could not be unpacked, so asking for it
-	// again gives the same result. Folders the attempt created are gone.
+	// ErrArchiveUnusable is returned when the archive arrived but its content cannot be unpacked, so asking
+	// for it again gives the same result. A failure to write it to this machine's disk is not one.
 	ErrArchiveUnusable = errors.New("depcache: the dependency archive cannot be unpacked")
-	// ErrUpstream indicates a non-success HTTP response from the host storage proxy.
+	// ErrUpstream indicates that the host storage proxy refused a request or broke off its answer.
 	ErrUpstream = errors.New("depcache: upstream storage error")
 )
 
@@ -341,7 +341,7 @@ func (c *Client) fetchAndUnpack(ctx context.Context, targetURL *url.URL, targetD
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return UnpackStats{}, false, fmt.Errorf("depcache: download from %s failed: %w", sanitizeURL(targetURL), sanitizeNetworkErr(err, targetURL))
+		return UnpackStats{}, false, fmt.Errorf("%w: download from %s failed: %w", ErrUpstream, sanitizeURL(targetURL), sanitizeNetworkErr(err, targetURL))
 	}
 	defer resp.Body.Close()
 
@@ -361,7 +361,12 @@ func (c *Client) fetchAndUnpack(ctx context.Context, targetURL *url.URL, targetD
 	body := &downloadReader{r: resp.Body}
 	stats, err := UnpackStreamWithOptions(ctx, body, targetDir, c.unpackOpts)
 	if err != nil {
-		if body.err != nil || ctx.Err() != nil {
+		if body.err != nil {
+			return stats, false, fmt.Errorf("%w: %w", ErrUpstream, err)
+		}
+		var pathErr *fs.PathError
+		var linkErr *os.LinkError
+		if ctx.Err() != nil || errors.As(err, &pathErr) || errors.As(err, &linkErr) {
 			return stats, false, err
 		}
 		return stats, false, fmt.Errorf("%w: %w", ErrArchiveUnusable, err)

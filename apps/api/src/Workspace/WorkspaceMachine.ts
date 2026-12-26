@@ -36,7 +36,7 @@ import type { ProcessRan } from "./ProcessTools.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
-import { isUnusableDepArchive } from "./WorkspaceAgentBridge.ts"
+import { failedDepRestore } from "./WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
 import { DEFAULT_GIT_IDENTITY, gitEnvironment } from "./WorkspacePolicy.ts"
 import { COMMAND_HEAD_BYTES, COMMAND_OUTPUT_LINES, COMMAND_TAIL_BYTES } from "./WorkspaceTools.ts"
@@ -315,6 +315,8 @@ const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
 const AGENT_ABSENT = "machine-agent-absent"
 /** Set from a start that could not restore the dependency folders until the agent is told. */
 const DEPENDENCIES_LOST = "machine-dependencies-lost"
+/** Set while the workspace lacks dependency folders that its archive may still hold, so no save replaces it. */
+const DEPENDENCIES_KEPT = "machine-dependencies-kept"
 /** After this many agent commits fail in a row, saves are known to miss the workspace's history. */
 const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
@@ -675,13 +677,13 @@ export const makeWorkspaceMachine = (options: {
 					const hydrated = await client.hydrate({ ref: agent.refName, roots: savedDirectories })
 					bytes = hydrated.bytes_downloaded
 					if (agent.depCache !== undefined) {
-						await client
-							.restoreDepCache({ targetDir: options.directory })
-							.catch((error: unknown) => {
-								if (!isUnusableDepArchive(error)) {
+						const archive = await client.restoreDepCache({ targetDir: options.directory }).then(
+							() => "restored" as const,
+							(error: unknown) => {
+								const failed = failedDepRestore(error)
+								if (failed === undefined) {
 									throw error
 								}
-								// Dependencies can be installed again, and this archive fails at every start.
 								options.store.put(DEPENDENCIES_LOST, true)
 								emit({
 									level: "warning",
@@ -689,10 +691,18 @@ export const makeWorkspaceMachine = (options: {
 									fields: {
 										session_id: options.key,
 										incarnation: sandbox.incarnation,
+										archive: failed,
 										cause: errorMessage(error),
 									},
 								})
-							})
+								return failed
+							},
+						)
+						if (archive === "unknown") {
+							options.store.put(DEPENDENCIES_KEPT, true)
+						} else {
+							options.store.delete(DEPENDENCIES_KEPT)
+						}
 					}
 					await handOver(sandbox, savedDirectories)
 				} else if (saved === undefined) {
@@ -947,7 +957,10 @@ export const makeWorkspaceMachine = (options: {
 							})
 				if (agent !== undefined && committed !== undefined) {
 					bytes = committed
-					if (agent.depCache !== undefined) {
+					if (
+						agent.depCache !== undefined &&
+						options.store.get<boolean>(DEPENDENCIES_KEPT) !== true
+					) {
 						const saveInput: Parameters<WorkspaceAgentClient["saveDepCache"]>[0] =
 							agent.depCache.depDirs === undefined
 								? { targetDir: options.directory }
