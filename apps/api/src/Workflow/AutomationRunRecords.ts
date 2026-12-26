@@ -13,12 +13,16 @@ import {
 	AutomationLastRunOutcome,
 	AutomationRunStep,
 	AutomationWorkflowUsage,
+	MAX_ERROR_MESSAGE_LENGTH,
 	NonNegativeInt,
+	truncateText,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as Struct from "effect/Struct"
 import { POLL_STATE_KEY, decodePollState } from "./AutomationPolling.ts"
 import type { PollState } from "./AutomationPolling.ts"
 import { stateRevision } from "./AutomationRuntimeStore.ts"
@@ -305,10 +309,33 @@ export const StoredRunPositionSchema = Schema.Struct({
 	),
 })
 
+/** An error as a step's record can hold it: a longer or an empty text would make the record unreadable. */
+export const recordedError = ({ type, message }: NonNullable<AutomationRunStep["error"]>) => ({
+	type,
+	message: truncateText(message, MAX_ERROR_MESSAGE_LENGTH) || "The step failed.",
+})
+
+const StoredErrorSchema = Schema.Struct({ type: Schema.String, message: Schema.String })
+
+/** Releases up to v0.0.9 stored a step's error at any length. */
+const StoredStepSchema = AutomationRunStep.mapFields(
+	Struct.assign({
+		error: Schema.optionalKey(
+			StoredErrorSchema.pipe(
+				Schema.decodeTo(StoredErrorSchema, {
+					decode: SchemaGetter.transform(recordedError),
+					encode: SchemaGetter.passthrough(),
+				}),
+			),
+		),
+	}),
+	{ unsafePreserveChecks: true },
+)
+
 const StoredRunProgressSchema = Schema.Struct({
-	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
-	branch_steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(AutomationRunStep))),
-	inherited_steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
+	steps: Schema.optionalKey(Schema.Array(StoredStepSchema)),
+	branch_steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(StoredStepSchema))),
+	inherited_steps: Schema.optionalKey(Schema.Array(StoredStepSchema)),
 	next: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
@@ -672,6 +699,20 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
 		...(parsed.next === undefined ? {} : { next: parsed.next }),
 	}
+}
+
+/**
+ * An agent step that ends its path is recorded before its Session opens, so an error after it is
+ * only in the outcome. It belongs to that step.
+ */
+export const withOpeningError = (
+	steps: ReadonlyArray<AutomationRunStep>,
+	error: StoredRunOutcome["error"],
+): ReadonlyArray<AutomationRunStep> => {
+	const last = steps.at(-1)
+	return last?.type === "agent" && last.exit === null && error !== undefined && error !== null
+		? [...steps.slice(0, -1), { ...last, exit: "error", error: recordedError(error) }]
+		: steps
 }
 
 export const ERASED_MESSAGE = "The message was deleted with the run's delivery."

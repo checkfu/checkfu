@@ -3374,6 +3374,15 @@
 						"required": false
 					},
 					{
+						"name": "actor",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by \"actor\" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by \"model\"."
+						},
+						"required": false
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"schema": {
@@ -10404,7 +10413,20 @@
 			"post": {
 				"tags": ["inbound_channels"],
 				"operationId": "inbound_channels.create",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
 				"security": [
 					{
 						"bearer": []
@@ -19442,7 +19464,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+				"description": "List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null.",
 				"summary": "List session runs",
 				"x-forge-group-name": "sessions.runs",
 				"x-forge-method-name": "list",
@@ -33349,7 +33371,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
+				"description": "Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 				"summary": "Retrieve an automation run by ID",
 				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "retrieve",
@@ -34298,7 +34320,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+				"description": "Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
 				"summary": "Compare thresholds for a workflow decision",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "calibration",
@@ -59476,9 +59498,12 @@
 							"credential_unavailable",
 							"message_expired",
 							"message_too_long",
-							"session_unavailable"
+							"session_unavailable",
+							"agent_archived",
+							"workspace_paused",
+							"turn_failed"
 						],
-						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters."
+						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters. `turn_failed` is a turn that failed, reached a limit or was stopped before it finished, by a restart or because its session was archived; its session is the event's `session_id`."
 					},
 					"conversation_id": {
 						"type": "string",
@@ -64553,7 +64578,7 @@
 								"type": "null"
 							}
 						],
-						"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace."
+						"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session, automation or actor, since storage belongs to the workspace."
 					},
 					"groups": {
 						"type": "array",
@@ -64565,7 +64590,7 @@
 					"groups_truncated": {
 						"type": "boolean",
 						"enum": [true],
-						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out."
+						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id, session_id or actor to read one that is left out."
 					},
 					"data": {
 						"type": "array",
@@ -68253,6 +68278,11 @@
 								"type": "null"
 							}
 						]
+					},
+					"interrupted": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when an interrupt ended the turn: a user.interrupt event, or a message sent while the turn waited for an answer. The stop_reason of such a turn is end_turn, as after a reply. Every other event omits it, and so do older servers."
 					},
 					"budget_stop": {
 						"type": "object",

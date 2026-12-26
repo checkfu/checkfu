@@ -321,7 +321,7 @@ describe("CLI help, errors, and resource commands", () => {
 					],
 					[["agents", "delete", "--agent-id", "agent_1"], "Did you mean checkfu agents archive?"],
 					[["automations", "delete"], "Did you mean checkfu automations archive?"],
-					[schedule, "--schedule takes JSON, YAML or @file, not plain text."],
+					[schedule, "--schedule takes JSON or YAML, inline or from @file, not plain text."],
 					[schedule, "checkfu automations create --help shows its shape."],
 				] as const) {
 					const result = yield* cli.run([...args])
@@ -377,6 +377,24 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(named.stderr).toContain("agents list shows the IDs of your agents.")
 				const byId = yield* cli.run(["sessions", "create", "--agent", "agent_nope"])
 				expect(byId.stderr).not.toContain("agents list")
+				const agent = yield* cli.run([
+					"agents",
+					"create",
+					"--name",
+					"Helper",
+					"--model",
+					"gpt-4o-mini",
+				])
+				const { id } = JSON.parse(agent.stdout) as { readonly id: string }
+				const profile = yield* cli.run([
+					"sessions",
+					"create",
+					"--agent",
+					JSON.stringify({ type: "agent", id, profile: "stable" }),
+				])
+				expect(profile.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(profile.stderr).toContain(`GET /v1/agents/${id}/profiles lists its profiles.`)
+				expect(profile.stderr).not.toContain("An agent is named by its ID here")
 			}),
 		),
 	)
@@ -2274,6 +2292,30 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(badItem.exitCode).toBe(USAGE_EXIT_CODE)
 					expect(badItem.stdout).toBe("")
 					expect(badItem.stderr).toContain("Invalid artifacts create payload")
+					const plain = yield* cli.run([
+						"artifacts",
+						"create",
+						"--name",
+						"Report",
+						"--file",
+						"a.txt",
+					])
+					expect(plain.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(plain.stderr).toContain(
+						"--file takes JSON or YAML, inline or from @file, not plain text.",
+					)
+					const unversioned = yield* cli.run([
+						"artifacts:versions",
+						"create",
+						"--artifact-id",
+						"art_1",
+						"--file",
+						'{"path":"a.txt","content":"new"}',
+					])
+					expect(unversioned.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(unversioned.stderr).toContain(
+						'Missing field "version".\n"version" is --current-version.',
+					)
 					expect(requests).toBe(0)
 				}),
 			),

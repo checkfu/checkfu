@@ -383,7 +383,7 @@ const run = await client.automations.runWithInput(automation.id, {
 })
 ```
 
-Each call to `run_with_input` starts one run. Leave out the `approve` node to call the tool at once. A value that is exactly one reference, such as `labels` here, keeps its JSON type. Retrieve the run with `client.automationRuns.retrieve(run.id)` until its `status` is `succeeded`, then read the tool's output, as JSON text, from `result`, or from the `create` step in `steps`. A failed call ends the run with `status: "failed"` and an `error`. A declined or expired approval ends it as `skipped`.
+Each call to `run_with_input` starts one run. Leave out the `approve` node to call the tool at once. A value that is exactly one reference, such as `labels` here, keeps its JSON type. Retrieve the run with `client.automationRuns.retrieve(run.id)` until its `status` is no longer `queued`, `running` or `waiting`. It can stay `waiting` until somebody answers. If it is `succeeded`, read the tool's output, as JSON text, from `result`, or from the `create` step in `steps`. A failed call ends the run with `status: "failed"` and an `error`. A declined or expired approval ends it as `skipped`.
 
 If a preview reaches a tool step, it shows the resolved arguments for the sample delivery without calling the tool. The API, SDK, CLI, and MCP preview response includes them in `action.arguments`. The value is `null` when the arguments exceed the tool input limit.
 
@@ -463,7 +463,7 @@ platform_triggers:
     dedupe: "{{trigger.body.resource.id}}"
 ```
 
-The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run, its session, or files and artifacts saved by that session also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
+The workflow can read the event ID at `trigger.body.id`, its event name at `trigger.body.type`, and the affected resource ID at `trigger.body.resource.id`. Events from a run, its session, or files and artifacts saved by that session or by a workflow step also carry `trigger.body.automation_id`. A `dedupe` reference reuses the first run for a matching scalar value. Missing or unusable values fall back to the event ID. Set `platform_triggers: []` to remove all platform triggers.
 
 `file.created` starts one run for each saved file, up to 500 for one turn. `session.outputs_recorded` starts one run for each turn that saved a new or changed file, after all of them are saved. That run reads them from its delivery:
 

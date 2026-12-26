@@ -48,6 +48,30 @@ const SETTLEMENT_EVENTS = [
 	"session.status_terminated",
 ]
 
+const stoppedTurns = new Map([
+	[
+		"interrupted",
+		"The agent's turn was interrupted before it finished. Rerun it if that was not intended.",
+	],
+	["retries_exhausted", "The agent's turn failed. Open its Session for the error."],
+	[
+		"budget_reached",
+		"A budget that applies to the agent's turn is spent, so the turn was stopped. Raise the budget or wait for its next period.",
+	],
+	[
+		"budget_unavailable",
+		"The spend of the agent's turn could not be checked against its budget, so the turn was stopped. Try again later.",
+	],
+	[
+		"refusal",
+		"The model refused the request, or the agent repeated one tool call too often. Open its Session to see which.",
+	],
+	[
+		"tool_limit",
+		"The agent's turn made as many tool calls as the agent allows, so it was stopped.",
+	],
+])
+
 /** What a step says that found no free slot in time. */
 export const runningLimitMessage = (limit: number) =>
 	`The workspace runs its limit of ${limit} sessions at once, and no slot freed before the step's timeout.`
@@ -189,7 +213,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			return {
 				opened: false as const,
 				error_type: "graph_unusable",
-				message: "The agent node has no prompt.",
+				message: `Step ${params.nodeId} has no prompt. Write one in the step, or a default prompt for the automation.`,
 				unrecoverable: false,
 			}
 		}
@@ -641,7 +665,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				...(output === undefined ? {} : { output }),
 				error: errorPayload ?? {
 					type: stopType ?? "workflow_agent_error",
-					message: "The agent did not finish the turn.",
+					message: stoppedTurns.get(stopType ?? "") ?? "The agent did not finish the turn.",
 				},
 			}
 		}

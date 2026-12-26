@@ -253,7 +253,7 @@ class InboundBindings[Result, Stream, Content]:
 class InboundChannels[Result, Stream, Content]:
     identities: InboundChannelsIdentities[Result, Stream, Content]
     pairing_codes: InboundChannelsPairingCodes[Result, Stream, Content]
-    def create(self, *, body: Mapping[str, Any]) -> Result:
+    def create(self, *, body: Mapping[str, Any], idempotency_key: str | None = ...) -> Result:
         "Bind an agent to an incoming channel"
     def list(self, *, params: Mapping[str, Any] | None = ...) -> Result:
         "List bound incoming channels"

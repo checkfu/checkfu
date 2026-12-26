@@ -12,6 +12,7 @@ import { LIST_PAGE_MAX } from "@checkfu/domain/Listing"
 import * as ByteSize from "effect/ByteSize"
 import * as Cache from "effect/Cache"
 import * as Clock from "effect/Clock"
+import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -51,7 +52,9 @@ import {
 	reject,
 	retryAfterSeconds,
 	reusedKey,
+	sha256Json,
 } from "./HttpHelpers.ts"
+import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { tooMuchMetadata } from "./ResourceMetadata.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -537,6 +540,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 	"inbound_channels",
 	(handlers) =>
 		Effect.gen(function* () {
+			const digest = yield* Digest.Digest
 			const random = yield* SecureRandom.SecureRandom
 			const sessions = yield* SessionClient
 			const runner = yield* SessionRunner
@@ -585,7 +589,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 			})
 			return handlers
-				.handle("create", ({ payload }) =>
+				.handle("create", ({ payload, headers }) =>
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
@@ -628,6 +632,21 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							}
 						}
 						const origin = yield* publicOrigin
+						const { id, options } = yield* createIdentity(digest, random, {
+							resource: "inbound_channel",
+							key: headers["idempotency-key"],
+							scope: workspaceCreationScope(workspace),
+							body: {
+								...given,
+								...(credential === undefined ? {} : { credential }),
+								secrets: yield* sha256Json(digest, [
+									"inbound_channel.secrets",
+									...[signing_secret, reply_signing_secret, verification_token].map((secret) =>
+										secret === undefined ? null : Redacted.value(secret),
+									),
+								]),
+							},
+						})
 						if (credential === undefined) {
 							if (channelCreation(rest.type)?.create_without_credential !== true) {
 								return yield* reject(
@@ -654,11 +673,18 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								)
 							}
 							const pending = yield* channels.createPending(
-								yield* randomId(random, "inc"),
+								id,
 								rest,
 								workspace,
 								origin,
+								options?.commandId,
 							)
+							if (pending === "reused_key") {
+								return yield* reusedKey
+							}
+							if (pending === "deleted") {
+								return yield* channelNotFound(InboundChannelId.make(id))
+							}
 							return pending === null
 								? yield* reject(404, "Active agent or environment not found.")
 								: yield* present(pending, yield* publicOrigin, workspace)
@@ -685,7 +711,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							)
 						}
 						const created = yield* channels.create(
-							yield* randomId(random, "inc"),
+							id,
 							signing_secret === undefined && readsSecret
 								? { ...input, generated_secret: true }
 								: input,
@@ -697,7 +723,14 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							resource ? yield* newWebhookSecretSalt(random) : undefined,
 							reply_signing_secret === undefined ? undefined : Redacted.value(reply_signing_secret),
 							origin,
+							options?.commandId,
 						)
+						if (created === "reused_key") {
+							return yield* reusedKey
+						}
+						if (created === "deleted") {
+							return yield* channelNotFound(InboundChannelId.make(id))
+						}
 						if (typeof created === "string") {
 							return yield* reject(400, createRefusal(created, input))
 						}
@@ -742,6 +775,15 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const patch = {
 							...changes,
 							...(origin === undefined ? {} : { api_origin: origin }),
+						}
+						if (
+							[changes.agent_updates, changes.sender_vaults, changes.connection_requests].some(
+								(setting) => setting !== undefined,
+							)
+						) {
+							// A channel object of v0.0.9 would drop these and answer that it saved. It lacks this
+							// method, so reading it first ends the request with a retry before anything is stored.
+							yield* channels.apiOrigin(params.channel_id, workspace)
 						}
 						const updated = yield* channels.update(
 							params.channel_id,

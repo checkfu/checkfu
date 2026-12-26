@@ -69,6 +69,7 @@ it.skipIf(!required && !chrome).each([
 				: {}),
 		}
 		let creates = 0
+		const keys = new Set<string | null>()
 		let revokes = 0
 		const readRows = new Map([
 			[
@@ -122,6 +123,10 @@ it.skipIf(!required && !chrome).each([
 						options: { ...mappings, kind: "direct", verifier },
 					})
 					creates += 1
+					keys.add(request.headers.get("idempotency-key"))
+					if (creates === 1) {
+						return Response.json({ error: { message: "Bad gateway." } }, { status: 502 })
+					}
 					return Response.json(channel, { status: 201 })
 				}
 				if (pathname === `/v1/inbound_channels/${id}`) {
@@ -189,6 +194,14 @@ it.skipIf(!required && !chrome).each([
 						await field("custom-channel-reply-secret", replySecret)
 					}
 					await click("Create channel")
+					await until(
+						() =>
+							evaluate<boolean>(
+								`document.querySelector("main")?.innerText.includes("The channel may have been created.")`,
+							),
+						"the unknown outcome",
+					)
+					await click("Create channel")
 					const receipt = () =>
 						until(
 							() =>
@@ -209,7 +222,8 @@ it.skipIf(!required && !chrome).each([
 							evaluate<boolean>('new URL(location.href).searchParams.get("channel_id") === null'),
 						"revoked channel",
 					)
-					expect(creates).toBe(1)
+					expect(creates).toBe(2)
+					expect([...keys]).toEqual([expect.stringMatching(/^\S{1,128}$/u)])
 					expect(revokes).toBe(1)
 				}),
 			apiKey,

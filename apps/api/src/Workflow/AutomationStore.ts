@@ -501,12 +501,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 
 	/** Deletes what this automation holds of a run's input, beside the run itself. */
 	const forgetRunInput = async (runId: string): Promise<void> => {
+		const run = automationRunPosition(runId)?.run ?? null
+		if (run !== null) {
+			runtimeStore.forgetDecisionAnswers(run)
+		}
 		sql.exec("UPDATE mcp_event_firings SET payload_json = '{}' WHERE run_id = ?", runId)
 		for (const row of sqlAll(
 			sql,
 			"SELECT cursor_key, json_extract(cursor_value, '$.fingerprint') AS fingerprint FROM polling_cursors WHERE cursor_key GLOB ? AND json_extract(cursor_value, '$.run') = ?",
 			`${RUN_IDEM_KEY}:${RUN_WITH_INPUT_SCOPE}:*`,
-			automationRunPosition(runId)?.run ?? null,
+			run,
 		)) {
 			const fingerprint = rowString(row, "fingerprint")
 			if (!isRunInputFingerprint(fingerprint)) {

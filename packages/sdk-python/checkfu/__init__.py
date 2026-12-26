@@ -409,12 +409,15 @@ class LocalToolsResult:
     """How the turn of a prompt ended. `text` is the agent's last message in it.
 
     With the stop reason `requires_action`, `pending_ids` are the calls that wait for someone else.
+    `interrupted` is True when an interrupt ended the turn: its stop reason is `end_turn`, as after a reply.
+    A server that does not say so yet leaves it False.
     """
 
     text: str
     stop_reason: str
     pending_ids: Sequence[str]
     tool_runs: Sequence[LocalToolRun]
+    interrupted: bool = False
 
 
 # The API counts a result's length in UTF-16 units.
@@ -455,6 +458,7 @@ class _LocalTurn:
         self._text = ""
         self._runs = []
         self._stopped = None
+        self._interrupted = False
 
     def read(self, event):
         """The function and input of each call to answer now, by call ID."""
@@ -497,10 +501,11 @@ class _LocalTurn:
         elif kind == "user.custom_tool_result":
             self._answered.add(event["custom_tool_use_id"])
         elif kind == "session.status_idle":
-            return self._idle(event["stop_reason"])
+            return self._idle(event)
         return {}
 
-    def _idle(self, reason):
+    def _idle(self, event):
+        reason = event["stop_reason"]
         if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
             self._turn, self._requeued, self._text = self._requeued, None, ""
             return {}
@@ -510,6 +515,7 @@ class _LocalTurn:
         others = tuple(call for call in waiting if call not in mine)
         if reason["type"] != "requires_action" or others:
             self._stopped = reason["type"], others
+            self._interrupted = event.get("interrupted", False)
         return {call: (self._tools[event["name"]], event["input"]) for call, event in mine.items()}
 
     def answer(self, call, outcome):
@@ -538,7 +544,22 @@ class _LocalTurn:
         if self._stopped is None:
             return None
         reason, pending = self._stopped
-        return LocalToolsResult(self._text, reason, pending, tuple(self._runs))
+        return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted)
+
+
+def _items(page):
+    if not isinstance(page, dict):
+        raise TypeError("The answer has no pages. Call the method itself")
+    if "data" not in page:
+        raise TypeError(f"The answer has no pages. Call the method itself: it answers {', '.join(page)}")
+    return page["data"]
+
+
+class _Group(SimpleNamespace):
+    def __getattr__(self, name):
+        known = vars(self)
+        methods = ", ".join(key for key in known if key != "_name")
+        raise AttributeError(f"{known.get('_name')} has no {name}. It has: {methods}")
 
 
 def _setting(name, value):
@@ -614,9 +635,9 @@ class _Client:
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
             resource = self
-            for group in groups:
+            for depth, group in enumerate(groups, 1):
                 if not hasattr(resource, group):
-                    setattr(resource, group, SimpleNamespace())
+                    setattr(resource, group, _Group(_name=".".join(groups[:depth])))
                 resource = getattr(resource, group)
             setattr(resource, operation, partial(calls.get(route[2], self._call), route))
         self.files.upload = self._upload
@@ -655,10 +676,10 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
     ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = method(*ids, params=params)
-        yield from page["data"]
+        yield from _items(page)
         while page.get("next_page") is not None:
             page = method(*ids, params={**(params or {}), "page": page["next_page"]})
-            yield from page["data"]
+            yield from _items(page)
 
     def run_with_local_tools(
         self, session_id: str, prompt: str, tools: Mapping[str, Callable[[Any], Any]]
@@ -765,11 +786,11 @@ class AsyncCheckfu(
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = await method(*ids, params=params)
-        for item in page["data"]:
+        for item in _items(page):
             yield item
         while page.get("next_page") is not None:
             page = await method(*ids, params={**(params or {}), "page": page["next_page"]})
-            for item in page["data"]:
+            for item in _items(page):
                 yield item
 
     async def run_with_local_tools(

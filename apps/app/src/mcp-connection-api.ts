@@ -1,4 +1,5 @@
 import { dashboardFetch } from "./dashboard-fetch.ts"
+import { refuseOtherKey } from "./other-key.ts"
 
 export const oauthReasons = new Map([
 	[
@@ -75,6 +76,7 @@ export const startOAuthConnection = async (body: URLSearchParams, signal?: Abort
 	if (response.status === 401) {
 		throw new Error("Sign in to the dashboard and try again.")
 	}
+	refuseOtherKey(response)
 	if (response.status !== 200 && response.status !== 409) {
 		throw new Error("The connection could not be started. Try again.")
 	}

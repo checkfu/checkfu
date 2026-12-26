@@ -681,6 +681,41 @@ const usageDayRange = (filter: TenantUsageLedgerFilter, nowMs: number) => {
 	}
 }
 
+/** The ledger rows of one person. The other usage tables name no person. */
+const ofActor = (
+	{
+		clauses,
+		bindings,
+	}: { readonly clauses: ReadonlyArray<string>; readonly bindings: ReadonlyArray<SqlBinding> },
+	actor: string | undefined,
+) =>
+	actor === undefined
+		? { clauses, bindings }
+		: { clauses: [...clauses, "actor = ?"], bindings: [...bindings, actor] }
+
+/** One person's usage by day, from the same split as `usageDailySource`. Whole days name no model. */
+const actorDailySource = (filter: TenantUsageLedgerFilter, nowMs: number, actor: string) => {
+	const { daily, edges } = usageDayRange(filter, nowMs)
+	const parts = []
+	if (daily !== null) {
+		const { clauses, bindings } = ofActor(daily, actor)
+		parts.push({
+			sql: `SELECT day_start_ms AS bucket_start_ms, agent_id, session_id, '' AS model, actor,
+				requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+				FROM usage_actor_day_totals WHERE ${clauses.join(" AND ")}`,
+			bindings,
+		})
+	}
+	if (edges !== null) {
+		const { clauses, bindings } = ofActor(edges, actor)
+		parts.push(usageLedgerSource(clauses, bindings, DAY_MS))
+	}
+	return {
+		sql: parts.map((part) => part.sql).join(" UNION ALL "),
+		bindings: parts.flatMap((part) => part.bindings),
+	}
+}
+
 const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number, byActor = false) => {
 	const range = usageDayRange(filter, nowMs)
 	if (range.daily === null) {
@@ -1489,26 +1524,34 @@ ORDER BY 1 LIMIT ?`,
 		})
 	}
 
-	const listUsageLedgerRows = (
+	const readUsage = (
 		filter: TenantUsageLedgerFilter,
-		options?: TenantUsageListOptions,
+		options: TenantUsageListOptions | undefined,
+		actor?: string,
 	): TenantUsageListResult => {
-		const base = usageLedgerPredicates(filter)
+		const base = ofActor(usageLedgerPredicates(filter), actor)
 		const at = now()
-		const time = timeDailySource(filter, at)
-		const timeRow = sqlOne(
-			sql,
-			`SELECT COALESCE(SUM(machine_ms), 0) AS machine_ms, COALESCE(SUM(agent_ms), 0) AS agent_ms
-			FROM (${time.sql})`,
-			...time.bindings,
-		)
-		const source = usageDailySource(filter, at)
+		const time = actor === undefined ? timeDailySource(filter, at) : undefined
+		const timeRow =
+			time === undefined
+				? undefined
+				: sqlOne(
+						sql,
+						`SELECT COALESCE(SUM(machine_ms), 0) AS machine_ms, COALESCE(SUM(agent_ms), 0) AS agent_ms
+						FROM (${time.sql})`,
+						...time.bindings,
+					)
+		const source =
+			actor === undefined ? usageDailySource(filter, at) : actorDailySource(filter, at, actor)
 		const totals = decodeUsageTotals(
 			sqlOne(sql, `SELECT ${USAGE_SUM_COLUMNS} FROM (${source.sql})`, ...source.bindings),
 		)
 		const groupColumn =
 			options?.group_by === undefined ? undefined : USAGE_GROUP_COLUMN[options.group_by]
-		const groupSource = options?.group_by === "actor" ? usageDailySource(filter, at, true) : source
+		const groupSource =
+			actor === undefined && options?.group_by === "actor"
+				? usageDailySource(filter, at, true)
+				: source
 		const groupLimit = filter.session_ids?.length ?? MAX_USAGE_GROUPS
 		const groups =
 			groupColumn === undefined
@@ -1541,16 +1584,17 @@ ORDER BY 1 LIMIT ?`,
 		const hasMore = fetched.length > limit
 		const entries = fetched.slice(0, limit).map(decodeUsageLedgerRow)
 		const last = entries.at(-1)
-		const storageRow = isWholeWorkspace(filter)
-			? sqlOne(
-					sql,
-					`SELECT ${STORAGE_COLUMNS} FROM storage_usage
+		const storageRow =
+			actor === undefined && isWholeWorkspace(filter)
+				? sqlOne(
+						sql,
+						`SELECT ${STORAGE_COLUMNS} FROM storage_usage
 					WHERE workspace_id = ? AND day_start_ms <= ?
 					ORDER BY day_start_ms DESC LIMIT 1`,
-					filter.workspace_id,
-					filter.to_ms ?? now(),
-				)
-			: undefined
+						filter.workspace_id,
+						filter.to_ms ?? now(),
+					)
+				: undefined
 		return {
 			totals,
 			machine_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "machine_ms"),
@@ -1561,6 +1605,16 @@ ORDER BY 1 LIMIT ?`,
 			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
 		}
 	}
+
+	const listUsageLedgerRows = (filter: TenantUsageLedgerFilter, options?: TenantUsageListOptions) =>
+		readUsage(filter, options)
+
+	/** The usage of one person's turns. Machine and agent time are not kept per person and answer 0. */
+	const listActorUsageRows = (
+		actor: string,
+		filter: TenantUsageLedgerFilter,
+		options?: TenantUsageListOptions,
+	) => readUsage(filter, options, actor)
 
 	const aggregateUsageLedgerSeries = (
 		filter: TenantUsageLedgerFilter,
@@ -2280,6 +2334,7 @@ ORDER BY 1 LIMIT ?`,
 		listAuditChainRowsChronological,
 		recordUsageSettlement,
 		listUsageLedgerRows,
+		listActorUsageRows,
 		recordTimeUsage,
 		recordRunIndex: (row: TenantRunIndexRecord, nowMs: number) => {
 			if (!resources.isErasing(row.workspace_id)) {

@@ -141,11 +141,23 @@ const runEnding = (run: CommandRun): RunEnding => {
 					exitCode: RETRY_EXIT_CODE,
 				}
 			}
+			// An interrupted turn has the stop reason of a reply; only its status says that it was stopped.
+			if (run.status === "stopped" && run.error === null && run.stop_reason?.type === "end_turn") {
+				return {
+					_tag: "Failed",
+					message: `Session ${run.session_id} run ${run.id} was interrupted.`,
+					exitCode: FAILURE_EXIT_CODE,
+				}
+			}
 			const reason = run.stop_reason ? ` (${run.stop_reason.type})` : ""
 			return run.error === null
 				? {
 						_tag: "Failed",
-						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.`,
+						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${
+							run.stop_reason?.type === "budget_reached"
+								? ` To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${run.session_id} --type session.status_idle --order desc --limit 1.`
+								: ""
+						}`,
 						exitCode: FAILURE_EXIT_CODE,
 					}
 				: {

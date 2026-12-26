@@ -18,7 +18,7 @@ import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { IssuesChanged, ListIssues, RefreshIssues } from "../effect-ui/IssueReads.ts"
 import type { IssueRow } from "../effect-ui/IssueReads.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 import { IssueSearch } from "../effect-ui/routes.ts"
 import { sessionPath } from "../session-navigation.ts"
 
@@ -205,7 +205,7 @@ export const Issues = Html.component({
 		view: (h, { change, drafts }) => {
 			const saving = change._tag === "Saving"
 			const search = h.props
-			const result = valueOf(h.queries.issues)
+			const result = listOf(h.queries.issues, ({ items }) => items)
 			const error = errorOf(h.queries.issues)
 			const agentName = (id: string) => valueOf(h.queries.names)?.[id] ?? shortId(id)
 			const link = (href: string) => Message.Navigate({ href })
@@ -344,7 +344,7 @@ export const Issues = Html.component({
 											agent_version: String(issue.agent_version),
 										})
 										return routeLink(h, href, Message.ShowIssues({ href, status: search.status }))
-											.attrs(sx(ui.underlined))
+											.attrs(sx(ui.underlined, ui.cellText))
 											.attr(
 												"aria-label",
 												`Filter to agent ${agentName(issue.agent_id)} version ${issue.agent_version}`,

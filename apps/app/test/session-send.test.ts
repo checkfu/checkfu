@@ -7,6 +7,7 @@ import { fireEvent, waitFor, within } from "@testing-library/dom"
 import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { JsonSessionOutputs } from "../src/api.ts"
+import { DASHBOARD_SCOPE_CHANGED, OTHER_KEY, OTHER_KEY_STATUS } from "../session-scope.ts"
 import { CONNECTION_LOST } from "../src/dashboard-fetch.ts"
 import { readSessionImages } from "../src/effect-ui/ReadSessionImages.ts"
 import { Navigate } from "../src/effect-ui/Navigation.ts"
@@ -1137,6 +1138,28 @@ describe("sending a message from a session's page", () => {
 			button(page.container, "Deny").click()
 			await drain()
 			expect(page.messages()).toHaveLength(1)
+		} finally {
+			await page.unmount()
+		}
+	})
+
+	it("leaves a call answerable when the tab was opened with another key", async () => {
+		const page = await open(waitingOnACall, undefined, {
+			reply: ({ method }) =>
+				method === "POST"
+					? {
+							status: OTHER_KEY_STATUS,
+							body: { error: { type: DASHBOARD_SCOPE_CHANGED, message: OTHER_KEY } },
+						}
+					: undefined,
+		})
+		try {
+			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			button(page.container, "Allow").click()
+			await waitFor(() => expect(page.container.textContent).toContain(OTHER_KEY))
+			expect(page.container.textContent).not.toContain("no longer waiting")
+			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			expect(button(page.container, "Deny").disabled).toBe(false)
 		} finally {
 			await page.unmount()
 		}

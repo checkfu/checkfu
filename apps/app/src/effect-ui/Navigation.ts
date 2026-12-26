@@ -4,6 +4,28 @@ import { Context, Effect, Exit, Schema, Scope } from "effect"
 
 export const DraftDiscard = Schema.NullOr(Schema.Union([Schema.Literal("close"), Router.Attempt]))
 
+let guards = 0
+const guardWatchers = new Set<(held: boolean) => void>()
+const guardDrafts = (change: 1 | -1) => {
+	guards += change
+	for (const watch of guardWatchers) {
+		watch(guards > 0)
+	}
+}
+
+/** Tells whether the page holds a draft that no navigation may drop. */
+export const watchDrafts = <Message>(toMessage: (held: boolean) => Message) =>
+	Subscription.direct<typeof toMessage, Message>(
+		"dashboard/WatchDrafts",
+		null,
+		toMessage,
+		(_context, controls) => {
+			const watch = (held: boolean) => controls.enter((latest) => controls.emit(latest(held)))
+			guardWatchers.add(watch)
+			return () => guardWatchers.delete(watch)
+		},
+	)
+
 // Apply the blocker with the form update so a quick navigation sees the edit.
 export const blockDraftNavigation = <Message>(
 	key: string,
@@ -23,7 +45,11 @@ export const blockDraftNavigation = <Message>(
 					),
 				),
 			)
-			return () => Effect.runSync(Scope.close(scope, Exit.void))
+			guardDrafts(1)
+			return () => {
+				guardDrafts(-1)
+				Effect.runSync(Scope.close(scope, Exit.void))
+			}
 		},
 	)
 

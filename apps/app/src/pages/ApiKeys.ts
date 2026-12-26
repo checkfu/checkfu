@@ -12,6 +12,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Clock, Effect, Option, Redacted, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { listOf } from "../effect-ui/query-result.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { ApiError, apiRequest, errorMessage, isSignedOut, withSignal } from "../api.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
@@ -363,7 +364,7 @@ export const ApiKeys = Html.component({
 			const result = h.queries.keys
 			const listError = Option.getOrUndefined(AsyncResult.error(result))
 			const forbidden = model.forbidden || listError === "forbidden"
-			const keys = forbidden ? undefined : Option.getOrUndefined(AsyncResult.value(result))
+			const keys = forbidden ? undefined : listOf(result, ({ items }) => items)
 			const showError =
 				!forbidden &&
 				listError !== "unauthenticated" &&

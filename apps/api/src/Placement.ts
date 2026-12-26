@@ -80,6 +80,20 @@ export class ObjectUpdating extends Schema.TaggedError<
 
 export const isObjectUpdating = Schema.is(ObjectUpdating)
 
+/** The platform lost a call to an object, by its own mark: the call may have run. */
+export const isRetryableRpcFailure = Schema.is(
+	Schema.TaggedStruct("RpcCallError", {
+		cause: Schema.Struct({ retryable: Schema.Literal(true) }),
+	}),
+)
+
+/** The platform refused a call because the object has too much to do. It may be marked retryable too. */
+export const isOverloadedRpcFailure = Schema.is(
+	Schema.TaggedStruct("RpcCallError", {
+		cause: Schema.Struct({ overloaded: Schema.Literal(true) }),
+	}),
+)
+
 /**
  * What a call to a method the object's code lacks fails with: the platform's words for an object
  * whose methods are its class's, and alchemy's bridge's for one that dispatches by name.

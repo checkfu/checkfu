@@ -9,19 +9,19 @@ import { ObjectUpdating } from "../src/Placement.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import type { RepoStub } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
-import { SessionClient, makeSessionClientFromStores } from "../src/Session/SessionClient.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { TenantWorkspaceRecord } from "../src/Tenant/TenantControlPlaneStore.ts"
 import type { TenantAgentRecord } from "../src/Tenant/TenantResourceStore.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
-import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
+import { WORKSPACE_COMMIT_STEP } from "../src/Session/SessionStore.ts"
+import type { SessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import { readTurnTrace } from "../src/Session/TurnTrace.ts"
-import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const PARENT = "sess_subagentparent"
 
@@ -40,12 +40,12 @@ const startSubagent = async (
 		/** What each existing subagent session has spent. */
 		readonly childSpent: number
 	},
-	parentDetails: Parameters<ReturnType<typeof makeSessionStore>["patchDetails"]>[0] = {},
+	parentDetails: Parameters<SessionStore["patchDetails"]>[0] = {},
 	taken: "ok" | "workspace_paused" | "terminated" = "ok",
 ) => {
-	const { sql, close } = makeTestDoSql()
+	const memory = makeSessionClientMemory()
 	try {
-		const store = makeSessionStore(sql)
+		const store = memory.storeFor(PARENT)
 		store.initSession({
 			sessionId: PARENT,
 			tenantId: "default",
@@ -84,9 +84,8 @@ const startSubagent = async (
 				return Effect.succeed({ ok: true }) as never
 			},
 		}
-		const stores = makeSessionClientFromStores(() => store)
+		const stores = memory.service
 		const sessionClient: typeof stores = {
-			...stores,
 			forSession: (id) =>
 				id === PARENT || spend === undefined
 					? stores.forSession(id)
@@ -130,7 +129,7 @@ const startSubagent = async (
 		)
 		return { reply, forked, opened, sent, trace, recorded: store.listSubagentSessions() }
 	} finally {
-		close()
+		memory.close()
 	}
 }
 
@@ -413,7 +412,7 @@ describe("subagent_start", () => {
 							Layer.succeed(SessionClient, memory.service),
 							Layer.succeed(RepoClient, repos.service),
 							Layer.succeed(TenantClient, tenants.service),
-							SessionEventBusLive,
+							SessionEventBusRemoteLive.pipe(Layer.provide(memory.layer)),
 						]),
 					),
 					scope,
@@ -524,7 +523,9 @@ describe("a session with a model spend limit", () => {
 							Layer.succeed(SessionClient, { ...memory.service, forSession }),
 							Layer.succeed(RepoClient, repos.service),
 							Layer.succeed(TenantClient, tenants.service),
-							SessionEventBusLive,
+							SessionEventBusRemoteLive.pipe(
+								Layer.provide(Layer.succeed(SessionClient, { ...memory.service, forSession })),
+							),
 						]),
 					),
 					scope,
@@ -604,9 +605,9 @@ it.each([
 		text: `sess_asks: ${WAITS} (turn 1)\nsess_idle: idle (turn 1)`,
 	},
 ])("says in $request.op that a subagent waits for an approval", async ({ request, text }) => {
-	const { sql, close } = makeTestDoSql()
+	const memory = makeSessionClientMemory()
 	try {
-		const store = makeSessionStore(sql)
+		const store = memory.storeFor(PARENT)
 		store.initSession({
 			sessionId: PARENT,
 			tenantId: "default",
@@ -622,10 +623,7 @@ it.each([
 		const reply = await Effect.runPromise(
 			sessionSubagent(PARENT, 1, 0, JSON.stringify(request)).pipe(
 				Effect.provide([
-					Layer.succeed(
-						SessionClient,
-						makeSessionClientFromStores(() => store),
-					),
+					memory.layer,
 					Layer.mock(SessionRunner, {
 						getSession: (id) =>
 							Effect.succeed({
@@ -640,6 +638,6 @@ it.each([
 		)
 		expect(reply).toEqual({ is_error: false, text })
 	} finally {
-		close()
+		memory.close()
 	}
 })

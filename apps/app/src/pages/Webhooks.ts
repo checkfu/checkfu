@@ -12,6 +12,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { readWebhookDetails, signedInForWebhookRotation, webhooks } from "../webhooks-api.ts"
+import { OTHER_KEY, OTHER_KEY_STATUS } from "../../session-scope.ts"
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -355,7 +356,7 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	RejectedRegistration: {},
 	CreatedRegistration: {},
 	TestSent: { delivery: Schema.String },
-	TestUnconfirmed: { signedOut: Schema.Boolean },
+	TestFailed: { message: Schema.String, signedOut: Schema.Boolean },
 	ClickedRedeliver: {},
 	Redelivered: { delivery: Schema.String },
 	RedeliveryRefused: { message: Schema.String, signedOut: Schema.Boolean },
@@ -478,7 +479,13 @@ class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/Send
 				const delivery = await webhooks.test(endpoint, signal)
 				return WebhooksMessage.TestSent({ delivery: delivery.id })
 			} catch (error) {
-				return WebhooksMessage.TestUnconfirmed({ signedOut: isSignedOut(error) })
+				return WebhooksMessage.TestFailed({
+					message:
+						error instanceof ApiError && error.status === OTHER_KEY_STATUS
+							? OTHER_KEY
+							: "Could not confirm the test delivery. Check delivery history before sending another test.",
+					signedOut: isSignedOut(error),
+				})
 			}
 		}),
 	)
@@ -548,7 +555,7 @@ export const Webhooks = Html.component({
 	props: WebhooksProps,
 	model: Schema.Struct({
 		sendingTest: Schema.Boolean,
-		testUnconfirmed: Schema.Boolean,
+		testProblem: Schema.NullOr(Schema.String),
 		registration: Schema.Literals(["closed", "draft", "pending", "signed-out", "receipt"]),
 		deliveryAction: Schema.NullOr(DeliveryAction),
 		deliveryActionError: Schema.NullOr(Schema.String),
@@ -627,7 +634,7 @@ export const Webhooks = Html.component({
 		},
 		init: () => ({
 			sendingTest: false,
-			testUnconfirmed: false,
+			testProblem: null,
 			registration: "closed",
 			deliveryAction: null,
 			deliveryActionError: null,
@@ -685,7 +692,7 @@ export const Webhooks = Html.component({
 				!AsyncResult.isSuccess($.queries.endpoint) ||
 				!$.queries.endpoint.value.active
 					? $.model
-					: $.evolve({ sendingTest: true, testUnconfirmed: false }).run(
+					: $.evolve({ sendingTest: true, testProblem: null }).run(
 							SendWebhookTest.make({ endpoint: $.props.endpoint }),
 						),
 			ClickedDeliveryAction: ($, { action }) => {
@@ -867,8 +874,8 @@ export const Webhooks = Html.component({
 						)
 					: next
 			},
-			TestUnconfirmed: ($, { signedOut }) => {
-				const next = $.evolve({ sendingTest: false, testUnconfirmed: true })
+			TestFailed: ($, { message, signedOut }) => {
+				const next = $.evolve({ sendingTest: false, testProblem: message })
 				return signedOut && $.props._tag === "Endpoint" && !rotationNeedsTab($.model.rotation)
 					? next.run(
 							Navigate.make({
@@ -904,7 +911,7 @@ export const Webhooks = Html.component({
 		view: (h, model) => {
 			const {
 				sendingTest,
-				testUnconfirmed,
+				testProblem,
 				registration,
 				deliveryAction,
 				deliveryActionError,
@@ -978,15 +985,16 @@ export const Webhooks = Html.component({
 									rows: directory?.items ?? [],
 									...(directory === undefined ? { pending: 5 } : {}),
 									rowKey: ({ id }) => id,
+									stackOnSmall: true,
 									empty: "No webhook endpoints.",
 									columns: [
 										{
 											key: "name",
 											heading: "Endpoint",
 											cell: ({ id, host, name }) =>
-												Anchor(h, endpointHref(id)).children(
-													name === "" ? host : `${host} · ${name}`,
-												),
+												Anchor(h, endpointHref(id))
+													.attrs(sx(ui.underlined, ui.cellText))
+													.children(name === "" ? host : `${host} · ${name}`),
 										},
 										{
 											key: "id",
@@ -1184,11 +1192,7 @@ export const Webhooks = Html.component({
 											),
 									),
 								deliveryActionError === null ? null : Callout(h, "error", [deliveryActionError]),
-								testUnconfirmed
-									? Callout(h, "error", [
-											"Could not confirm the test delivery. Check delivery history before sending another test.",
-										])
-									: null,
+								testProblem === null ? null : Callout(h, "error", [testProblem]),
 							],
 					rotation === "closed" && details === undefined
 						? null

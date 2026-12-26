@@ -11,6 +11,7 @@ import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
+import { OTHER_KEY, OTHER_KEY_STATUS } from "../../session-scope.ts"
 import { dashboardFetch } from "../dashboard-fetch.ts"
 
 const MESSAGES = {
@@ -22,7 +23,10 @@ const MESSAGES = {
 	unavailable: "Tools could not be listed. Check the server address and connection.",
 	schema_unavailable: "The server did not provide a usable input schema for this tool.",
 } as const
-const CheckFailure = Schema.Struct({ status: Schema.Literals(["signed_out", "failed"]) })
+const CheckFailure = Schema.Struct({
+	status: Schema.Literals(["signed_out", "failed"]),
+	reason: Schema.optionalKey(Schema.String),
+})
 const CheckResult = Schema.Union([McpPreview, CheckFailure])
 const checkFailed = Schema.is(CheckFailure)
 const decode = Schema.decodeUnknownSync(McpPreview)
@@ -40,6 +44,9 @@ const loadCheck = async (
 	})
 	if (response.status === 401) {
 		return { status: "signed_out" }
+	}
+	if (response.status === OTHER_KEY_STATUS) {
+		return { status: "failed", reason: OTHER_KEY }
 	}
 	return response.ok ? decode(await response.json()) : { status: "failed" }
 }
@@ -165,7 +172,7 @@ export const ConnectionCheck = Html.component({
 					Callout(h, "error", [
 						result.status === "signed_out"
 							? SignInToRetry(h)
-							: "Could not list tools. Refresh to try again.",
+							: (result.reason ?? "Could not list tools. Refresh to try again."),
 					]),
 				model.checked &&
 					!catalog.waiting &&
@@ -358,7 +365,7 @@ function ListedTools(
 									Callout(h, "error", [
 										detail.status === "signed_out"
 											? SignInToRetry(h)
-											: "Could not read this schema. ",
+											: (detail.reason ?? "Could not read this schema. "),
 										Button(h, { size: "sm", variant: "outline" })
 											.on("click", Message.RetrySchema())
 											.children("Retry schema"),

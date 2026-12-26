@@ -5,12 +5,15 @@ import { Harness, SessionId, MAX_IDENTIFIER_LENGTH } from "@checkfu/domain/Sessi
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
+import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as HttpEffect from "effect/http/HttpEffect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import { inspect } from "node:util"
+import { RpcCallError } from "alchemy/Rpc"
 import * as Logger from "effect/Logger"
 import * as References from "effect/References"
 import * as Scope from "effect/Scope"
@@ -1340,6 +1343,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"cancelled_event_ids",
 				"context",
 				"cost",
+				"interrupted",
 				"stop_details",
 				"stop_reason",
 				"turn",
@@ -1717,6 +1721,62 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						request_id: res.headers.get(REQUEST_ID_HEADER),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("answers a read whose object the platform lost with a 503, and logs what happened", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		const logged: Array<string> = []
+		const captureLogger = Logger.layer([
+			Logger.make(({ message, cause }) => {
+				logged.push(`${inspect(message)} ${Cause.pretty(cause)}`)
+			}),
+		])
+		const own = new Error("mistake of our own")
+		const lost = Object.assign(new Error("lost by the platform"), { retryable: true })
+		const busy = Object.assign(new Error("too much queued"), { overloaded: true, retryable: true })
+		const calls = [
+			{ method: "GET", cause: lost, status: 503, advice: "true" },
+			{ method: "HEAD", cause: lost, status: 503, advice: "true" },
+			{ method: "GET", cause: busy, status: 503, advice: null },
+			{ method: "POST", cause: lost, status: 500, advice: null },
+			{ method: "GET", cause: own, status: 500, advice: null },
+		]
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					for (const { method, cause, status, advice } of calls) {
+						const fail = () =>
+							orDieObjectUpdating(Effect.fail(new RpcCallError({ method: "getAgentV2", cause })))
+						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (id) => ({ ...tenants.forTenant(id), getAgentV2: fail }),
+							}),
+						)
+						logged.length = 0
+						const res = yield* sendRequest(apiFetch, {
+							method,
+							path: "/v1/agents/agent_lost",
+							headers: AUTH_HEADERS,
+							...(method === "POST" ? { body: { name: "Renamed" } } : {}),
+						})
+						expect([method, cause.message, res.status, res.headers.get("x-should-retry")]).toEqual([
+							method,
+							cause.message,
+							status,
+							advice,
+						])
+						expect(logged.join("\n")).toContain(cause.message)
+						expect(logged.join("\n").includes("Unhandled API failure")).toBe(status === 500)
+					}
+				}).pipe(Effect.scoped, Effect.provide([layer, captureLogger])),
 			)
 		} finally {
 			await closeAll()

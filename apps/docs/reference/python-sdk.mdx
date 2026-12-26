@@ -52,6 +52,39 @@ Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib
 
 The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number; without it the stream starts at the Session's first event. To follow a later message once the turn before it has ended, read the newest event's `seq` with `client.sessions.events.list(session_id, params={"limit": 1, "order": "desc"})`, send the message, then stream with that `after`. Otherwise a loop that stops at `session.status_idle` stops at the first turn's. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
 
+## Wait for a run
+
+`client.sessions.runs.create` with `"wait": True` sends a prompt to a Session and returns the run when it has ended. A run that failed, was refused or ran out of time raises nothing. Check it before you use its text:
+
+```python
+from checkfu import Checkfu
+
+def answered(run):
+    return (
+        run["status"] == "completed"
+        and run["stop_reason"]["type"] != "refusal"
+        # Only for a run with output_schema or verify.
+        and (run["output_grade"] is None or run["output_grade"]["status"] == "valid")
+        and (run["verification"] is None or run["verification"]["status"] == "passed")
+    )
+
+with Checkfu() as client:
+    agent = client.agents.create(body={"name": "Reporter", "model": "openai/gpt-6-luna"})
+    session = client.sessions.create(body={"agent": agent["id"]})
+    run = client.sessions.runs.create(session["id"], body={"prompt": "Say hello.", "wait": True})
+    print(run["text"] if answered(run) else ("No answer:", run["status"], run["stop_reason"], run["error"]))
+```
+
+`client.runs.create` runs one prompt on a Session that is deleted afterwards. With `answered` from above:
+
+```python
+with Checkfu() as client:
+    run = client.runs.create(body={"agent": agent["id"], "prompt": "Say hello.", "timeout_ms": 60_000})
+    print(run["text"] if answered(run) else ("No answer:", run["status"], run["stop_reason"], run["error"]))
+```
+
+Both wait 30 seconds unless you set `timeout_ms`, up to 120,000. After that the first returns a run that is still `queued` or `running` and goes on: read it again with `client.sessions.runs.retrieve(session_id, run_id)`. The second stops its run, with the status `stopped` and an `error` of type `timeout`. `client.agents.message` waits for a run too, but its result has no `stop_reason`, so it cannot show a refusal: its status is `completed`.
+
 ## Local tools
 
 `client.run_with_local_tools(session_id, prompt, tools)` sends a prompt, follows its turn to the end and answers the agent's [custom tool](/concepts/tools) calls with functions of your program. The agent must declare each tool: the model does not see one that only `tools` holds. `tools` maps its name to a function that takes the call's input.
@@ -75,18 +108,107 @@ with Checkfu() as client:
     })
     session = client.sessions.create(body={"agent": agent["id"]})
     result = client.run_with_local_tools(session["id"], "Where is order 1042?", {"lookup_order": lookup_order})
-    print(result.stop_reason, result.text)
+    if result.stop_reason == "end_turn" and not result.interrupted:
+        print(result.text)
+    else:
+        print("No answer:", "interrupted" if result.interrupted else result.stop_reason)
 ```
+
+A turn that failed or was refused raises nothing: `stop_reason` says how it ended, such as `retries_exhausted` or `refusal`.
 
 The result also has `tool_runs`, each call with its output. A function returns text or anything JSON can hold, and what it returns past 16,384 characters is cut. An exception it raises is sent to the agent as the call's error. On `AsyncCheckfu` a function may be `async`; `Checkfu` refuses one with a `TypeError`.
 
-When the turn waits for something no function answers, such as an approval, the call returns with the stop reason `requires_action` and the waiting calls in `pending_ids`. Answer them with `client.sessions.events.send`, then read the rest of the turn from the event stream. If your program stops while a function runs, that call stays unanswered.
+When the turn waits for something no function answers, such as an approval, the call returns with the stop reason `requires_action` and the waiting calls in `pending_ids`. To go on from there, read the newest event's `seq`, answer the calls with `client.sessions.events.send`, then stream with that `after`: a stream from the start stops at the pause you have just answered. To ask a person during the turn, use one stream for all of it, as [below](#approvals). If your program stops while a function runs, that call stays unanswered. When an interrupt ended the turn, `result.interrupted` is `True` and the stop reason is `end_turn`, as after a reply; a server up to 0.0.9 does not send this, and then it is `False`.
 
 If another client answers a call first, its answer counts and the turn goes on; the TypeScript SDK's `runWithLocalTools` throws there. A message that gets no turn, because it was taken back or waited an hour for a running slot, raises a `RuntimeError`. When an earlier turn ends with a refusal or at a spend limit, your message keeps waiting for the Session's next message: the call returns with that turn's `stop_reason` and an empty `text`. Do not send the prompt again: the Session still has it, and the next message starts it too.
+
+## Approvals
+
+A tool with the permission policy `always_ask` [waits for an answer](/concepts/tools#answer-a-paused-turn) before it runs. The turn pauses with `session.status_idle` and the stop reason `requires_action`, and goes on in the same stream once every waiting call has an answer.
+
+```python
+from contextlib import closing
+from checkfu import Checkfu
+
+with Checkfu() as client:
+    agent = client.agents.create(body={
+        "name": "Operator",
+        "model": "openai/gpt-6-luna",
+        "tools": [{
+            "type": "agent_toolset",
+            "configs": [{"name": "bash", "permission_policy": {"type": "always_ask"}}],
+        }],
+    })
+    session = client.sessions.create(body={"agent": agent["id"]})
+    client.sessions.events.send(session["id"], body={"events": [{
+        "type": "user.message",
+        "content": [{"type": "text", "text": "Which files are in /workspace?"}],
+    }]})
+    calls = {}
+    with closing(client.sessions.events.stream(session["id"])) as events:
+        for event in events:
+            if event["type"] == "agent.mcp_tool_use":
+                calls[event["id"]] = event
+            elif event["type"] == "agent.message":
+                print("".join(part["text"] for part in event["content"] if part["type"] == "text"))
+            elif event["type"] == "session.status_idle":
+                if event["stop_reason"]["type"] != "requires_action":
+                    break
+                answers = []
+                for call_id in event["stop_reason"]["event_ids"]:
+                    call = calls[call_id]
+                    allowed = input(f"Run {call['name']} with {call['input']}? [y/n] ") == "y"
+                    answers.append({
+                        "type": "user.tool_confirmation",
+                        "tool_use_id": call_id,
+                        "result": "allow" if allowed else "deny",
+                    })
+                client.sessions.events.send(session["id"], body={"events": answers})
+```
+
+Send no other message while a call waits: it ends the pause and the call does not run. A second answer to the same call raises `ConflictError`.
+
+## Schedule a message
+
+Give a `user.message` a `scheduled_for`, as text with a time zone, to [send it later](/concepts/sessions#schedule-a-message). It takes a time up to 30 days ahead.
+
+```python
+from datetime import UTC, datetime, timedelta
+from checkfu import Checkfu
+
+def remind(session_id, text, delay):
+    with Checkfu() as client:
+        client.sessions.events.send(session_id, body={"events": [{
+            "type": "user.message",
+            "content": [{"type": "text", "text": text}],
+            "scheduled_for": (datetime.now(UTC) + delay).isoformat(),
+        }]})
+        for message in client.pages(client.sessions.inputs.list, session_id):
+            print(message["id"], message["scheduled_for"])
+```
+
+`client.sessions.inputs.cancel(session_id, message["id"])` takes it back.
 
 ## Files
 
 `client.files.upload(data, filename="report.pdf")` sends bytes and returns the File. It also takes `content_type` and `expires_in_seconds`. `data` is `bytes` or another buffer, not an open file. `client.files.download(file_id)` returns the bytes. Both keep the whole file in memory.
+
+To give an agent a file, name it when you create the Session. The agent reads it at `/mnt/session/uploads/orders.csv`:
+
+```python
+from pathlib import Path
+from checkfu import Checkfu
+
+def session_with_file(agent_id, path):
+    with Checkfu() as client:
+        file = client.files.upload(Path(path).read_bytes(), filename="orders.csv")
+        return client.sessions.create(body={
+            "agent": agent_id,
+            "resources": [{"type": "file", "file_id": file["id"], "mount_path": "/orders.csv"}],
+        })
+```
+
+`client.sessions.resources.add(session_id, body={...})` takes the same entry for a Session that exists.
 
 Two more calls return the bytes of what an agent made:
 

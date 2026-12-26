@@ -11,6 +11,7 @@ import {
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_REQUEST,
 } from "../session-scope.ts"
+import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
 import { agentWrites, automationWrites, environmentWrites } from "../src/resource-writes-api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "effect/ui/html"
@@ -29,6 +30,7 @@ import {
 	stubApi,
 	submit,
 	type,
+	signedInKey,
 } from "./native-dom.ts"
 
 const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UTC" }
@@ -237,12 +239,29 @@ const field = (container: HTMLElement, label: string): HTMLInputElement => {
 	return found as HTMLInputElement
 }
 
+const agentFixture = {
+	type: "agent",
+	id: "agent_1",
+	name: "Reporter",
+	model: { id: "model" },
+	system: null,
+	description: null,
+	mcp_servers: [],
+	skills: [],
+	subagents: null,
+	tools: [],
+	created_at: automation.created_at,
+	updated_at: automation.updated_at,
+	archived_at: null,
+}
+
 const editor = async ({
 	initial = automation,
 	lagOnConflict = false,
 	openEditor = true,
 	latestAgentVersion = automation.agent.version,
 	agentArchived = false,
+	experiment,
 	paginateChoices = false,
 	omitRevision,
 	beforeWrite,
@@ -252,6 +271,7 @@ const editor = async ({
 	readonly openEditor?: boolean
 	readonly latestAgentVersion?: number
 	readonly agentArchived?: boolean
+	readonly experiment?: { readonly baseline: number; readonly candidate: number }
 	readonly paginateChoices?: boolean
 	readonly omitRevision?: "opening" | "refresh"
 	readonly beforeWrite?: (
@@ -319,23 +339,26 @@ const editor = async ({
 			}
 			return { body }
 		}
+		if (request.path === "/v1/agents/agent_1/experiment") {
+			return experiment === undefined
+				? { status: 404, body: { error: { type: "not_found_error", message: "Not found." } } }
+				: {
+						body: {
+							id: "exp_1",
+							state: "running",
+							share: 50,
+							confirmation: "confirm_1",
+							baseline: { version: experiment.baseline },
+							candidate: { version: experiment.candidate },
+						},
+					}
+		}
 		if (request.path.split("?")[0] === "/v1/agents/agent_1") {
 			const requested = new URL(request.path, "https://app.test").searchParams.get("version")
 			return {
 				body: {
-					type: "agent",
-					id: "agent_1",
+					...agentFixture,
 					version: requested === null ? latestAgentVersion : Number(requested),
-					name: "Reporter",
-					model: { id: "model" },
-					system: null,
-					description: null,
-					mcp_servers: [],
-					skills: [],
-					subagents: null,
-					tools: [],
-					created_at: automation.created_at,
-					updated_at: automation.updated_at,
 					archived_at: agentArchived ? automation.created_at : null,
 				},
 			}
@@ -1001,6 +1024,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 			["agent_unavailable", "The selected agent or version is unavailable"],
 			["environment_unavailable", "The selected environment is unavailable"],
 			["resource_unavailable", "An input required to start the session is unavailable"],
+			["graph_unusable", "A step of the workflow leads to a step that does not exist"],
 			["unrecognized_reason", "This automation is paused (unrecognized_reason)"],
 			[null, "This automation is paused. Check its latest run"],
 		] as const) {
@@ -1288,7 +1312,7 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 	const receipts = new Map<string, Map<string, number>>()
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
 		if (path === "/auth/sign-in" && init.method === "POST") {
-			return new Response(null, { status: 204 })
+			return new Response(null, { status: 204, headers: signedInKey })
 		}
 		if (path.includes("/runs/")) {
 			return Response.json({ error: { message: "History unavailable." } }, { status: 500 })
@@ -1537,6 +1561,29 @@ it.each([{ latestAgentVersion: 2 }, { latestAgentVersion: 3, agentArchived: true
 	},
 )
 
+it.each([
+	{ baseline: 2, offered: false },
+	{ baseline: 3, offered: true },
+])(
+	"offers the baseline of a running experiment and never its candidate (%j)",
+	async ({ baseline, offered }) => {
+		const page = await editor({
+			openEditor: false,
+			latestAgentVersion: 4,
+			experiment: { baseline, candidate: 4 },
+		})
+		try {
+			await settle()
+			await waitFor(() =>
+				expect(page.container.textContent?.includes("Use v3") ?? false).toBe(offered),
+			)
+			expect(page.container.textContent).not.toContain("Use v4")
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
 it("shows a revision conflict without resubmitting the repin", async () => {
 	const page = await editor({ openEditor: false, latestAgentVersion: 3 })
 	try {
@@ -1779,6 +1826,153 @@ it("renames a fired one-time Automation without resending its schedule", async (
 	}
 })
 
+it("asks before a link drops an unsaved edit, and not when nothing is unsaved", async () => {
+	let saved: JsonAutomation = automation
+	stubApi(({ path, method, body }) => {
+		if (path === "/auth/session") {
+			return scopeFixture
+		}
+		if (path.startsWith("/v1/agents/agent_1")) {
+			return { body: { ...agentFixture, version: 2 } }
+		}
+		if (path !== endpoint) {
+			return { body: emptyPage }
+		}
+		if (method !== "GET") {
+			const { name } = body as { readonly name: string }
+			saved = { ...saved, name, revision: 2 }
+		}
+		return { body: saved }
+	})
+	const page = await mountInventory("/automations/auto_1")
+	try {
+		const follow = (path: string) =>
+			page.container.querySelector<HTMLElement>(`nav[aria-label="Main"] a[href="${path}"]`)?.click()
+		const edit = async () => {
+			await click(await page.findByRole("button", { name: "Edit" }, { timeout: 10_000 }))
+			return page.findByLabelText<HTMLInputElement>("Name", undefined, { timeout: 10_000 })
+		}
+		await type(await edit(), "Evening report")
+		follow("/agents")
+		await click(await page.findByRole("button", { name: "Keep editing" }, { timeout: 10_000 }))
+		await waitFor(() => expect(page.queryByText("Leave without saving?")).toBeNull())
+		expect(page.location().url).toBe("/automations/auto_1")
+		expect(page.getByLabelText("Name")).toHaveProperty("value", "Evening report")
+
+		await click(page.getByRole("button", { name: "Save" }))
+		await page.findByRole("heading", { level: 1, name: "Evening report" })
+		await edit()
+		follow("/agents")
+		await page.findByRole("heading", { level: 1, name: "Agents" }, { timeout: 10_000 })
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each([
+	{ page: "edit", leave: "link", saves: true },
+	{ page: "edit", leave: "back", saves: true },
+	{ page: "edit", leave: "filter", saves: true },
+	{ page: "edit", leave: "back", saves: false },
+	{ page: "new", leave: "link", saves: true },
+	{ page: "new", leave: "back", saves: true },
+	{ page: "new", leave: "link", saves: false },
+] as const)(
+	"goes where the person went during a save once it is saved, and asks when it failed (%j)",
+	async ({ page: form, leave, saves }) => {
+		const answer = Promise.withResolvers<void>()
+		let saved: JsonAutomation = automation
+		const sent = stubApi(async ({ path, method, body }) => {
+			if (path === "/auth/session") {
+				return scopeFixture
+			}
+			if (method === "POST") {
+				await answer.promise
+				if (!saves) {
+					return { status: 400, body: { error: { type: "api_error", message: "Not saved." } } }
+				}
+				saved = { ...saved, name: (body as { readonly name: string }).name, revision: 2 }
+				return { status: form === "new" ? 201 : 200, body: saved }
+			}
+			if (path.startsWith("/v1/agents/agent_1")) {
+				return { body: { ...agentFixture, version: 2 } }
+			}
+			if (path === "/v1/environments/env_1") {
+				return { body: { id: "env_1", name: "Cloud", version: 1, archived_at: null } }
+			}
+			if (path.startsWith("/v1/agents?")) {
+				return { body: { ...emptyPage, data: [{ ...agentFixture, version: 2 }] } }
+			}
+			if (path.startsWith("/v1/environments?")) {
+				return {
+					body: {
+						...emptyPage,
+						data: [{ id: "env_1", name: "Cloud", version: 1, archived_at: null }],
+					},
+				}
+			}
+			return { body: path === endpoint ? saved : emptyPage }
+		})
+		const start = form === "new" ? "/automations/new" : "/automations/auto_1"
+		const page = await mountInventory("/agents")
+		try {
+			await page.navigate(start)
+			if (form === "edit") {
+				await click(await page.findByRole("button", { name: "Edit" }, { timeout: 10_000 }))
+			}
+			const name = await page.findByLabelText<HTMLInputElement>("Name", undefined, {
+				timeout: 10_000,
+			})
+			if (form === "new") {
+				for (const label of ["Agent", "Environment"]) {
+					const picker = page.getByRole("combobox", { name: label })
+					const option = await within(picker).findByRole<HTMLOptionElement>("option", {
+						name: label === "Agent" ? /Reporter/u : /Cloud/u,
+					})
+					fireEvent.change(picker, { target: { value: option.value } })
+				}
+				await type(page.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }), "Go.")
+			}
+			await type(name, "Evening report")
+			const save = form === "new" ? "Create automation" : "Save"
+			await waitFor(() =>
+				expect(page.getByRole<HTMLButtonElement>("button", { name: save }).disabled).toBe(false),
+			)
+			await click(page.getByRole("button", { name: save }))
+			await waitFor(() => expect(sent.some(({ method }) => method === "POST")).toBe(true))
+			if (leave === "back") {
+				// The router lives in memory here. In a browser the address is back at the form by now.
+				window.history.replaceState(null, "", start)
+				await page.back()
+			} else if (leave === "filter") {
+				await page.navigate(`${start}?runs=failed`)
+			} else {
+				page.container
+					.querySelector<HTMLElement>('nav[aria-label="Main"] a[href="/agents"]')
+					?.click()
+			}
+			await page.findByText("Leave without saving?", undefined, { timeout: 10_000 })
+			expect(page.location().url).toBe(start)
+
+			answer.resolve()
+			if (leave === "filter") {
+				await page.findByRole("button", { name: "Edit" }, { timeout: 10_000 })
+				expect(page.location().url).toBe(`${start}?runs=failed`)
+			} else if (saves) {
+				await page.findByRole("heading", { level: 1, name: "Agents" }, { timeout: 10_000 })
+				expect(page.location().url).toBe("/agents")
+			} else {
+				await page.findByText("Not saved.")
+				page.getByText("Leave without saving?")
+				expect(page.location().url).toBe(start)
+				expect(page.getByLabelText("Name")).toHaveProperty("value", "Evening report")
+			}
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
 it("expires a replaced one-time schedule exactly at its new deadline without another edit", async () => {
 	const page = await editor({
 		initial: { ...automation, schedule: { type: "once", at: "2020-01-01T00:00:00Z" } },
@@ -1818,5 +2012,47 @@ it("shows a one-time run in UTC and in the reader's time zone", async () => {
 		)
 	} finally {
 		await page.unmount()
+	}
+})
+
+it("sends no second save once the tab loads afresh for another key", async () => {
+	vi.resetModules()
+	const { saveAutomationEdit } = await import("../src/automation-edit.ts")
+	const { draftOf } = await import("../src/automation-draft.ts")
+	const { dashboardFetch } = await import("../src/dashboard-fetch.ts")
+	const { loadAfresh, visitWithKey } = await import("../src/signed-in-key.ts")
+	const { createFetchClient } = await import("@checkfu/sdk/fetch")
+	const visit = (key: string) =>
+		visitWithKey(new Response(null, { headers: { [DASHBOARD_KEY_HEADER]: key } }))
+	const reload = vi.fn()
+	vi.stubGlobal("location", { reload })
+	const sent: Array<string | null> = []
+	let reads = 0
+	vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+		if (init.method === "POST") {
+			sent.push(new Headers(init.headers).get(DASHBOARD_KEY_HEADER))
+			return Response.json(conflict.body, { status: conflict.status })
+		}
+		reads++
+		return Response.json({ ...automation, revision: reads })
+	})
+	try {
+		expect(visit("first")).toBe(true)
+		void saveAutomationEdit(
+			automation,
+			{ ...draftOf(automation), name: "Evening report" },
+			createFetchClient({ fetch: dashboardFetch }),
+			new AbortController().signal,
+		)
+		await waitFor(() => expect(reads).toBe(1))
+		expect(visit("second")).toBe(false)
+		void loadAfresh()
+		await new Promise((resolve) => {
+			setTimeout(resolve, 600)
+		})
+		expect(reload).toHaveBeenCalledOnce()
+		expect(sent).toEqual(["first"])
+	} finally {
+		vi.unstubAllGlobals()
 	}
 })

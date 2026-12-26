@@ -301,6 +301,12 @@ it("checks tool-shaped Agent metadata and nested schema values for independent d
 				expect(refused.stderr).toMatch(
 					/Remote configuration changed\. This file differs from it in .*metadata/u,
 				)
+				expect(refused.stderr).toContain("--dry-run prints both values")
+				expect(rows(yield* apply([reporter], ["--dry-run"]))[0]).toMatchObject({
+					changes: {
+						metadata: { from: { source: "remote" }, to: { source: "local" } },
+					},
+				})
 				expect(writes).toEqual([])
 				expect(JSON.parse((yield* read()).stdout)).toMatchObject({
 					version: 4,

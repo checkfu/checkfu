@@ -7,15 +7,13 @@ export {
 	AbortGrace,
 	abortPiDurableTurn,
 	answerPiDurableCall,
-	changePiContext,
-	exportPiContext,
-	importPiContext,
 	pausePiDurableTurn,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 	steerPiDurableTurn,
 } from "../Pi/PiDurableEngine.ts"
+export { changePiContext, exportPiContext, importPiContext } from "../Pi/PiTurnHistory.ts"
 export {
 	createCheckfuRegistry as createPiTestRegistry,
 	mapAssistantMessageToOutcome,

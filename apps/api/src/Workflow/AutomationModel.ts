@@ -46,10 +46,23 @@ const jsonOf = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const utf8 = new TextEncoder()
 const refuse = (error_type: string, message: string) =>
 	WorkflowModelRefused.make({ error_type, message, unrecoverable: false })
-const unavailable = refuse(
-	"workflow_model_unavailable",
-	"The model or its provider credential is unavailable.",
-)
+const refusedBy = (status: number): string => {
+	if (status === 401 || status === 403) {
+		return `The model provider refused the credential, or the credential of this step no longer exists (HTTP ${status}). Check the credential.`
+	}
+	if (status === 402) {
+		return "The model provider refused the request for payment reasons (HTTP 402). Check the credit or billing of the provider account."
+	}
+	if (status === 404) {
+		return "The model provider does not have this model (HTTP 404). Check the model of the step."
+	}
+	if (status === 429) {
+		return "The model provider is limiting requests (HTTP 429). Try again later."
+	}
+	return status >= 500
+		? `The model request failed (HTTP ${status}). Try again later. If it keeps failing, check the credential of this step.`
+		: `The model provider refused the request (HTTP ${status}). Check the model, prompt and output schema of the step.`
+}
 
 // What the provider billed for an answered request: the tokens it reported and the cost it
 // stated. A reply that states no cost is priced from its model's listed price, every prompt
@@ -123,7 +136,7 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 				return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
 			}
 			if (response.status !== 200) {
-				return yield* Effect.fail(unavailable)
+				return yield* Effect.fail(refuse("workflow_model_unavailable", refusedBy(response.status)))
 			}
 			const answer = Option.getOrUndefined(responseOf(response.text))
 			// An answered request is billed whether or not its reply is used.

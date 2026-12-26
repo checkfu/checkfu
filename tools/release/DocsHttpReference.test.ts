@@ -3,6 +3,7 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { IdleStopReason, RetryStatus } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
+import { knownValues } from "./KnownValues.ts"
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")
 const parameter = Schema.Struct({
@@ -41,12 +42,6 @@ it("documents every registered public error code", () => {
 		expected,
 	)
 })
-
-const GrowingSchema = Schema.Struct({
-	allOf: Schema.Tuple([Schema.Struct({ enum: Schema.Array(Schema.String) })]),
-})
-const knownValues = (field: Schema.Top) =>
-	Schema.decodeUnknownSync(GrowingSchema)(Schema.toJsonSchemaDocument(field).schema).allOf[0].enum
 
 it("documents every idle stop reason once in the Stop reasons table", () => {
 	const documentedReasons = (source: string) => {

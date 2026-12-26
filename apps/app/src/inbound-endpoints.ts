@@ -8,6 +8,7 @@ import type {
 import { CustomWebhookVerificationKind } from "@checkfu/sdk/InboundSources"
 import { Schema } from "effect"
 import * as Predicate from "effect/Predicate"
+import { OTHER_KEY, OTHER_KEY_STATUS } from "../session-scope.ts"
 import { dashboardFetch } from "./dashboard-fetch.ts"
 import { isSource } from "./incoming-setup-paths.ts"
 import type { Source } from "./incoming-setup-paths.ts"
@@ -150,7 +151,7 @@ const fetchInbound = (path: string, init?: RequestInit): Promise<Response> =>
 	})
 
 const integrationFailure = (status: number) =>
-	new Error(`The integration request failed (${status}).`)
+	new Error(status === OTHER_KEY_STATUS ? OTHER_KEY : `The integration request failed (${status}).`)
 
 async function inboundRequest(path: string, init?: RequestInit): Promise<Response> {
 	const response = await fetchInbound(path, init)
@@ -234,7 +235,7 @@ export const createBinding = async (
 			"The selected automation is unavailable. Choose an active automation or enter another ID.",
 		)
 	}
-	if ([400, 401, 403, 405, 413, 415, 422].includes(response.status)) {
+	if ([400, 401, 403, 405, OTHER_KEY_STATUS, 413, 415, 422].includes(response.status)) {
 		throw integrationFailure(response.status)
 	}
 	if (response.status !== 201) {

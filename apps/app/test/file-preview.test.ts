@@ -80,7 +80,7 @@ it("bounds the downloaded and retained preview when a server ignores Range", asy
 	let cancelled = false
 	let requests = 0
 	vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
-		expect(init.headers).toEqual({ range: "bytes=0-65536" })
+		expect(Object.fromEntries(new Headers(init.headers))).toEqual({ range: "bytes=0-65536" })
 		requests += 1
 		return Promise.resolve(
 			new Response(

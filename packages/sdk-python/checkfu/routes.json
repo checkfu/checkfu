@@ -206,7 +206,7 @@
 		false,
 		false
 	],
-	"inbound_channels.create": ["POST", "/v1/inbound_channels", "body", false, false],
+	"inbound_channels.create": ["POST", "/v1/inbound_channels", "body", true, false],
 	"inbound_channels.list": ["GET", "/v1/inbound_channels", "query", false, true],
 	"inbound_channels.retrieve": ["GET", "/v1/inbound_channels/{channel_id}", "query", false, true],
 	"inbound_channels.update": ["POST", "/v1/inbound_channels/{channel_id}", "body", false, false],

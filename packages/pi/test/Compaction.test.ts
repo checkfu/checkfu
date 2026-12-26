@@ -9,7 +9,8 @@ import {
 	maxChunkCharsForWindow,
 	serializeCompactionMessages,
 } from "../src/Pi/Compaction.ts"
-import { changePiContext, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { changePiContext } from "../src/Pi/PiTurnHistory.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
 	extractLastUserText,

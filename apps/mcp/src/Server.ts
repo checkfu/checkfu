@@ -498,11 +498,17 @@ const makeCodeMode = (
 	const resolveOperation = (method: HttpMethod.HttpMethod, path: string) => {
 		const matched = findMatchingOperation(catalog, method, path)
 		if (matched === undefined) {
+			const excluded = findMatchingOperation(EXCLUDED_OPERATIONS, method, path)
 			return Effect.fail(
-				toolError(
-					"permission_error",
-					`${method} ${path} is not available over MCP. Use search to find an endpoint; some exist only in the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
-				),
+				excluded === undefined
+					? toolError(
+							"not_found_error",
+							`MCP has no endpoint ${method} ${path}. Find the right path with search. Raw file uploads and downloads are only in the CLI and HTTP API.`,
+						)
+					: toolError(
+							"permission_error",
+							`${method} ${path} (${excluded.title}) is not available over MCP. Use the CLI or HTTP API for it.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
+						),
 			)
 		}
 		return includesOperation === undefined || includesOperation(matched)
@@ -595,7 +601,7 @@ const makeCodeMode = (
 					return {
 						...(excluded.length > 0
 							? {
-									note: `Not available over MCP, though the closest to this search: ${excluded.map(({ method, path, title }) => `${title} (${method} ${path})`).join("; ")}. Use the dashboard, CLI or HTTP API for it.${offered.length > 0 ? " Call an endpoint listed here only if it does what was asked." : ""}`,
+									note: `Not available over MCP, though the closest to this search: ${excluded.map(({ method, path, title }) => `${title} (${method} ${path})`).join("; ")}. Use the CLI or HTTP API for it.${offered.length > 0 ? " Call an endpoint listed here only if it does what was asked." : ""}`,
 								}
 							: unknownName
 								? {

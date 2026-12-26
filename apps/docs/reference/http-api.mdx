@@ -39,6 +39,8 @@ curl --fail-with-body "$CHECKFU_BASE_URL/v1/auth/verify" \
 # {"type":"authentication_verified"}
 ```
 
+With a workspace member's key the answer also has `role`, the member's role at that moment.
+
 Send your credential via `Authorization: Bearer <key>` or `x-api-key: <key>`. Missing or invalid credentials return `401`; a deployment with no root key configured returns `503`.
 
 | Credential                                         | Scope                                                                                                           |
