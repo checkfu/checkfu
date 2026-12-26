@@ -1645,7 +1645,7 @@ it("names each Agent whose model retires, in the plan and when it applies, and s
 	Effect.runPromise(
 		testProject((project) =>
 			Effect.gen(function* () {
-				const { apply, write } = project
+				const { apply, file, fs, write } = project
 				yield* standardProject(project)
 				const asked: Array<string> = []
 				const answering = (retirement: Readonly<Record<string, string | boolean>> | null) => ({
@@ -1676,15 +1676,18 @@ it("names each Agent whose model retires, in the plan and when it applies, and s
 				)
 				expect(asked).toEqual([model])
 
-				const applied = yield* apply(
-					[reporter, cloud],
-					["--yes"],
-					answering({ ...dated, usable: false, unusable_reason: "model_retired" }),
-				)
-				expect(applied.exitCode).toBe(0)
-				expect(applied.stderr.trim()).toBe(
-					`./${reporter}: ${model} retired on 2027-03-14 and is refused now. Use gpt-6 instead.`,
-				)
+				const retired = answering({ ...dated, usable: false, unusable_reason: "model_retired" })
+				const refusal = `./${reporter}: ${model} retired on 2027-03-14 and is refused now. Use gpt-6 instead.`
+				const refused = yield* apply([reporter, cloud], ["--yes"], retired)
+				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(refused.stderr.trim()).toBe(`Error: ${refusal}`)
+				expect(yield* fs.exists(file("checkfu-lock.json"))).toBe(false)
+
+				rows(yield* apply([reporter, cloud], ["--yes"], answering({ usable: true })))
+				yield* write(reporter, `${agentSource("Reporter")}description: Same model\n`)
+				const kept = yield* apply([reporter], ["--yes"], retired)
+				expect(kept.exitCode, kept.stderr).toBe(0)
+				expect(kept.stderr.trim()).toBe(refusal)
 
 				yield* write(reporter, agentSource("Renamed"))
 				expect(rows(yield* apply([reporter], ["--yes"], answering(null)))[0]).toMatchObject({

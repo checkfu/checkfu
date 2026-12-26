@@ -21,7 +21,7 @@ import {
 	remoteChanged,
 } from "./Resources.ts"
 import type { Resource } from "./Resources.ts"
-import { withReferenceIds } from "./Source.ts"
+import { pinnedVersion, withReferenceIds } from "./Source.ts"
 import type { AppliedReference, Definition, ProjectResource, loadProject } from "./Source.ts"
 
 export interface PlanRow {
@@ -129,6 +129,18 @@ const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 			: `memory-stores archive --memory-store-id ${id}`
 	}\`, then apply with --prune.`
 
+/** Why a create or an update that pins an Agent version of the project is refused: the Agent will have no such version. */
+const missingVersion = (source: ProjectResource, versionOf: (file: string) => number | undefined) =>
+	source.references.flatMap((reference) => {
+		const pinned = pinnedVersion(source, reference)
+		const newest = versionOf(reference.target)
+		return pinned === undefined || newest === undefined || pinned.version <= newest
+			? []
+			: [
+					`${pinned.field} pins version ${pinned.version} of ${reference.target}, whose newest version in this workspace will be ${newest}. Name the Agent without a version.`,
+				]
+	})[0]
+
 export const planProject = (
 	client: CheckfuClient,
 	project: Effect.Success<ReturnType<typeof loadProject>>,
@@ -140,6 +152,7 @@ export const planProject = (
 		const { api } = client
 		const applied = new Map<string, AppliedReference>()
 		const blockedFiles = new Map<string, string | undefined>()
+		const createdAgents = new Set<string>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
@@ -253,6 +266,14 @@ export const planProject = (
 					}
 				}
 			}
+			if (pending === undefined && (row.action === "create" || row.action === "update")) {
+				const reason = missingVersion(source, (target) =>
+					createdAgents.has(target) ? 1 : applied.get(target)?.version,
+				)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
+				}
+			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
 			if (blockedTarget !== undefined && row.action !== "blocked" && row.action !== "unchanged") {
 				row = {
@@ -298,6 +319,9 @@ export const planProject = (
 						? { id: current.id, version: current.version + Number(row.action === "update") }
 						: { id: current.id },
 				)
+			}
+			if (row.action === "create" && definition.kind === "agent") {
+				createdAgents.add(file)
 			}
 			resources.push({
 				row,

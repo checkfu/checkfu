@@ -11,7 +11,7 @@ import * as Path from "effect/Path"
 import * as Stdio from "effect/Stdio"
 import { channelStatusLines } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
-import { AUTH_EXIT_CODE, CliFailure, usageError } from "../Errors.ts"
+import { AUTH_EXIT_CODE, CliFailure, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { executePlan } from "../Project/Execute.ts"
 import {
 	inheritedLockfileNote,
@@ -74,26 +74,54 @@ const flags = {
 	),
 }
 
-/** One line for each Agent and model whose provider named the day it stops serving the model. */
-const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
+/**
+ * What the deployment says about the Agents' models: a line for each one whose provider named the day
+ * it stops serving the model, and the files whose new model it refuses or does not list.
+ */
+const checkModels = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 	Effect.gen(function* () {
 		const files = new Map<string, Array<string>>()
-		for (const { row, desired } of resources) {
+		const chosen = new Map<string, Array<string>>()
+		for (const { row, desired, current, pending } of resources) {
 			if (desired.kind !== "agent") {
 				continue
 			}
 			const { id, fallbacks = [] } = normalizeAgentModel(desired.body.model)
+			if (
+				pending === undefined &&
+				(row.action === "create" || row.action === "update") &&
+				(current?.type !== "agent" || normalizeAgentModel(current.model).id !== id)
+			) {
+				chosen.set(id, [...(chosen.get(id) ?? []), row.file])
+			}
 			for (const model of new Set([id, ...fallbacks.map((fallback) => fallback.id)])) {
 				files.set(model, [...(files.get(model) ?? []), row.file])
 			}
 		}
+		const refused = new Map<string, string>()
+		const unlisted = new Map<string, string>()
 		const lines = yield* Effect.forEach(
 			files,
 			([id, users]) =>
-				// A model the deployment does not list has no known day, and a failed read must not stop the apply.
-				Effect.map(Effect.option(api.models.get({ params: { model_id: id } })), (found) => {
-					const model = Option.getOrUndefined(found)
-					if (model?.retires_on === undefined) {
+				// A failed read must not stop the apply. The API can accept a model it does not list, one of a
+				// provider without a key, so a missing model is only a warning.
+				Effect.map(Effect.result(api.models.get({ params: { model_id: id } })), (found) => {
+					if (found._tag === "Failure") {
+						if (
+							isApiErrorEnvelope(found.failure) &&
+							found.failure.error.type === "not_found_error"
+						) {
+							for (const file of chosen.get(id) ?? []) {
+								unlisted.set(
+									file,
+									`The deployment does not list the model "${id}", so it may refuse it. \`${COMMAND} models list\` shows the models you can use.`,
+								)
+							}
+						}
+						return []
+					}
+					const model = found.success
+					if (model.retires_on === undefined) {
 						return []
 					}
 					const when =
@@ -102,11 +130,18 @@ const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) 
 							: `retires on ${model.retires_on}`
 					const instead =
 						model.replaced_by === undefined ? "" : ` Use ${model.replaced_by} instead.`
-					return users.map((file) => `${file}: ${id} ${when}.${instead}`)
+					if (model.unusable_reason === "model_retired") {
+						for (const file of chosen.get(id) ?? []) {
+							refused.set(file, `${id} ${when}.${instead}`)
+						}
+					}
+					return users.flatMap((file) =>
+						refused.has(file) ? [] : [`${file}: ${id} ${when}.${instead}`],
+					)
 				}),
 			{ concurrency: 4 },
 		)
-		return lines.flat()
+		return { lines: lines.flat(), refused, unlisted }
 	})
 
 /** A webhook goes by its URL: its description is optional, and a second one for the same URL delivers every event twice. */
@@ -117,10 +152,14 @@ const labelOf = (resource: Resource | Definition["body"]): string =>
  * Why each resource that would be the second of its name should not be created, by its file, and what
  * could not be checked. A lock file would say which existing resource a file stands for.
  */
-const sameNames = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
+const sameNames = (
+	api: CheckfuClient["api"],
+	{ resources }: ProjectPlan,
+	tracked: ReadonlySet<string>,
+) =>
 	Effect.gen(function* () {
 		const creates = Map.groupBy(
-			resources.filter(({ row }) => row.action === "create"),
+			resources.filter(({ row, pending }) => row.action === "create" && pending === undefined),
 			({ desired }) => desired.kind,
 		)
 		const checks = yield* Effect.forEach(
@@ -128,7 +167,9 @@ const sameNames = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 			([kind, planned]) =>
 				listResources(api, kind).pipe(
 					Effect.map((listed) => {
-						const live = listed.filter(({ archived_at }) => archived_at === null)
+						const live = listed.filter(
+							({ id, archived_at }) => archived_at === null && !tracked.has(id),
+						)
 						return {
 							reasons: planned.flatMap(({ row, desired }) => {
 								const label = labelOf(desired.body)
@@ -180,6 +221,21 @@ const blockRows = (plan: ProjectPlan, reasons: ReadonlyMap<string, string>): Pro
 			removed: blockAll(plan.channels.removed),
 		},
 		rows: plan.rows.map(block),
+	}
+}
+
+/** Adds what a person should know to the rows it concerns, and leaves their action as it is. */
+const warnRows = (plan: ProjectPlan, warnings: ReadonlyMap<string, string>): ProjectPlan => {
+	const warn = (row: PlanRow): PlanRow => {
+		const warning = row.action === "blocked" ? undefined : warnings.get(row.file)
+		return warning === undefined
+			? row
+			: { ...row, reason: row.reason === undefined ? warning : `${row.reason} ${warning}` }
+	}
+	return {
+		...plan,
+		resources: plan.resources.map((resource) => ({ ...resource, row: warn(resource.row) })),
+		rows: plan.rows.map(warn),
 	}
 }
 
@@ -259,13 +315,20 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			options,
 			path.join(path.relative(path.resolve(), root), "checkfu-lock.second.json"),
 		)
-		for (const line of yield* retirementLines(client.api, planned)) {
+		const models = yield* checkModels(client.api, planned)
+		for (const line of models.lines) {
 			yield* writeStderrLine(line)
 		}
-		const { reasons, unread } =
-			locked === undefined
-				? yield* sameNames(client.api, planned)
-				: { reasons: new Map<string, string>(), unread: [] }
+		const none = { reasons: new Map<string, string>(), unread: [] }
+		const names = sameNames(
+			client.api,
+			planned,
+			new Set(Object.values(state.resources).map(({ id }) => id)),
+		)
+		const { reasons, unread } = locked === undefined ? yield* names : none
+		// With a lock file a second resource of one name can be meant, so it only gets a warning, and a
+		// list that cannot be read does not stop the apply.
+		const beside = locked === undefined ? none : yield* names.pipe(Effect.orElseSucceed(() => none))
 		for (const line of unread) {
 			yield* writeStderrLine(line)
 		}
@@ -281,8 +344,17 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			}
 		}
 		const plan = blockRows(
-			planned,
+			warnRows(
+				warnRows(planned, models.unlisted),
+				new Map(
+					Array.from(beside.reasons, ([file, reason]) => [
+						file,
+						`${reason} ${lockFileName} does not list it, so this makes a second one. If the file stands for the existing one, first copy its entry under the key ${JSON.stringify(file)} from the lock file it was applied with, or from \`${COMMAND} export <new folder>\`.`,
+					]),
+				),
+			),
 			new Map([
+				...models.refused,
 				...(options.force ? [] : reasons),
 				...movedSources(planned, project.skipped, tracked, lockFileName),
 			]),

@@ -1,0 +1,214 @@
+import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import { expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import { USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { makeTestServer } from "./helpers/CliHarness.ts"
+import type { CliRunOptions } from "./helpers/CliHarness.ts"
+
+interface Row {
+	readonly file: string
+	readonly action: string
+	readonly id?: string
+	readonly reason?: string
+}
+
+const agent = (name: string, model = "gpt-6.2-sol") => `name: ${name}\nmodel: ${model}\n`
+
+const project = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const root = yield* fs.makeTempDirectoryScoped()
+	const lock = path.join(root, "checkfu-lock.json")
+	const cli = yield* makeTestServer().pipe(Effect.provideService(IsSupportedAgentModel, () => true))
+	const run = (flags: ReadonlyArray<string>, options?: CliRunOptions) =>
+		cli.run(["apply", "--lock-file", lock, ...flags, root], {
+			...options,
+			fileSystem: NodeFileSystem.layer,
+		})
+	return {
+		fs,
+		lock,
+		run,
+		rows: (flags: ReadonlyArray<string>, options?: CliRunOptions) =>
+			Effect.map(run(flags, options), ({ exitCode, stderr, stdout }) => {
+				if (exitCode !== 0) {
+					throw new Error(stderr)
+				}
+				return new Map(
+					(JSON.parse(stdout) as ReadonlyArray<Row>).map((row) => [row.file, row] as const),
+				)
+			}),
+		write: (file: string, text: string) =>
+			fs
+				.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
+				.pipe(Effect.andThen(fs.writeFileString(path.join(root, file), text))),
+		agents: Effect.map(
+			cli.run(["agents", "list"]),
+			({ stdout }) =>
+				(JSON.parse(stdout) as { readonly data: ReadonlyArray<{ readonly name: string }> }).data
+					.length,
+		),
+	}
+})
+
+type Project = Effect.Success<typeof project>
+
+const inProject = <E>(body: (files: Project) => Effect.Effect<void, E>) =>
+	Effect.runPromise(
+		Effect.scoped(
+			project.pipe(
+				Effect.flatMap(body),
+				Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer)),
+			),
+		),
+	)
+
+const refusingModels = (status: number, type: string): CliRunOptions => ({
+	interceptFetch: (next, request) =>
+		new URL(request.url).pathname.startsWith("/v1/models/")
+			? Promise.resolve(
+					Response.json(
+						{ type: "error", error: { type, message: "No." }, request_id: "req_models" },
+						{ status },
+					),
+				)
+			: next(request),
+})
+
+it("refuses a pinned Agent version that this apply cannot reach, before it creates anything", () =>
+	inProject(({ agents, rows, run, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/helper.yaml", agent("Helper"))
+			const lead = (pin: string) =>
+				`${agent("Lead")}subagents:\n  agents:\n    - agent_id: ./helper.yaml\n${pin}`
+			const flow = (pin: string) =>
+				`name: Report\nstart: draft\nnodes:\n  draft:\n    type: agent\n    agent: ${pin}\n    environment_id: ../environments/cloud.yaml\n    prompt: Draft.\n    then: { done: end, needs_action: null, error: null }\n  end: { type: end, result: done }\n`
+			yield* write("environments/cloud.yaml", "name: Cloud\n")
+			yield* write("agents/lead.yaml", lead("      version: 2\n"))
+			yield* write("automations/report.yaml", flow("{ path: ../agents/helper.yaml, version: 3 }"))
+			const refused = yield* run(["--yes"])
+			expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(refused.stderr).toContain(
+				"./agents/lead.yaml: subagents.agents[0] pins version 2 of ./agents/helper.yaml, whose newest version in this workspace will be 1. Name the Agent without a version.",
+			)
+			expect(refused.stderr).toContain(
+				"./automations/report.yaml: nodes.draft.agent pins version 3 of ./agents/helper.yaml",
+			)
+			expect((yield* rows(["--dry-run"])).get("./agents/lead.yaml")?.action).toBe("blocked")
+			expect(yield* agents).toBe(0)
+
+			yield* write("agents/lead.yaml", lead("      version: 1\n"))
+			yield* write("automations/report.yaml", flow("../agents/helper.yaml"))
+			yield* rows(["--yes"])
+			yield* write("agents/helper.yaml", `${agent("Helper")}description: Second\n`)
+			yield* write("automations/report.yaml", flow("{ path: ../agents/helper.yaml, version: 2 }"))
+			expect((yield* rows(["--yes"])).get("./agents/helper.yaml")?.action).toBe("update")
+			yield* write("automations/report.yaml", flow("{ path: ../agents/helper.yaml, version: 3 }"))
+			expect((yield* rows(["--dry-run"])).get("./automations/report.yaml")).toMatchObject({
+				action: "blocked",
+				reason: expect.stringContaining("will be 2."),
+			})
+		}),
+	))
+
+it("warns when a new file has the name of a resource the lock file does not list", () =>
+	inProject(({ agents, fs, lock, rows, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/support.yaml", agent("Support"))
+			yield* rows(["--yes"])
+			const before = yield* fs.readFileString(lock)
+			yield* write("agents/editor.yaml", agent("Editor"))
+			yield* write("agents/second.yaml", agent("Support"))
+			const applied = yield* rows(["--yes"])
+			const editor = applied.get("./agents/editor.yaml")?.id
+			expect(applied.get("./agents/editor.yaml")?.reason).toBeUndefined()
+			expect(applied.get("./agents/second.yaml")?.reason).toBeUndefined()
+
+			const complete = yield* fs.readFileString(lock)
+			yield* fs.writeFileString(lock, before)
+			const planned = (yield* rows(["--dry-run"])).get("./agents/editor.yaml")
+			expect(planned).toMatchObject({
+				action: "create",
+				reason: expect.stringContaining(
+					`"Editor" already exists as ${editor}. checkfu-lock.json does not list it, so this makes a second one.`,
+				),
+			})
+			const count = yield* agents
+			expect((yield* rows(["--yes"])).get("./agents/editor.yaml")?.reason).toBe(planned?.reason)
+			expect(yield* agents).toBe(count + 2)
+
+			yield* fs.writeFileString(lock, complete)
+			expect((yield* rows(["--dry-run"])).get("./agents/editor.yaml")).toMatchObject({
+				action: "unchanged",
+				id: editor,
+			})
+		}),
+	))
+
+it("does not stop when the names cannot be listed beside a lock file", () =>
+	inProject(({ rows, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/one.yaml", agent("One"))
+			yield* rows(["--yes"])
+			yield* write("agents/two.yaml", agent("Two"))
+			const applied = yield* rows(["--yes"], {
+				interceptFetch: (next, request) =>
+					request.method === "GET" && new URL(request.url).pathname === "/v1/agents"
+						? Promise.resolve(
+								Response.json(
+									{
+										type: "error",
+										error: { type: "invalid_request_error", message: "No." },
+										request_id: "req_list",
+									},
+									{ status: 400 },
+								),
+							)
+						: next(request),
+			})
+			expect(applied.get("./agents/two.yaml")).toMatchObject({ action: "create" })
+		}),
+	))
+
+it("warns of a model the deployment does not list only when the model is new", () =>
+	inProject(({ rows, write }) =>
+		Effect.gen(function* () {
+			const missing = refusingModels(404, "not_found_error")
+			const row = (options: CliRunOptions, flag = "--dry-run") =>
+				Effect.map(rows([flag], options), (found) => found.get("./agents/one.yaml"))
+			yield* write("agents/one.yaml", agent("One", "fixture-modle"))
+			expect(yield* row(missing)).toMatchObject({
+				action: "create",
+				reason: expect.stringContaining('does not list the model "fixture-modle"'),
+			})
+			expect((yield* row(refusingModels(403, "permission_error")))?.reason).toBeUndefined()
+			yield* row(missing, "--yes")
+			yield* write("agents/one.yaml", `${agent("One", "fixture-modle")}description: Changed\n`)
+			const update = yield* row(missing)
+			expect(update?.action).toBe("update")
+			expect(update?.reason).toBeUndefined()
+			yield* write("agents/one.yaml", agent("One", "other-model"))
+			expect((yield* row(missing))?.reason).toContain('"other-model"')
+		}),
+	))
+
+it.each(["http://ops.example.com/hook", "https://127.0.0.1/hook", "${OPS_URL}/hook"])(
+	"refuses the webhook URL %s from the file alone",
+	(url) =>
+		inProject(({ agents, run, write }) =>
+			Effect.gen(function* () {
+				yield* write("agents/one.yaml", agent("One"))
+				yield* write("webhooks/ops.yaml", `url: "${url}"\nevent_types: ["*"]\n`)
+				for (const flag of ["--dry-run", "--yes"]) {
+					const refused = yield* run([flag])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("./webhooks/ops.yaml: url must be a public HTTPS URL")
+				}
+				expect(yield* agents).toBe(0)
+			}),
+		),
+)
