@@ -173,6 +173,7 @@ import {
 	idempotentCommandId,
 	rateLimited,
 	reject,
+	RetryHint,
 	requireEmptyBody,
 	rejectWorkspacePaused,
 	reusedKey,
@@ -1287,6 +1288,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return { run, expected_exit, probabilities: known, asked: false }
 				}
 				yield* mayAsk
+				// The answer is paid when it is given and kept only afterwards.
+				;(yield* RetryHint).retry = false
 				const result = yield* judge
 					.ask({
 						automation_id: id,
@@ -2655,7 +2658,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(400, "A branch or step visit requires a node.")
 			}
 			const { meta, details } = yield* loadRunRecord(raw)
-			if (meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled") {
+			if (meta.status === "completed" || meta.status === "failed") {
 				return yield* reject(409, runStanding("run", meta, details))
 			}
 			const res = yield* executor.requestCancel(raw)

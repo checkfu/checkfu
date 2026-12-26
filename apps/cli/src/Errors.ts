@@ -229,6 +229,9 @@ export const formatClientError = (
 	}
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
+		if (Predicate.isTagged(reason.cause, "CheckfuConfigError")) {
+			return configError(reason.description ?? error.message)
+		}
 		if (isLostConnection(reason)) {
 			const said = unansweredMessage(reason, ownKey)
 			return new CliFailure({

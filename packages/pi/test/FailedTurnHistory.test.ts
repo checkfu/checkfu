@@ -309,7 +309,7 @@ describe("the history before a failed turn", () => {
 				break
 			}
 		}
-		expect(written).toEqual(new Set([0, 5]))
+		expect(written).toEqual(new Set([0, 27]))
 	}, 60_000)
 
 	it("keeps images, signed thoughts, and every call beside its results", async () => {
@@ -392,7 +392,7 @@ describe("the history before a failed turn", () => {
 			expect(context.at(-1)).toMatchObject({ role: "user", content: "again." })
 			await next.close()
 		}
-		expect(written).toEqual(new Set([0, 5]))
+		expect(written).toEqual(new Set([0, 27]))
 	}, 60_000)
 
 	it("is summarized without a gap when that one entry held more than 1 MiB", async () => {

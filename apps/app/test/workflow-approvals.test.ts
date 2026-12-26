@@ -2,6 +2,7 @@
 import { fireEvent, waitFor } from "@testing-library/dom"
 import { BrowserHost } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
+import { firingLabel, localTimezone } from "../src/automation-firing-label.ts"
 import { WorkflowApprovals } from "../src/pages/WorkflowApprovals.ts"
 import { mountView, settle } from "./native-dom.ts"
 
@@ -22,6 +23,7 @@ const inbox = (visit = 1) =>
 					node: "review",
 					kind: "approval",
 					visit,
+					expires_at: "2099-12-27T14:32:00.000Z",
 				})),
 			},
 		],
@@ -120,9 +122,16 @@ it("names the values an approval message is missing", async () => {
 							kind: "approval",
 							message: "Pay  EUR to ?",
 							absent_references: ["trigger.body.amount", "trigger.body.name"],
+							expires_at: "2099-12-27T14:32:00.000Z",
 						},
 						branch_waits: [
-							{ branch_id: "b1", node: "ship", kind: "approval", message: "Ship order 7?" },
+							{
+								branch_id: "b1",
+								node: "ship",
+								kind: "approval",
+								message: "Ship order 7?",
+								expires_at: "2099-12-27T14:32:00.000Z",
+							},
 						],
 					},
 				],
@@ -140,6 +149,91 @@ it("names the values an approval message is missing", async () => {
 		])
 	} finally {
 		await page.unmount()
+	}
+})
+
+it("shows until when each approval can be answered, and an expired one without its buttons", async () => {
+	const later = "2099-12-27T14:32:00.000Z"
+	let reads = 0
+	vi.stubGlobal("fetch", () => {
+		reads++
+		const soon = new Date(Date.now() + 1500).toISOString()
+		return Promise.resolve(
+			Response.json({
+				data: [soon, later].map((expires_at, index) => ({
+					id: `run${index}`,
+					automation_name: index === 0 ? "Refunds" : "Orders",
+					automation_id: "automation1",
+					run: index + 1,
+					created_at: "2026-11-24T00:00:00.000Z",
+					wait: { node: "ask", kind: "approval", message: "Go on?", expires_at },
+				})),
+				next_page: null,
+			}),
+		)
+	})
+	const page = await mountView("/automations/approvals", (container) =>
+		BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+	)
+	try {
+		await waitFor(() => expect(page.getAllByRole("button", { name: /^Approve /u })).toHaveLength(2))
+		expect(page.queryByText("Expired")).toBeNull()
+		expect(page.getByText(firingLabel(later, localTimezone())).getAttribute("datetime")).toBe(later)
+		await page.findByText("Expired", {}, { timeout: 5000 })
+		expect(
+			page
+				.getAllByRole("button", { name: /^(Approve|Decline) /u })
+				.map((button) => button.getAttribute("aria-label")),
+		).toEqual([
+			expect.stringMatching(/^Approve .*Orders/u),
+			expect.stringMatching(/^Decline .*Orders/u),
+		])
+		expect(reads).toBe(1)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("shows an approval as expired within a minute after the computer slept past its deadline", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true })
+	const deadline = Date.now() + 2 * 60 * 60_000
+	vi.stubGlobal("fetch", () =>
+		Promise.resolve(
+			Response.json({
+				data: [
+					{
+						id: "run1",
+						automation_name: "Refunds",
+						automation_id: "automation1",
+						run: 1,
+						created_at: "2026-11-24T00:00:00.000Z",
+						wait: {
+							node: "ask",
+							kind: "approval",
+							message: "Go on?",
+							expires_at: new Date(deadline).toISOString(),
+						},
+					},
+				],
+				next_page: null,
+			}),
+		),
+	)
+	const page = await mountView("/automations/approvals", (container) =>
+		BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+	)
+	try {
+		await page.findByRole("button", { name: /^Approve /u })
+		await vi.advanceTimersByTimeAsync(3 * 60_000)
+		expect(page.queryByText("Expired")).toBeNull()
+		// A sleeping computer's clock goes on while its timers stand still.
+		vi.setSystemTime(deadline + 1)
+		await vi.advanceTimersByTimeAsync(60_000)
+		await page.findByText("Expired")
+		expect(page.queryByRole("button", { name: /^Approve /u })).toBeNull()
+	} finally {
+		await page.unmount()
+		vi.useRealTimers()
 	}
 })
 

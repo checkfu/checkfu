@@ -4305,7 +4305,7 @@ export class EffectAutomationRunsResource {
 		})
 	}
 
-	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
+	/** Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait. */
 	cancel(
 		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">> | undefined,
@@ -14041,7 +14041,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
+	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, about 80,000 characters with the summary, and fewer in a script that takes several bytes a character; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
 	importHistory(
 		sessionId: PathParam<"sessions", "importHistory", "session_id">,
 		params: RequestBody<"sessions", "importHistory">,

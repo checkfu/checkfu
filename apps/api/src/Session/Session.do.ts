@@ -99,6 +99,7 @@ import {
 	decodeEvalSettlementOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
+	keptRunBudgetReport,
 	makeSessionStore,
 	sessionSpilloverPrefix,
 } from "./SessionStore.ts"
@@ -1155,9 +1156,10 @@ export const makeSessionObjectController = (
 			if (currentId === undefined || sessionId === currentId) {
 				return shape
 			}
-			return options.sessionClient !== undefined
-				? options.sessionClient.forSession(sessionId)
-				: shape
+			if (options.sessionClient === undefined) {
+				throw new Error(`Session ${currentId} has no client to reach session ${sessionId}.`)
+			}
+			return options.sessionClient.forSession(sessionId)
 		},
 	}
 
@@ -1643,12 +1645,26 @@ export const makeSessionObjectController = (
 				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
 			// The run was told when the request settled, unless this object stopped or the run was out of reach.
-			const held = store().getRunBudgetReport(payload.requestId) ?? payload.runBudget
-			if (held !== undefined && options.automations !== undefined) {
+			const request = store().getModelRequest(payload.requestId)
+			const held =
+				request === null
+					? keptRunBudgetReport(payload)
+					: store().getRunBudgetReport(request.request_id, request.turn)
+			if (held !== undefined && held !== null && options.automations !== undefined) {
 				await runEffect(
 					runBudgetStanding(options.automations, held.runId, held.report).pipe(
 						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
 					),
+				)
+			}
+			if (typeof payload.subagentOf === "string" && options.sessionClient !== undefined) {
+				await runEffect(
+					options.sessionClient.forSession(payload.subagentOf).recordSubagentSpend({
+						session_id: payload.sessionId,
+						type: "settled",
+						request_id: payload.requestId,
+						cost_micro_usd: payload.costMicroUsd,
+					}),
 				)
 			}
 			return
@@ -2126,7 +2142,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(getSnapshot),
-		getSettledSpend: () => Effect.sync(() => store().getSettledSpend()),
+		getUnreportedSpend: () => Effect.sync(() => store().getUnreportedSpend()),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2415,6 +2431,9 @@ export const makeSessionObjectController = (
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
+		getRunBudgetReport: (requestId, turn) =>
+			Effect.sync(() => store().getRunBudgetReport(requestId, turn)),
+		getTurnOpener: (turn) => Effect.sync(() => store().getTurnOpener(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
 			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
@@ -2534,6 +2553,9 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.sync(() => store().admitModelRequest(input, nowMs)),
 			),
+		admitSubagentRequest: (input) => Effect.sync(() => store().admitSubagentRequest(input)),
+		recordSubagentSpend: (report) => Effect.sync(() => store().recordSubagentSpend(report)),
+		spentLimit: (turn) => Effect.sync(() => store().spentLimit(turn)),
 		settleModelRequest: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -2988,7 +3010,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
-					getSettledSpend: controller.getSettledSpend,
+					getUnreportedSpend: controller.getUnreportedSpend,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
@@ -3022,6 +3044,8 @@ export const SessionDOLive = SessionDO.make(
 					getRunForEvent: controller.getRunForEvent,
 					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
+					getRunBudgetReport: controller.getRunBudgetReport,
+					getTurnOpener: controller.getTurnOpener,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
 					getRunCommits: controller.getRunCommits,
@@ -3047,6 +3071,9 @@ export const SessionDOLive = SessionDO.make(
 					getSessionOutputs: controller.getSessionOutputs,
 					listSessionOutputs: controller.listSessionOutputs,
 					admitModelRequest: controller.admitModelRequest,
+					admitSubagentRequest: controller.admitSubagentRequest,
+					recordSubagentSpend: controller.recordSubagentSpend,
+					spentLimit: controller.spentLimit,
 					settleModelRequest: controller.settleModelRequest,
 					getModelRequest: controller.getModelRequest,
 					listModelRequests: controller.listModelRequests,

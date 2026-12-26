@@ -358,6 +358,33 @@ export const configurationFields = (
 				}
 			: { metadata: {}, ...body }
 
+/** The saved credential of an Agent whose file names none: the API chose it, or a person did. */
+export const unnamedCredential = (
+	current: Resource,
+	desired: Definition["body"],
+): string | undefined =>
+	current.type === "agent" &&
+	"model" in desired &&
+	normalizeAgentModel(desired.model).provider_credential_id === undefined
+		? (current.model.provider_credential_id ?? undefined)
+		: undefined
+
+/** The saved fields to compare a file with: a credential the file does not name is left out. */
+export const savedFields = (current: Resource, desired: Definition["body"]) => {
+	const saved = configurationFields(current.type, remoteBody(current).body)
+	if (current.type !== "agent" || !("model" in desired) || !("model" in saved)) {
+		return saved
+	}
+	const { provider_credential_id = null, ...model } = normalizeAgentModel(saved.model)
+	return {
+		...saved,
+		model:
+			normalizeAgentModel(desired.model).provider_credential_id === undefined
+				? model
+				: { ...model, provider_credential_id },
+	}
+}
+
 /** The saved config settings that a file leaves out and an update therefore keeps. */
 export const keptSettings = (definition: Definition, current: Resource): ReadonlyArray<string> => {
 	if (definition.kind !== "environment" || current.type !== "environment") {
@@ -406,9 +433,7 @@ export const configurationChanges = (
 	current: Resource,
 	desired: Definition["body"],
 ): Record<string, Schema.Json> => {
-	const before = new Map<string, unknown>(
-		Object.entries(configurationFields(current.type, remoteBody(current).body)),
-	)
+	const before = new Map<string, unknown>(Object.entries(savedFields(current, desired)))
 	return Object.fromEntries(
 		Object.entries<Schema.Json>(configurationFields(current.type, desired)).filter(
 			([key, value]) => {
@@ -562,28 +587,32 @@ export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capaci
 		}
 	})
 
-export const invalidAutomationSkill = (
+export const invalidSkill = (
 	api: CheckfuClient["api"],
-	definition: Extract<Definition, { kind: "automation" }>,
+	skills: ReadonlyArray<{ readonly artifact_id: string; readonly version?: number }>,
 ) =>
 	Effect.gen(function* () {
-		for (const resource of definition.body.resources ?? []) {
-			if (resource.type !== "skill") {
-				continue
-			}
-			const { artifact_id, version } = resource
+		for (const { artifact_id, version } of skills) {
 			const inspection = yield* api.artifacts
 				.inspectSkill({
 					params: { artifact_id: ArtifactId.make(artifact_id) },
 					query: version === undefined ? {} : { version },
 				})
 				.pipe(
-					Effect.catch((error) =>
-						isApiErrorEnvelope(error) && error.error.type === "not_found_error"
-							? Effect.succeed(error.error.message)
-							: Effect.fail(formatClientError(error)),
-					),
+					Effect.catch((error) => {
+						if (isApiErrorEnvelope(error) && error.error.type === "not_found_error") {
+							return Effect.succeed(error.error.message)
+						}
+						// A key may write the resource without reading Artifacts. The API checks the Skill then.
+						if (isApiErrorEnvelope(error) && error.error.type === "permission_error") {
+							return Effect.undefined
+						}
+						return Effect.fail(formatClientError(error))
+					}),
 				)
+			if (inspection === undefined) {
+				continue
+			}
 			if (typeof inspection === "string") {
 				return inspection
 			}

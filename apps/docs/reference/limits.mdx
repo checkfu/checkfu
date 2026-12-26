@@ -18,6 +18,8 @@ Limits are identical across deployments, except where a row names a deployment s
 | `POST /v1/sessions/{session_id}/workspace/files`, `POST /v1/sessions/{session_id}/workspace/restore`                                                                     | 2,097,152 (2 MiB)              |
 | `POST /v1/agents/{agent_id}/message`, `POST /v1/agents/{agent_id}/instruction_suggestions/test`                                                                          | 2,097,152 (2 MiB)              |
 | `POST /v1/eval_sets`, `POST /v1/eval_sets/{eval_set_id}`                                                                                                                 | 2,097,152 (2 MiB)              |
+| `POST /v1/automations`, `POST /v1/automations/{automation_id}`, `PUT /v1/automations/{automation_id}/draft`                                                              | 2,097,152 (2 MiB)              |
+| `POST /v1/automations/test`, `POST /v1/automations/test_tools`                                                                                                           | 2,097,152 (2 MiB)              |
 | `POST /v1/sessions/{session_id}/events`                                                                                                                                  | 802,816 (784 KiB)              |
 | `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions`                                                                                                        | 16,183,296                     |
 | `POST /v1/files` (raw / multipart)                                                                                                                                       | 104,857,600 (100 MiB) / 16 MiB |
@@ -39,28 +41,29 @@ Limits are identical across deployments, except where a row names a deployment s
 
 ## Agents and Environments
 
-| Limit                                   | Value                                                 |
-| :-------------------------------------- | :---------------------------------------------------- |
-| Agent `name` / `description` / `system` | 256 / 2,048 / 100,000                                 |
-| Model ID                                | 256                                                   |
-| MCP servers per Agent                   | 20 (name 32, URL 2,048)                               |
-| Tool policies per `mcp_toolset`         | 128 (tool name 128)                                   |
-| OpenAPI toolsets per Agent              | 20                                                    |
-| Operations per OpenAPI toolset          | 256                                                   |
-| OpenAPI document fetched by URL         | 4,194,304 bytes (4 MiB)                               |
-| Selected OpenAPI document by URL        | 16,777,216 bytes (16 MiB)                             |
-| Compiled tools per Agent                | 200,000 UTF-16 code units of JSON                     |
-| Custom tools per Agent                  | 64 (description 4,096, `input_schema` 16,384 as JSON) |
-| Skills per Agent                        | 16                                                    |
-| Subagents                               | 8 at once, 8 listed Agents, 64 per Session            |
-| Eval set                                | 100 cases, 5 graders, 1 MiB of JSON per version       |
-| `requires_action_timeout_seconds`       | 60 to 2,592,000 seconds (30 days); omit for unlimited |
-| Approval deny message                   | 4,096                                                 |
-| Environment `name` / `description`      | 256 / 1,024                                           |
-| Environment setup packages / script     | 64 packages per package manager / 16,384 characters   |
-| Environment variables                   | 100 (name 128 characters, value 4,096 characters)     |
-| Environment setup steps                 | 50 (command 16,384 characters, `cwd` 1,024)           |
-| Environment files                       | 100 (256 KiB each, 1 MiB together)                    |
+| Limit                                   | Value                                                  |
+| :-------------------------------------- | :----------------------------------------------------- |
+| Agent `name` / `description` / `system` | 256 / 2,048 / 100,000                                  |
+| Model ID                                | 256                                                    |
+| MCP servers per Agent                   | 20 (name 32, URL 2,048)                                |
+| Tool policies per `mcp_toolset`         | 128 (tool name 128)                                    |
+| OpenAPI toolsets per Agent              | 20                                                     |
+| Operations per OpenAPI toolset          | 256                                                    |
+| OpenAPI document fetched by URL         | 4,194,304 bytes (4 MiB)                                |
+| Selected OpenAPI document by URL        | 16,777,216 bytes (16 MiB)                              |
+| All tools of an Agent together          | 200,000 characters of JSON, MCP tool policies included |
+| Custom tools per Agent                  | 64 (description 4,096, `input_schema` 16,384 as JSON)  |
+| Profiles per Agent                      | 50                                                     |
+| Skills per Agent                        | 16                                                     |
+| Subagents                               | 8 at once, 8 listed Agents, 64 per Session             |
+| Eval set                                | 100 cases, 5 graders, 1 MiB of JSON per version        |
+| `requires_action_timeout_seconds`       | 60 to 2,592,000 seconds (30 days); omit for unlimited  |
+| Approval deny message                   | 4,096                                                  |
+| Environment `name` / `description`      | 256 / 1,024                                            |
+| Environment setup packages / script     | 64 packages per package manager / 16,384 characters    |
+| Environment variables                   | 100 (name 128 characters, value 4,096 characters)      |
+| Environment setup steps                 | 50 (command 16,384 characters, `cwd` 1,024)            |
+| Environment files                       | 100 (256 KiB each, 1 MiB together)                     |
 
 Select explicit operations or tags to use the 16 MiB remote OpenAPI limit.
 
@@ -72,7 +75,7 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | :---------------------------------------- | :----------------------------------------------------------------------------------------------- |
 | `title` / `key`                           | 1,024 / 255                                                                                      |
 | Initial messages                          | 50, and 1,048,576 bytes of text total                                                            |
-| Vaults / `machine_credentials`            | 20 / 16                                                                                          |
+| Vaults / `machine_credentials`            | 20 / 16, counting the `environment_variable` credentials of the Session's Vaults                 |
 | Resources                                 | 72 total: repositories 8, memory stores 8, artifacts 8, skills 16, files 32                      |
 | Repository / file / artifact `mount_path` | 1,024 / 512 / 504                                                                                |
 | Branch / repository token                 | 255 / 4,096                                                                                      |
@@ -140,6 +143,7 @@ Files over 512 MiB are skipped from incremental commits and captured in the slee
 | Live Automations                          | 100 (over it returns `429 automation_capacity_reached`)                                             |
 | Automation `name` / `description`         | 256 / 2,048                                                                                         |
 | Workflow nodes / node name                | 32 per automation / 40 characters                                                                   |
+| All nodes of an Automation together       | 100,000 characters of JSON (over it returns `400`)                                                  |
 | `if` cases / comparisons                  | 16 cases / 8 comparisons per case                                                                   |
 | `decide` choices / scores / prompt        | 32 options / 10 levels / 4,096 chars (criterion 1,024; 500 calibration labels)                      |
 | `parallel` branches / `each` items        | 8 branches / 50 items (concurrency up to 8, default 1, 1 MiB combined result)                       |

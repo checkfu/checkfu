@@ -80,6 +80,19 @@ export const callLabel = (call: WaitingCall): string =>
 				? `custom tool ${call.name}`
 				: `${call.server} asks for input for ${call.name}`
 
+/** What to type after `/answer` for this call. */
+export const answerForm = (call: WaitingCall): string => {
+	if (inputResultsOf(call) !== undefined) {
+		return "JSON"
+	}
+	const question = questionOf(call)
+	if ((question?.options ?? []).length === 0) {
+		return "TEXT"
+	}
+	const option = question?.multi_select === true ? "OPTION[,OPTION]" : "OPTION"
+	return question?.allow_text === true ? `${option} or TEXT` : option
+}
+
 const refuse = (reason: string): TypedAnswer => ({ _tag: "refuse", reason })
 
 const selectionOf = (question: AskUserInput, text: string): ReadonlyArray<string> => {
@@ -186,7 +199,9 @@ export const readTypedAnswer = (
 	const selection = selectionOf(question, text)
 	const answer = selection.length > 0 || text === "" ? { selection } : { selection, text }
 	const fault = askUserAnswerFault(question, answer)
-	return fault === undefined
-		? send({ type: "user.answer", question_id: toolUseId, ...answer })
-		: refuse(fault)
+	if (fault === undefined) {
+		return send({ type: "user.answer", question_id: toolUseId, ...answer })
+	}
+	const options = (question.options ?? []).map(({ value }) => JSON.stringify(value))
+	return refuse(options.length === 0 ? fault : `${fault} Its options: ${options.join(", ")}.`)
 }

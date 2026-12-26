@@ -1443,10 +1443,14 @@ export const makePiDurableTestLayer = (
 		: usageStore.layer
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
-	const webhookSupport = makeWebhooksTestSupport(tenantClient.layer, {
-		...(webhookSender === undefined ? {} : { sender: webhookSender }),
-		...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
-	})
+	const webhookSupport = makeWebhooksTestSupport(
+		tenantClient.layer,
+		{
+			...(webhookSender === undefined ? {} : { sender: webhookSender }),
+			...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
+		},
+		auditStore.layer,
+	)
 	const WebhookFanoutRuntimeLive = InlineWebhookFanoutContinuationLive.pipe(
 		Layer.provide(tenantClient.layer),
 		Layer.provide(webhookSupport.deliveriesLayer),
@@ -1982,7 +1986,10 @@ export const createIdleSession = (
 		HttpServerRequest.HttpServerRequest | RuntimeContext
 	>,
 	system?: string,
-	agentFields: { readonly tools?: ReadonlyArray<AgentToolInput> } = {},
+	agentFields: {
+		readonly tools?: ReadonlyArray<AgentToolInput>
+		readonly model?: string
+	} = {},
 ) =>
 	Effect.gen(function* () {
 		const agentRes = yield* sendRequest(apiFetch, {

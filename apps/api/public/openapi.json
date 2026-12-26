@@ -19862,7 +19862,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.",
+				"description": "Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, about 80,000 characters with the summary, and fewer in a script that takes several bytes a character; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.",
 				"summary": "Import session history",
 				"requestBody": {
 					"content": {
@@ -34778,7 +34778,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+				"description": "Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait.",
 				"summary": "Cancel an automation run",
 				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "cancel",
@@ -54158,6 +54158,48 @@
 						],
 						"description": "Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated. For a failed run, error holds the reason."
 					},
+					"budget_stop": {
+						"type": "object",
+						"properties": {
+							"reason": {
+								"type": "string",
+								"enum": ["limit_reached", "unpriced_request"],
+								"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
+							},
+							"budget": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 120
+											},
+											"scope_kind": {
+												"type": "string",
+												"enum": ["workspace", "agent", "session"]
+											}
+										},
+										"required": ["id", "name", "scope_kind"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
+							}
+						},
+						"required": ["reason", "budget"],
+						"additionalProperties": false,
+						"description": "The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run."
+					},
 					"held_by": {
 						"anyOf": [
 							{
@@ -54815,6 +54857,78 @@
 							}
 						],
 						"description": "The last message the agent wrote in the run, or null when it wrote none."
+					},
+					"stop_reason": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/RequiresActionStopReason"
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": [
+											"end_turn",
+											"interrupted",
+											"retries_exhausted",
+											"budget_reached",
+											"budget_unavailable",
+											"refusal",
+											"tool_limit"
+										]
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Why the run stopped or what it waits for, as on the run. Null after a normal reply, and while the run is queued or running."
+					},
+					"budget_stop": {
+						"type": "object",
+						"properties": {
+							"reason": {
+								"type": "string",
+								"enum": ["limit_reached", "unpriced_request"],
+								"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
+							},
+							"budget": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 120
+											},
+											"scope_kind": {
+												"type": "string",
+												"enum": ["workspace", "agent", "session"]
+											}
+										},
+										"required": ["id", "name", "scope_kind"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
+							}
+						},
+						"required": ["reason", "budget"],
+						"additionalProperties": false,
+						"description": "The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run."
 					},
 					"error": {
 						"anyOf": [
@@ -56186,6 +56300,10 @@
 							},
 							"replaced_by": {
 								"type": "string"
+							},
+							"reason": {
+								"type": "string",
+								"description": "Why the Webhook was turned off, on webhook.disabled events: redirect or sustained_failure"
 							},
 							"identity_id": {
 								"type": "string",
@@ -59232,7 +59350,20 @@
 								"type": "integer",
 								"minimum": 0,
 								"maximum": 9007199254740991,
-								"description": "Requests with no known price, whose cost `spent_micro_usd` leaves out."
+								"description": "Requests whose cost never became known. `spent_micro_usd` leaves them out, and `unpriced_micro_usd` counts them."
+							},
+							"unpriced_micro_usd": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "The most the unpriced requests were expected to cost, in micro-USD. It counts toward the budget together with `spent_micro_usd`: once both reach the limit, further requests are refused with `budget_reached`. Null when it is not known for one of them; further requests are then refused with `budget_unavailable`."
 							}
 						},
 						"required": ["limit_micro_usd", "spent_micro_usd", "unpriced_requests"],
@@ -68044,7 +68175,7 @@
 							"minLength": 1,
 							"maxLength": 64
 						},
-						"maxProperties": 16
+						"description": "The session's metadata. A fork or replay also holds keys that name its source, beside the 16 pairs a request may set."
 					},
 					"created_at": {
 						"type": "string"
@@ -68696,7 +68827,7 @@
 										"type": "null"
 									}
 								],
-								"description": "The workspace budget that stopped the turn. Null when the session's own spend limit stopped it."
+								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
 							}
 						},
 						"required": ["reason", "budget"],
@@ -70948,7 +71079,7 @@
 							"minLength": 1,
 							"maxLength": 64
 						},
-						"maxProperties": 16
+						"description": "The session's metadata. A fork or replay also holds keys that name its source, beside the 16 pairs a request may set."
 					},
 					"created_at": {
 						"type": "string"
@@ -72333,6 +72464,7 @@
 					"file.deleted",
 					"inbound_channel.delivery_failed",
 					"inbound_channel.identity_created",
+					"webhook.disabled",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test",
@@ -72396,6 +72528,7 @@
 					"file.deleted",
 					"inbound_channel.delivery_failed",
 					"inbound_channel.identity_created",
+					"webhook.disabled",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test"

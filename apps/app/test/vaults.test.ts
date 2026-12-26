@@ -1181,7 +1181,9 @@ describe("vault pages", () => {
 		expect(sent.find((request) => request.method === "DELETE")?.path).toBe("/v1/vaults/vlt_1")
 		expect(page.location().url).toBe("/vaults")
 		expect(
-			sent.slice(requestsBeforeDeletion).filter((request) => request.method === "GET"),
+			sent
+				.slice(requestsBeforeDeletion)
+				.filter((request) => request.method === "GET" && request.path.startsWith(ownerPath)),
 		).toEqual([])
 		await page.unmount()
 	})

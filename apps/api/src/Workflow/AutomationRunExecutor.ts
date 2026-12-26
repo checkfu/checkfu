@@ -917,13 +917,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const runStub = automations.forRun(runId)
 			const meta = yield* runStub.getRun()
-			if (
-				meta === null ||
-				meta.status === "completed" ||
-				meta.status === "failed" ||
-				meta.status === "cancelled"
-			) {
+			if (meta === null || meta.status === "completed" || meta.status === "failed") {
 				return { cancelled: false }
+			}
+			if (meta.status === "cancelled") {
+				return { cancelled: true }
 			}
 			yield* runStub.patchDetails({ cancel_requested: true })
 			const details = yield* runStub.getDetails()
@@ -980,15 +978,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return { cancelled: false }
 			}
-			return {
-				cancelled: yield* settleRunOutcome(
-					storedRun(runId, meta, trigger),
-					"cancelled",
-					"cancelled",
-					{ public_status: "cancelled" },
-					null,
-				),
-			}
+			const ended = yield* settleRunOutcome(
+				storedRun(runId, meta, trigger),
+				"cancelled",
+				"cancelled",
+				{ public_status: "cancelled" },
+				null,
+			)
+			return { cancelled: ended || (yield* runStub.getRun())?.status === "cancelled" }
 		})
 
 	const { findRecoverableStep, recoverRun } = makeRunRecovery({ automations, startRunInternal })
