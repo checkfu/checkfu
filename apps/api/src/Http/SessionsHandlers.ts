@@ -3657,6 +3657,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (local !== undefined && resting !== null) {
 					return yield* Effect.die(new Error(`The workspace is ${resting}.`))
 				}
+				const restReason =
+					resting === "paused" || resting === "archived"
+						? `The workspace is ${resting}.`
+						: undefined
 				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
@@ -3720,6 +3724,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Unsent" },
 									costMicroUsd: null,
+									waitingReason: resting === null ? "The workspace is paused." : restReason,
 								}),
 							}
 							if (stored === null && resting !== null) {
@@ -3762,12 +3767,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											answered,
 											(grades) => claim.keep(launch.case_id, { answered: grades }),
 										)
+							const waiting =
+								(judged?._tag === "Later" ? judged.reason : null) ?? launch.waiting_reason
 							const grading =
-								judged?._tag === "Graded"
-									? { grades: judged.grades }
-									: judged !== undefined && judged.grades.length > answered.length
-										? { answered: judged.grades }
-										: undefined
+								judged === undefined
+									? undefined
+									: judged._tag === "Graded"
+										? { grades: judged.grades }
+										: {
+												answered: judged.grades,
+												...(waiting === undefined ? {} : { waiting_reason: waiting }),
+											}
 							if (needsClaim && judged?._tag === "Graded") {
 								yield* claim.keep(launch.case_id, { grades: judged.grades })
 							}
@@ -3781,6 +3791,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Started", run, grades },
 									costMicroUsd: null,
+									waitingReason: settledRun(run) ? (restReason ?? waiting) : undefined,
 								}),
 							}
 						}),

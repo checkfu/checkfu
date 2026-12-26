@@ -5262,7 +5262,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
+						"schemaHash": "789a4fa498b85214e13e4a0c274915e73ef15e86e15dd77eebb684f17dce10d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15119,7 +15119,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
+						"schemaHash": "789a4fa498b85214e13e4a0c274915e73ef15e86e15dd77eebb684f17dce10d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

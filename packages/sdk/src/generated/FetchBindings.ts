@@ -9391,6 +9391,7 @@ export type JsonEvalCaseResult = {
 		| "failed"
 		| null
 	readonly passed: boolean | null
+	readonly waiting_reason?: string
 	readonly grades: ReadonlyArray<JsonEvalGrade>
 	readonly text: string | null
 	readonly latency_ms: number | null

@@ -9,10 +9,15 @@ import type { EvalCaseLaunch } from "./EvalStorage.ts"
 /** The grades of a case: of every grader, or of the first ones while a later one is still to answer. */
 type CaseGrading =
 	| { readonly grades: ReadonlyArray<EvalGrade> }
-	| { readonly answered: ReadonlyArray<EvalGrade> }
+	| { readonly answered: ReadonlyArray<EvalGrade>; readonly waiting_reason?: string }
 
 export const withGrading = (
-	{ answered: _, grading_until: __, ...launch }: Extract<EvalCaseLaunch, { _tag: "Started" }>,
+	{
+		answered: _,
+		grading_until: __,
+		waiting_reason: ___,
+		...launch
+	}: Extract<EvalCaseLaunch, { _tag: "Started" }>,
 	grading: CaseGrading,
 ): EvalCaseLaunch => ({ ...launch, ...grading })
 
@@ -70,7 +75,7 @@ export const makeGradingClaim = (input: {
 				: held
 		}),
 	)
-	const later: Judged = { _tag: "Later" }
+	const later: Judged = { _tag: "Later", reason: null }
 	const whileHeld = (ask: Effect.Effect<Judged>) =>
 		Effect.flatMap(hold, (mine) => (mine ? ask : Effect.succeed(later)))
 
