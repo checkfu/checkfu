@@ -1,6 +1,6 @@
 import { formatIssue } from "./RequestFields.ts"
 import { RELEASE_VERSION } from "./ServerVersion.ts"
-import { MemberRole } from "./SchemaPrimitives.ts"
+import { MemberRole, RecordedActor } from "./SchemaPrimitives.ts"
 import { RunGoalConfig } from "./RunGoal.ts"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -2083,7 +2083,7 @@ export const SessionRunResource = Schema.Struct({
 	session_id: SessionId,
 	turn: PositiveInt,
 	status: mayGrow(SessionRunStatus),
-	actor: Schema.NullOr(Actor)
+	actor: Schema.NullOr(RecordedActor)
 		.annotate({
 			description:
 				"The person the run is for: the actor of the message that started it. Null when that message named no one.",

@@ -7770,6 +7770,20 @@ it(
 				["UHUMAN", "It is me"],
 			])
 
+			// A sender's ID can be longer than an actor a request may name; the session's reads show it whole.
+			const long = `U${"A".repeat(219)}`
+			yield* ask(privately("1750000000.000006", "A long name", long))
+			const runs = yield* api("GET", `/v1/sessions/${inPrivate.session}/runs`)
+			expect(runs.status).toBe(200)
+			const { data } = yield* json<{ data: ReadonlyArray<{ id: string; actor: string | null }> }>(
+				runs,
+			)
+			const run = data.find(({ actor }) => actor === long)
+			expect(run).toBeDefined()
+			const single = yield* api("GET", `/v1/sessions/${inPrivate.session}/runs/${run?.id}`)
+			expect(yield* json(single)).toMatchObject({ actor: long })
+			expect(yield* heard(inPrivate.session)).toContainEqual([long, "A long name"])
+
 			const senders = { type: "listed", ids: ["UHUMAN", "UCOLLEAGUE"] }
 			expect((yield* api("POST", `/v1/inbound_channels/${created.id}`, { senders })).status).toBe(
 				200,

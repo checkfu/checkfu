@@ -11,7 +11,7 @@ import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 import {
 	AgentId,
 	SessionId,
-	Actor,
+	RecordedActor,
 	SinglePathSegmentCheck,
 	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
@@ -2057,7 +2057,7 @@ export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
-		actor: Schema.optionalKey(Actor),
+		actor: Schema.optionalKey(RecordedActor),
 		traceparent: Schema.optionalKey(TraceParent),
 		imported: Schema.optionalKey(
 			Schema.Literal(true).annotate({
@@ -2065,7 +2065,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": { actor: Schema.optionalKey(Actor) },
+	"user.interrupt": { actor: Schema.optionalKey(RecordedActor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",
@@ -2084,7 +2084,7 @@ export const SessionEventFields = {
 		turn: PositiveInt.annotate({ description: "The later turn the message waits for." }),
 	},
 	"user.tool_confirmation": {
-		actor: Schema.optionalKey(Actor),
+		actor: Schema.optionalKey(RecordedActor),
 		tool_use_id: ResourceId,
 		result: ToolConfirmationResult,
 		deny_message: Schema.optionalKey(DenyMessage),
