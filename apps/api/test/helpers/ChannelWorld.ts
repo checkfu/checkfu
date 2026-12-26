@@ -24,7 +24,7 @@ import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
 import type { ChannelSendFailure } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
 import { makeMemoryObjectStorage } from "../../src/MemoryObjectStorage.ts"
-import type { SessionClient } from "../../src/Session/SessionClient.ts"
+import { SessionClient } from "../../src/Session/SessionClient.ts"
 import { ProviderCredentialRegistry } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import type { WorkspaceDeletionServices } from "../../src/Workspaces/WorkspaceDeletion.ts"
@@ -137,6 +137,19 @@ export const objectHost = Effect.gen(function* () {
 				}
 				yield* Effect.forEach(rows, ([key, row]) => storage.put(key, { ...row, ...left }))
 			}),
+		/** Leaves the messages a channel holds as v0.0.9 stored them, without the session they go to. */
+		leaveMessages: (channel: string) =>
+			Effect.gen(function* () {
+				const storage = objects.get(channel)?.storage
+				const rows = yield* (
+					storage?.list<{ readonly session?: unknown }>({ prefix: "delivery:" }) ??
+					Effect.succeed(new Map<string, { readonly session?: unknown }>())
+				)
+				if (storage === undefined || rows.size === 0) {
+					return yield* Effect.die(new Error(`No messages in ${channel}`))
+				}
+				yield* Effect.forEach(rows, ([key, { session: _session, ...row }]) => storage.put(key, row))
+			}),
 		names: () => [...objects.keys()],
 		/** Gives one object the methods of another release. */
 		release: (name: string, methodsOf: (methods: Methods) => Methods) =>
@@ -161,6 +174,10 @@ export const inWorld = async (
 		readonly host: Effect.Success<typeof objectHost>
 		readonly channels: NonNullable<typeof InboundChannels.Service>
 		readonly replies: Array<string>
+		/** The sessions the channel asked something, each time it did. */
+		readonly asked: Array<string>
+		/** Gives an agent's saved versions another model, one no provider serves for example. */
+		readonly storeModel: (workspace: string, agent: string, model: string) => Effect.Effect<void>
 		readonly checks: { before: Effect.Effect<void> }
 		/** Takes an event of the channel for the workspace's webhooks. */
 		readonly webhooks: { publish: (event: WebhookEventPublication) => Effect.Effect<void> }
@@ -214,7 +231,7 @@ export const inWorld = async (
 	/** The model keys and provider addresses that workspaces save. */
 	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
-	const { layer, closeAll } = makePiDurableTestLayer(
+	const { layer, closeAll, tenantClient } = makePiDurableTestLayer(
 		async (model, { messages }) => {
 			await platform.thinks
 			if (platform.modelDown) {
@@ -249,6 +266,7 @@ export const inWorld = async (
 	)
 
 	const replies: Array<string> = []
+	const asked: Array<string> = []
 	const checks = { before: Effect.void }
 	const webhooks: World["webhooks"] = { publish: () => Effect.void }
 	const platform: World["platform"] = {
@@ -274,12 +292,24 @@ export const inWorld = async (
 			Effect.gen(function* () {
 				const host = yield* objectHost
 				const runner = yield* SessionRunner
+				const sessions = yield* SessionClient
 				const context = yield* Layer.build(
 					InboundChannelsLive.pipe(
 						Layer.provide([
 							host.layer,
+							Layer.succeed(SessionClient, {
+								...sessions,
+								forSession: (id) => {
+									asked.push(id)
+									return sessions.forSession(id)
+								},
+							}),
 							Layer.succeed(SessionRunner, {
 								...runner,
+								getSession: (id, workspace) => {
+									asked.push(id)
+									return runner.getSession(id, workspace)
+								},
 								sendUserMessage: (input) =>
 									Effect.suspend(() => platform.handing(input.text)).pipe(
 										Effect.andThen(runner.sendUserMessage(input)),
@@ -357,6 +387,16 @@ export const inWorld = async (
 					host,
 					channels,
 					replies,
+					asked,
+					storeModel: (workspace, agent, model) =>
+						Effect.sync(() => {
+							const db = tenantClient.dbFor(workspace)
+							db.prepare("UPDATE agents_v2 SET model_id = ? WHERE id = ?").run(model, agent)
+							db.prepare("UPDATE agent_versions_v2 SET model_id = ? WHERE agent_id = ?").run(
+								model,
+								agent,
+							)
+						}),
 					checks,
 					webhooks,
 					attachments,
