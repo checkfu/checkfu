@@ -68,7 +68,7 @@ The change is saved after the run ends, and a `session.outputs_recorded` webhook
 
 - `pending`: not saved yet. Read again.
 - `available`: the files are ready. A task that stopped at its budget or its limit of tool calls also saves what it had committed.
-- `none`: there is nothing to read. With `status: "completed"`, the agent made no commit, and `summary` holds its answer. A run that failed or that someone stopped does not save its commits.
+- `none`: there is nothing to read. With `status: "completed"`, no commit was saved, and `summary` holds the agent's answer. A run that failed or that someone stopped does not save its commits.
 
 ## What the agent can access
 

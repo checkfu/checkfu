@@ -71,10 +71,13 @@ it("creates a task branch once and delivers commits and binary changes applicabl
 })
 
 it.each([
-	{ left: "on a branch of its own", end: ["branch", "-f", "checkfu/task", "refs/checkfu/base"] },
+	{ left: "on a branch of its own", end: [["branch", "-f", "checkfu/task", "refs/checkfu/base"]] },
 	{
-		left: "on the task branch, looking at another",
-		end: ["checkout", "-q", "--detach", "refs/checkfu/base"],
+		left: "on the task branch, ending on newer work of others",
+		end: [
+			["checkout", "-q", "--detach", "refs/checkfu/base"],
+			["commit", "-q", "--allow-empty", "-m", "upstream"],
+		],
 	},
 ])(
 	"delivers every kind of change the agent left $left, whatever git's settings",
@@ -104,7 +107,9 @@ it.each([
 		await git(dir, "add", "-A")
 		await git(dir, "commit", "-qm", "change")
 		const tree = await git(dir, "rev-parse", "HEAD^{tree}")
-		await git(dir, ...end)
+		for (const command of end) {
+			await git(dir, ...command)
+		}
 		await git(dir, "config", "diff.noprefix", "true")
 		await git(dir, "config", "color.ui", "always")
 		const [cmd, ...args] = codingArtifacts(dir, root, "checkfu/task")
