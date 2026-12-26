@@ -15,9 +15,9 @@ import * as Schema from "effect/Schema"
 
 export type TurnOutcomeKind = "completed" | "paused" | "failed" | "interrupted" | "unreachable"
 
-export type ToolMetricName = BuiltinToolName | "custom" | "mcp"
+type ToolMetricName = BuiltinToolName | "custom" | "mcp"
 
-export type ToolFailureReason = NonNullable<ToolCall["rejected"]> | "unconfirmed" | "error"
+type ToolFailureReason = NonNullable<ToolCall["rejected"]> | "unconfirmed" | "error"
 
 const modelFamilies = [
 	"gpt",
