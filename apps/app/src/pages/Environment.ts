@@ -332,10 +332,16 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 	static readonly layer = this.toLayer(({ base, draft }) =>
 		Effect.promise(async () => {
 			try {
+				const saved = await (draft === null
+					? environmentWrites.archive(base.id, base.version)
+					: environmentWrites.update(base.id, changesOf(base, draft)))
+				// Only a read reports the runner and the build, so the last known ones stay until then.
 				return Message.Succeeded({
-					saved: await (draft === null
-						? environmentWrites.archive(base.id, base.version)
-						: environmentWrites.update(base.id, changesOf(base, draft))),
+					saved: {
+						...(base.runner === undefined ? {} : { runner: base.runner }),
+						...(base.build === undefined ? {} : { build: base.build }),
+						...saved,
+					},
 				})
 			} catch (error) {
 				return Message.Failed({
