@@ -187,6 +187,7 @@
 				"$TURBO_ROOT$/apps/app/**",
 				"$TURBO_ROOT$/checkfu.deployment.json",
 				"$TURBO_ROOT$/packages/downstream-surface/tsconfig.json",
+				"$TURBO_ROOT$/packages/sdk-python/pyproject.toml",
 				"$TURBO_ROOT$/packages/ui/**",
 				"$TURBO_ROOT$/tools/forge/public-surface.snapshot.json",
 				"$TURBO_ROOT$/LICENSE",
