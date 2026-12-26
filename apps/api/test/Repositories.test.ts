@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -12,8 +12,11 @@ import {
 	cloneDepthOf,
 	enforceRepositoryAccess,
 	isReadOnlyGraphqlBody,
+	keepClone,
+	outputOf,
 	ownTokenRepository,
 	REPOSITORY_GH_TOKEN_PLACEHOLDER,
+	REPOSITORY_TOKEN_MISSING,
 	repositoryEnvironment,
 	withRepositoryCredentials,
 } from "../src/Workspace/Repositories.ts"
@@ -442,5 +445,44 @@ describe("a repository token the git host refuses", () => {
 			server.close()
 			await rm(directory, { recursive: true, force: true })
 		}
+	})
+})
+
+describe("A clone in a session without its token", () => {
+	const machine = {
+		command: async ([file = "", ...args]: ReadonlyArray<string>) => {
+			const { stdout } = await promisify(execFile)(file, args)
+			return {
+				content: [{ type: "text" as const, text: stdout.trimEnd() || "(no output)" }],
+				isError: false,
+			}
+		},
+	}
+
+	it("is kept when it is there, and names the missing token when it is not", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "checkfu-clone-"))
+		try {
+			const mount = { mount_path: directory }
+			const missing = await keepClone(machine, mount, undefined)
+			expect(missing.isError).toBe(true)
+			expect(outputOf(missing)).toBe(REPOSITORY_TOKEN_MISSING)
+			await mkdir(join(directory, ".git"))
+			expect((await keepClone(machine, mount, undefined)).isError).toBe(false)
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
+	})
+
+	it("is reported with the machine's own error when the machine could not look", async () => {
+		const stopped = {
+			content: [{ type: "text" as const, text: "[Stopped after 30 seconds.]" }],
+			isError: true,
+		}
+		const checked = await keepClone(
+			{ command: () => Promise.resolve(stopped) },
+			{ mount_path: "/workspace/api" },
+			undefined,
+		)
+		expect(checked).toEqual(stopped)
 	})
 })

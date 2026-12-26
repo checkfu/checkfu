@@ -85,7 +85,7 @@ import {
 	isReservedMachineEnv,
 } from "./MachineCredentialEnv.ts"
 import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
-import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
+import { hasPublicHost, isHttpsServerAndPath } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 export { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
@@ -398,7 +398,9 @@ export const McpToolset = Schema.Struct({
 })
 export type McpToolset = typeof McpToolset.Type
 
-export const CustomToolUrl = Schema.String.check(
+const CUSTOM_TOOL_URL_REFUSAL = "A custom tool's url is a public HTTPS address without a fragment."
+
+const StoredCustomToolUrl = Schema.String.check(
 	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
 	Schema.makeFilter((url: string) => {
 		const parsed = URL.canParse(url) ? new URL(url) : undefined
@@ -408,15 +410,18 @@ export const CustomToolUrl = Schema.String.check(
 				parsed.username === "" &&
 				parsed.password === "" &&
 				parsed.hash === "" &&
-				!isLocalOrPrivateHost(parsed.hostname) &&
 				!url.includes("#")) ||
-			"A custom tool's url is a public HTTPS address without a fragment."
+			CUSTOM_TOOL_URL_REFUSAL
 		)
 	}),
 ).annotate({
 	description:
 		"A public HTTPS address the platform calls for each call of this tool: a POST with the call as JSON, signed with a caller token, and with the credential from the session's vaults that covers this address. A 2xx answer becomes the tool's result; a 202 leaves the call waiting until the url posts the result to /v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id} with the callback_token it was sent. Without a url, your application returns the result with user.custom_tool_result.",
 })
+
+export const CustomToolUrl = StoredCustomToolUrl.check(
+	Schema.makeFilter((url: string) => hasPublicHost(url) || CUSTOM_TOOL_URL_REFUSAL),
+)
 
 export const CustomToolName = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u, {
@@ -429,7 +434,7 @@ export const CustomTool = Schema.Struct({
 	name: CustomToolName,
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
-	url: Schema.optionalKey(CustomToolUrl),
+	url: Schema.optionalKey(StoredCustomToolUrl),
 	deferred: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
@@ -445,35 +450,29 @@ export const MAX_OPENAPI_DESCRIPTION_LENGTH = 1024
 export const MAX_OPENAPI_PATH_LENGTH = 2048
 export const MAX_OPENAPI_PARAMETERS = 64
 
-const publicHttpsUrl = (refusal: string) =>
+const httpsUrl = (refusal: string) =>
 	Schema.String.check(
 		Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
-		Schema.makeFilter((url: string) => {
-			const parsed = URL.canParse(url) ? new URL(url) : undefined
-			return (
-				(parsed !== undefined &&
-					parsed.protocol === "https:" &&
-					parsed.username === "" &&
-					parsed.password === "" &&
-					parsed.search === "" &&
-					parsed.hash === "" &&
-					!isLocalOrPrivateHost(parsed.hostname) &&
-					!url.includes("?") &&
-					!url.includes("#")) ||
-				refusal
-			)
-		}),
+		Schema.makeFilter((url: string) => isHttpsServerAndPath(url) || refusal),
 	)
 
-export const OpenApiBaseUrl = publicHttpsUrl(
-	"A base_url uses a public HTTPS address with only a server and optional path.",
-).annotate({
+const BASE_URL_REFUSAL =
+	"A base_url uses a public HTTPS address with only a server and optional path."
+
+const StoredBaseUrl = httpsUrl(BASE_URL_REFUSAL).annotate({
 	description:
 		"The public HTTPS origin and path where the API is served. All calls use this origin and stay under this path.",
 })
 
-export const OpenApiDocumentUrl = publicHttpsUrl(
-	"A document_url is a public HTTPS address with a server and path, without a query or fragment.",
+export const OpenApiBaseUrl = StoredBaseUrl.check(
+	Schema.makeFilter((url: string) => hasPublicHost(url) || BASE_URL_REFUSAL),
+)
+
+const DOCUMENT_URL_REFUSAL =
+	"A document_url is a public HTTPS address with a server and path, without a query or fragment."
+
+export const OpenApiDocumentUrl = httpsUrl(DOCUMENT_URL_REFUSAL).check(
+	Schema.makeFilter((url: string) => hasPublicHost(url) || DOCUMENT_URL_REFUSAL),
 )
 
 export const OpenApiOperationName = Schema.String.check(
@@ -583,11 +582,11 @@ export const OpenApiDocumentSha256 = Schema.String.check(
 
 const OpenApiSourceFields = {
 	include: Schema.optionalKey(OpenApiSelection),
-	base_url: Schema.optionalKey(OpenApiBaseUrl),
+	base_url: Schema.optionalKey(StoredBaseUrl),
 }
 
 export const OpenApiSource = Schema.Union([
-	Schema.Struct({ document_url: OpenApiBaseUrl, ...OpenApiSourceFields }),
+	Schema.Struct({ document_url: StoredBaseUrl, ...OpenApiSourceFields }),
 	Schema.Struct({ document_sha256: OpenApiDocumentSha256, ...OpenApiSourceFields }),
 ]).annotate({
 	description:
@@ -624,7 +623,7 @@ export const OpenApiSignInCredential = Schema.Struct({
 })
 
 export const OpenApiSignIn = Schema.Struct({
-	base_url: OpenApiBaseUrl.annotate({
+	base_url: StoredBaseUrl.annotate({
 		description: "The address a saved credential is scoped to: the toolset's base_url.",
 	}),
 	credentials: Schema.Array(OpenApiSignInCredential).check(
@@ -639,7 +638,7 @@ export type OpenApiSignIn = typeof OpenApiSignIn.Type
 export const OpenApiToolset = Schema.Struct({
 	type: Schema.Literal("openapi_toolset"),
 	name: McpServerName,
-	base_url: OpenApiBaseUrl,
+	base_url: StoredBaseUrl,
 	source: Schema.optionalKey(OpenApiSource),
 	sign_in: Schema.optionalKey(OpenApiSignIn),
 	send_caller_token: Schema.optionalKey(
@@ -1307,6 +1306,9 @@ export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotat
 })
 export type EnvironmentType = typeof EnvironmentType.Type
 
+const BROWSER_URL_REFUSAL =
+	"Use a public wss browser endpoint without credentials, query or fragment."
+
 export const EnvironmentBrowser = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("cloud") }),
 	Schema.Struct({
@@ -1320,9 +1322,8 @@ export const EnvironmentBrowser = Schema.Union([
 						target.protocol === "wss:" &&
 						!target.username &&
 						!target.password &&
-						!/[?#]/u.test(url) &&
-						!isLocalOrPrivateHost(target.hostname)) ||
-					"Use a public wss browser endpoint without credentials, query or fragment."
+						!/[?#]/u.test(url)) ||
+					BROWSER_URL_REFUSAL
 				)
 			}),
 		),
@@ -1332,6 +1333,14 @@ export const EnvironmentBrowser = Schema.Union([
 		"Attach a cloud browser or a dedicated CDP endpoint on an unrestricted self_hosted environment. The agent needs a browser_toolset. Only cloud supports handoff.",
 })
 export type EnvironmentBrowser = typeof EnvironmentBrowser.Type
+
+const EnvironmentBrowserInput = EnvironmentBrowser.check(
+	Schema.makeFilter((browser: EnvironmentBrowser) =>
+		browser.type !== "cdp" || hasPublicHost(browser.url)
+			? undefined
+			: { path: ["url"], issue: BROWSER_URL_REFUSAL },
+	),
+)
 
 export const EnvironmentInstanceType = Schema.Literals([
 	"standard-1",
@@ -1518,7 +1527,7 @@ export const EnvironmentConfigInput = Schema.Struct({
 	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	services: Schema.optionalKey(EnvironmentServicesInput),
-	browser: Schema.optionalKey(EnvironmentBrowser),
+	browser: Schema.optionalKey(EnvironmentBrowserInput),
 	machine: Schema.optionalKey(EnvironmentMachine),
 })
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
@@ -3114,12 +3123,12 @@ export type AutomationHttpNode = typeof AutomationHttpNode.Type
 
 const McpWorkflowTarget = Schema.Struct({
 	type: Schema.Literal("mcp"),
-	url: OpenApiBaseUrl,
+	url: StoredBaseUrl,
 	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 })
 const OpenApiWorkflowTarget = Schema.Struct({
 	type: Schema.Literal("openapi"),
-	url: OpenApiBaseUrl,
+	url: StoredBaseUrl,
 	operation: OpenApiOperation,
 })
 
@@ -3127,18 +3136,17 @@ export const ResolvedAutomationToolTarget = Schema.Union([
 	McpWorkflowTarget,
 	OpenApiWorkflowTarget,
 ]).annotate({ identifier: "AutomationToolTarget" })
-export const WorkflowToolUrl = Schema.Union([
-	OpenApiBaseUrl,
-	Schema.String.check(
-		Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u, { expected: "connection:<name>" }),
-	).annotate({
-		description:
-			"Reference to a server declared in the workflow's connections, such as connection:tracker.",
-	}),
-])
+const WorkflowConnectionReference = Schema.String.check(
+	Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u, { expected: "connection:<name>" }),
+).annotate({
+	description:
+		"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+})
+export const WorkflowToolUrl = Schema.Union([OpenApiBaseUrl, WorkflowConnectionReference])
+const StoredWorkflowToolUrl = Schema.Union([StoredBaseUrl, WorkflowConnectionReference])
 export const AutomationToolTarget = Schema.Union([
-	Schema.Struct({ ...McpWorkflowTarget.fields, url: WorkflowToolUrl }),
-	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: WorkflowToolUrl }),
+	Schema.Struct({ ...McpWorkflowTarget.fields, url: StoredWorkflowToolUrl }),
+	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: StoredWorkflowToolUrl }),
 ]).annotate({ identifier: "AutomationToolTarget" })
 
 export const AutomationArgumentType = Schema.Literals([
@@ -4490,7 +4498,7 @@ export type AutomationNode = typeof AutomationNode.Type
 export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
 export type AutomationNodes = typeof AutomationNodes.Type
 
-export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBaseUrl)
+export const AutomationConnections = Schema.Record(AutomationNodeId, StoredBaseUrl)
 	.check(Schema.isMaxProperties(MAX_AUTOMATION_CONNECTIONS))
 	.annotate({
 		identifier: "AutomationConnections",

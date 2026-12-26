@@ -175,7 +175,7 @@ A pull request or a private repository needs a repository token, and no MCP tool
 
 ### Read what an endpoint takes
 
-`search` writes the `query` and `body` of each endpoint as a TypeScript type, where `?` marks a field you may leave out. A long body shows `{...}` in place of its nested objects. Search for the endpoint's `name`, such as `{"query":"agents_createAgent","limit":1}`, to see the whole type. That search also returns `bodyFields`, which says what each described field at the top of the body means, one line per field. Lists leave it out. If nothing matches an endpoint name you search for, `note` says so and the nearest endpoints are listed, if there are any.
+`search` writes the `query` and `body` of each endpoint as a TypeScript type, where `?` marks a field you may leave out. A long body shows `{...}` in place of its nested objects. Search for the endpoint's `name`, such as `{"query":"agents_createAgent","limit":1}`, to see the whole type. That search also returns `bodyFields`, which says what each described field at the top of the body means, one line per field, and `queryFields`, which does the same for the query. Lists leave both out. If nothing matches an endpoint name you search for, `note` says so and the nearest endpoints are listed, if there are any.
 
 ### Page through search results
 

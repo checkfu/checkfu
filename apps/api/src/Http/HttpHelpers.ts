@@ -234,9 +234,11 @@ export const rejectWorkspaceErasing = (workspaceId: string) =>
 
 /** Refuses a request that would start new work in a workspace its operator paused. */
 export const rejectWorkspacePaused = (workspaceId: string) =>
-	reject(409, `Workspace ${workspaceId} is paused and is not starting new work.`, {
-		code: ERROR_CODES.workspacePaused,
-	})
+	reject(
+		409,
+		`Workspace ${workspaceId} is paused and is not starting new work. To resume it, send {"admission":{"new_work":"allowed"}} to POST /v1/workspaces/${workspaceId} with the root key.`,
+		{ code: ERROR_CODES.workspacePaused },
+	)
 
 /** Refuses a request that would start one more running session than the workspace allows. */
 export const rejectConcurrencyLimited = (workspaceId: string, limit: number) =>

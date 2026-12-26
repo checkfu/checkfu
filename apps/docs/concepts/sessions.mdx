@@ -307,7 +307,7 @@ When the summary cannot be written, the context stays as it was, and the message
 
 ### Replay a turn
 
-`POST /v1/sessions/{session_id}/replay` with `{ "turn": N }` forks the session just before turn N's message and sends that message again, so the model answers anew while no tool runs. Each tool call gets the result the same call (same name and arguments) got in the recorded turn, and a call the recording does not hold gets an error result. The fork carries `replay_of_session_id` and `replay_of_turn` in its metadata. Only an ended turn that started from its own message can be replayed, and only its text is sent again.
+`POST /v1/sessions/{session_id}/replay` with `{ "turn": N }` forks the session just before turn N's message and sends that message again, so the model answers anew while no tool runs. Each tool call gets the recorded result of the same call (same name and arguments), and a call the recording does not hold gets an error result. The model reads at most the first 51,200 bytes of a result, so a large one can look different from what it read in the recorded turn. Replay answers `409` when a recorded result cannot be read, and `400` when the turn's results are over 1,048,576 bytes together. The fork carries `replay_of_session_id` and `replay_of_turn` in its metadata. Only an ended turn that started from its own message can be replayed, and only its text is sent again.
 
 ## Session tokens
 

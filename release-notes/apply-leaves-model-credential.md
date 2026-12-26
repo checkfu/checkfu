@@ -4,6 +4,6 @@ When the deployment has no key for a model's provider, the API gives a new Agent
 
 A changed credential no longer stops an apply whose file does not name one. It does not stop `--prune` from archiving the Agent when that file is gone either. Once a file that names one, or says `null`, has been applied, a changed credential still stops the next apply with `Remote configuration changed`.
 
-For an Agent on a saved key that its file does not name, the entry in `checkfu-lock.json` changes once, at the next apply. Commit it. An older CLI that reads the new entry stops with `Remote configuration changed`, so upgrade the CLI everywhere the project is applied.
+Breaking: for an Agent on a saved key that its file does not name, the next apply changes the entry in `checkfu-lock.json` once, and an older `checkfu` command that reads the new entry stops with `Remote configuration changed`. Upgrade the command everywhere the project is applied, then apply and commit the lock file.
 
 Config changes: none

@@ -1568,7 +1568,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					const tenant = tenants.forTenant(workspaceId)
 					const { version, ...fields } = update
-					const kept = decodeAgentDraft((yield* tenant.getAgentV2(id))?.draft_json ?? "")
+					const before = yield* tenant.getAgentV2(id)
+					const stored = before?.workspace_id === workspaceId ? before.draft_json : ""
+					const kept = decodeAgentDraft(stored)
+					if (stored !== "" && kept === null) {
+						return yield* reject(
+							409,
+							"The agent's saved draft cannot be read, so this save did not replace it. Update the agent without a target to change it directly.",
+							{ resource_id: id },
+						)
+					}
 					const changes = { ...kept?.changes, ...fields }
 					const head = yield* updateAgent(
 						workspaceId,
