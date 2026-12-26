@@ -2,7 +2,14 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { pollRequest, pollSetups } from "@checkfu/integrations/polling"
-import { decodeGraph, encodeGraph, graphProblems, isDefaultGraph } from "@checkfu/domain/Automation"
+import {
+	decodeGraph,
+	encodeGraph,
+	graphProblems,
+	graphTextLength,
+	isDefaultGraph,
+	MAX_AUTOMATION_GRAPH_TEXT_LENGTH,
+} from "@checkfu/domain/Automation"
 import type { AutomationGraph } from "@checkfu/domain/Automation"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -244,8 +251,10 @@ export const storedGraph = (graph: AutomationGraph) => {
 	}
 	const text = encodeGraph(graph)
 	return text === undefined
-		? reject(400, "The automation's nodes are too long to store.", {
-				code: ERROR_CODES.automationGraphUnusable,
-			})
+		? reject(
+				400,
+				`The automation's nodes are ${graphTextLength(graph)} characters of JSON together; the most is ${MAX_AUTOMATION_GRAPH_TEXT_LENGTH}. Shorten the texts of its steps.`,
+				{ code: ERROR_CODES.automationGraphUnusable },
+			)
 		: Effect.succeed({ graph: text })
 }
