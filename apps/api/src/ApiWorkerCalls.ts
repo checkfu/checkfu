@@ -28,12 +28,12 @@ export const makeApiWorkerCalls = Effect.gen(function* () {
 		memoryRead: (sessionId, name, path) => mountCall(memory.memoryRead(sessionId, name, path)),
 		memoryReadRange: (sessionId, name, path, range) =>
 			mountCall(memory.memoryReadRange(sessionId, name, path, range)),
-		memoryWrite: (sessionId, name, path, content, exclusive) =>
-			mountCall(memory.memoryWrite(sessionId, name, path, content, exclusive)),
-		memoryReplace: (sessionId, name, path, content, expected) =>
-			mountCall(memory.memoryReplace(sessionId, name, path, content, expected)),
-		memoryRemove: (sessionId, name, path, expected) =>
-			mountCall(memory.memoryRemove(sessionId, name, path, expected)),
+		memoryWrite: (sessionId, name, path, content, exclusive, storeId) =>
+			mountCall(memory.memoryWrite(sessionId, name, path, content, exclusive, storeId)),
+		memoryReplace: (sessionId, name, path, content, expected, storeId) =>
+			mountCall(memory.memoryReplace(sessionId, name, path, content, expected, storeId)),
+		memoryRemove: (sessionId, name, path, expected, storeId) =>
+			mountCall(memory.memoryRemove(sessionId, name, path, expected, storeId)),
 		artifactMounts: (sessionId) => mountCall(artifacts.artifactMounts(sessionId)),
 		artifactFiles: (sessionId, mountPath, path) =>
 			mountCall(artifacts.artifactFiles(sessionId, mountPath, path)),

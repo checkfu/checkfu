@@ -66,6 +66,20 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"The store's ID. An API Worker of the previous release ignores it, and an object of that release sends none: such a save goes by the folder's name, as before.",
+		changes: [
+			"ApiWorker.memoryRemove.args[4] is new and optional",
+			"ApiWorker.memoryReplace.args[5] is new and optional",
+			"ApiWorker.memoryWrite.args[5] is new and optional",
+			"MemoryMountInfo.id is new and optional",
+		],
+	},
+	{
+		reason: "The previous release ignores it. Without it a file is placed again, as before.",
+		changes: ["ArtifactFileInfo.identity is new and optional"],
+	},
+	{
 		reason: "A call without files sends none.",
 		changes: [
 			"ApiWorker.sessionChannelMessage.args[4] is new",

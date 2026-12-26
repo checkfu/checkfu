@@ -158,7 +158,15 @@ const sessionWithMemory = async (sessionId: string) => {
 			}),
 		gone: (_, incarnation) => Effect.sync(() => incarnation !== String(machine.incarnation)),
 	}
-	const write = (path: string, content: string, admitted: boolean): MemoryOutcome => {
+	const write = (
+		path: string,
+		content: string,
+		admitted: boolean,
+		storeId: string | undefined,
+	): MemoryOutcome => {
+		if (storeId !== undefined && !mounts.some(({ id }) => id === storeId)) {
+			return { ok: false, code: "EROFS", message: "The session no longer has that store." }
+		}
 		if (busy.changes > 0) {
 			busy.changes -= 1
 			return { ok: false, code: "EIO", message: "The memory store is busy. Try again." }
@@ -184,15 +192,22 @@ const sessionWithMemory = async (sessionId: string) => {
 					? null
 					: { content, content_sha256: sha256(content), updated_at: 0 }
 			},
-			memoryWrite: async (_: string, __: string, path: string, content: string) =>
-				write(path, content, !store.has(path)),
+			memoryWrite: async (
+				_: string,
+				__: string,
+				path: string,
+				content: string,
+				___: boolean,
+				storeId?: string,
+			) => write(path, content, !store.has(path), storeId),
 			memoryReplace: async (
 				_: string,
 				__: string,
 				path: string,
 				content: string,
 				expected: string,
-			) => write(path, content, sha256(store.get(path) ?? "") === expected),
+				storeId?: string,
+			) => write(path, content, sha256(store.get(path) ?? "") === expected, storeId),
 			memoryRemove: async (_: string, __: string, path: string) => {
 				store.delete(path)
 				return { ok: true, content_sha256: "", receipt: null }
@@ -296,6 +311,62 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		})
 		expect(JSON.stringify(next.content)).toContain("notes/a.md")
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
+	})
+
+	it.each([
+		{ what: "another store of the same name", name: "notes" },
+		{ what: "a store of another name", name: "diary" },
+	])("keep unsaved text aside, out of $what that takes the store's place", async ({ name }) => {
+		using session = await sessionWithMemory("sess_memory_other_store")
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "mine")
+		session.folder.set(`${FOLDER}new.md`, "new")
+		session.mounts.splice(0, 1, { name, id: "memstore_other", access: "read_write" })
+		session.store.clear()
+		session.store.set("/a.md", "a")
+
+		const said = JSON.stringify((await session.bash("true")).content)
+		expect(Object.fromEntries(session.store)).toEqual({ "/a.md": "a" })
+		expect(said).toContain("notes/new.md")
+		expect(said).toContain("/mnt/unsaved-memory/notes")
+		expect(session.folder.get("/mnt/unsaved-memory/notes/a.md")).toBe("mine")
+		expect(session.folder.get("/mnt/unsaved-memory/notes/new.md")).toBe("new")
+		expect(session.folder.get(`/mnt/memory/${name}/a.md`)).toBe("a")
+		expect(session.folder.get(`/mnt/memory/${name}/new.md`)).toBeUndefined()
+
+		session.folder.set(`/mnt/memory/${name}/b.md`, "later")
+		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("unsaved-memory")
+		expect(Object.fromEntries(session.store)).toEqual({ "/a.md": "a", "/b.md": "later" })
+	})
+
+	it("keep unsaved text aside when writing the other store's folder stops half way", async () => {
+		using session = await sessionWithMemory("sess_memory_other_store_cut")
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "mine")
+		session.mounts.splice(0, 1, { name: "notes", id: "memstore_other", access: "read_write" })
+		session.store.clear()
+		session.store.set("/c.md", "c")
+		session.machine.failsWrite = true
+		expect(await session.bash("true")).toMatchObject({ isError: true })
+		const said = JSON.stringify((await session.bash("true")).content)
+		expect(said).toContain("/mnt/unsaved-memory/notes")
+		expect(session.folder.get("/mnt/unsaved-memory/notes/a.md")).toBe("mine")
+		expect(Object.fromEntries(session.store)).toEqual({ "/c.md": "c" })
+		expect(session.folder.keys()).toEqual([`${FOLDER}c.md`])
+	})
+
+	it("leave nothing aside when all was saved before another store takes the place", async () => {
+		using session = await sessionWithMemory("sess_memory_other_store_saved")
+		session.machine.commands.set("write", async () => {
+			session.folder.set(`${FOLDER}a.md`, "mine")
+		})
+		await session.bash("write")
+		expect(session.store.get("/a.md")).toBe("mine")
+		session.mounts.splice(0, 1, { name: "notes", id: "memstore_other", access: "read_write" })
+		session.store.clear()
+		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("unsaved-memory")
+		expect(session.folder.keys()).toEqual([])
+		expect(session.store.size).toBe(0)
 	})
 
 	it("keep every memory a command removed when its new file was not saved, and say so once", async () => {

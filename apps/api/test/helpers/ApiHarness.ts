@@ -1064,12 +1064,12 @@ export const makePiDurableTestLayer = (
 		read: (name, path) => run((access) => access.memoryRead(sessionId, name, path)),
 		readRange: (name, path, range) =>
 			run((access) => access.memoryReadRange(sessionId, name, path, range)),
-		write: (name, path, content, exclusive) =>
-			run((access) => access.memoryWrite(sessionId, name, path, content, exclusive)),
-		replace: (name, path, content, expected) =>
-			run((access) => access.memoryReplace(sessionId, name, path, content, expected)),
-		remove: (name, path, expected) =>
-			run((access) => access.memoryRemove(sessionId, name, path, expected)),
+		write: (name, path, content, exclusive, storeId) =>
+			run((access) => access.memoryWrite(sessionId, name, path, content, exclusive, storeId)),
+		replace: (name, path, content, expected, storeId) =>
+			run((access) => access.memoryReplace(sessionId, name, path, content, expected, storeId)),
+		remove: (name, path, expected, storeId) =>
+			run((access) => access.memoryRemove(sessionId, name, path, expected, storeId)),
 	})
 	const sessionMemoryOf = (sessionId: string): SessionMemory =>
 		makeSessionMemory(sessionMemoryCalls(sessionId))
