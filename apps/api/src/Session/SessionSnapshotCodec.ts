@@ -417,8 +417,9 @@ export const importedPublished = (input: {
 	let characters = 0
 	let bytes = 0
 	const count = (exchange: PublishedTurn) => {
-		characters += exchange.user.length + exchange.assistant.length
-		bytes += textEncoder.encode(JSON.stringify(exchange)).byteLength
+		const stored = JSON.stringify(exchange)
+		characters += stored.length
+		bytes += textEncoder.encode(stored).byteLength
 	}
 	summary.forEach(count)
 	const newest: Array<PublishedTurn> = []

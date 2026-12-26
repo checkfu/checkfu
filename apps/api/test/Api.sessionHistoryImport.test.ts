@@ -335,34 +335,47 @@ describe("Importing a conversation into a session", () => {
 		}
 	})
 
-	it("imports 5,000 messages in five calls", { timeout: 60_000 }, async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler
-					const session = yield* createIdleSession(apiFetch)
-					let cursor: string | undefined
-					for (let call = 0; call < 5; call += 1) {
-						const messages = Array.from({ length: 1000 }, (_, index) => {
-							const n = call * 1000 + index
-							return say(n % 2 === 0 ? "user" : "assistant", `message ${n}`)
+	it(
+		"imports 5,000 short messages in five calls and continues from 4,102 of them",
+		{ timeout: 60_000 },
+		async () => {
+			let read = 0
+			const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+				read = textsOf(context).filter((text) => text === "hi" || text === "yo").length
+				return makeAssistantReply(model, null, "ok", 1, 1)
+			})
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const session = yield* createIdleSession(apiFetch)
+						let cursor: string | undefined
+						for (let call = 0; call < 5; call += 1) {
+							const messages = Array.from({ length: 1000 }, (_, index) => {
+								return index % 2 === 0 ? say("user", "hi") : say("assistant", "yo")
+							})
+							const answer = yield* importHistory(apiFetch, session.id, {
+								append: cursor !== undefined,
+								...(cursor === undefined ? {} : { cursor }),
+								messages,
+							})
+							expect(answer.status).toBe(200)
+							cursor = answer.body.cursor
+						}
+						expect(cursor).toBe("5000")
+						const run = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: AUTH_HEADERS,
+							body: { prompt: "Go on.", wait: true },
 						})
-						const answer = yield* importHistory(apiFetch, session.id, {
-							append: cursor !== undefined,
-							...(cursor === undefined ? {} : { cursor }),
-							messages,
-						})
-						expect(answer.status).toBe(200)
-						cursor = answer.body.cursor
-					}
-					expect(cursor).toBe("5000")
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
+						expect(yield* Effect.promise(() => run.json())).toMatchObject({ status: "completed" })
+						expect(read).toBe(4102)
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+	)
 })
