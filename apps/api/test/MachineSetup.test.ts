@@ -383,6 +383,17 @@ describe("the setup command", () => {
 		expect(setupNotice(outcome).isWellFormed()).toBe(true)
 	})
 
+	it("hides overlapping values whole at both ends of a stopped setup's output", () => {
+		const env = { A: "alpha-shared", B: "shared-beta", C: "beta-gamma" }
+		const middle = "0".repeat(8000)
+		const read = (stdout: string, exitCode: number) =>
+			readSetupResult({ exitCode, stdout, stderr: "" }, 5, 5, 9000, env)
+		const output = `pha-shared-beta-gamma ${middle} alpha-shared-be`
+		const notice = "Setup stopped at its limit of 5 seconds.\n"
+		expect(read(output, TIMED_OUT)).toMatchObject({ tail: `${notice}${middle}` })
+		expect(read(`${middle} alpha-shared-be`, 2)).toMatchObject({ tail: `${middle} [redacted]-be` })
+	})
+
 	it("keeps complete output characters after the timeout notice", () => {
 		const lastOutput = "x".repeat(1995) + "last"
 		const outcome = readSetupResult(
@@ -586,7 +597,7 @@ exec "$@"
 				options.lock ?? join(directory, "lock"),
 			)
 		}
-		const exec = (argv: ReadonlyArray<string>) => {
+		const exec = (argv: ReadonlyArray<string>, timeout = 30_000) => {
 			const [program = "", ...rest] = argv
 			const started = Date.now()
 			const result = spawnSync(program, rest, {
@@ -594,7 +605,7 @@ exec "$@"
 				env: { PATH: `${directory}:/usr/local/bin:/usr/bin:/bin`, LOG: log, DIR: directory },
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
-				timeout: 30_000,
+				timeout,
 				killSignal: "SIGKILL",
 			})
 			return {
@@ -817,6 +828,33 @@ exec "$@"
 			tail: "0".repeat(filler),
 		})
 	})
+
+	it.each([
+		{ value: "one-line-value", written: "one-line" },
+		{ value: "first line\nsecond line\nthird line", written: "first line\nsecond" },
+		{ value: "sch\u00FCssel-wort", written: "sch\u00FC" },
+	])(
+		"hides the start of $value when setup is stopped while it is written",
+		({ value, written }) => {
+			const { command, exec, driverOnly } = stubbed()
+			const inCharacter = written.endsWith("\u00FC") ? 1 : 0
+			const bytes = Buffer.byteLength(written) - inCharacter
+			const script = `echo building; printf '%s' "$VALUE" | head -c ${bytes}; sleep 3`
+			const argv = driverOnly(command({ script: "x" }, `VALUE='${value}'\n${script}`))
+			const { exitCode } = exec(argv, 1500)
+			expect(exitCode).toBe(137)
+			const output = readFileSync(join(directory, "state", "output"), "utf8")
+			expect(output).toContain(written.slice(0, written.length - inCharacter))
+			const stdout = `checkfu-setup-step script\n${output}`
+			expect(readSetupResult({ exitCode, stdout, stderr: "" }, 2, 2, 9000, { KEY: value })).toEqual(
+				{
+					ok: false,
+					step: "script",
+					tail: "Setup stopped at its limit of 2 seconds.\nbuilding",
+				},
+			)
+		},
+	)
 
 	it.runIf(hasWrapper)(
 		"lets a later run take the lock while the script's background job is still running",
