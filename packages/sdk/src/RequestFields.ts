@@ -55,7 +55,7 @@ const keyRefusal = (ast: SchemaAST.AST, key: string): string | undefined => {
 	if (signature === undefined || others.length > 0) {
 		return undefined
 	}
-	const decoded = Schema.decodeResult(Schema.make(signature.parameter))(key)
+	const decoded = Schema.decodeResult(Schema.make<Schema.Codec<string>>(signature.parameter))(key)
 	return Result.isFailure(decoded) ? formatIssue(decoded.failure.issue) : undefined
 }
 
