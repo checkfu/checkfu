@@ -5792,7 +5792,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										(row) =>
 											sessions
 												.forSession(SessionId.make(row.session_id))
-												.readTurnEvents(row.turn)
+												.readTurnEvents(row.turn, ["user.message", "agent.message"])
 												.pipe(
 													Effect.map((events) => ({
 														session_id: row.session_id,
@@ -6746,7 +6746,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												? Effect.succeed(row)
 												: Effect.map(
 														sessions.forSession(id).listEvents({ afterSeq: row.seq - 1, limit: 1 }),
-														({ data }) => data[0] ?? row,
+														({ data: [stored] }) => (stored?.seq === row.seq ? stored : row),
 													),
 										),
 									)

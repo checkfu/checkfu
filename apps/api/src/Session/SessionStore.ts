@@ -2775,16 +2775,22 @@ FROM session_meta WHERE id=1`,
 	}
 
 	/** Puts back the payloads of events too large for their row. One whose object is gone keeps its preview. */
-	const restoreSpilled = (rows: ReadonlyArray<SessionEventRow>) =>
-		Promise.all(
-			rows.map(async (row) => {
-				if (row.spilloverR2Key === null || options?.spillover === undefined) {
-					return row
-				}
-				const bytes = await options.spillover.get(row.spilloverR2Key)
-				return bytes === null ? row : { ...row, payloadJson: new TextDecoder().decode(bytes) }
-			}),
-		)
+	const restoreSpilled = async (
+		rows: ReadonlyArray<SessionEventRow>,
+	): Promise<ReadonlyArray<SessionEventRow>> => {
+		const spillover = options?.spillover
+		if (spillover === undefined) {
+			return rows
+		}
+		const payloads = new Map<number, string>()
+		await runBoundedR2(rows, async ({ seq, spilloverR2Key }) => {
+			const bytes = spilloverR2Key === null ? null : await spillover.get(spilloverR2Key)
+			if (bytes !== null) {
+				payloads.set(seq, new TextDecoder().decode(bytes))
+			}
+		})
+		return rows.map((row) => ({ ...row, payloadJson: payloads.get(row.seq) ?? row.payloadJson }))
+	}
 
 	/** A page of events with the payloads stored apart read back. */
 	const readEvents = async (
@@ -3173,7 +3179,7 @@ FROM session_meta WHERE id=1`,
 			payloadTypes === undefined
 				? "payload_json"
 				: `CASE WHEN type IN (${payloadTypes.map(() => "?").join(", ")}) THEN payload_json ELSE '{}' END AS payload_json`
-		return restoreArchived(
+		const rows = await restoreArchived(
 			sqlAll(
 				sql,
 				`SELECT seq, event_id, turn, type, ${payload}, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? ORDER BY seq ASC`,
@@ -3181,6 +3187,8 @@ FROM session_meta WHERE id=1`,
 				turn,
 			).map(decodeEventRow),
 		)
+		// A caller that names payload types reads the kept fields of an event stored apart, not its content.
+		return payloadTypes === undefined ? restoreSpilled(rows) : rows
 	}
 
 	/** Reads the run that holds a submitted event: a message carried into a later turn reads as that turn. */
