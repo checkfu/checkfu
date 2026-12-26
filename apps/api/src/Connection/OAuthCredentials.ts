@@ -27,7 +27,7 @@ const reauthorize = (credentialId: string, grant: StoredOAuthGrant | null): stri
 			: grant?.profile?.supplied === true
 				? "Replace its tokens"
 				: "Reconnect it in its vault"
-	return `Credential ${credentialId} needs to be reconnected: its sign-in no longer works. ${remedy}, then try again.`
+	return `Credential ${credentialId} needs to be reconnected: its sign-in does not work. ${remedy}, then try again.`
 }
 const CHANGED = "The connection changed before the request could be sent. Try again."
 const RETRY_REFRESH = "The connection could not be refreshed. Try again."

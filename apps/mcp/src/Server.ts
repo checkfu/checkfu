@@ -503,7 +503,10 @@ const makeCodeMode = (
 				excluded === undefined
 					? toolError(
 							"not_found_error",
-							`MCP has no endpoint ${method} ${path}. Find the right path with search. Raw file uploads and downloads are only in the CLI and HTTP API.`,
+							method === "DELETE" &&
+								findMatchingOperation(catalog, "POST", `${path}/archive`) !== undefined
+								? `MCP has no endpoint DELETE ${path}. It can only be archived: POST ${path}/archive.`
+								: `MCP has no endpoint ${method} ${path}. Find the right path with search. Raw file uploads and downloads are only in the CLI and HTTP API.`,
 						)
 					: toolError(
 							"permission_error",
@@ -673,7 +676,7 @@ const makeCodeMode = (
 					const events = `${session}/events`
 					return {
 						...answer,
-						next: `The agent waits for an answer to a tool call. Read it with GET ${events}: stop_reason.event_ids of the newest session.status_idle names it. Answer with POST ${events}: user.tool_confirmation for an approval, user.custom_tool_result for a custom tool. Another message ends the wait without running the call.`,
+						next: `The agent waits for an answer to a tool call. Read it with GET ${events}: stop_reason.event_ids of the newest session.status_idle names it. Answer with POST ${events}: user.tool_confirmation for an approval, user.custom_tool_result for a custom tool. Then read what the agent says with GET ${session}/runs/${String(answer["run_id"])} until its status is no longer queued or running. Another message ends the wait without running the call.`,
 					}
 				}),
 

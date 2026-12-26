@@ -54,7 +54,7 @@ import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
-import { focusIsFree, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { focusIsFree, FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -265,6 +265,7 @@ const SamplePin = Component.lazy("WorkflowSamplePin", () =>
 	import("./WorkflowSamplePin.ts").then(({ WorkflowSamplePin }) => WorkflowSamplePin),
 )
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
+const Problem = Html.ref("AutomationWorkflow.problem", "div")
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
 const RemoveStepButton = Html.ref("AutomationWorkflow.removeStep", "button")
 const RemovalHeading = Html.ref("AutomationWorkflow.removalHeading", "h4")
@@ -500,6 +501,10 @@ function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof Ht
 	}
 	return undefined
 }
+
+/** A chosen Agent whose version is on its way changes the graph when it arrives. */
+const awaitsAgent = (lookups: Readonly<Record<string, typeof AgentLookup.Type>>) =>
+	Object.values(lookups).some(({ error }) => error === null)
 
 const isDefaultGraph = (graph: Graph) =>
 	canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
@@ -2312,20 +2317,33 @@ const AutomationWorkflow = Html.component({
 				$.evolve({ selected: id }).run(
 					HtmlCommand.focus(StepTimeoutInput.at(id), () => Component.noop),
 				),
-			ChooseAgent: ($, { step, id }) =>
-				$.model.busy
-					? $.model
-					: $.evolve({
-							agentLookups: { ...$.model.agentLookups, [step]: { id, error: null } },
-						}).run(
-							FindAgentVersion.make({ id }).pipe(
-								Command.map((answer) =>
-									answer._tag === "Found"
-										? Message.AgentFound({ step, id, version: answer.version })
-										: Message.AgentNotFound({ step, id, error: answer.error }),
-								),
-							),
+			ChooseAgent: ($, { step, id }) => {
+				if ($.model.busy) {
+					return $.model
+				}
+				const node = $.model.graph.nodes[step]
+				const lookup = $.model.agentLookups[step]
+				// Back to the Agent the step has: it keeps the version it names.
+				if (
+					lookup !== undefined &&
+					lookup.id !== id &&
+					node?.type === "agent" &&
+					node.agent?.id === id
+				) {
+					return $.evolve({ agentLookups: withoutStep($.model.agentLookups, step) })
+				}
+				return $.evolve({
+					agentLookups: { ...$.model.agentLookups, [step]: { id, error: null } },
+				}).run(
+					FindAgentVersion.make({ id }).pipe(
+						Command.map((answer) =>
+							answer._tag === "Found"
+								? Message.AgentFound({ step, id, version: answer.version })
+								: Message.AgentNotFound({ step, id, error: answer.error }),
 						),
+					),
+				)
+			},
 			AgentFound: ($, { step, id, version }) => {
 				const node = $.model.graph.nodes[step]
 				if ($.model.agentLookups[step]?.id !== id || node?.type !== "agent") {
@@ -2660,6 +2678,7 @@ const AutomationWorkflow = Html.component({
 				const { busy, graph, prompt, selected, removalReview } = $.model
 				if (
 					busy ||
+					awaitsAgent($.model.agentLookups) ||
 					removalReview === null ||
 					removalReview.id !== selected ||
 					removalReview.draft !== removalDraft(graph, prompt) ||
@@ -2869,7 +2888,7 @@ const AutomationWorkflow = Html.component({
 					prompt: $.model.prompt,
 				})
 				if (refused === undefined) {
-					return $.evolve(failed)
+					return $.evolve(failed).run(focusWhenLost(Problem))
 				}
 				const focus = FocusRefusedField.make({ field: refused.field })
 				return refused.id === undefined
@@ -2879,7 +2898,7 @@ const AutomationWorkflow = Html.component({
 							focus,
 						)
 			},
-			Failed: ($, { error }) => $.evolve({ busy: false, error }),
+			Failed: ($, { error }) => $.evolve({ busy: false, error }).run(focusWhenLost(Problem)),
 		},
 		view: (h, model) => {
 			const graph = model.graph
@@ -3289,7 +3308,11 @@ const AutomationWorkflow = Html.component({
 									removal.choices.length === 0
 										? null
 										: Button(h, { size: "sm", variant: "destructive" })
-												.disabled(model.busy || !removal.choices.includes(removal.target))
+												.disabled(
+													model.busy ||
+														awaitsAgent(model.agentLookups) ||
+														!removal.choices.includes(removal.target),
+												)
 												.on("click", Message.ConfirmRemoval())
 												.children("Remove step"),
 								),
@@ -3653,15 +3676,6 @@ const AutomationWorkflow = Html.component({
 							? null
 							: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
 					),
-					model.saveRecovery === "signed-out"
-						? Callout(h, "error", [
-								h.p.children("Your session expired. Sign in again, then retry the workflow save."),
-								h.a
-									.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.link) })
-									.children("Sign in (new tab)"),
-							])
-						: null,
-					model.error === null ? null : Callout(h, "error", [model.error]),
 					missingConnection === undefined ? null : Callout(h, "error", [missingConnection]),
 					invalidTimeout === undefined || invalidTimeout === selected
 						? null
@@ -4008,6 +4022,29 @@ const AutomationWorkflow = Html.component({
 										: undefined,
 								)
 							: null,
+						model.saveRecovery !== "signed-out" && model.error === null
+							? null
+							: h.div
+									.ref(Problem)
+									.attr("tabindex", "-1")
+									.children(
+										model.saveRecovery === "signed-out"
+											? Callout(h, "error", [
+													h.p.children(
+														"Your session expired. Sign in again, then retry the workflow save.",
+													),
+													h.a
+														.attrs({
+															href: "/sign-in",
+															target: "_blank",
+															rel: "noopener",
+															...sx(ui.link),
+														})
+														.children("Sign in (new tab)"),
+												])
+											: null,
+										model.error === null ? null : Callout(h, "error", [model.error]),
+									),
 						h.div.attrs(sx(styles.row)).children(
 							model.source === null
 								? button(

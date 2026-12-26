@@ -49,7 +49,13 @@ import {
 	writeStderrLine,
 	writeStdoutLine,
 } from "../TerminalOutput.ts"
-import { callLabel, inputResultsOf, questionOf, readTypedAnswer } from "./SessionsConnectAnswer.ts"
+import {
+	answerForm,
+	callLabel,
+	inputResultsOf,
+	questionOf,
+	readTypedAnswer,
+} from "./SessionsConnectAnswer.ts"
 import type { ShownCall, WaitingCall } from "./SessionsConnectAnswer.ts"
 import {
 	applyMessageReceipt,
@@ -705,7 +711,7 @@ const showWaitingCalls = (sessionId: string, calls: SessionFold, inputIsPiped: b
 					? []
 					: [
 							call.awaits === "result"
-								? `  or type: /answer${id} ${inputResultsOf(call) === undefined ? "TEXT" : "JSON"}`
+								? `  or type: /answer${id} ${answerForm(call)}`
 								: call.inputTruncated
 									? `  or type: /show${id} to read the part the log keeps, /deny${id} [REASON]`
 									: whole
@@ -1103,7 +1109,7 @@ export const sessionsConnectCommand = Command.make(
 			const initiallyEnded = session.status === "terminated" || session.archived_at !== null
 
 			yield* writeStderrLine(
-				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty && !rawStructuredMode ? "/allow, /deny, /answer, /show, " : ""}/interrupt, or /exit.`,
+				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). ${initiallyEnded ? "It takes no more messages." : `Type a message, ${isInteractiveTty && !rawStructuredMode ? "/allow, /deny, /answer, /show, " : ""}/interrupt, or /exit.`}`,
 			)
 			const printed = rawStructuredMode
 				? new Map<string, ShownCall>()

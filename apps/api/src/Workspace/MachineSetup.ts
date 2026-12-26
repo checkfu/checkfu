@@ -9,6 +9,7 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Base64 from "effect/encoding/Base64"
 import { sha256Hex } from "../Sha256Hex.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { AGENT_UNIX_USER, sandboxCommand, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
@@ -65,14 +66,6 @@ export const setupStepsScript = (steps: ReadonlyArray<EnvironmentSetupStep>): st
 		})
 		.join("\n")
 
-const base64Of = (text: string) => {
-	let binary = ""
-	for (const byte of new TextEncoder().encode(text)) {
-		binary += String.fromCodePoint(byte)
-	}
-	return btoa(binary)
-}
-
 /** Bash that writes the environment's files, each through base64 so any text arrives exactly. */
 export const setupFilesScript = (files: ReadonlyArray<EnvironmentFile>): string =>
 	files
@@ -80,7 +73,7 @@ export const setupFilesScript = (files: ReadonlyArray<EnvironmentFile>): string 
 			const path = quoted(file.path)
 			return [
 				`mkdir -p -- "$(dirname -- ${path})"`,
-				`printf '%s' ${quoted(base64Of(file.content))} | base64 -d > ${path}`,
+				`printf '%s' ${quoted(Base64.encode(file.content))} | base64 -d > ${path}`,
 				`chmod ${file.executable === true ? "755" : "644"} ${path}`,
 			]
 				.map((line) => `${line} || exit $?`)

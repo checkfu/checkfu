@@ -1,6 +1,9 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { agentProjectDefinition } from "@checkfu/authoring/project"
 import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import * as Cache from "effect/Cache"
 import * as Effect from "effect/Effect"
+import * as Struct from "effect/Struct"
 import type { CheckfuClient } from "../Client.ts"
 import { channelDependents, detailedChannelPlan, planChannels } from "./Channels.ts"
 import {
@@ -12,8 +15,10 @@ import {
 	desiredBody,
 	environmentProblem,
 	fingerprint,
-	invalidAutomationSkill,
+	invalidSkill,
 	keptSettings,
+	savedFields,
+	unnamedCredential,
 	listLiveAutomations,
 	makeAutomationAgentPinResolver,
 	readRemote,
@@ -57,6 +62,57 @@ interface PlannedResource {
 }
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
+
+const withoutCredential = (agent: Extract<Resource, { readonly type: "agent" }>) => ({
+	...agent,
+	model: Struct.omit(agent.model, ["provider_credential_id"]),
+})
+
+/** The hash of an Agent without regard to its credential, for a file that names none. */
+const openHashOf = (remote: Resource): string =>
+	hashOf(
+		remote.type === "agent"
+			? { ...remote, model: { ...remote.model, provider_credential_id: null } }
+			: remote,
+	)
+
+/** The hash the lock file keeps for a resource that matches its file. */
+export const lockHashOf = (remote: Resource, desired: Definition): string =>
+	unnamedCredential(remote, desired.body) === undefined ? hashOf(remote) : openHashOf(remote)
+
+/** Whether a resource is still as the last apply left it. */
+const isAsApplied = (remote: Resource, hash: string, desired?: Definition): boolean =>
+	hashOf(remote) === hash ||
+	openHashOf(remote) === hash ||
+	// The Agent had no credential then, and its file does not name the one it has now.
+	(remote.type === "agent" &&
+		desired !== undefined &&
+		unnamedCredential(remote, desired.body) !== undefined &&
+		hashOf(withoutCredential(remote)) === hash)
+
+/** What changed on the server since the last apply. Only an Agent keeps the versions that say it. */
+const editedSince = (
+	api: CheckfuClient["api"],
+	current: Resource,
+	hash: string,
+	desired: Definition,
+) =>
+	current.type !== "agent"
+		? Effect.succeed([])
+		: api.agents.listVersions({ params: { agent_id: current.id }, query: { limit: 100 } }).pipe(
+				Effect.map(({ data }) => {
+					const applied = data.find((version) => isAsApplied(version, hash, desired))
+					const compared =
+						unnamedCredential(current, desired.body) === undefined
+							? current
+							: withoutCredential(current)
+					return applied === undefined
+						? []
+						: Object.keys(configurationChanges(applied, agentProjectDefinition(compared).body))
+				}),
+				// The plan is blocked either way, and says less without it.
+				Effect.orElseSucceed(() => []),
+			)
 
 const agentPin = (definition: Definition | undefined): AgentPin | undefined => {
 	const agent = definition?.kind === "automation" ? definition.body.agent : undefined
@@ -129,8 +185,8 @@ export const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 			: `memory-stores archive --memory-store-id ${id}`
 	}\`, then apply with --prune.${
 		kind === "vault"
-			? ""
-			: " If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
+			? " Archiving erases its secrets."
+			: " Archiving makes it read-only, and no new Session can mount it. If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
 	}`
 
 /** Why a create or an update that pins an Agent version of the project is refused: the Agent will have no such version. */
@@ -158,6 +214,22 @@ export const planProject = (
 		const blockedFiles = new Map<string, string | undefined>()
 		const createdAgents = new Set<string>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
+		const credentialLabels = yield* Cache.make({
+			capacity: project.resources.length,
+			lookup: (id: string) =>
+				api.provider_credentials.get({ params: { credential_id: id } }).pipe(
+					Effect.map(({ display_name }) => `${JSON.stringify(display_name)} (${id})`),
+					// The name is only for the reader; a key without the right to read it still applies.
+					Effect.orElseSucceed(() => id),
+				),
+		})
+		const credentialInUse = (current: Resource, desired: Definition) =>
+			Effect.gen(function* () {
+				const credential = unnamedCredential(current, desired.body)
+				return credential === undefined
+					? undefined
+					: `The file does not set model.provider_credential_id. The Agent uses the saved credential ${yield* Cache.get(credentialLabels, credential)}.`
+			})
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
 			const { key: file, definition } = source
@@ -242,12 +314,21 @@ export const planProject = (
 								reason: `${fixed.join(", ")} can only be set when a budget is created. Put the new budget in another file and remove this one with --prune.`,
 								fields,
 							}
-						: hashOf(current) !== entry.hash && !options.force
+						: !isAsApplied(current, entry.hash, desired) && !options.force
 							? {
 									file,
 									action: "blocked",
 									id: current.id,
-									reason: remoteChanged(fields, definition),
+									reason: [
+										remoteChanged(
+											fields,
+											definition,
+											yield* editedSince(api, current, entry.hash, desired),
+										),
+										yield* credentialInUse(current, desired),
+									]
+										.filter((sentence) => sentence !== undefined)
+										.join(" "),
 									fields,
 								}
 							: { file, action: "update", id: current.id, fields }
@@ -278,6 +359,12 @@ export const planProject = (
 					row = { ...row, action: "blocked", reason }
 				}
 			}
+			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
+				const reason = yield* credentialInUse(current, desired)
+				if (reason !== undefined) {
+					row = { ...row, reason }
+				}
+			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
 			if (blockedTarget !== undefined && row.action !== "blocked" && row.action !== "unchanged") {
 				row = {
@@ -300,7 +387,20 @@ export const planProject = (
 								Object.hasOwn(AutomationSessionInputs.fields, field),
 						)))
 			) {
-				const reason = yield* invalidAutomationSkill(api, desired)
+				const reason = yield* invalidSkill(
+					api,
+					(desired.body.resources ?? []).filter((resource) => resource.type === "skill"),
+				)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
+				}
+			}
+			if (
+				pending === undefined &&
+				desired.kind === "agent" &&
+				(row.action === "create" || (row.action === "update" && row.fields?.includes("skills")))
+			) {
+				const reason = yield* invalidSkill(api, desired.body.skills ?? [])
 				if (reason !== undefined) {
 					row = { ...row, action: "blocked", reason }
 				}
@@ -380,7 +480,7 @@ export const planProject = (
 						},
 						remote,
 					})
-				} else if (hashOf(remote) !== entry.hash && !options.force) {
+				} else if (!isAsApplied(remote, entry.hash) && !options.force) {
 					removed.push({
 						row: {
 							file,
@@ -597,9 +697,7 @@ export const detailedPlan = (plan: ProjectPlan) => [
 			return { ...row, configuration, ...(recovery === undefined ? {} : { recovery }) }
 		}
 		if (row.fields !== undefined && current !== null) {
-			const before = new Map<string, unknown>(
-				Object.entries(configurationFields(current.type, remoteBody(current).body)),
-			)
+			const before = new Map<string, unknown>(Object.entries(savedFields(current, desired.body)))
 			const after = new Map<string, unknown>(
 				Object.entries(configurationFields(desired.kind, desired.body)),
 			)

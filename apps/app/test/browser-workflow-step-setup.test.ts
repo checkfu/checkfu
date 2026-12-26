@@ -112,8 +112,14 @@ it.skipIf(!required && !chrome)(
 								await send("Input.dispatchKeyEvent", { type: "keyUp", ...key })
 							}
 							const open = (step: string) =>
-								evaluate(
-									`document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]')?.click()`,
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const button = document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]');
+											button?.click();
+											return button !== null;
+										})()`),
+									`the step ${step} on the map`,
 								)
 							const shown = (id: string) =>
 								evaluate<string | null>(
@@ -175,7 +181,8 @@ it.skipIf(!required && !chrome)(
 							// The step has Greeter. Helper is chosen, and its version takes a while.
 							const refusal = Promise.withResolvers<Response | null>()
 							const found = Promise.withResolvers<Response | null>()
-							lookups.push(refusal.promise, found.promise)
+							const late = Promise.withResolvers<Response | null>()
+							lookups.push(late.promise, refusal.promise, found.promise)
 							const saveHeld = () =>
 								evaluate<boolean>(
 									`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Save workflow")?.disabled === true`,
@@ -185,6 +192,23 @@ it.skipIf(!required && !chrome)(
 								async () => (await shown("workspace-environment")) === "Lab",
 								"the saved environment",
 							)
+							await choose("workspace-agent", helper.id)
+							await text("Checking the chosen Agent…")
+							await click("Remove agent_1")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Remove step")?.disabled === true`,
+									),
+								"the removal held during the lookup",
+							)
+							await click("Keep step")
+							// Back to Greeter: the step keeps the version it names, though a newer one exists.
+							await choose("workspace-agent", agent.id)
+							await until(async () => !(await saveHeld()), "the save free again")
+							late.resolve(null)
+							expect(await shown("workspace-agent")).toContain(`Greeter v${agent.version}`)
+
 							await choose("workspace-agent", helper.id)
 							await text("Checking the chosen Agent…")
 							expect(await saveHeld()).toBe(true)
@@ -252,10 +276,12 @@ it.skipIf(!required && !chrome)(
 							expect(restored).not.toHaveProperty("environment_id")
 
 							// Without its task the step is a list again, which has no form for it: a refusal opens the map.
-							const emptied = async (id: string, field: string) => {
+							const emptied = async (id: string, field: string, step?: string) => {
 								await send("Page.navigate", { url: `${origin}/automations/${id}` })
 								await click("Edit workflow")
-								await open("agent")
+								if (step !== undefined) {
+									await open(step)
+								}
 								await fill(`#${field}`, " ")
 								const erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }
 								await send("Input.dispatchKeyEvent", { type: "keyDown", ...erase })
@@ -272,7 +298,7 @@ it.skipIf(!required && !chrome)(
 								await click("Cancel")
 								await click("Discard changes")
 							}
-							await emptied(listed.id, "workflow-agent-prompt")
+							await emptied(listed.id, "workflow-agent-prompt", "agent")
 							await emptied(lone.id, "workflow-prompt")
 						}),
 					)

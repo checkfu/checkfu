@@ -1094,9 +1094,11 @@ const ArchivedTurn = Schema.fromJsonString(
 )
 const decodeArchivedTurn = Schema.decodeUnknownSync(ArchivedTurn)
 
-/** The bytes a row counts for in a page: its payload as it was appended, archived or not. */
+/** The bytes a row counts for in a page: its payload as it was appended, stored apart or not. */
 const pageBytesOf = (row: SessionEventRow): number =>
-	row.payloadJson === ARCHIVED_PAYLOAD_JSON ? row.bytes : row.payloadJson.length
+	row.payloadJson === ARCHIVED_PAYLOAD_JSON || row.spilloverR2Key !== null
+		? row.bytes
+		: row.payloadJson.length
 
 const decodeEventRow = (row: SqlRow): SessionEventRow => ({
 	seq: rowNumber(row, "seq"),
@@ -2483,11 +2485,19 @@ export const makeSessionStore = (
 		}
 	}
 
+	/** Whether a summary replaced a part of the context: a turn asks on after it only when the summary was written. */
+	const summarizedDuring = (turn: number): boolean =>
+		sqlOne(
+			sql,
+			`SELECT 1 AS summarized FROM session_model_requests AS summary WHERE summary.turn = ? AND summary.status = 'settled' AND substr(summary.request_id, 1, 8) = 'compact_' AND ${MADE_BY_ITS_TURN} AND EXISTS (SELECT 1 FROM session_model_requests AS next WHERE next.turn = summary.turn AND next.rowid > summary.rowid AND substr(next.request_id, 1, 8) != 'compact_') LIMIT 1`,
+			turn,
+		) !== undefined
+
 	const turnSpend = (turn: number) => {
 		// The bare total_tokens is that of the row MAX picks, the turn's last request but for the `compact_` ones, by which Pi summarizes a full context.
 		const row = sqlOne(
 			sql,
-			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			turn,
 		)
 		if (row === undefined) {
@@ -2505,7 +2515,7 @@ export const makeSessionStore = (
 				: {
 						context: {
 							used_tokens: rowNumber(row, "used"),
-							compacted: rowNumber(row, "compactions") > 0,
+							compacted: summarizedDuring(turn),
 						},
 					}),
 		}
@@ -2772,12 +2782,24 @@ FROM session_meta WHERE id=1`,
 		})
 	}
 
-	/** A page of events with archived payloads read back. */
+	/** Puts back the payloads of events too large for their row. One whose object is gone keeps its preview. */
+	const restoreSpilled = (rows: ReadonlyArray<SessionEventRow>) =>
+		Promise.all(
+			rows.map(async (row) => {
+				if (row.spilloverR2Key === null || options?.spillover === undefined) {
+					return row
+				}
+				const bytes = await options.spillover.get(row.spilloverR2Key)
+				return bytes === null ? row : { ...row, payloadJson: new TextDecoder().decode(bytes) }
+			}),
+		)
+
+	/** A page of events with the payloads stored apart read back. */
 	const readEvents = async (
 		listOptions?: Parameters<typeof listEvents>[0],
 	): Promise<SessionEventPage> => {
 		const page = listEvents(listOptions)
-		return { ...page, data: await restoreArchived(page.data) }
+		return { ...page, data: await restoreSpilled(await restoreArchived(page.data)) }
 	}
 
 	const getLatestSeq = (): number => {

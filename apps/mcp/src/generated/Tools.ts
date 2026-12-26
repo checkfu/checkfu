@@ -1165,7 +1165,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		body: "{ filename: string, content_type?: string, size: integer, expires_in_seconds?: integer }",
 		bodyFields:
 			"filename: The file's name\ncontent_type: Media type; inferred from the filename extension when omitted\nsize: The file's exact size in bytes, at most 524288000\nexpires_in_seconds: Seconds after completion until the file is deleted automatically",
-		idempotent: false,
+		idempotent: true,
 		destructive: true,
 	},
 	{
@@ -1967,7 +1967,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_importHistory",
 		title: "Import session history",
 		description:
-			"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.",
+			"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, about 80,000 characters with the summary, and fewer in a script that takes several bytes a character; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/import-history",
 		readOnly: false,

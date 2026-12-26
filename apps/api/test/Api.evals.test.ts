@@ -930,6 +930,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 			rubrics: ReadonlyArray<string> = ["Does the reply ask politely?"],
 			/** Called when a webhook event is published; it may throw. */
 			published: (event: { readonly event_type: string }) => void = () => undefined,
+			/** Keeps the workspace's usage. A model reply then counts twice: by itself and as recorded below. */
+			metered = false,
 		) =>
 		async () => {
 			const gate = Promise.withResolvers<void>()
@@ -958,6 +960,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 					return makeAssistantReply(model, null, extractLastUserText(context), 5, 2)
 				},
 				{
+					metered,
 					systemOneNetwork: network,
 					sessionMetrics: makeMetrics(({ indexes, blobs }) =>
 						Effect.sync(() => {
@@ -1178,6 +1181,67 @@ describe("Eval runs that settle with nobody reading them", () => {
 					throw new Error("The last case could not be read.")
 				}
 			},
+		)()
+	}, 15_000)
+
+	const unusable = () =>
+		Response.json({
+			answers: { answer: { type: "choice", probabilities: { yes: 1 } } },
+			usage: { input_tokens: 9 },
+		})
+	const failedAsUnusable = cases.map(() => [
+		{
+			type: "rubric",
+			passed: false,
+			reason: "The decision model returned an answer that does not fit the question.",
+		},
+	])
+
+	it(
+		"fails a case whose answer cannot be used after one question, then completes and is announced",
+		settling(
+			unusable,
+			({ apiFetch, run, asked, settle, later, pending, announced }) =>
+				Effect.gen(function* () {
+					yield* settle(() => asked.length >= cases.length)
+					yield* later(HOUR / 4)
+					const read = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+					expect(asked.toSorted()).toEqual(cases)
+					expect(yield* pending).toEqual([])
+					expect(read.body.status).toBe("completed")
+					expect(read.body.results.map(({ grades }) => grades)).toEqual(failedAsUnusable)
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+					const billed = yield* call(apiFetch, "GET", "/v1/usage?group_by=model")
+					expect(billed.body).toMatchObject({
+						groups: expect.arrayContaining([
+							expect.objectContaining({ key: "jev-latest", requests: cases.length }),
+						]),
+					})
+				}),
+			undefined,
+			undefined,
+			undefined,
+			true,
+		),
+		15_000,
+	)
+
+	it("ends a run that waits on its next look when the answer cannot be used", () => {
+		let answer: () => Response = refusals(503)
+		return settling(
+			() => answer(),
+			({ apiFetch, run, asked, settle, later, announced }) =>
+				Effect.gen(function* () {
+					yield* settle(() => asked.length >= cases.length)
+					yield* later(HOUR)
+					expect(yield* announced).toEqual([])
+					answer = unusable
+					const before = asked.length
+					const read = yield* settledRun(apiFetch, run.id)
+					expect(asked).toHaveLength(before + cases.length)
+					expect(read.results.map(({ grades }) => grades)).toEqual(failedAsUnusable)
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+				}),
 		)()
 	}, 15_000)
 
@@ -1872,6 +1936,72 @@ describe("Eval mistakes", () => {
 			await closeAll()
 		}
 	})
+
+	it.each(["before", "after"] as const)(
+		"stores the run and sends every case when the caller hangs up just %s the run is stored",
+		async (cut) => {
+			const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+				ran.push(extractLastUserText(context))
+				return makeAssistantReply(model, null, "yes", 1, 1)
+			})
+			ran.length = 0
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const reached = yield* Deferred.make<void>()
+						const gate = yield* Deferred.make<void>()
+						const hold = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(gate))
+						const tenants = yield* TenantClient
+						const { fetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspace) => {
+									const client = tenants.forTenant(workspace)
+									return {
+										...client,
+										createEvalRun: (input, key) =>
+											cut === "before"
+												? Effect.andThen(hold, client.createEvalRun(input, key))
+												: Effect.tap(client.createEvalRun(input, key), hold),
+									}
+								},
+							}),
+						)
+						const { set, start } = yield* prepare(
+							(method, path, payload, headers) => call(fetch, method, path, payload, headers),
+							[one("a", "yes"), one("b", "yes")],
+						)
+						const caller = yield* Effect.forkChild(start({}, "one-run"))
+						yield* Deferred.await(reached)
+						yield* Fiber.interrupt(caller)
+						expect(ran).toEqual([])
+						yield* Deferred.succeed(gate, undefined)
+
+						// Nothing reads the run here, since a read sends what is missing.
+						yield* Effect.sync(() => ran.length).pipe(
+							Effect.repeat({
+								times: 80,
+								schedule: Schedule.spaced("25 millis"),
+								until: (count) => count === 2,
+							}),
+						)
+						expect(ran.toSorted()).toEqual(["a", "b"])
+						const again = yield* start({}, "one-run")
+						const { body } = yield* call<{ readonly data: ReadonlyArray<EvalRun> }>(
+							fetch,
+							"GET",
+							`/v1/eval_sets/${set}/runs`,
+						)
+						expect(body.data.map(({ id }) => id)).toEqual([again.body.id])
+						expect((yield* settledRun(fetch, again.body.id)).summary.passed).toBe(2)
+						expect(ran).toHaveLength(2)
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+	)
 
 	it.each(["before", "after"] as const)(
 		"loses no paid case when the request dies just %s the run is stored",

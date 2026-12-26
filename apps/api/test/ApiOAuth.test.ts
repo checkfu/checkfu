@@ -176,7 +176,7 @@ describe("api_oauth credentials", () => {
 		const f = await fixture(5000)
 		f.service.revoke(f.tokens.refresh_token)
 		expect(await f.credentials.resolve(credential, `${API}user`)).toEqual({
-			refused: `Credential ${credential} needs to be reconnected: its sign-in no longer works. Replace its tokens, then try again.`,
+			refused: `Credential ${credential} needs to be reconnected: its sign-in does not work. Replace its tokens, then try again.`,
 			kind: "authentication",
 			reconnect: true,
 		})

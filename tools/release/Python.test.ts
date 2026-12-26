@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
+import * as Effect from "effect/Effect"
 import { it, expect } from "vitest"
 import {
 	extractLastUserText,
@@ -354,6 +355,79 @@ with Checkfu() as client:
 						],
 					},
 				},
+			),
+		)
+	},
+)
+
+it.runIf(python)(
+	"waits for the outputs of the turn it asks for, as the guide shows",
+	{ timeout: 60_000 },
+	async () => {
+		const docs = await readFile(
+			join(import.meta.dirname, "../../apps/docs/reference/python-sdk.mdx"),
+			"utf8",
+		)
+		const example = docs.match(/```python\n((?:(?!```)[\s\S])*def output_files[\s\S]+?)```/u)?.[1]
+		if (!example) {
+			throw new Error("The Python page has no example with output_files")
+		}
+		let filesOf: ((sessionId: string) => Map<string, string>) | undefined
+		let early: Response | undefined
+		let runs = 0
+		await withTestApi(
+			async (url) => {
+				await runPython(
+					url,
+					`${example}
+with Checkfu() as client:
+    agent = client.agents.create(body={"name": "Reporter", "model": "gpt-4o-mini"})
+    session = client.sessions.create(body={"agent": agent["id"]})
+    def turn():
+        return client.sessions.runs.create(session["id"], body={"prompt": "Report", "wait": True})["turn"]
+    first = turn()
+    assert download_outputs(session["id"], first) == {"report.csv": b"run 1"}
+    second = turn()
+    assert download_outputs(session["id"], second) == {"report.csv": b"run 2"}
+    try:
+        output_files(client, session["id"], first)
+    except RuntimeError as error:
+        assert "Turn 2" in str(error), error
+    else:
+        raise AssertionError("Took a later turn's files")
+    try:
+        output_files(client, session["id"], second + 1, seconds=0.1)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("Took an earlier turn's files")
+`,
+					PI_API_KEY,
+				)
+			},
+			async (request, apiFetch) => {
+				const [, id, call] =
+					/^\/v1\/sessions\/([^/]+)\/(runs|outputs)$/u.exec(new URL(request.url).pathname) ?? []
+				if (id !== undefined && call === "runs") {
+					// The first read after a turn gets the answer from before it, as when the save is slow.
+					const outputs = new URL(`/v1/sessions/${id}/outputs`, request.url)
+					early = await apiFetch(new Request(outputs, { headers: request.headers }))
+					runs += 1
+					filesOf?.(id).set("/mnt/session/outputs/report.csv", `run ${runs}`)
+				}
+				if (call === "outputs" && early !== undefined) {
+					const answer = early
+					early = undefined
+					return answer
+				}
+				return apiFetch(request)
+			},
+			Effect.tap(
+				makePiTestServer(async (model) => makeAssistantReply(model, null, "Done", 1, 1)),
+				({ workspaceFiles }) =>
+					Effect.sync(() => {
+						filesOf = workspaceFiles
+					}),
 			),
 		)
 	},

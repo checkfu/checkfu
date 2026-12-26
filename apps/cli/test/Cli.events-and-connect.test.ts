@@ -122,6 +122,10 @@ describe("CLI sessions:events and sessions connect", () => {
 				expect(yield* banner("--format", "jsonl")).toContain(
 					"Type a message, /interrupt, or /exit.",
 				)
+				yield* cli.run(["sessions", "archive", "--session-id", id])
+				const ended = yield* banner()
+				expect(ended).toContain("status: terminated). It takes no more messages.")
+				expect(ended).not.toContain("Type a message")
 			}),
 		),
 	)

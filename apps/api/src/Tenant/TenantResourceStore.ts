@@ -13,7 +13,7 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
-import { addAfterRow, nextRowCursor } from "./TenantPages.ts"
+import { addAfterRow, nextRowCursor, readPage, rowCursor } from "./TenantPages.ts"
 
 // ─── Shared Pagination & Helpers ─────────────────────────────────────────────
 
@@ -542,9 +542,6 @@ const decodeFileRow = (row: SqlRow): TenantFileRecord => {
 		internal: rowNumber(row, "internal") !== 0,
 	}
 }
-
-/** Configuration text one page reads, several times what one environment holds, so a page fits in one call. */
-const MAX_ENVIRONMENT_PAGE_LENGTH = 8_000_000
 
 const decodeEnvironmentRow = (row: SqlRow): TenantEnvironmentRecord => {
 	const status = rowString(row, "status")
@@ -1399,23 +1396,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows: Array<SqlRow> = []
-		let size = 0
-		for (const row of sql.exec(
-			`SELECT rowid AS _rowid, * FROM environments_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
-			...params,
-			limit + 1,
-		)) {
-			rows.push(row)
-			size += rowString(row, "config_json").length
-			if (size > MAX_ENVIRONMENT_PAGE_LENGTH) {
-				break
-			}
-		}
-		const kept = size > MAX_ENVIRONMENT_PAGE_LENGTH ? rows.length - 1 : limit
+		const { rows, has_more } = readPage(
+			sql.exec(
+				`SELECT rowid AS _rowid, * FROM environments_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+				...params,
+				limit + 1,
+			),
+			limit,
+		)
+		const last = rows.at(-1)
 		return {
-			data: rows.slice(0, kept).map(decodeEnvironmentRow),
-			next_cursor: nextRowCursor(rows, kept, "_rowid"),
+			data: rows.map(decodeEnvironmentRow),
+			next_cursor: has_more && last !== undefined ? rowCursor(last, "_rowid") : null,
 		}
 	}
 
@@ -1761,15 +1753,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows = sqlAll(
-			sql,
-			`SELECT rowid AS _rowid, * FROM agents_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
-			...params,
-			limit + 1,
+		const { rows, has_more } = readPage(
+			sql.exec(
+				`SELECT rowid AS _rowid, * FROM agents_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+				...params,
+				limit + 1,
+			),
+			limit,
 		)
+		const last = rows.at(-1)
 		return {
-			data: rows.slice(0, limit).map(decodeAgentRow),
-			next_cursor: nextRowCursor(rows, limit, "_rowid"),
+			data: rows.map(decodeAgentRow),
+			next_cursor: has_more && last !== undefined ? rowCursor(last, "_rowid") : null,
 		}
 	}
 
@@ -1788,18 +1783,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			params.push(options.after_version)
 		}
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows = sqlAll(
-			sql,
-			`SELECT * FROM agent_versions_v2 WHERE ${conditions.join(" AND ")} ORDER BY version ${dir} LIMIT ?`,
-			...params,
-			limit + 1,
+		const { rows, has_more } = readPage(
+			sql.exec(
+				`SELECT * FROM agent_versions_v2 WHERE ${conditions.join(" AND ")} ORDER BY version ${dir} LIMIT ?`,
+				...params,
+				limit + 1,
+			),
+			limit,
 		)
-		const hasMore = rows.length > limit
-		const slice = hasMore ? rows.slice(0, limit) : rows
-		const last = slice.at(-1)
+		const last = rows.at(-1)
 		return {
-			data: slice.map(decodeAgentVersionRow),
-			next_cursor: hasMore && last !== undefined ? String(rowNumber(last, "version")) : null,
+			data: rows.map(decodeAgentVersionRow),
+			next_cursor: has_more && last !== undefined ? String(rowNumber(last, "version")) : null,
 		}
 	}
 

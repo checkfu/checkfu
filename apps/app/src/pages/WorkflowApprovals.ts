@@ -5,11 +5,12 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { screen, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Command, Component, Mount, UiSchema } from "effect/ui"
+import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { errorMessage } from "../api.ts"
 import { workflowApi } from "../workflow-api.ts"
+import { firingLabel, localTimezone } from "../automation-firing-label.ts"
 import { missingValues, workspaceRunLabels } from "../automation-run-label.ts"
 import { automationRunPath } from "../automation-run-path.ts"
 import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
@@ -29,6 +30,9 @@ const styles = stylex.create({
 		whiteSpace: "normal",
 		overflowWrap: "anywhere",
 	},
+	ownRow: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
+	/** Stacked rows have no headings. */
+	stackedLabel: { display: { default: "none", [screen.compact]: "inline" } },
 	actions: { display: "flex", flexWrap: "wrap", gap: space.sm },
 })
 
@@ -53,6 +57,7 @@ const Message = UiSchema.TaggedEnum({
 	Answered: {},
 	Refused: { error: Schema.String },
 	Observed: {},
+	Expired: { at: Schema.Finite },
 })
 type Message = typeof Message.Type
 
@@ -68,6 +73,8 @@ class AnswerApproval extends Command.Service<AnswerApproval>()("dashboard/Answer
 			.pipe(Effect.mapError(({ cause }) => errorMessage(cause))),
 	)
 }
+
+const WAITING_SESSIONS = "/sessions?status=waiting"
 
 const visitKey = (runId: string, node: string, visit?: number, branchId?: string) =>
 	JSON.stringify([runId, node, visit, branchId])
@@ -93,7 +100,7 @@ const FocusAnswer = Mount.make(
 
 type ApprovalWait = Pick<
 	NonNullable<AutomationRunRow["wait"]>,
-	"message" | "absent_references" | "node" | "visit"
+	"message" | "absent_references" | "node" | "visit" | "expires_at"
 >
 
 const approvalRow = (run: AutomationRunRow, wait: ApprovalWait, branchId?: string) => ({
@@ -101,6 +108,7 @@ const approvalRow = (run: AutomationRunRow, wait: ApprovalWait, branchId?: strin
 	wait,
 	branchId,
 	key: visitKey(run.id, wait.node, wait.visit, branchId),
+	deadline: Date.parse(wait.expires_at),
 })
 type ApprovalRow = ReturnType<typeof approvalRow>
 
@@ -117,6 +125,8 @@ export const WorkflowApprovals = Html.component({
 		pending: Schema.NullOr(AnswerLink),
 		answered: Schema.NullOr(AnswerLink),
 		confirmed: Schema.Array(Schema.String),
+		/** The last deadline that has passed while the page is open. */
+		expired: Schema.Finite,
 		refused: Schema.NullOr(Schema.Struct({ ...AnswerLink.fields, error: Schema.String })),
 	}),
 	queries: {
@@ -130,7 +140,25 @@ export const WorkflowApprovals = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({ pending: null, answered: null, confirmed: [], refused: null }),
+		init: () => ({ pending: null, answered: null, confirmed: [], expired: 0, refused: null }),
+		subscriptions: ({ queries, model }) => {
+			const next = Math.min(
+				...(listOf(queries.approvals, ({ items }) => items)?.items ?? [])
+					.flatMap(approvalsOf)
+					.map(({ deadline }) => deadline)
+					.filter((deadline) => deadline > model.expired),
+			)
+			return [
+				Number.isFinite(next) &&
+					Subscription.make("next-approval-deadline", next, (at) =>
+						Stream.fromEffect(
+							Effect.clockWith((clock) =>
+								Effect.sleep(Math.max(0, at - clock.currentTimeMillisUnsafe())),
+							).pipe(Effect.as(Message.Expired({ at }))),
+						),
+					),
+			]
+		},
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Refresh: ($) => $.evolve({ refused: null }).run(RefreshWorkspaceWorkflowRuns.make({})),
@@ -168,6 +196,7 @@ export const WorkflowApprovals = Html.component({
 				$.model.pending === null
 					? $.model
 					: $.evolve({ pending: null, refused: { ...$.model.pending, error } }),
+			Expired: ($, { at }) => $.evolve({ expired: at }),
 			Observed: ($) => {
 				const { approvals } = $.queries
 				if (
@@ -191,6 +220,7 @@ export const WorkflowApprovals = Html.component({
 					.attrs(sx(ui.underlined))
 					.children(`View ${label}`)
 			const labelFor = workspaceRunLabels(result?.items ?? [])
+			const zone = localTimezone()
 			return h.div.children(
 				PageHeader(h, {
 					title: "Workflow approvals",
@@ -205,6 +235,13 @@ export const WorkflowApprovals = Html.component({
 						Button(h, { variant: "outline" }).on("click", Message.Refresh()).children("Refresh"),
 					],
 				}),
+				h.p.children(
+					"Approval steps of your workflows. When an Agent asks before using a tool, the request waits in its Session: ",
+					routeLink(h, WAITING_SESSIONS, Message.Navigate({ href: WAITING_SESSIONS }))
+						.attrs(sx(ui.underlined))
+						.children("Sessions waiting on you"),
+					".",
+				),
 				error === undefined
 					? null
 					: Callout(h, "error", refused === null ? [error] : [`${error} `, view(refused)]),
@@ -260,9 +297,27 @@ export const WorkflowApprovals = Html.component({
 									cell: ({ run }) => timeAgo(run.created_at),
 								},
 								{
+									key: "deadline",
+									heading: "Answer by",
+									style: [ui.muted, styles.ownRow],
+									cell: ({ wait }) => [
+										h.span.attrs(sx(styles.stackedLabel)).children("Answer by "),
+										h.time
+											.attr("datetime", wait.expires_at)
+											.children(firingLabel(wait.expires_at, zone)),
+									],
+								},
+								{
 									key: "answer",
 									heading: "Answer",
-									cell: ({ run: row, wait, branchId, key }) => {
+									cell: ({ run: row, wait, branchId, key, deadline }) => {
+										if (
+											deadline <= model.expired &&
+											model.pending?.scopeId !== key &&
+											!model.confirmed.includes(key)
+										) {
+											return "Expired"
+										}
 										const { id, automation_id, run } = row
 										const name = labelFor(row)
 										const label =

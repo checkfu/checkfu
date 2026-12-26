@@ -44,14 +44,13 @@ import {
 	requireEmptyBody,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
-import { LIST_PAGE_BYTES, listPage, pageBytesWith } from "./Listing.ts"
+import { readNamedPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
 const decodeImportedConfig = Schema.decodeUnknownEffect(EnvironmentConfigInput)
-const utf8 = new TextEncoder()
 
 const SELF_HOSTED_MACHINE =
 	"A self_hosted environment's runner chooses its machines: machine applies only to a cloud environment."
@@ -308,38 +307,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspaceId)
-					const name = query.name?.trim() ?? ""
-					const listOptions = {
-						workspace_id: workspaceId,
-						include_archived: query.include_archived ?? false,
-						...(name === "" ? {} : { name_contains: name }),
-						order: query.order ?? ("desc" as const),
-						...(query.page === undefined ? {} : { cursor: query.page }),
-						limit: query.limit ?? 50,
-					}
-					const page = yield* tenant.listEnvironmentsV2(listOptions)
-					const rendered = yield* Effect.forEach(page.data, render)
-					let bytes = 0
-					let fitCount = rendered.length
-					for (const [index, resource] of rendered.entries()) {
-						const size = utf8.encode(JSON.stringify(resource)).length
-						const next = pageBytesWith(bytes, index, size)
-						if (index > 0 && next > LIST_PAGE_BYTES) {
-							fitCount = index
-							break
-						}
-						bytes = next
-					}
-					if (fitCount < rendered.length) {
-						const capped = yield* tenant.listEnvironmentsV2({ ...listOptions, limit: fitCount })
-						const cappedRendered = yield* Effect.forEach(capped.data, render)
-						return listPage(cappedRendered, capped.next_cursor)
-					}
-					return listPage(rendered, page.next_cursor)
-				}).pipe(handled),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					readNamedPage(
+						workspaceId,
+						query,
+						(options) => tenants.forTenant(workspaceId).listEnvironmentsV2(options),
+						render,
+					),
+				).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {

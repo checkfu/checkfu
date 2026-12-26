@@ -39318,7 +39318,7 @@
 				"method": "POST",
 				"path": "/v1/files/uploads",
 				"readOnly": false,
-				"idempotent": false,
+				"idempotent": true,
 				"destructive": true
 			},
 			"files_deleteFile": {

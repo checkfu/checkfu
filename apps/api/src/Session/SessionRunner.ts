@@ -586,16 +586,17 @@ const decodeStoredSystemMessage = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
 		Schema.Struct({
 			content: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-			original_bytes: Schema.optionalKey(Schema.Finite),
 		}),
 	),
 )
 
-const systemContextLength = (event: SessionEventRow): number => {
-	const stored = Option.getOrUndefined(decodeStoredSystemMessage(event.payloadJson))
-	return event.spilloverR2Key === null
-		? JSON.stringify(stored?.content ?? []).length
-		: (stored?.original_bytes ?? MAX_AGENT_SYSTEM_LENGTH)
+/** The characters a system message counts for. One too large for its row is counted by the text the session keeps. */
+const systemContextLength = (event: SessionEventRow, text: string): number => {
+	const content =
+		event.spilloverR2Key === null
+			? Option.getOrUndefined(decodeStoredSystemMessage(event.payloadJson))?.content
+			: [{ type: "text", text }]
+	return JSON.stringify(content ?? []).length
 }
 
 const resolveAutomationUnattended = (
@@ -3734,8 +3735,11 @@ const executeForkSession = (
 			for (;;) {
 				for (const event of page.events) {
 					if (event.type === "system.message") {
+						systemLength += systemContextLength(
+							event,
+							sourceExt.system_messages?.[systemMessages] ?? "",
+						)
 						systemMessages += 1
-						systemLength += systemContextLength(event)
 					}
 				}
 				const nextAfterSeq = page.nextAfterSeq
