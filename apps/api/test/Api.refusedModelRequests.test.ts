@@ -156,7 +156,7 @@ it.each([429, 503])("tells a person to wait after a run that failed with HTTP %i
 				).toMatchObject({
 					status: "failed",
 					error: {
-						message: expect.stringMatching(/ Wait a while, then send the message again\.$/),
+						message: expect.stringMatching(/ Wait a while, then try again\.$/),
 					},
 				})
 			}),

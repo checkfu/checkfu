@@ -287,7 +287,7 @@ const nextStep = (
 		const step = keyStep(failure, status, savedCredential?.(failed.provider))
 		return step === undefined || toolsRan || failure.error_type !== "billing_error"
 			? step
-			: `${step} Then send the message again.`
+			: `${step} Then try again.`
 	}
 	if (failure.error_type === "prompt_too_long") {
 		return toolsRan
@@ -301,9 +301,9 @@ const nextStep = (
 		return undefined
 	}
 	if (isBrokenOff(failed)) {
-		return "Send the message again."
+		return "Try again."
 	}
-	return isPassing(failed, failure) ? "Wait a while, then send the message again." : undefined
+	return isPassing(failed, failure) ? "Wait a while, then try again." : undefined
 }
 
 /** Repeating the message could repeat this work, so the person has to know that the model does not see it. */

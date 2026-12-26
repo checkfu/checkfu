@@ -167,7 +167,7 @@ const failureKind = (
 	text: string,
 ): Pick<ProviderFailure, "error_type" | "retryable"> => {
 	// The provider's own type decides; its words are read only when the type does not say.
-	const words = type !== undefined && RATE_LIMIT_TYPES.has(type) ? "" : ownMessage(text)
+	const words = type !== undefined && RATE_LIMIT_TYPES.has(type) ? "" : readable(ownMessage(text))
 	if (type !== undefined && BILLING_TYPES.has(type)) {
 		return { error_type: "billing_error", retryable: false }
 	}

@@ -41,7 +41,7 @@ const CHOOSE =
 	'If the provider does not offer "gpt-4.1" to this key, choose another model on the agent, and switch this session with POST /v1/sessions/{session_id}/runtime.'
 const SHORTEN =
 	"Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime, or shorten them or choose a larger model on the agent, and start a new session."
-const WAIT = "Wait a while, then send the message again."
+const WAIT = "Wait a while, then try again."
 const TOOLS_RAN =
 	"What this turn's tools did is not undone, but the model no longer sees this turn: say in the next message what is already done."
 
@@ -82,11 +82,10 @@ describe("the error of a turn whose model request failed", () => {
 		})
 	})
 
-	it("says to send the message again after an answer that broke off", () => {
+	it("says to try again after an answer that broke off", () => {
 		expect(failure(undefined, "terminated")).toMatchObject({
 			error_type: "model_request_failed_error",
-			message:
-				"OpenAI's answer broke off before it was complete: terminated. Send the message again.",
+			message: "OpenAI's answer broke off before it was complete: terminated. Try again.",
 		})
 	})
 
@@ -116,7 +115,7 @@ describe("the error of a turn whose model request failed", () => {
 
 	it("names a cut connection's cause after an answer that broke off", () => {
 		expect(failure(undefined, "terminated: other side closed (UND_ERR_SOCKET)").message).toBe(
-			"OpenAI's answer broke off before it was complete: terminated: other side closed (UND_ERR_SOCKET). Send the message again.",
+			"OpenAI's answer broke off before it was complete: terminated: other side closed (UND_ERR_SOCKET). Try again.",
 		)
 	})
 
@@ -133,20 +132,33 @@ describe("the error of a turn whose model request failed", () => {
 	})
 
 	it.each([
+		[403, "model_authentication_error"],
+		[404, "model_request_failed_error"],
+		[500, "model_request_failed_error"],
+	])("does not read a billing problem into the links of an HTML page (%i)", (status, type) => {
+		const page =
+			'<!DOCTYPE html><html><head><title>Access denied</title></head><body><a href="/billing">Billing</a> <a>Credits</a></body></html>'
+		const { error_type, message } = failure(status, page, true, false, null)
+		expect(error_type).toBe(type)
+		expect(message).toContain('an HTML page titled "Access denied"')
+		expect(message).not.toContain("credit")
+	})
+
+	it.each([
 		[
 			"pcred_mine",
-			"The request used the saved provider credential pcred_mine: its account at the provider needs credit or a higher limit. Then send the message again.",
+			"The request used the saved provider credential pcred_mine: its account at the provider needs credit or a higher limit. Then try again.",
 		],
 		[
 			null,
-			"The request used the deployment's own key for this provider: the deployment's operator has to add credit or raise the limit of its account at the provider. Then send the message again.",
+			"The request used the deployment's own key for this provider: the deployment's operator has to add credit or raise the limit of its account at the provider. Then try again.",
 		],
 	])("says whose account a provider wants paid (%s)", (saved, step) => {
 		expect(failure(402, "Payment required.", true, false, saved).message).toBe(
 			`OpenAI returned 402: Payment required. ${step}`,
 		)
 		expect(failure(402, "Payment required.", true, true, saved).message).toBe(
-			`OpenAI returned 402: Payment required. ${step.replace(" Then send the message again.", "")} ${TOOLS_RAN}`,
+			`OpenAI returned 402: Payment required. ${step.replace(" Then try again.", "")} ${TOOLS_RAN}`,
 		)
 	})
 
