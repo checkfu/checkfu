@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { chmod, writeFile, readFile, readdir, mkdir, mkdtemp, rm } from "node:fs/promises"
+import { chmod, symlink, writeFile, readFile, readdir, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -244,9 +244,19 @@ it("says what a clone lacked, the same in every turn and in a copy", async () =>
 		checkout: null,
 		sparse_paths: ["packages/api", "packages/wbe"],
 	}
+	const bin = join(root, "bin")
+	await mkdir(bin)
+	await run("sh", [
+		"-c",
+		'for name in sh git dirname mktemp rm chmod grep id mv cat head; do ln -s "$(command -v "$name")" "$1/$name" || exit 1; done',
+		"sh",
+		bin,
+	])
 	const machine = {
 		command: async ([file = "", ...args]: ReadonlyArray<string>) => {
-			const { stdout } = await run(file, args)
+			const { stdout } = await run(file, args, {
+				env: { ...process.env, PATH: bin, GIT_CONFIG_GLOBAL: "/dev/null" },
+			})
 			return { content: [{ type: "text" as const, text: stdout || "(no output)" }], isError: false }
 		},
 	}
@@ -267,13 +277,22 @@ it("says what a clone lacked, the same in every turn and in a copy", async () =>
 		"M .gitattributes",
 	)
 	const whole = { ...repository, mount_path: join(root, "whole") }
+	await symlink(process.execPath, join(bin, "git-lfs"))
+	expect(cloneNotes(whole, await cloneRepository(machine, whole, undefined))).toEqual([
+		said[0],
+		said[2],
+	])
 	await rm(join(source, ".gitattributes"))
 	await rm(join(source, ".gitmodules"))
 	await git(source, "commit", "-am", "plain")
 	expect(
 		cloneNotes(
 			{},
-			await cloneRepository(machine, { ...whole, sparse_paths: ["packages/api"] }, undefined),
+			await cloneRepository(
+				machine,
+				{ ...whole, mount_path: join(root, "plain"), sparse_paths: ["packages/api"] },
+				undefined,
+			),
 		),
 	).toEqual([])
 })
