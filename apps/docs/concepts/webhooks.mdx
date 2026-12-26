@@ -49,6 +49,8 @@ Open **Webhooks** → **Add webhook**, enter your public HTTPS URL and event typ
 
 Subscribe to specific event types or `["*"]` (wildcard also receives newly added types).
 
+`session.status_run_started`, `session.status_idled` and `session.outputs_recorded` name their turn in `data.turn`. `session.status_terminated` does so when a turn ended the Session, and leaves it out when the Session was archived.
+
 `workspace.checkpoint` is sent when a Session's workspace is saved at the end or pause of a turn (`data.turn`). `workspace.restored` is sent when a restore puts the workspace back to an earlier commit (`data.commit_id` is the new commit, `data.restored_from` the one asked for). `session.forked` is sent for the new Session when a fork makes it (`data.forked_from_session_id`, and `data.at_seq` when given). All three name the Session in `data.id`.
 
 ### Limit a webhook to some agents, sessions or automations
@@ -98,7 +100,7 @@ Payloads carry the event ID, timestamp, event type, resource ID, a parent ID whe
 	"type": "event",
 	"id": "evt_session_sess_..._42",
 	"created_at": "2026-11-28T09:00:00.000Z",
-	"data": { "type": "session.status_idled", "id": "sess_..." }
+	"data": { "type": "session.status_idled", "id": "sess_...", "turn": 7 }
 }
 ```
 
@@ -117,6 +119,8 @@ flowchart LR
 A Webhook is turned off when every attempt fails for 24 hours. A successful delivery, or more than 6 hours without a failed attempt, starts that count again. Turning it off writes `webhook.disabled`, with the reason, to the workspace's [audit log](/concepts/workspaces).
 
 Answer with a `2xx` at once and do the work afterwards: a Webhook gets its deliveries one at a time, so a slow answer holds up those behind it.
+
+After your server was down, new events arrive at once, and each waiting one arrives at its next retry. So the last of them can come up to about an hour after a short outage, and up to about four hours after a longer one.
 
 Completed deliveries are kept for 14 days: the latest 500 delivered, 1,000 failed and 1,000 skipped, per Webhook. Test or redeliver while the Webhook is active; a paused or disabled one answers `409`. `WEBHOOK_ID` is the `id` from the create response, and `DELIVERY_ID` is an `id` from the deliveries list:
 
