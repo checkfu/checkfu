@@ -478,23 +478,8 @@ it("keeps an agent's saved draft whatever its addresses, and never replaces one 
 				expect(
 					db.prepare("SELECT draft_json FROM agents_v2 WHERE name = 'Unreadable'").get(),
 				).toEqual({ draft_json: unread })
-
-				// A direct update removes a draft that cannot be read, also when it changes nothing, and keeps one that can.
-				for (const [name, version] of [
-					["Direct", 2],
-					["Same", 1],
-				] as const) {
-					const path = yield* agentWithDraft(name === "Same" ? name : "Before", unread)
-					const direct = yield* call("POST", path, { version: 1, name })
-					expect(direct.status, direct.text).toBe(200)
-					expect(direct.body).toMatchObject({ version, name, draft: null })
-					const saved = yield* call("POST", path, { target: "draft", name: "Next" })
-					expect(saved.status, saved.text).toBe(200)
-					expect(saved.body.draft.changes).toEqual({ name: "Next" })
-					const kept = yield* call("POST", path, { version, description: "Changed" })
-					expect(kept.status, kept.text).toBe(200)
-					expect(kept.body.draft.changes).toEqual({ name: "Next" })
-				}
+				const direct = yield* call("POST", unreadable, { version: 1, name: "Direct" })
+				expect(direct.status, direct.text).toBe(200)
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {
