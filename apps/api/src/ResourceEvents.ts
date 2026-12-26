@@ -2,7 +2,6 @@ import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
-import type * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import type { PlatformEventInput } from "./Workflow/AutomationRunExecutorService.ts"
@@ -77,9 +76,33 @@ export const ResourceEventsLive = Layer.effect(
 	}),
 )
 
-/** For work that is already saved: an event that cannot be sent does not fail it. */
-export const logUnsentEvent = Effect.catchCause((cause: Cause.Cause<never>) =>
-	Effect.logWarning("Resource event not published", cause),
-)
+/**
+ * Announces a change that is already saved, so an event that cannot be sent does not fail it.
+ * Not for a caller that sends the event again after a failure, nor for a created File, Artifact or version:
+ * there the failed request is what makes its client repeat it.
+ */
+export const announceSaved =
+	<
+		Event extends {
+			readonly event_type: string
+			readonly resource_id: string
+			readonly workspace_id?: string
+		},
+		Rest extends ReadonlyArray<unknown>,
+	>(
+		publish: (event: Event, ...rest: Rest) => Effect.Effect<void>,
+	) =>
+	(event: Event, ...rest: Rest) =>
+		publish(event, ...rest).pipe(
+			Effect.catchCause((cause) =>
+				Effect.logWarning(
+					"Event not published",
+					event.event_type,
+					event.resource_id,
+					event.workspace_id,
+					cause,
+				),
+			),
+		)
 
 export const ResourceEventsNoop = Layer.succeed(ResourceEvents, () => Effect.void)

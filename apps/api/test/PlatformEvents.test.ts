@@ -411,9 +411,12 @@ const inWorld = async (
 		seen: {
 			readonly published: ReadonlyArray<WebhookEventPublication>
 			readonly sent: ReadonlyArray<string>
+			readonly refused: ReadonlyArray<string>
 		},
 	) => Effect.Effect<void, never, RuntimeContext | Layer.Success<Harness["layer"]>>,
+	unsent?: Event,
 ) => {
+	const refused: Array<string> = []
 	const published: Array<WebhookEventPublication> = []
 	const sent: Array<string> = []
 	const credentials = makeProviderCredentialTestStore()
@@ -421,7 +424,13 @@ const inWorld = async (
 		async (model) => makeAssistantReply(model, null, "Done.", 4, 2),
 		{
 			automationHttpNetwork: async () => new Response("", { status: 503 }),
-			webhookPublicationCompleted: (publication) => void published.push(publication),
+			webhookPublicationCompleted: (publication) => {
+				if (publication.event_type === unsent) {
+					refused.push(publication.event_id)
+					throw new Error("The delivery queue is down")
+				}
+				published.push(publication)
+			},
 			webhookAutoDrain: true,
 			webhookSender: {
 				send: (request) =>
@@ -447,7 +456,7 @@ const inWorld = async (
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch } = yield* makeApiHandler
-				yield* body(yield* makeWorld(fetch, harness), { published, sent })
+				yield* body(yield* makeWorld(fetch, harness), { published, sent, refused })
 			}).pipe(
 				Effect.scoped,
 				Effect.provide(
@@ -489,6 +498,39 @@ it.for(WEBHOOK_EVENT_TYPES.filter(isCaused))(
 				expect(sent).toEqual([`${event} ${resource}`])
 			}),
 		),
+)
+
+/**
+ * These fail with their event. Its client has to repeat the creation of a File, an Artifact or a version, and the
+ * credential's object asks again for a new sign-in.
+ */
+const FAILS_UNANNOUNCED = new Set([
+	"file.created",
+	"artifact.created",
+	"artifact.version_added",
+	"vault_credential.reconnect_required",
+])
+
+it.for(
+	WEBHOOK_EVENT_TYPES.filter(isCaused).filter(
+		(event) => event !== "webhook.test" && !FAILS_UNANNOUNCED.has(event),
+	),
+)("answers a saved change as saved when %s cannot be sent", { timeout: 30_000 }, (event) =>
+	inWorld(
+		(world, { refused }) =>
+			Effect.gen(function* () {
+				yield* causes[event](world, "")
+				yield* Effect.sync(() => refused.length).pipe(
+					Effect.repeat({
+						until: (count) => count > 0,
+						schedule: Schedule.spaced("20 millis"),
+						times: 100,
+					}),
+				)
+				expect(refused.length).toBeGreaterThan(0)
+			}),
+		event,
+	),
 )
 
 /** Hands published events to Automations, as the API Worker does with those of a Session. */

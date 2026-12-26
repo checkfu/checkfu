@@ -110,6 +110,7 @@ import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 
 export { IsSupportedAgentModel } from "./ModelCheck.ts"
 
@@ -408,16 +409,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (webhookEvents === undefined) {
 					return
 				}
-				yield* webhookEvents
-					.publish({
-						event_id: `evt_agent_${input.resource_id}_${input.change}`,
-						event_type: input.event_type,
-						resource_type: "agent",
-						resource_id: input.resource_id,
-						workspace_id: input.workspace_id,
-						occurred_at: input.occurred_at,
-					})
-					.pipe(Effect.ignore)
+				yield* announceSaved(webhookEvents.publish)({
+					event_id: `evt_agent_${input.resource_id}_${input.change}`,
+					event_type: input.event_type,
+					resource_type: "agent",
+					resource_id: input.resource_id,
+					workspace_id: input.workspace_id,
+					occurred_at: input.occurred_at,
+				})
 			})
 
 		const declaredMemoryStores = Effect.fnUntraced(function* (

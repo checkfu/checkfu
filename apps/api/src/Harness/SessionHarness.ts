@@ -167,6 +167,7 @@ import {
 } from "../Workspaces/WorkspaceModels.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 
 const imageUnavailable = (message: string): TurnFailed => ({
 	_tag: "TurnFailed",
@@ -1070,7 +1071,7 @@ export const SessionHarnessLive = boundedHarness(
 						if (view === null) {
 							return
 						}
-						yield* webhookEvents.publish({
+						yield* announceSaved(webhookEvents.publish)({
 							event_id: `evt_workspace_checkpoint_${args.session_id}_${args.turn}_${args.segment}`,
 							event_type: "workspace.checkpoint",
 							resource_type: "session",
@@ -1079,7 +1080,7 @@ export const SessionHarnessLive = boundedHarness(
 							occurred_at: yield* Clock.currentTimeMillis,
 							data: { turn: args.turn },
 						})
-					}).pipe(Effect.ignore)
+					})
 
 		const settled = (
 			args: TurnArgs & {

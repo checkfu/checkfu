@@ -312,6 +312,7 @@ import type {
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
 import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_SESSIONS } from "../Tenant/TenantStore.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 import {
 	decodeHandoffTools,
 	parseTenantEnvironmentConfig,
@@ -2130,17 +2131,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			webhookEvents === undefined
 				? Effect.void
 				: Effect.flatMap(Clock.currentTimeMillis, (occurredAt) =>
-						webhookEvents
-							.publish({
-								event_id: event.event_id,
-								event_type: event.event_type,
-								resource_type: "session",
-								resource_id: event.session_id,
-								workspace_id: workspaceId,
-								occurred_at: occurredAt,
-								data: event.data,
-							})
-							.pipe(Effect.ignore),
+						announceSaved(webhookEvents.publish)({
+							event_id: event.event_id,
+							event_type: event.event_type,
+							resource_type: "session",
+							resource_id: event.session_id,
+							workspace_id: workspaceId,
+							occurred_at: occurredAt,
+							data: event.data,
+						}),
 					)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
