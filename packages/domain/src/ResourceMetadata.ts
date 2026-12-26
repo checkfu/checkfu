@@ -1,4 +1,5 @@
-import { ResourceMetadata } from "@checkfu/sdk/Schemas"
+import { MAX_METADATA_PAIRS, SessionMetadata } from "@checkfu/sdk/Schemas"
+import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -8,7 +9,7 @@ export const StoredResourceMetadata = Schema.String.pipe(
 	Schema.withConstructorDefault(Effect.succeed(EMPTY_RESOURCE_METADATA)),
 )
 
-const decodeMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(ResourceMetadata))
+const decodeMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(SessionMetadata))
 
 const EMPTY_METADATA: ResourceMetadata = {}
 
@@ -26,8 +27,6 @@ export const encodeResourceMetadata = (metadata: ResourceMetadata): string =>
 		),
 	)
 
-const isResourceMetadata = Schema.is(ResourceMetadata)
-
 export const mergeResourceMetadata = (
 	text: string | undefined,
 	patch: Readonly<Record<string, string | null>> | null,
@@ -43,5 +42,8 @@ export const mergeResourceMetadata = (
 		}
 	}
 	const metadata = Object.fromEntries(updated)
-	return isResourceMetadata(metadata) ? encodeResourceMetadata(metadata) : undefined
+	// A fork of a session with 16 pairs holds more, and stays editable.
+	return updated.size <= Math.max(MAX_METADATA_PAIRS, Object.keys(existing).length)
+		? encodeResourceMetadata(metadata)
+		: undefined
 }

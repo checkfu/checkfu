@@ -12,12 +12,12 @@ export const makePiTestServer = (
 	options?: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "builtinTools">,
 ) =>
 	Effect.gen(function* () {
-		const context = yield* Layer.build(
-			makePiDurableTestLayer(model, { mcpTools: [], ...options }).layer,
-		)
+		const { layer, workspaceFiles } = makePiDurableTestLayer(model, { mcpTools: [], ...options })
+		const context = yield* Layer.build(layer)
 		const { fetch } = yield* makeApiHandler.pipe(Effect.provide(context))
 		const run = Effect.runPromiseWith(context)
 		return {
+			workspaceFiles,
 			apiFetch: (request: Request) =>
 				run(
 					fetch.pipe(

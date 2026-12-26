@@ -7,9 +7,11 @@ import * as Layer from "effect/Layer"
 import { makeMemoryObjectStorage } from "../MemoryObjectStorage.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import type { TenantWebhookEndpointRecord } from "../Tenant/TenantStore.ts"
 import { toWebhookEndpointState } from "./WebhookDeliverer.ts"
 import { WEBHOOK_DELIVERY_KEY_PREFIX, makeWebhookDeliveryEngine } from "./WebhookDeliveryEngine.ts"
 import type {
+	RecordWebhookHealthOutcomeInput,
 	WebhookDeliveryEngine,
 	WebhookHttpRequest,
 	WebhookHttpResult,
@@ -24,7 +26,9 @@ import type {
 	EnqueueWebhookDeliveryInput,
 	WebhookDeliveryRecord,
 	WebhookDeliveryStoreError,
+	WebhookDeliveryStoreService,
 } from "./WebhookDeliveryStore.ts"
+import { makeWebhookOutcomes } from "./WebhookOutcomes.ts"
 import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
 export interface MemoryWebhookDeliveryOptions {
@@ -40,6 +44,13 @@ interface EndpointEngineEntry {
 const pendingRowCount = (entry: EndpointEngineEntry): number =>
 	entry.storage.peek<number>(`${WEBHOOK_DELIVERY_KEY_PREFIX}n/pending`) ?? 0
 
+type RecordOutcome = (
+	webhookId: WebhookId,
+	input: RecordWebhookHealthOutcomeInput,
+) => Effect.Effect<TenantWebhookEndpointRecord | null>
+
+const notBuilt: RecordOutcome = () => Effect.die("The delivery store is not built")
+
 export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOptions = {}) => {
 	const engines = new Map<string, EndpointEngineEntry>()
 	const sentRequests: Array<WebhookHttpRequest> = []
@@ -47,6 +58,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 		send: () => Effect.succeed<WebhookHttpResult>({ kind: "response", status: 200 }),
 	}
 	const autoDrain = options.autoDrain ?? true
+	let recordOutcome: RecordOutcome = notBuilt
 
 	const entryFor = (webhookId: WebhookId): EndpointEngineEntry => {
 		const existing = engines.get(webhookId)
@@ -85,16 +97,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 				.drainDue({
 					readEndpoint: Effect.map(tenants.getWebhookById(webhookId), toWebhookEndpointState),
 					recordOutcome: (input) =>
-						Effect.map(
-							tenants.recordWebhookOutcomeById({
-								id: webhookId,
-								outcome_id: input.outcome_id,
-								definition_revision: input.definition_revision,
-								outcome: input.outcome,
-								observed_at: input.observed_at,
-							}),
-							toWebhookEndpointState,
-						),
+						Effect.map(recordOutcome(webhookId, input), toWebhookEndpointState),
 					mac,
 					masterKey: masterKeyService.key,
 					resolveSecret: masterKeyService.resolveSecret,
@@ -135,7 +138,8 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 			const tenants = yield* TenantClient
 			const mac = yield* Mac.Mac
 			const masterKeyService = yield* WebhookSigningMasterKey
-			return {
+			const outcomes = yield* makeWebhookOutcomes
+			const store: WebhookDeliveryStoreService = {
 				enqueue: (webhookId, input) =>
 					enqueueImpl(webhookId, input, tenants, mac, masterKeyService),
 				listDeliveries: (webhookId, query) =>
@@ -184,6 +188,8 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 						return entry === undefined ? Effect.void : entry.engine.purge
 					}),
 			}
+			recordOutcome = (webhookId, input) => outcomes(webhookId, input, store)
+			return store
 		}),
 	)
 

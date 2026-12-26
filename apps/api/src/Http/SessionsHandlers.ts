@@ -279,7 +279,7 @@ import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import type { SummaryRefusal } from "../Session/SessionRunner.ts"
-import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
+import { SUBAGENT_PARENT_KEY } from "../Session/SubagentIds.ts"
 import { archiveWithSubagents, deleteWithSubagents } from "../Session/SubagentArchive.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
@@ -1654,6 +1654,7 @@ const serializeSessionRun = (
 		status,
 		actor: run.actor ?? null,
 		stop_reason: idle?.stop_reason ?? null,
+		...(idle?.budget_stop === undefined ? {} : { budget_stop: idle.budget_stop }),
 		held_by: run.heldBy === undefined ? null : { type: run.heldBy },
 		text:
 			message?.type === "agent.message"
@@ -5756,6 +5757,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						run_id: run.id,
 						status: run.status,
 						text: run.text,
+						stop_reason:
+							run.status === "completed" && run.stop_reason?.type === "end_turn"
+								? null
+								: run.stop_reason,
+						...(run.budget_stop === undefined ? {} : { budget_stop: run.budget_stop }),
 						error: run.error,
 						warning: run.warning ?? null,
 					}
@@ -5792,7 +5798,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										(row) =>
 											sessions
 												.forSession(SessionId.make(row.session_id))
-												.readTurnEvents(row.turn)
+												.readTurnEvents(row.turn, ["user.message", "agent.message"])
 												.pipe(
 													Effect.map((events) => ({
 														session_id: row.session_id,
@@ -6560,6 +6566,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`Turn ${payload.turn} did not start from a message of its own, so it cannot be replayed.`,
 						)
 					}
+					if (recorded.missing_result) {
+						return yield* reject(
+							409,
+							`A tool result of turn ${payload.turn} cannot be read, so the turn cannot be replayed.`,
+						)
+					}
 					if (
 						new TextEncoder().encode(JSON.stringify(recorded.calls)).length > MAX_REPLAY_CALLS_BYTES
 					) {
@@ -6740,6 +6752,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									const live = liveSub.stream.pipe(
 										Stream.filter((row) => row.seq > cursor),
 										Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
+										// The bus carries an event too large for its row without its content.
+										Stream.mapEffect((row) =>
+											row.spilloverR2Key === null
+												? Effect.succeed(row)
+												: Effect.map(
+														sessions.forSession(id).listEvents({ afterSeq: row.seq - 1, limit: 1 }),
+														({ data: [stored] }) => (stored?.seq === row.seq ? stored : row),
+													),
+										),
 									)
 									const startEventIds = new Map<string, string>()
 									const frames = Stream.concat(

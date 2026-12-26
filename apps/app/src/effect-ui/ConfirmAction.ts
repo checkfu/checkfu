@@ -2,6 +2,7 @@ import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { UiSchema } from "effect/ui"
+import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
@@ -15,12 +16,14 @@ const styles = stylex.create({
 /** The irreversible action a vault or credential is asking about. */
 export const Erasure = Schema.Literals(["archive", "delete"])
 
-export const ConfirmAction = <M>(
+export const ConfirmAction = <M, C extends View.Children<M> = readonly []>(
 	h: Html.H<M>,
 	options: {
 		id: string
 		label: string
 		description: string
+		/** What else the action changes, shown before its button. */
+		effects?: C
 		status?: string
 		pending: boolean
 		confirm: M
@@ -38,6 +41,7 @@ export const ConfirmAction = <M>(
 			)
 			.children(
 				h.p.attr("id", options.id + "-description").children(options.description),
+				options.effects ?? null,
 				options.status === undefined ? null : h.p.attr("role", "status").children(options.status),
 				h.div.attrs(sx(styles.actions)).children(
 					Button(h, { variant: "destructive", size: "sm" })

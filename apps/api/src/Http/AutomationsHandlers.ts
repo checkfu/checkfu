@@ -173,6 +173,7 @@ import {
 	idempotentCommandId,
 	rateLimited,
 	reject,
+	RetryHint,
 	requireEmptyBody,
 	rejectWorkspacePaused,
 	reusedKey,
@@ -1287,6 +1288,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return { run, expected_exit, probabilities: known, asked: false }
 				}
 				yield* mayAsk
+				// The answer is paid when it is given and kept only afterwards.
+				;(yield* RetryHint).retry = false
 				const result = yield* judge
 					.ask({
 						automation_id: id,

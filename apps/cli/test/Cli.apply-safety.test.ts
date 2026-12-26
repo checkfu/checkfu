@@ -124,6 +124,98 @@ const standardProject = ({ write }: Fixture) =>
 		yield* write(report, reportSource("Morning report"))
 	})
 
+it("creates nothing when an Agent names a Skill this workspace does not have", () =>
+	Effect.runPromise(
+		testProject(({ apply, run, write }) =>
+			Effect.gen(function* () {
+				const missing = "art_00000000000000000000abcd"
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(
+					reporter,
+					`${agentSource("Reporter")}skills: [{type: skill, artifact_id: ${missing}}]\n`,
+				)
+				yield* write(report, reportSource("Morning report"))
+
+				const plan = JSON.parse((yield* apply([report], ["--dry-run"])).stdout)
+				expect(plan).toContainEqual(
+					expect.objectContaining({
+						file: `./${reporter}`,
+						action: "blocked",
+						reason: `Artifact ${missing} not found.`,
+					}),
+				)
+
+				const refused = yield* apply([report])
+				expect(refused.exitCode).not.toBe(0)
+				expect(refused.stderr).toContain(missing)
+				const environments = yield* run(["environments", "list"])
+				expect(JSON.parse(environments.stdout).data).toEqual([])
+
+				const unreadable = yield* apply([report], ["--dry-run"], {
+					interceptFetch: (next, request) =>
+						new URL(request.url).pathname.endsWith("/skill")
+							? Promise.resolve(
+									Response.json(
+										{
+											type: "error",
+											error: {
+												type: "permission_error",
+												message: "This key cannot read Artifacts.",
+											},
+											request_id: "req_1",
+										},
+										{ status: 403 },
+									),
+								)
+							: next(request),
+				})
+				expect(JSON.parse(unreadable.stdout)).toContainEqual(
+					expect.objectContaining({ file: `./${reporter}`, action: "create" }),
+				)
+			}),
+		),
+	))
+
+it("says that a new Automation starts by itself, before and when it is created", () =>
+	Effect.runPromise(
+		testProject(({ apply, write }) =>
+			Effect.gen(function* () {
+				const event = "automations/on-failure.yaml"
+				const manual = "automations/manual.yaml"
+				const scheduled = reportSource("Morning report").replace("UTC", "America/New_York")
+				const unscheduled = (name: string) => reportSource(name).replace(/^schedule: .*\n/mu, "")
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(reporter, agentSource("Reporter"))
+				yield* write(report, scheduled)
+				yield* write(
+					event,
+					`${unscheduled("On failure")}platform_triggers: [{event: file.created}]\n`,
+				)
+				yield* write(manual, unscheduled("Manual"))
+				const reasons = (result: CliRunResult) =>
+					Object.fromEntries(
+						(JSON.parse(result.stdout) as ReadonlyArray<Row & { readonly reason?: string }>).map(
+							({ file, reason }) => [file, reason],
+						),
+					)
+				const files = [report, event, manual]
+
+				for (const flags of [["--dry-run"], ["--yes"]]) {
+					const said = reasons(yield* apply(files, flags))
+					expect(said[`./${report}`]).toMatch(
+						/^It is active at once: its next run is \d{4}-\d\d-\d\d 09:00 \(America\/New_York\)\./u,
+					)
+					expect(said[`./${report}`]).toContain("automations pause")
+					expect(said[`./${event}`]).toContain("it runs on file.created")
+					expect(said[`./${manual}`]).toBeUndefined()
+				}
+
+				yield* write(report, scheduled.replace("0 9", "0 10"))
+				expect(reasons(yield* apply(files))[`./${report}`]).toBeUndefined()
+			}),
+		),
+	))
+
 it(
 	"shows each deferred attachment by its project path before applying the Automation update",
 	() =>

@@ -634,6 +634,62 @@ describe("Session fork conversation", () => {
 		}
 	})
 
+	it("forks, replays, lists and edits a session that holds 16 metadata pairs", async () => {
+		const { layer, closeAll } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post, fork, lastSeq } = yield* calls
+					interface Read {
+						readonly id: string
+						readonly metadata: Readonly<Record<string, string>>
+					}
+					const json = <A>(res: Response) => Effect.promise(async () => (await res.json()) as A)
+					const pairs = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`k${i}`, "v"]))
+					const source = yield* createIdleSession(fetch)
+					expect((yield* post(`/v1/sessions/${source.id}`, { metadata: pairs })).status).toBe(200)
+					yield* sendAndSettle(fetch, source.id, ["The river is the Tay"], 1)
+
+					const latest = yield* fork(source.id)
+					const earlier = yield* fork(source.id, { at_seq: yield* lastSeq(source.id) })
+					const answer = yield* post(`/v1/sessions/${source.id}/replay`, { turn: 1 })
+					expect(answer.status).toBe(201)
+					const replay = yield* json<Read>(answer)
+
+					const res = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/sessions",
+						headers: AUTH_HEADERS,
+					})
+					expect(res.status).toBe(200)
+					const { data } = yield* json<{ readonly data: ReadonlyArray<Read> }>(res)
+					const metadata = Object.fromEntries(data.map((session) => [session.id, session.metadata]))
+					expect(metadata).toEqual({
+						[source.id]: pairs,
+						[latest.id]: { ...pairs, forked_from_session_id: source.id },
+						[earlier.id]: {
+							...pairs,
+							forked_from_session_id: source.id,
+							forked_at_seq: expect.any(String),
+						},
+						[replay.id]: { ...pairs, replay_of_session_id: source.id, replay_of_turn: "1" },
+					})
+
+					const edit = (patch: Readonly<Record<string, string | null>>) =>
+						Effect.map(
+							post(`/v1/sessions/${latest.id}`, { metadata: patch }),
+							({ status }) => status,
+						)
+					expect(yield* edit({ k0: "changed" })).toBe(200)
+					expect(yield* edit({ one_more: "v" })).toBe(400)
+					expect(yield* edit({ k0: null, one_more: "v" })).toBe(200)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("starts a fork's model from the conversation up to the event it was forked at", async () => {
 		const { layer, closeAll, contexts } = world()
 		try {

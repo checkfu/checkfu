@@ -183,6 +183,8 @@ const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
 		),
 	),
 ).pipe(
+	Layer.provide(AuditStoreLive),
+	Layer.provide(Digest.layerWebCrypto),
 	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookMasterKeyLive),
 	Layer.provide(Mac.layerWebCrypto),

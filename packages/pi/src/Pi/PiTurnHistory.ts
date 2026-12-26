@@ -237,7 +237,8 @@ const OMISSION_KIND = "checkfu.omit_unanswered"
 
 const HISTORY_KIND = "checkfu.published-history"
 
-const HISTORY_ENTRY_BYTES = 128 * 1024
+/** A summary cuts between entries, so one must be small beside what a summary keeps in the smallest window. */
+const HISTORY_ENTRY_BYTES = 16 * 1024
 
 /** Messages as entries small enough to summarize one by one. Each question and each answer can be the first one kept. */
 const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArray<Message>> => {

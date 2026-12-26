@@ -155,9 +155,8 @@ it.live("ends a command that waited for a run as checkfu run does", () =>
 					status: name === "runs create" ? "stopped" : "running",
 				})
 
-				// The answer to a message does not say why its turn ended.
 				const refused = yield* command("refuse")
-				expect(refused.exitCode, name).toBe(name === "agents message" ? 0 : FAILURE_EXIT_CODE)
+				expect(refused.exitCode, name).toBe(FAILURE_EXIT_CODE)
 				expect(JSON.parse(refused.stdout), name).toMatchObject({ text: "Done" })
 			}
 		}),
