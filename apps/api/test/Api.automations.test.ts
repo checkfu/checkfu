@@ -6382,7 +6382,7 @@ it("refuses to save or publish a draft whose polling credential is no longer ava
 	))
 
 it("validates one-time schedules and records scheduled runs", () => {
-	const now = Date.parse(NOW)
+	let now = Date.parse(NOW)
 	const at = new Date(now + 60_000).toISOString()
 	const past = new Date(now - 60_000).toISOString()
 	return run(
@@ -6466,7 +6466,9 @@ it("validates one-time schedules and records scheduled runs", () => {
 				})
 				expect(movedBack.status).toBe(400)
 				expect(movedBack.body.error.message).toContain("is in the past")
-				expect((yield* call(apiFetch, "POST", path, { name: "Once, renamed" })).status).toBe(200)
+				now += 120_000
+				const resent = { name: "Once, renamed", schedule: { type: "once", at } }
+				expect((yield* call(apiFetch, "POST", path, resent)).body).toMatchObject(resent)
 			}),
 		() => now,
 	)

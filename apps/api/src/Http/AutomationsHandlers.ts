@@ -1901,10 +1901,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				environment_id: nextEnvId,
 			})
 			const graphFields = yield* storedGraph(graph)
+			const scheduleJson = encodeAutomationScheduleJson(schedule)
 			const updateProblem = automationScheduleProblem(
 				schedule,
 				graphFields.graph,
-				requestedSchedule === undefined ? undefined : yield* Clock.currentTimeMillis,
+				scheduleJson === encodeAutomationScheduleJson(currentSchedule)
+					? undefined
+					: yield* Clock.currentTimeMillis,
 			)
 			if (updateProblem !== null) {
 				return yield* rejectUnusableSchedule(updateProblem)
@@ -1959,7 +1962,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					`The automation changed (revision conflict: expected ${payload.revision}, current is ${current.details.revision}).`,
 				)
 			}
-			const scheduleJson = encodeAutomationScheduleJson(schedule)
 			const graphJson = graphFields.graph ?? ""
 			const sessionInputsJson = storedInputs.session_inputs ?? "{}"
 			const nextRevision = current.details.revision + 1
@@ -2055,7 +2057,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const unpause = Effect.fnUntraced(function* (id: AutomationId, payload: UnpauseAutomationBody) {
 			if (payload.schedule !== undefined) {
 				yield* update(id, { schedule: payload.schedule })
-				return yield* setPaused(id, false)
 			}
 			const { config, details } = yield* loadAutomation(id, yield* CurrentWorkspace)
 			const schedule = parseAutomationScheduleJson(details.schedule_json)
