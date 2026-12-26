@@ -8913,6 +8913,75 @@ it("preserves each run's captured prompt across edits and keeps both runs readab
 		}),
 	))
 
+it("finishes a waiting run with the prompt, Environment and Session inputs it started with", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Approved report",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Write the original report."),
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Write it?",
+						then: { approved: "write", declined: null, timed_out: null },
+					},
+					write: { type: "agent", then: { done: null, needs_action: null, error: null } },
+				},
+			})
+			expect(created.status).toBe(201)
+			const path = `/v1/automations/${created.body.id}`
+			const fired = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+			const runPath = `/v1/automation_runs/${fired.body.id}`
+			const at = (status: string) =>
+				call<RunBody>(apiFetch, "GET", runPath).pipe(
+					Effect.repeat({
+						until: ({ body }) => body.status === status,
+						times: 40,
+						schedule: Schedule.spaced("100 millis"),
+					}),
+				)
+			expect((yield* at("waiting")).body.status).toBe("waiting")
+			const later = yield* prerequisites(apiFetch)
+			const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+				display_name: "Later",
+			})
+			const edited = yield* call<AutomationBody>(apiFetch, "POST", path, {
+				agent: later.agentId,
+				environment_id: later.environmentId,
+				initial_events: message("Write the revised report."),
+				vault_ids: [vault.body.id],
+			})
+			expect(edited.status).toBe(200)
+			const approval = { node: "review", resolution: "approved" }
+			expect((yield* call(apiFetch, "POST", `${runPath}/approval`, approval)).status).toBe(200)
+			const finished = yield* at("succeeded")
+			expect(finished.body).toMatchObject({
+				status: "succeeded",
+				automation_revision: created.body.revision,
+			})
+			const session = `/v1/sessions/${finished.body.steps?.at(-1)?.session_id}`
+			expect((yield* call(apiFetch, "GET", session)).body).toMatchObject({
+				agent: { id: agentId },
+				environment_id: environmentId,
+				vault_ids: [],
+			})
+			const events = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
+				apiFetch,
+				"GET",
+				`${session}/events`,
+			)
+			expect(events.body.data.filter((event) => event.type === "user.message")).toEqual([
+				expect.objectContaining({
+					content: [{ type: "text", text: "Write the original report." }],
+				}),
+			])
+		}),
+	))
+
 describe("Automations API", () => {
 	it("guards dependency archives after an automation repoint", () =>
 		run((apiFetch) =>
