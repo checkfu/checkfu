@@ -7,6 +7,7 @@ import type {
 	Model,
 	TextContent,
 } from "@earendil-works/pi-ai"
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models"
 import type { Models } from "@earendil-works/pi-ai/models"
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
 import {
@@ -17,6 +18,7 @@ import {
 	hook,
 } from "@earendil-works/pi-durable"
 import type { Extension, Registry } from "@earendil-works/pi-durable"
+import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
@@ -361,11 +363,8 @@ const normalizeFailedSummaryMessage = (message: AssistantMessage): AssistantMess
 	return message
 }
 
-const extractSummaryOrThrow = (message: AssistantMessage): string => {
-	if (
-		(message.stopReason === "error" && isContextOverflow(message)) ||
-		message.stopReason === "length"
-	) {
+const extractSummaryOrThrow = (message: AssistantMessage, contextWindow: number): string => {
+	if (message.stopReason !== "stop" && isContextOverflow(message, contextWindow)) {
 		throw new CompactionChunkOverflowError(message)
 	}
 	if (isRefusalAssistantMessage(message) || message.stopReason !== "stop") {
@@ -389,7 +388,8 @@ const extractSummaryOrThrow = (message: AssistantMessage): string => {
  * Pi Durable extension wiring bounded, chunk-folding compaction into `CompactionTask.beforeCompact`:
  * - Always uses the conversation's configured model and its real `model.contextWindow` (never switches model).
  * - Clips each item with an explicit truncation marker, folds summaries forward across window-sized chunks,
- *   and halves chunks rejected for context overflow or output length.
+ *   and halves chunks rejected for context overflow.
+ * - Asks once more with the least thinking when a summary uses up its output limit, thinking included.
  * - Rejects refusals and non-overflow provider errors without halving or storing refusal text.
  */
 export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit): Extension =>
@@ -417,10 +417,11 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 						agent.compaction?.reserveTokens ?? DEFAULT_COMPACTION_POLICY.reserveTokens
 					const maxChunkChars = maxChunkCharsForWindow(model.contextWindow, reserveTokens)
 					const maxTokens = Math.min(
-						Math.floor(0.8 * reserveTokens),
+						MAX_MODEL_OUTPUT_TOKENS,
 						model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
 					)
-					const thinkingLevel = agent.thinkingLevel
+					const leastThinking = getSupportedThinkingLevels(model)[0] ?? "off"
+					let thinkingLevel = agent.thinkingLevel ?? "off"
 
 					try {
 						const summary = await foldEntries({
@@ -450,17 +451,27 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 										},
 									],
 								} satisfies Context & { [compactionRequest]: "idle" | "turn" }
-								const response = await api.models.completeSimple(model, request, {
-									cacheRetention: "none",
-									maxTokens,
-									...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
-									...(context.telemetry === undefined ? {} : { telemetry: context.telemetry }),
-									...(thinkingLevel !== undefined && thinkingLevel !== "off"
-										? { reasoning: thinkingLevel }
-										: {}),
-								})
-								context.abortSignal?.throwIfAborted()
-								return extractSummaryOrThrow(response)
+								const ask = async () => {
+									const response = await api.models.completeSimple(model, request, {
+										cacheRetention: "none",
+										maxTokens,
+										...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
+										...(context.telemetry === undefined ? {} : { telemetry: context.telemetry }),
+										...(thinkingLevel === "off" ? {} : { reasoning: thinkingLevel }),
+									})
+									context.abortSignal?.throwIfAborted()
+									return response
+								}
+								let response = await ask()
+								if (
+									response.stopReason === "length" &&
+									!isContextOverflow(response, model.contextWindow) &&
+									thinkingLevel !== leastThinking
+								) {
+									thinkingLevel = leastThinking
+									response = await ask()
+								}
+								return extractSummaryOrThrow(response, model.contextWindow)
 							},
 						})
 						return { kind: "summary", summary }

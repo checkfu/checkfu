@@ -67,22 +67,39 @@ describe("model-derived compaction budgets", () => {
 const overflow = "maximum context length exceeded (context_length_exceeded)"
 
 /** Runs three turns, the second of which nearly fills the window, so the third compacts first. */
-const runCompactingTurns = async (summarize: (call: number) => string | { error: string }) => {
+const runCompactingTurns = async (
+	summarize: (call: number) => string | { error: string } | { thinks: number } | { cutOff: true },
+	{ modelId = "gpt-4o-mini", effort }: { modelId?: string; effort?: "high" } = {},
+) => {
 	const compactionCalls: Array<{
 		readonly modelId: string
 		readonly system: string
 		readonly prompt: string
+		readonly maxTokens: number | undefined
+		readonly reasoning: string | undefined
 	}> = []
 	let turnCalls = 0
-	const models = makeScriptedPiModels(async (model, context) => {
+	const models = makeScriptedPiModels(async (model, context, _signal, options) => {
 		const lastText = extractLastUserText(context)
 		if (lastText.startsWith("<conversation>")) {
 			compactionCalls.push({
 				modelId: model.id,
 				system: extractSystemText(context),
 				prompt: lastText,
+				maxTokens: options?.maxTokens,
+				reasoning: options?.reasoning,
 			})
 			const summary = summarize(compactionCalls.length)
+			if (typeof summary === "object" && !("error" in summary)) {
+				const limit = options?.maxTokens ?? model.maxTokens
+				return "cutOff" in summary || (options?.reasoning === "high" && summary.thinks >= limit)
+					? {
+							...makeAssistantReply(model, null, "", 100, limit),
+							content: [{ type: "thinking", thinking: "Let me see." }],
+							stopReason: "length",
+						}
+					: makeAssistantReply(model, null, "What was said.", 120, 24)
+			}
 			return typeof summary === "string"
 				? makeAssistantReply(model, null, summary, 120, 24)
 				: {
@@ -113,7 +130,8 @@ const runCompactingTurns = async (summarize: (call: number) => string | { error:
 					unpublishedOperationIds: [],
 					turn,
 					provider: "openai",
-					modelId: "gpt-4o-mini",
+					modelId,
+					...(effort === undefined ? {} : { effort }),
 					system: "Assist carefully.",
 					text,
 				}),
@@ -152,6 +170,36 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 		const sizes = compactionCalls.map(({ prompt }) => prompt.length)
 		expect(sizes).toEqual([...sizes].sort((a, b) => b - a))
 		expect(sizes.at(-1)).toBeLessThan(1000)
+	})
+
+	it("gives a summary the output limit of an answer, thinking included", async () => {
+		const { last, compactionCalls } = await runCompactingTurns(() => ({ thinks: 20_000 }), {
+			modelId: "gpt-5.5",
+			effort: "high",
+		})
+		expect(last.ok).toBe(true)
+		expect(compactionCalls.map(({ maxTokens, reasoning }) => [maxTokens, reasoning])).toEqual([
+			[32_000, "high"],
+		])
+	})
+
+	it("asks once more with the least thinking when thinking uses up the limit, for the same text", async () => {
+		const { last, compactionCalls } = await runCompactingTurns(() => ({ thinks: 40_000 }), {
+			modelId: "gpt-5.5",
+			effort: "high",
+		})
+		expect(last.ok).toBe(true)
+		expect(compactionCalls.map(({ reasoning }) => reasoning)).toEqual(["high", undefined])
+		expect(compactionCalls[1]?.prompt).toBe(compactionCalls[0]?.prompt)
+	})
+
+	it("stops when the second answer reaches the limit too", async () => {
+		const { last, compactionCalls } = await runCompactingTurns(() => ({ cutOff: true }), {
+			modelId: "gpt-5.5",
+			effort: "high",
+		})
+		expect(last.ok).toBe(false)
+		expect(compactionCalls).toHaveLength(2)
 	})
 
 	it("does not halve a chunk the model fails for another reason", async () => {
