@@ -18,9 +18,15 @@ const UNREAD = new Set([
 
 /**
  * The files that a pull request changes, from its merge commit's first parent. A renamed file counts
- * under both names. Undefined when this is no pull request's merge commit.
+ * under both names. Undefined outside a pull request, and when this is not its merge commit.
  */
-const changedFiles = (root: string): ReadonlyArray<string> | undefined => {
+export const changedFiles = (
+	event: string | undefined,
+	root: string,
+): ReadonlyArray<string> | undefined => {
+	if (event !== "pull_request") {
+		return undefined
+	}
 	const git = (...args: ReadonlyArray<string>) =>
 		execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
 	try {
@@ -39,7 +45,7 @@ export const reads = (changed: ReadonlyArray<string>): boolean =>
 
 /** Why oxlint has nothing to check, or undefined when it runs. It can skip only on a pull request. */
 export const reasonToSkip = (event: string | undefined, root: string): string | undefined => {
-	const changed = event === "pull_request" ? changedFiles(root) : undefined
+	const changed = changedFiles(event, root)
 	if (changed === undefined || reads(changed)) {
 		return undefined
 	}

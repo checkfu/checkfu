@@ -17,7 +17,9 @@ const missing = (
 		packages,
 		reached: () => new Set(dependencies),
 		inputsOf: (task) =>
-			task === "@sample/first#typecheck" ? ["apps/second/oauth.ts", "apps/fourth/src/**"] : [],
+			task === "@sample/first#typecheck"
+				? ["apps/second/oauth.ts", "apps/second/package.json", "apps/fourth/src/**"]
+				: [],
 		always: ["package.json", "tsconfig.base.json"],
 	})
 
@@ -44,4 +46,10 @@ it("takes the inputs of a dependency's type check, and not those of any other pa
 	expect(missing("@sample/second", ["apps/second"], "apps/fourth/src/Tools.ts")).toEqual([
 		"apps/fourth/src/Tools.ts",
 	])
+})
+
+it("wants the package.json of a package whose files are read from outside", () => {
+	expect(
+		missing("@sample/third", ["packages/third"], "packages/third/src/Api.ts", "apps/second/a.ts"),
+	).toEqual(["apps/second/a.ts", "apps/second/package.json"])
 })

@@ -39,7 +39,13 @@ export const missingTypeInputs = (
 			.filter(({ directory }) => directories.has(directory))
 			.flatMap((at) => [`${at.directory}/**`, ...inputsOf(`${at.name}#typecheck`)]),
 	]
-	return read.filter((file) => !inputs.some((input) => covers(input, file)))
+	// The package.json of another package decides where an import from it leads.
+	const manifests = [...packages.values()].flatMap(({ directory }) =>
+		read.some((file) => file.startsWith(`${directory}/`)) ? [`${directory}/package.json`] : [],
+	)
+	return [...new Set([...read, ...manifests])].filter(
+		(file) => !inputs.some((input) => covers(input, file)),
+	)
 }
 
 const checkTypeInputs = Effect.gen(function* () {
