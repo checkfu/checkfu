@@ -1975,7 +1975,10 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 			signed,
 			run: (
 				turn: number,
-				own: Pick<Parameters<typeof session.runTurn>[0], "tools" | "mcp" | "builtins"> = {},
+				own: Pick<
+					Parameters<typeof session.runTurn>[0],
+					"tools" | "mcp" | "builtins" | "systemContext"
+				> = {},
 			) =>
 				Effect.runPromise(
 					session.runTurn({
@@ -2063,6 +2066,32 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 	) => ({
 		mcp: { servers: servers.map(({ binding }) => binding), networking: null },
 		tools: JSON.stringify([...servers.map(({ toolset }) => toolset), ...custom]),
+	})
+
+	it("leads with the section that names an MCP server, and puts the session's text after it", async () => {
+		const systems: Array<ReadonlyArray<unknown>> = []
+		const { fakeDo, run } = await turnSession("sess_mcp_leads", async (model, context) => {
+			systems.push(
+				context.messages.flatMap((message) =>
+					message.role === "system"
+						? [{ content: message.content, sections: message.sections }]
+						: [],
+				),
+			)
+			return makeAssistantReply(model, null, "ok", 4, 2)
+		})
+		try {
+			const docs = naming([server("docs", "always_allow")])
+			expect((await run(1, { ...docs, systemContext: "Answer in French" })).ok).toBe(true)
+			expect(systems).toEqual([
+				[
+					{ content: "", sections: { codemode: expect.stringContaining("- docs: MCP server") } },
+					{ content: "", sections: { session_context: "Answer in French" } },
+				],
+			])
+		} finally {
+			fakeDo.close()
+		}
 	})
 
 	it("runs each turn with the tools and servers that turn names", async () => {
