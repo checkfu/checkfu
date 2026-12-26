@@ -101,8 +101,9 @@ const activityOf = (
 ) => {
 	const end = events.findIndex(({ seq }) => seq === endSeq)
 	if (end === -1) {
-		return { complete: false, events: [] }
+		return { complete: false, events: [], context: undefined }
 	}
+	const ended = events[end]
 	const earlier = events.slice(0, end)
 	const previous = earlier.findLastIndex(
 		(event) =>
@@ -121,6 +122,7 @@ const activityOf = (
 	return {
 		complete: start !== -1 && (!hasEarlier || previous !== -1 || startsWithPrompt),
 		events: activity.slice(Math.max(0, start)),
+		context: ended?.type === "session.status_idle" ? ended.context : undefined,
 	}
 }
 
@@ -195,7 +197,7 @@ export const SessionTurnInspector = Html.component({
 			focus,
 		} = h.props
 		const activity = activityOf(events, turn, endSeq, hasEarlier)
-		const { complete } = activity
+		const { complete, context } = activity
 		const requests = modelRequestsOf(activity.events)
 		const savedOutputs = savedOutputsOf(activity.events)
 		return h.section
@@ -208,6 +210,14 @@ export const SessionTurnInspector = Html.component({
 			.onMount(FocusOnMount({ enabled: focus && linkedSeq === undefined }))
 			.children(
 				h.h3.attrs(sx(ui.label)).children(`Turn ${turn} activity`),
+				context === undefined
+					? null
+					: h.p
+							.attrs(sx(ui.hint))
+							.children(
+								`Context after this turn: ${context.used_tokens.toLocaleString()} tokens`,
+								context.compacted ? " · Earlier messages were summarized" : null,
+							),
 				linkedSeq === undefined || requests.some(({ start }) => start.seq === linkedSeq)
 					? null
 					: h.p
