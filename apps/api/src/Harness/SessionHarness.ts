@@ -180,7 +180,7 @@ const imageUnread = (file_id: string, cause: unknown) =>
 		Effect.logWarning("Image not read", file_id, cause),
 		Effect.fail(
 			imageUnavailable(
-				`Image file ${file_id} could not be read. Try again. If it fails again, upload the image again.`,
+				`Image file ${file_id} could not be read. Send the message again. If it fails again, upload the image again.`,
 			),
 		),
 	)

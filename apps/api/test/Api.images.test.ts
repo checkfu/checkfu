@@ -436,7 +436,8 @@ describe("image input", () => {
 			name: "names an unread image",
 			failures: Infinity,
 			reads: 2,
-			error: "could not be read",
+			error:
+				"could not be read. Send the message again. If it fails again, upload the image again.",
 		},
 		{
 			name: "names a deleted image",
