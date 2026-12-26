@@ -821,6 +821,18 @@ export const startRunnerEgressProxy = async (
 					.end("Only a session's machine can relay a request.")
 				return
 			}
+			if (target.origin === WORKSPACE_RELAY_ORIGIN) {
+				const allowedHosts = options.allowedHosts(authResult.sessionId)
+				const { allowed, reason } = checkEgressDestination(
+					allowedHosts?.map(tunnelHost) ?? null,
+					destination.host,
+					destination.hostname,
+				)
+				if (!allowed) {
+					response.writeHead(403, { "content-type": "text/plain" }).end(reason)
+					return
+				}
+			}
 			if (!isRelayMethod(method)) {
 				response
 					.writeHead(405, { "content-type": "text/plain" })
