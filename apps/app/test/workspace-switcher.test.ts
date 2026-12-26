@@ -79,6 +79,50 @@ describe("workspace switcher", () => {
 		await page.unmount()
 	})
 
+	it("offers the other workspaces, and a new one, when the chosen workspace was deleted", async () => {
+		setActiveWorkspaceId("ws_gone", "Closed project")
+		const sent = stubApi(({ method, headers }) => {
+			if (headers.get("x-checkfu-workspace") !== "ws_default") {
+				return {
+					status: 404,
+					body: {
+						type: "error",
+						error: { type: "not_found_error", message: "Workspace ws_gone not found." },
+						request_id: "req_1",
+					},
+				}
+			}
+			return method === "POST"
+				? {
+						status: 409,
+						body: {
+							type: "error",
+							error: { type: "conflict_error", message: "Name taken." },
+							request_id: "req_2",
+						},
+					}
+				: { body: { data: [{ id: "ws_two", name: "Research" }], next_page: null } }
+		})
+		const page = await mountView("/sessions", (container) =>
+			BrowserHost.mountEffect(WorkspaceSwitcher, {}, container),
+		)
+		await click(await page.findByRole("button", { name: "Workspace: Closed project" }))
+		expect(await page.findByRole("button", { name: "Research" })).toBeTruthy()
+		expect(page.getByRole("button", { name: "Default" })).toBeTruthy()
+		expect(page.queryByRole("button", { name: "Closed project" })).toBeNull()
+		expect(
+			page.getByText("Closed project no longer exists. Choose another workspace."),
+		).toBeTruthy()
+
+		await click(page.getByRole("button", { name: "+ New workspace" }))
+		const name = page.getByLabelText<HTMLInputElement>("New workspace name")
+		await type(name, "Next")
+		await submit(name.closest("form"))
+		expect(await page.findByText("Name taken.")).toBeTruthy()
+		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
+		await page.unmount()
+	})
+
 	it("ignores a storage change that leaves this tab's workspace as it is", async () => {
 		const page = await mountView("/sessions", (container) =>
 			BrowserHost.mountEffect(WorkspaceSwitcher, {}, container),
