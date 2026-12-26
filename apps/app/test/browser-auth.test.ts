@@ -98,7 +98,7 @@ it.skipIf(!required && !chrome)(
 								if (input !== "/auth/session") return fetch(input, init)
 								window.fetch = fetch
 								const status = await new Promise(resolve => { window.finishSessionCheck = resolve })
-								const response = status === undefined ? await fetch(input, init) : new Response(null, { status })
+								const response = status === undefined ? await fetch(input, init) : new Response(null, { status, headers: { "x-should-retry": "false" } })
 								window.sessionCheckStatus = response.status
 								return response
 							}

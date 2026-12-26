@@ -113,6 +113,7 @@ import { parseRunTrigger } from "../Workflow/AutomationRunRecords.ts"
 import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { WorkspaceModelUnset, workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
@@ -879,7 +880,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		if (webhookEvents === undefined) {
 			return Effect.void
 		}
-		const pub = webhookEvents.publish(
+		const pub = announceSaved(webhookEvents.publish)(
 			sessionWebhookEvent(
 				workspaceId,
 				sessionId,
@@ -887,11 +888,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				eventType,
 			),
 		)
-		return (
-			preloadedPage === undefined
-				? pub
-				: pub.pipe(Effect.provideService(PreloadedWebhookFirstPage, preloadedPage))
-		).pipe(Effect.ignore)
+		return preloadedPage === undefined
+			? pub
+			: pub.pipe(Effect.provideService(PreloadedWebhookFirstPage, preloadedPage))
 	}
 
 	/** The workspace's running-session limit; null lets the workspace's own object read it. */

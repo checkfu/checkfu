@@ -1,4 +1,4 @@
-# Creating a resource no longer fails after it was saved
+# A saved change no longer fails with the list index
 
 Files, Artifacts, Agents, Environments and Memory Stores are listed from their own records. Each change also wrote a row to an index that no list reads, and when that write failed the request answered an error although the change was saved. The row is no longer written.
 

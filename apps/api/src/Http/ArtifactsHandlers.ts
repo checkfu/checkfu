@@ -22,7 +22,7 @@ import type {
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
 import { FileStore } from "../Files/FileStore.ts"
-import { ResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents, announceSaved } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { agentVersionRef, startsSessions } from "../Tenant/TenantResourceStore.ts"
@@ -787,7 +787,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							return yield* rejectSkillInUse(id, deleted.users)
 						}
 						if (deleted !== null) {
-							yield* publishEvent({
+							yield* announceSaved(publishEvent)({
 								event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
 								event_type: "artifact.deleted",
 								resource_type: "artifact",

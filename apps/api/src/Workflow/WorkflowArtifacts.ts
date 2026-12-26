@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
-import { ResourceEvents, logUnsentEvent } from "../ResourceEvents.ts"
+import { ResourceEvents, announceSaved } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { workflowText } from "./WorkflowFiles.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
@@ -57,7 +57,7 @@ export const checkWorkflowArtifact = (digest: Digest.Digest["Service"], node: Ar
 export const makeWorkflowArtifacts = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* ArtifactStore
-	const publishEvent = yield* ResourceEvents
+	const publishEvent = announceSaved(yield* ResourceEvents)
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		workspace: WorkspaceId,
@@ -148,7 +148,7 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 				occurred_at: added.artifact.updated_at,
 			},
 			{ automation_id: automation, run_id: run },
-		).pipe(logUnsentEvent)
+		)
 		return {
 			exit: "out",
 			output: { version: added.artifact.version },

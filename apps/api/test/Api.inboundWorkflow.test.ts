@@ -246,6 +246,20 @@ it(
 					expect(yield* Effect.promise(() => writable.text())).toContain(
 						"mount the artifact read_only",
 					)
+					const byRef = yield* api("POST", "/v1/inbound_channels", {
+						...target,
+						resources: [
+							{
+								type: "github_repository",
+								url: "https://github.com/acme/api",
+								checkout: { type: "branch", name: "refs/heads/main" },
+							},
+						],
+					})
+					expect(byRef.status).toBe(400)
+					expect(yield* Effect.promise(() => byRef.text())).toContain(
+						"a branch name without refs/heads/",
+					)
 					expect(
 						(yield* api("POST", "/v1/inbound_channels", {
 							...target,

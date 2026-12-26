@@ -4301,6 +4301,47 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it("answers a cancel with cancelled when another cancel ended the run first", async () => {
+		const clockMs = 1_700_013_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const id = AutomationId.make("auto_cancelled_first")
+		registerAutomation(cluster.getAutomationStore(id), id, "Cancelled first", {
+			start: "ask",
+			nodes: {
+				ask: {
+					type: "approve",
+					message: "Go on?",
+					timeout: 60,
+					then: { approved: null, declined: null, timed_out: null },
+				},
+			},
+		})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, id)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(() => store.getRun()?.status === "waiting", "the run to wait")
+					expect(yield* executor.requestCancel(run_id)).toEqual({ cancelled: true })
+					expect(store.getRun()?.status).toBe("cancelled")
+				}),
+			{
+				client: {
+					...cluster.client,
+					forRun: (runId) => {
+						const run = cluster.client.forRun(runId)
+						return {
+							...run,
+							endRun: (input) => Effect.andThen(run.endRun(input), run.endRun(input)),
+						}
+					},
+				},
+			},
+		)
+	})
+
 	it("keeps the outcome of a run that ended while a cancel was on its way", async () => {
 		let stale = false
 		await withEndedRun(

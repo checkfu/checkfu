@@ -48,6 +48,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "The previous release leaves it out and waits 30 seconds for the token, as it did.",
+		changes: [
+			"RepositoryMount.token_not_copied is new and optional",
+			"SessionMount.token_not_copied is new and optional",
+		],
+	},
+	{
 		reason: "A session is opened by its own object, or in an object that no release has used yet.",
 		changes: [
 			"SessionDO.init answer.opened is new",
@@ -415,6 +422,12 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: [
 			"AutomationRunDO.initRun answer.detailsStored is new and optional",
 			"AutomationRunDO.initRun argument 1.details is new and optional",
+		],
+	},
+	{
+		reason: "Both releases send the URL in its stored form, which each of them accepts.",
+		changes: [
+			'AutomationRepositoryParams.url was Schema.String.check( Schema.isMaxLength(MAX_MOUNT_PATH_LE..., is Schema.String.annotate({ description: "Repository URL, ht...',
 		],
 	},
 	{
