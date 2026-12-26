@@ -17,12 +17,16 @@ const send: typeof globalThis.fetch = async (input, init) => {
 	}
 }
 
-/** Whether a read that failed is worth one more try. A calibration may ask a model, which costs money. */
+/** The reads that may ask a model, which costs money: eval runs are graded when they are read. */
+const MAY_ASK_A_MODEL =
+	/^[^?]*\/(eval_runs\/|eval_sets\/[^/?]+\/runs|instruction_suggestions|calibration)/u
+
+/** Whether a read that failed is worth one more try. */
 const isWorthRepeating = ({ status, headers }: Response, url: string): boolean =>
 	status >= 500 &&
 	headers.get("x-should-retry") !== "false" &&
 	Number(headers.get("retry-after")) <= 2 &&
-	!url.endsWith("/calibration")
+	!MAY_ASK_A_MODEL.test(url)
 
 /** Sends a request, and a read that met a server error once more after half a second. */
 export const dashboardFetch: typeof globalThis.fetch = async (input, init) => {

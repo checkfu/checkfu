@@ -1,3 +1,11 @@
+import {
+	agentsSuggestInstructions,
+	automationsCalibration,
+	evalRunsCompare,
+	evalRunsRetrieve,
+	evalSetsRunsList,
+	operationUrl,
+} from "@checkfu/sdk/fetch"
 import { afterEach, expect, it, vi } from "vitest"
 import { dashboardFetch } from "../src/dashboard-fetch.ts"
 import { deploymentApiUrl } from "../src/deployment-api-url.ts"
@@ -52,14 +60,45 @@ it.each<{ why: string; first: Response; url?: string; init?: RequestInit }>([
 	{ why: "the request was refused", first: failed(404) },
 	{ why: "the limit was reached", first: failed(429) },
 	{ why: "it was a write", first: failed(503), init: { method: "POST" } },
-	{
-		why: "it was the calibration",
-		first: failed(503),
-		url: "/v1/automations/auto_1/nodes/judge/calibration",
-	},
 ])("does not ask again when $why", async ({ first, url, init }) => {
 	expect(await readAfter(first, url, init)).toEqual({ status: first.status, early: 1, sent: 1 })
 })
+
+it.each([
+	["an eval run", operationUrl(evalRunsRetrieve, { path: { eval_run_id: "evrun_1" } })],
+	[
+		"a comparison of eval runs",
+		operationUrl(evalRunsCompare, {
+			path: { eval_run_id: "evrun_1" },
+			query: { with: "evrun_2" },
+		}),
+	],
+	[
+		"the runs of an eval set",
+		operationUrl(evalSetsRunsList, { path: { eval_set_id: "evset_1" }, query: { limit: 20 } }),
+	],
+	[
+		"the instruction suggestions of an agent",
+		operationUrl(agentsSuggestInstructions, {
+			path: { agent_id: "agent_1" },
+			query: { eval_set_id: "evset_1" },
+		}),
+	],
+	[
+		"the calibration of a decision",
+		operationUrl(automationsCalibration, { path: { automation_id: "auto_1", node: "judge" } }),
+	],
+	["a calibration with a query", "/v1/automations/auto_1/nodes/judge/calibration?limit=20"],
+])("does not ask again for %s, which may ask a model", async (_name, url) => {
+	expect(await readAfter(failed(503), url)).toEqual({ status: 503, early: 1, sent: 1 })
+})
+
+it.each(["/v1/eval_sets?page=2", "/v1/sessions/sess_1/runs", "/v1/activity?actor=/calibration"])(
+	"reads %s once more",
+	async (url) => {
+		expect(await readAfter(failed(503), url)).toEqual({ status: 200, early: 1, sent: 2 })
+	},
+)
 
 it("returns the second failure without a third request", async () => {
 	vi.useFakeTimers()
