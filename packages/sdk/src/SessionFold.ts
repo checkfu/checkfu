@@ -7,7 +7,10 @@ import type {
 import type { UnknownSessionEventJson } from "./SseStream.ts"
 
 type Body<E> = E extends unknown
-	? Omit<E, "id" | "seq" | "created_at" | "processed_at" | "stop_details" | "machine"> &
+	? Omit<
+			E,
+			"id" | "seq" | "created_at" | "processed_at" | "expires_at" | "stop_details" | "machine"
+		> &
 			Partial<Pick<E, Extract<keyof E, "stop_details">>> & { readonly seq?: number | undefined }
 	: never
 

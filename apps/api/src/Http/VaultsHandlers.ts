@@ -59,7 +59,7 @@ import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
 import { VaultToolCaller, toolInputFits } from "../Connection/VaultToolCall.ts"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
-import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { appendWorkspaceAudit, auditBeforehand } from "../Audit/AuditStore.ts"
 import { TokenSigning } from "../Session/TokenSigning.ts"
 import { sameCredentialTypeAndScope } from "../Tenant/StoredCredentialAuth.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -1101,6 +1101,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							const record = {
 								workspace_id: workspaceId,
 								resource_id: params.vault_id,
+								change: callId,
 								detail: {
 									call_id: callId,
 									credential_id: payload.credential_id,
@@ -1109,7 +1110,14 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 									writes: payload.allow_writes === true,
 								},
 							}
-							yield* appendWorkspaceAudit({ ...record, action: "vault.tool_called" })
+							yield* auditBeforehand({ ...record, action: "vault.tool_called" }).pipe(
+								Effect.catchTag("AuditUnavailable", () =>
+									reject(
+										503,
+										`${payload.name} was not called: the audit log could not record the call. Send the request again.`,
+									),
+								),
+							)
 							const outcome = yield* answer.call
 							// The tool has run, so a failure here must not read as one of the call.
 							yield* appendWorkspaceAudit({

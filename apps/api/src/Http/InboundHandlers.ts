@@ -53,13 +53,14 @@ import {
 	rateLimited,
 	reject,
 	retryAfterSeconds,
+	rejectWorkspaceErasing,
 	reusedKey,
 	sha256Json,
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { tooMuchMetadata } from "./ResourceMetadata.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
-import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import { CurrentWorkspace, keepOnlyInWorkspace, requireWorkspace } from "./WorkspaceContext.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { TenantClient, keepUsableFile } from "../Tenant/TenantClient.ts"
 
@@ -89,6 +90,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 		Effect.gen(function* () {
 			const random = yield* SecureRandom.SecureRandom
 			const automations = yield* AutomationClient
+			const { directory } = yield* TenantClient
 			const targetStatus = (workspaceId: WorkspaceId, id: string) =>
 				Effect.map(automations.forAutomation(id).getConfig(), (config) =>
 					config?.tenantId === workspaceId ? config.status : undefined,
@@ -195,6 +197,9 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						if (binding === null) {
 							return yield* reject(404, "Active deployment not found.")
 						}
+						yield* keepOnlyInWorkspace(directory, workspaceId, () =>
+							inbound.revoke(binding.id, workspaceId),
+						)
 						yield* appendWorkspaceAudit({
 							workspace_id: workspaceId,
 							action: "inbound_binding.created",
@@ -318,6 +323,10 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						)
 						if (result === null || result === "missing") {
 							return yield* reject(404, "Automation not found.")
+						}
+						if (result === "erasing") {
+							yield* requireWorkspace(directory, workspace)
+							return yield* rejectWorkspaceErasing(workspace)
 						}
 						if (result === "conflict") {
 							return yield* reusedKey

@@ -455,9 +455,14 @@ const describeMounts = (
 	{
 		repliesOnly = false,
 		hasUnavailableMemoryStores = false,
+		repositoryNotes = [],
 	}: {
 		readonly repliesOnly?: boolean
 		readonly hasUnavailableMemoryStores?: boolean
+		readonly repositoryNotes?: ReadonlyArray<{
+			readonly resource_id: string
+			readonly message: string
+		}>
 	} = {},
 ): string | null => {
 	const sections = [
@@ -469,7 +474,10 @@ const describeMounts = (
 						"Repositories mounted in your workspace:",
 						...repositories.map(
 							(repository) =>
-								`- ${repository.mount_path}: ${repository.url} (${checkoutLabel(repository)}${sparseNote(repository)}${repository.access === "read_only" ? ", read-only: pushing is refused" : ""})`,
+								`- ${repository.mount_path}: ${repository.url} (${checkoutLabel(repository)}${sparseNote(repository)}${repository.access === "read_only" ? ", read-only: pushing is refused" : ""}${repositoryNotes
+									.filter(({ resource_id }) => resource_id === repository.id)
+									.map(({ message }) => `; ${message}`)
+									.join("")})`,
 						),
 					].join("\n"),
 				]),
@@ -891,7 +899,7 @@ export const SessionHarnessLive = boundedHarness(
 							args.actionTimeoutSeconds === undefined
 								? undefined
 								: (yield* Clock.currentTimeMillis) + args.actionTimeoutSeconds * 1000
-						yield* retryRecording(
+						const { expires_at } = yield* retryRecording(
 							stub.putToolConfirmation({
 								id: confirmationId,
 								turn: args.turn,
@@ -929,6 +937,7 @@ export const SessionHarnessLive = boundedHarness(
 									input: call.input,
 									...(kind === "confirmation" ? { evaluated_permission: "ask" as const } : {}),
 									...(summary === null ? {} : { approval_summary: summary }),
+									...(expires_at === null ? {} : { expires_at }),
 									// A custom tool waits on no server; an MCP call waits on its server for a confirmation or the person's input.
 									...(call.mcp_server_name === undefined ||
 									(kind === "custom_tool" && call.mcp_server_name === "")
@@ -1539,6 +1548,7 @@ export const SessionHarnessLive = boundedHarness(
 						{
 							repliesOnly,
 							hasUnavailableMemoryStores: stores.length < attachedStores.length,
+							repositoryNotes: prepared.repository_notes ?? [],
 						},
 					)
 					const machine = repliesOnly

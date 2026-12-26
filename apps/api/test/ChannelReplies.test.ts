@@ -111,7 +111,7 @@ const makeQueue = Effect.gen(function* () {
 		storage,
 		reply,
 		forget,
-		turnReply: (_session, turn) => Effect.sync(() => world.turns.get(turn)),
+		turnReply: ({ turn }) => Effect.sync(() => world.turns.get(turn)),
 		messageTurns: (_session, seqs) =>
 			Effect.sync(
 				() =>
@@ -229,6 +229,39 @@ it(
 			down = false
 			yield* pass(20 * MINUTE)
 			expect(world.shown).toEqual(["Other", "One", "Two", "Three"])
+		}),
+	),
+)
+
+it(
+	"sends one notice for each message, after the replies its session owes, and logs no answer for it",
+	check(({ world, owe, notify, pass }) =>
+		Effect.gen(function* () {
+			let down = true
+			world.send = (text) =>
+				Effect.sync(() => (down && text === "One" ? { status: "throttled" } : { status: "sent" }))
+			world.turns.set(1, says("One"))
+			yield* owe(1)
+			for (const message of ["a", "a", "b"]) {
+				yield* notify(
+					{ message, text: `Notice ${message}` },
+					{ session, thread: "thread", receivedAt: 0 },
+				)
+			}
+			yield* pass(4 * MINUTE)
+			expect(world.shown).toEqual([])
+			down = false
+			yield* pass(20 * MINUTE)
+			expect(world.shown[0]).toBe("One")
+			expect(world.shown.toSorted()).toEqual(["Notice a", "Notice b", "One"])
+			yield* notify(
+				{ message: "a", text: "Notice a" },
+				{ session, thread: "thread", receivedAt: 0 },
+			)
+			yield* pass(4 * MINUTE)
+			expect(world.shown).toHaveLength(3)
+			expect(world.replied).toBe(1)
+			expect(world.reported).toEqual([])
 		}),
 	),
 )

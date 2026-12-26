@@ -57,6 +57,10 @@ export const WorkspacePreparation = Schema.Union([
 		unavailable_repositories: Schema.optionalKey(
 			Schema.Array(Schema.Struct({ resource_id: Schema.String, message: Schema.String })),
 		),
+		/** What a cloned repository's checkout lacks, for the agent. */
+		repository_notes: Schema.optionalKey(
+			Schema.Array(Schema.Struct({ resource_id: Schema.String, message: Schema.String })),
+		),
 		/** Folders of the self-hosted runner's machine, at `/mnt/host/<name>`. */
 		host_folders: Schema.optionalKey(RunnerMounts),
 	}),

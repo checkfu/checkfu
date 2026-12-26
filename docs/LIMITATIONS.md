@@ -1,0 +1,13 @@
+# Checkfu limitations
+
+When a limit affects a user, add a row with a measurement or reproduction before changing the behavior. In the fix, update the row and write `Fixes LIM-123` in the pull request description. Keep the original observation so the change can be checked again.
+
+| ID | Checked | Area | Measurement or reproduction | Status |
+| --- | --- | --- | --- | --- |
+| LIM-1 | 2026-12-26 | Tool calls | A turn used to stop after 64 calls. Set `max_tool_calls_per_turn` on the Agent and run a turn past the chosen limit. | Configurable from 1 to 1,000, default 500 |
+| LIM-2 | 2026-12-26 | Turn duration | Set `turn_timeout_seconds` to 30 and keep the turn busy for longer. Progress alone does not extend that deadline. | Configurable up to 43,200 seconds |
+| LIM-3 | 2026-12-26 | Model retries | [Retry policy](../packages/pi/src/Pi/PiModelRetry.ts) allows up to eight retries. With a backup available, the first model gets two retries before switching. | Bounded by the turn deadline |
+| LIM-4 | 2026-12-26 | Turn writes | The [plain turn test budget](../apps/api/test/workerd/turn-budget.json) allows 71 SessionDO and 221 PiSession row writes. These are test ceilings. | Production cost unmeasured |
+| LIM-5 | 2026-12-26 | API document | At de8ac898ae, `wc -c openapi.json` reports 2,015,734 bytes before compression. | Above the 1.5 MB target |
+| LIM-6 | 2026-12-26 | Idle sessions | [Three local trials](../benchmarks/session-readers.md) kept readers connected across object reconstruction. Local trials cannot establish billed duration. | Inconclusive on Cloudflare |
+| LIM-7 | 2026-12-26 | CLI | `checkfu sessions update --session-id ID --model-spend-limit-micro-usd null` fails before sending a request. Piping `{"model_spend_limit_micro_usd":null}` to the same command without the flag works. | Open |

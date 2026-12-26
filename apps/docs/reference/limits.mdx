@@ -5,6 +5,8 @@ description: "Every size, count, timeout, rate, and retention limit Checkfu enfo
 
 Limits are identical across deployments, except where a row names a deployment setting. Exceeding a limit fails with `400`, `409` (resource storage caps such as memories per store or credentials per vault), `413`, or `429`, and the error message names the limit: a `413` reads, for example, `Request body exceeds 163840 bytes.` One answer does not: an incoming webhook delivery that holds several events answers a `413` with `Body is too large.` when one of them is over the limit. Lengths are in characters unless marked bytes.
 
+See the [limitations ledger](https://github.com/checkfu/checkfu/blob/main/docs/LIMITATIONS.md) for reproductions, test budgets and open measurements.
+
 ## Request bodies
 
 | Endpoint                                                                                                                                                                 | Max bytes                      |

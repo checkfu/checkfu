@@ -5245,6 +5245,37 @@ it(
 )
 
 it(
+	"says at the end of a text message that the rest of the answer did not fit",
+	{ timeout: 90_000 },
+	installationFixture(
+		({ create, post, settle, replies }) =>
+			Effect.gen(function* () {
+				const recipient = "+15550001111"
+				const secret = "fixture-text-message-auth-token0"
+				const binding = yield* create({
+					type: "twilio",
+					identity_id: textAccount,
+					recipient,
+					signing_secret: secret,
+				})
+				const delivery = yield* Effect.promise(() =>
+					signedRequest("twilio", `MessageSid=${textMessage(1)}`, secret, {
+						receiverUrl: binding.receiver_url ?? "",
+					}),
+				)
+				expect((yield* post(binding.path, delivery)).status).toBe(200)
+				yield* settle(1)
+				const note = "\n\n(The rest was too long for this chat.)"
+				const start = `${recipient} +15550002222 `
+				expect(replies).toEqual([
+					`${start}Reply to ${"x".repeat(1600 - "Reply to ".length - note.length)}${note}`,
+				])
+			}),
+		{ [textMessage(1)]: { sender: "+15550002222", text: "x".repeat(1600) } },
+	),
+)
+
+it(
 	"refuses to delete or archive the credential or vault a channel replies with until the channel lets go of it",
 	{ timeout: 90_000 },
 	async () => {
