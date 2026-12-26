@@ -46,8 +46,9 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 }
 ```
 
-- Pass `access: "read_only"` on the resource to allow `git fetch` and read-only API/GraphQL calls while blocking pushes and mutations. It covers the repository's wiki, release files and every way to write its address. A write that names a repository by its number (`/repositories/123`) is refused while any mounted repository is `read_only`.
-- `checkout` takes a branch, a commit (`{ type: "commit", sha }`) or a pull request (`{ type: "pull_request", number: 12 }`). A pull request's newest commit is checked out on the local branch `pull/12`, also when it comes from a fork. Pushing that branch creates a branch in the mounted repository; it does not update the pull request.
+- Pass `access: "read_only"` on the resource to allow `git fetch` and read-only API/GraphQL calls while blocking pushes and mutations. It covers the repository's wiki and release files too. Mount a repository by its current name, not one it had before, and give the token only the rights it needs. A write that names a repository by its number (`/repositories/123`) is refused while any mounted repository is `read_only`.
+- `url` may end in `.git` or `/`, as GitHub shows it. Checkfu stores and returns it without that ending.
+- `checkout` takes a branch by its name (`main`, not `refs/heads/main`), a commit (`{ type: "commit", sha }`) or a pull request (`{ type: "pull_request", number: 12 }`). A pull request's newest commit is checked out on the local branch `pull/12`, also when it comes from a fork. Pushing that branch creates a branch in the mounted repository; it does not update the pull request.
 - Pass `sparse_paths`, up to 64 folders such as `packages/api`, to check out part of a large repository: those folders, the files in the repository's root and the files in each folder's parents. The agent is told which folders it has and can add one with `git sparse-checkout add`.
 - The Environment must permit `github.com` (default `unrestricted` networking allows it; under `limited` networking, add `github.com` to `allowed_hosts`, and `api.github.com` if the agent uses `gh` or the GitHub API). See [Environments](/concepts/environments).
 
@@ -115,7 +116,7 @@ await client.automations.update(process.env.AUTOMATION_ID!, {
 })
 ```
 
-Scope matching is case-sensitive—match the resource's exact `url`. An inline `authorization_token` on a Session resource always takes precedence over a machine Credential, and only one machine Credential may cover a given host (avoid pairing this with an `environment_variable` Credential whose `allowed_hosts` includes `github.com`).
+Scope matching is case-sensitive: write the owner and repository as in the resource's `url`. In a `prefix` scope a trailing `.git` or `/` makes no difference, unless another Credential of the Session already matches the `url` as it is written. An `exact` scope needs the same spelling. An inline `authorization_token` on a Session resource always takes precedence over a machine Credential, and only one machine Credential may cover a given host (avoid pairing this with an `environment_variable` Credential whose `allowed_hosts` includes `github.com`).
 
 ## Rotate the token
 
