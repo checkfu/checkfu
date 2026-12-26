@@ -17,7 +17,15 @@ const keyIn = (response: Response) => response.headers.get(DASHBOARD_KEY_HEADER)
 
 export const isCurrentKey = (response: Response) => keepsTab(true, current, keyIn(response))
 
-export const changeKey = (response: Response, overPage: boolean): boolean => {
+/** A visit whose answer names no key leaves the known one as it is. */
+export const visitWithKey = (response: Response): boolean => {
+	const before = current
+	const after = keyIn(response)
+	current = after ?? before
+	return keepsTab(false, before, after)
+}
+
+export const signInWithKey = (response: Response, overPage: boolean): boolean => {
 	const before = current
 	current = keyIn(response)
 	return keepsTab(overPage, before, current)

@@ -1,5 +1,5 @@
 import { DASHBOARD_KEY_HEADER } from "../session-scope.ts"
-import { changeKey } from "../src/signed-in-key.ts"
+import { visitWithKey } from "../src/signed-in-key.ts"
 import { Router } from "effect/ui"
 import { BrowserHost } from "effect/ui/html"
 import { within } from "@testing-library/dom"
@@ -28,7 +28,7 @@ export const stubApi = (
 ): ReadonlyArray<Request> => {
 	const sent: Array<Request> = []
 	// A page mounted on its own has no Dashboard around it that asked for the session.
-	changeKey(new Response(null, { headers: signedInKey }), false)
+	visitWithKey(new Response(null, { headers: signedInKey }))
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
 		const sentBody: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined
 		const request = {

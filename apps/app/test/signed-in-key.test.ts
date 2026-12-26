@@ -16,26 +16,29 @@ it.each([
 	expect(keepsTab(overPage, before, after)).toBe(keeps)
 })
 
+const answer = (key?: string) =>
+	new Response(null, key === undefined ? {} : { headers: { [DASHBOARD_KEY_HEADER]: key } })
+const load = async () => {
+	vi.resetModules()
+	return import("../src/signed-in-key.ts")
+}
+
 it("loads a tab afresh once for another key, and never for the same or an unknown one", async () => {
-	const answer = (key?: string) =>
-		new Response(null, key === undefined ? {} : { headers: { [DASHBOARD_KEY_HEADER]: key } })
-	const load = async () => {
-		vi.resetModules()
-		return import("../src/signed-in-key.ts")
+	const visits = async (...keys: ReadonlyArray<string | undefined>) => {
+		const tab = await load()
+		return keys.map((key) => tab.visitWithKey(answer(key)))
 	}
+	expect(await visits("a", "a", undefined, undefined, "a")).toEqual([true, true, true, true, true])
+	expect(await visits(undefined, "a", "a")).toEqual([true, true, true])
+	expect(await visits("a", undefined, "b", "b")).toEqual([true, true, false, true])
+})
+
+it("keeps what was entered over an unnamed visit, and never over an unnamed sign-in", async () => {
 	const tab = await load()
-	const visits = ["a", "a", undefined, undefined, "a", "a", "b"]
-	expect(visits.map((key) => tab.changeKey(answer(key), false))).toEqual([
-		true,
-		true,
-		true,
-		true,
-		true,
-		true,
-		false,
-	])
-	const loaded = await load()
-	expect(["b", "b"].map((key) => loaded.changeKey(answer(key), false))).toEqual([true, true])
-	expect(loaded.changeKey(answer("b"), true)).toBe(true)
-	expect(loaded.changeKey(answer(), true)).toBe(false)
+	expect(tab.visitWithKey(answer("a"))).toBe(true)
+	expect(tab.visitWithKey(answer())).toBe(true)
+	expect(tab.signInWithKey(answer("a"), true)).toBe(true)
+	expect(tab.signInWithKey(answer(), true)).toBe(false)
+	expect(tab.signInWithKey(answer(), false)).toBe(true)
+	expect(tab.signInWithKey(answer("a"), true)).toBe(false)
 })

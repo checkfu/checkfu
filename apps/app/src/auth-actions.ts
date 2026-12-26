@@ -1,6 +1,6 @@
 import { clearAgentCreateDraftOnSignOut } from "./agent-create-draft-state.ts"
 import { dashboardFetch } from "./dashboard-fetch.ts"
-import { changeKey, loadAfresh } from "./signed-in-key.ts"
+import { loadAfresh, signInWithKey } from "./signed-in-key.ts"
 
 export const signIn = async (
 	key: string,
@@ -11,7 +11,7 @@ export const signIn = async (
 		body: new URLSearchParams({ key }),
 	})
 	if (response.ok) {
-		if (!changeKey(response, overPage)) {
+		if (!signInWithKey(response, overPage)) {
 			return loadAfresh(overPage ? undefined : next)
 		}
 		return "ok"
