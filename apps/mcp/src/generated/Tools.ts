@@ -196,7 +196,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "agents_rollbackAgent",
 		title: "Restore an earlier agent version",
 		description:
-			"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running.",
+			"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running.",
 		method: "POST",
 		path: "/v1/agents/{agent_id}/rollback",
 		readOnly: false,

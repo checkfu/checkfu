@@ -110,3 +110,89 @@ it("restores a historical version without changing drafts or pinned sessions", a
 		await world.closeAll()
 	}
 })
+
+it("refuses to restore a version whose skill, subagent or memory store is gone", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async () => ({
+								status: response.status,
+								body: (await response.json()) as {
+									readonly id: string
+									readonly version: number
+									readonly error?: { readonly message: string }
+								},
+							})),
+					)
+				const skill = (yield* call("POST", "/v1/artifacts", {
+					name: "Forms",
+					files: [
+						{
+							path: "SKILL.md",
+							content: "---\nname: forms\ndescription: Fills in forms.\n---\n\nFill it in.\n",
+						},
+					],
+				})).body.id
+				const helper = (yield* call("POST", "/v1/agents", { name: "Helper", model: "gpt-4o-mini" }))
+					.body.id
+				const store = (yield* call("POST", "/v1/memory_stores", { name: "Notes" })).body.id
+
+				for (const { uses, clear, remove, names } of [
+					{
+						uses: { skills: [{ type: "skill", artifact_id: skill }] },
+						clear: { skills: [] },
+						remove: () => call("DELETE", `/v1/artifacts/${skill}`),
+						names: skill,
+					},
+					{
+						uses: { subagents: { agents: [{ agent_id: helper }] } },
+						clear: { subagents: null },
+						remove: () => call("POST", `/v1/agents/${helper}/archive`),
+						names: helper,
+					},
+					{
+						uses: { memory_stores: [{ type: "memory_store", memory_store_id: store }] },
+						clear: { memory_stores: [] },
+						remove: () => call("DELETE", `/v1/memory_stores/${store}`),
+						names: store,
+					},
+				]) {
+					const agent = yield* call("POST", "/v1/agents", {
+						name: "Writer",
+						model: "gpt-4o-mini",
+						...uses,
+					})
+					expect(agent.status, JSON.stringify(agent.body)).toBe(201)
+					const path = `/v1/agents/${agent.body.id}`
+					const cleared = yield* call("POST", path, clear)
+					expect(cleared.body, JSON.stringify(cleared.body)).toMatchObject({ version: 2 })
+					const restored = yield* call("POST", `${path}/rollback`, { version: 2, to_version: 1 })
+					expect(restored.body, JSON.stringify(restored.body)).toMatchObject({ version: 3 })
+					expect((yield* call("POST", path, clear)).body).toMatchObject({ version: 4 })
+					const removed = yield* remove()
+					expect(removed.status, JSON.stringify(removed.body)).toBe(200)
+
+					const refused = yield* call("POST", `${path}/rollback`, { version: 4, to_version: 1 })
+					expect(refused.status, names).toBe(400)
+					expect(refused.body.error?.message).toContain(names)
+					expect((yield* call("GET", path)).body.version).toBe(4)
+				}
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})

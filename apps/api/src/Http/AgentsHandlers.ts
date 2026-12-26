@@ -6,6 +6,7 @@ import {
 	MAX_AGENT_SKILLS_TEXT_LENGTH,
 	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
 	NO_AGENT_SUBAGENTS,
+	decodeAgentMemoryStores,
 	decodeAgentSkills,
 	encodeAgentMemoryStores,
 	decodeAgentSubagents,
@@ -83,7 +84,7 @@ import {
 	toolsetsNameServers,
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
-import { CheckfuApi } from "./Api.ts"
+import { CheckfuApi, statusOf } from "./Api.ts"
 import { callerMay } from "./ApiKeyAuth.ts"
 import { LIST_MODELS, makeModelCheck } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
@@ -598,6 +599,28 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return text
 		})
+
+		/** Refuses a version that no new session could start from, because something it uses is gone. */
+		const restorable = (source: TenantAgentVersionRecord, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				yield* declaredSkills(decodeAgentSkills(source.skills), workspaceId)
+				const subagents = decodeAgentSubagents(source.subagents)
+				if ((subagents?.agents ?? []).length > 0) {
+					yield* declaredSubagents(
+						subagents,
+						{ repliesOnly: source.replies_only, model: { id: source.model_id } },
+						workspaceId,
+					)
+				}
+				yield* declaredMemoryStores(decodeAgentMemoryStores(source.memory_stores), workspaceId)
+			}).pipe(
+				handled,
+				Effect.catchIf(
+					(error) => [400, 404, 409].includes(statusOf(error)),
+					(error) =>
+						reject(400, `Version ${source.version} cannot be restored. ${error.error.message}`),
+				),
+			)
 
 		/** An agent's own model, checked; or the workspace's, which must be set and brings its own credential. */
 		const validateAgentModel = (
@@ -1605,6 +1628,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (source === null || source.workspace_id !== workspace) {
 						return yield* reject(404, "Agent version not found.")
 					}
+					yield* restorable(source, workspace)
 					return render(yield* publish(workspace, id, head, source))
 				}).pipe(handled),
 			)
