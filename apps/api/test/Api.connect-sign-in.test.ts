@@ -448,20 +448,57 @@ describe("Connect page OAuth sign-in", () => {
 		expect(transcript.join("\n")).not.toContain("vendor-WORDS-stay-out")
 	})
 
-	it("shows the same page when the reason cannot be written", async () => {
+	it("keeps no reason from a sign-in whose client was updated while it ran", async () => {
+		await world((send, vendor, _sent, _grantOf, serve) =>
+			Effect.gen(function* () {
+				const client = yield* registerClient(send)
+				const { path } = yield* setup(send, ["github"])
+				const query = (yield* signIn(send, path)).searchParams
+				const back = new URL(vendor.authorize("app", query).redirectUrl ?? "")
+				const services = yield* Effect.context<never>()
+				let updated = 0
+				serve(github, async () => {
+					const change = { client_secret: "the-new-secret" }
+					const answer = await Effect.runPromiseWith(services)(
+						send("POST", `/v1/oauth_clients/${client.id}`, change),
+					)
+					updated = answer.status
+					return Response.json({ error: "invalid_client" }, { status: 401 })
+				})
+				expect((yield* html(send, "GET", back.pathname + back.search)).status).toBe(502)
+				expect(updated).toBe(200)
+				const read = yield* send("GET", `/v1/oauth_clients/${client.id}`)
+				expect(yield* json(read)).toMatchObject({ last_sign_in_failure: null })
+			}),
+		)
+	})
+
+	it.each([
+		["fails", Effect.die(new Error("an older session host"))],
+		["never ends", Effect.never],
+	])("shows the page when writing the reason %s", async (_how, write) => {
 		await world(
 			(send, vendor) =>
 				Effect.gen(function* () {
 					yield* registerClient(send)
 					const { path } = yield* setup(send, ["github"])
-					const query = (yield* signIn(send, path)).searchParams
-					const back = new URL(vendor.authorize("app", query).redirectUrl ?? "")
-					expect((yield* html(send, "GET", back.pathname + back.search)).status).toBe(200)
+					const finish = (error?: string) =>
+						Effect.gen(function* () {
+							const query = (yield* signIn(send, path)).searchParams
+							const back = new URL(vendor.authorize("app", query).redirectUrl ?? "")
+							if (error !== undefined) {
+								back.searchParams.delete("code")
+								back.searchParams.set("error", error)
+							}
+							return (yield* html(send, "GET", back.pathname + back.search)).status
+						})
+					expect(yield* finish("invalid_scope")).toBe(400)
+					expect(yield* finish()).toBe(200)
 				}),
 			github,
 			"app",
 			"http://localhost",
-			{ recordConnectSignIn: () => Effect.die(new Error("an older session host")) },
+			{ recordConnectSignIn: () => write },
 		)
 	})
 

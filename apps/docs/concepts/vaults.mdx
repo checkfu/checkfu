@@ -234,7 +234,7 @@ When a sign-in fails, the person sees only that they are not connected. The reas
 | `service_unavailable`   | The service did not answer, or answered with status 408, 429 or 5xx. Try again later.                        |
 | `unusable_answer`       | The service answered without tokens Checkfu can use.                                                         |
 
-It is `null` again after a sign-in succeeds, or after you update the client's ID, secret, settings or scopes. A person who denies access does not set it.
+It is `null` again after a sign-in succeeds, or after you update the client's ID, secret, settings or scopes. A person who denies access does not set it. If the service shows its own error page and does not send the person back, nothing is recorded: check `client_id` and the registered `redirect_uri`.
 
 ### When a sign-in ends
 
