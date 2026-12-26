@@ -546,6 +546,25 @@ describe("a created channel", () => {
 		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
 	})
 
+	it("asks for no setup once a message came in, and keeps the steps at hand", async () => {
+		stubChannel(() => [
+			{
+				type: "channel_conversation",
+				id: "chc_" + "1".repeat(48),
+				channel_id: channelId,
+				kind: "direct",
+				session_id: "ses_first",
+				last_activity_at: at,
+			},
+		])
+		const view = await mountDetail()
+		await view.findByText("Connected — first message received", undefined, wait)
+		expect(view.queryByText("Still to do at Slack")).toBeNull()
+		const steps = view.getByText("Setup steps at Slack").closest("details")
+		expect(steps?.open).toBe(false)
+		expect(steps?.textContent).toContain("Open App Home.")
+	})
+
 	it("stops waiting after a few minutes and checks again on demand", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
 		const sent = stubChannel(() => [])
@@ -1164,6 +1183,62 @@ describe("a channel set up by hand", () => {
 		await click(keep)
 		await view.findByText(/Open conversations stay on the version/u, undefined, wait)
 		expect(view.container.textContent).not.toContain(refused)
+	})
+
+	it("lists the recent events with their reasons and loads the older ones on demand", async () => {
+		const older = "che_" + "9".repeat(24)
+		stubApi((request) => {
+			const path = pathOf(request)
+			if (path === `/v1/inbound_channels/${channelId}`) {
+				return { body: custom }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/conversations`) {
+				return { body: { data: [conversation], next_page: null } }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/events`) {
+				return request.path.includes(`page=${older}`)
+					? { body: { data: [event(1, "received")], next_page: null } }
+					: {
+							body: {
+								data: [
+									event(5, "postponed", "a_reason_from_later"),
+									{ ...event(4, "replied"), session_id: "sess_bridge", sender: "U7" },
+									event(3, "failed", "reply_refused"),
+									event(2, "ignored", "sender_not_admitted"),
+								],
+								next_page: older,
+							},
+						}
+			}
+			return { status: 404, body: { type: "error", error: { type: "not_found_error" } } }
+		})
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		const table = await view.findByRole("table", { name: "Recent events" }, wait)
+		const cells = () =>
+			[...table.querySelectorAll("tbody tr")].map((row) =>
+				[...row.querySelectorAll("td")].slice(0, 4).map((cell) => cell.textContent),
+			)
+		expect(cells()).toEqual([
+			["postponed", "a_reason_from_later", "—", "—"],
+			["Replied", "—", "U7", "Open session"],
+			["Failed", "the vendor refused the reply", "—", "—"],
+			["Ignored", "the sender is not admitted", "—", "—"],
+		])
+		expect(table.querySelector("a")?.getAttribute("href")).toBe("/sessions/sess_bridge")
+		expect(view.queryByText(/The last delivery failed/u)).toBeNull()
+
+		await click(button(view.container, "Load older events"))
+		await waitFor(() => expect(cells()).toHaveLength(5), wait)
+		expect(cells()[4]).toEqual(["Received", "—", "—", "—"])
+		expect(view.queryByRole("button", { name: "Load older events" })).toBeNull()
 	})
 
 	it("shows no failure once a later reply went through", async () => {
