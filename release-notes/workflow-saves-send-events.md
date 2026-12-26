@@ -17,4 +17,6 @@ To limit this:
 
 An Automation does not start from its own work. This also covers what a helper Automation saves for it. A chain of Automations still ends after three runs. A step that runs again and finds its File or version already saved starts nothing. During the upgrade, some of these events can start no Automation.
 
+Breaking: an active Automation on `file.created` or `artifact.version_added` now also starts for each File and Artifact version that a workflow step saves, and each run can cost money. Before you upgrade, pause the Automations that must not follow them, or create a budget with `action: "block"`.
+
 Config changes: none.

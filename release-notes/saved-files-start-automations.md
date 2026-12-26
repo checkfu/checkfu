@@ -18,6 +18,8 @@ Files uploaded through the API and memory stores created through the API start A
 
 An Automation does not start from its own work. This now also covers a file that is saved in answer to a workflow's message in another session, and the files of a subagent. A chain of Automations still ends after three runs. An output that is saved again starts nothing, and nothing starts while the workspace is paused.
 
+Breaking: an active Automation on `file.created` now also starts for each file that a session or a channel saves, and one on `memory_store.created` for the memory store an Agent gets at its first session. Each run can cost money. Before you upgrade, pause the Automations that must not follow them, or create a budget with `action: "block"`.
+
 Breaking: An Automation on `session.status_idled` or `session.status_terminated` no longer starts when a subagent of its own session becomes idle or ends. Before, such an Automation could start itself this way. Other Automations still start, and `trigger.body.automation_id` then names the Automation the subagent worked for.
 
 Config changes: none.
