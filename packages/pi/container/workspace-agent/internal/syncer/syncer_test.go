@@ -1264,6 +1264,10 @@ func TestCommitSavesNestedGitDirectoriesWithoutFollowingLinks(t *testing.T) {
 		"repo/.git/modules/sub/HEAD":     {"ref: refs/heads/main\n", 0o644},
 		"repo/.git/modules/sub/packed":   {"packed-refs\n", 0o644},
 		"repo/.git/modules/sub/info/ext": {"x\n", 0o644},
+		// Named like dependency directories, which are left out only outside .git.
+		"repo/.git/refs/heads/target/fix":      {"89abcdef0123456789abcdef0123456789abcdef\n", 0o644},
+		"repo/.git/logs/refs/heads/target/fix": {"created\n", 0o644},
+		"repo/.git/modules/.next/HEAD":         {"ref: refs/heads/main\n", 0o644},
 	}
 	for rel, f := range files {
 		full := filepath.Join(src, filepath.FromSlash(rel))
@@ -1313,9 +1317,23 @@ func TestCommitSavesNestedGitDirectoriesWithoutFollowingLinks(t *testing.T) {
 	mock.mu.Unlock()
 
 	dst := t.TempDir()
+	// An older image left this branch out of its save, so this machine alone has it.
+	unsaved := filepath.Join(dst, "repo/.git/refs/heads/target/unsaved")
+	if err := os.MkdirAll(filepath.Dir(unsaved), 0o755); err != nil {
+		t.Fatalf("mkdir unsaved branch: %v", err)
+	}
+	if err := os.WriteFile(unsaved, []byte("unsaved\n"), 0o644); err != nil {
+		t.Fatalf("write unsaved branch: %v", err)
+	}
 	s2 := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	if _, err := s2.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: dst}); err != nil {
 		t.Fatalf("Hydrate failed: %v", err)
+	}
+	if data, err := os.ReadFile(unsaved); err != nil || string(data) != "unsaved\n" {
+		t.Fatalf("the restore took the unsaved branch away: %q, %v", data, err)
+	}
+	if err := os.Remove(unsaved); err != nil {
+		t.Fatalf("remove unsaved branch: %v", err)
 	}
 	got := snapshotTree(t, dst)
 	if len(got) != len(want) {

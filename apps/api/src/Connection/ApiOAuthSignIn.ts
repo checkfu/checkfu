@@ -2,7 +2,7 @@ import { apiOAuth, apiRequest } from "@checkfu/integrations/api"
 import { sendProblem } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
-import { catalogEntry } from "./Catalog.ts"
+import { catalogEntry, listCatalog } from "./Catalog.ts"
 import type { ApiAuthorization } from "./OAuthCalls.ts"
 import { oauthEndpoint, oauthScopes } from "./OAuthHttp.ts"
 
@@ -14,6 +14,30 @@ export interface ApiSignIn {
 	readonly separator: string
 	readonly lifetime: number | null
 }
+
+const targetOf = (service: string, settings: Readonly<Record<string, string>>) => {
+	const base = new URL(apiRequest(service, { method: "GET", path: "/" }, settings).url)
+	base.pathname = base.pathname.replace(/\/$/u, "") || "/"
+	return base
+}
+
+/** Whether another catalog service has the same address, so that a credential for it can be either's. */
+export const sharesTarget = (
+	service: string,
+	settings: Readonly<Record<string, string>>,
+	target: string,
+): boolean =>
+	listCatalog({ query: "", kind: "api", tier: "curated" }).some(
+		({ id }) =>
+			id !== service &&
+			[{}, settings].some((given) => {
+				try {
+					return targetOf(id, given).href === target
+				} catch {
+					return false
+				}
+			}),
+	)
 
 export const apiSignIn = (
 	service: string,
@@ -34,8 +58,7 @@ export const apiSignIn = (
 		if (option === undefined || !option.ready) {
 			return null
 		}
-		const base = new URL(apiRequest(service, { method: "GET", path: "/" }, settings).url)
-		base.pathname = base.pathname.replace(/\/$/u, "") || "/"
+		const base = targetOf(service, settings)
 		const send: CredentialAuth["send"] = {
 			type: "header",
 			name: option.send.header,
