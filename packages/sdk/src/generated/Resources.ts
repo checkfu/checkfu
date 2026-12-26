@@ -10421,7 +10421,7 @@ export class EffectMemoryStoresMemoriesResource {
 		})
 	}
 
-	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
+	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. An archived store takes a redaction too, and no other change. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
 	redact(
 		memoryId: PathParam<"memory_stores", "redactMemory", "memory_id">,
 		params: {
