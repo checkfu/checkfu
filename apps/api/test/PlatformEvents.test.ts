@@ -415,6 +415,7 @@ const inWorld = async (
 		},
 	) => Effect.Effect<void, never, RuntimeContext | Layer.Success<Harness["layer"]>>,
 	unsent?: Event,
+	times = Number.POSITIVE_INFINITY,
 ) => {
 	const refused: Array<string> = []
 	const published: Array<WebhookEventPublication> = []
@@ -425,7 +426,7 @@ const inWorld = async (
 		{
 			automationHttpNetwork: async () => new Response("", { status: 503 }),
 			webhookPublicationCompleted: (publication) => {
-				if (publication.event_type === unsent) {
+				if (publication.event_type === unsent && refused.length < times) {
 					refused.push(publication.event_id)
 					throw new Error("The delivery queue is down")
 				}
@@ -501,13 +502,14 @@ it.for(WEBHOOK_EVENT_TYPES.filter(isCaused))(
 )
 
 /**
- * These fail with their event. Its client has to repeat the creation of a File, an Artifact or a version, and the
- * credential's object asks again for a new sign-in.
+ * These fail with their event. Its client has to repeat the creation of a File, an Artifact or a version and a fork
+ * that has a key, and the credential's object asks again for a new sign-in.
  */
 const FAILS_UNANNOUNCED = new Set([
 	"file.created",
 	"artifact.created",
 	"artifact.version_added",
+	"session.forked",
 	"vault_credential.reconnect_required",
 ])
 
@@ -530,6 +532,41 @@ it.for(
 				expect(refused.length).toBeGreaterThan(0)
 			}),
 		event,
+	),
+)
+
+it.for([
+	["with a key fails until its repeat sends the event", { "idempotency-key": "fork-once" }],
+	["without a key is answered as saved", {}],
+] as const)("a fork whose event cannot be sent %s", { timeout: 30_000 }, ([, key]) =>
+	inWorld(
+		({ apiFetch, session }, { published, refused }) =>
+			Effect.gen(function* () {
+				const { id } = yield* session
+				const fork = sendRequest(apiFetch, {
+					method: "POST",
+					path: `/v1/sessions/${id}/fork`,
+					headers: { ...AUTH_HEADERS, ...key },
+					body: {},
+				})
+				const first = yield* fork
+				const keyed = "idempotency-key" in key
+				expect(first.status).toBe(keyed ? 500 : 201)
+				const answer = keyed ? yield* fork : first
+				expect(answer.status).toBe(201)
+				const forked = yield* Effect.promise(
+					() => answer.json() as Promise<{ readonly id: string }>,
+				)
+				const eventId = `evt_session_forked_${forked.id}`
+				expect(refused).toEqual([eventId])
+				expect(
+					published
+						.filter(({ event_type }) => event_type === "session.forked")
+						.map(({ event_id }) => event_id),
+				).toEqual(keyed ? [eventId] : [])
+			}),
+		"session.forked",
+		1,
 	),
 )
 

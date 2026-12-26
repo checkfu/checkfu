@@ -78,8 +78,8 @@ export const ResourceEventsLive = Layer.effect(
 
 /**
  * Announces a change that is already saved, so an event that cannot be sent does not fail it.
- * Not for a caller that sends the event again after a failure, nor for a created File, Artifact or version:
- * there the failed request is what makes its client repeat it.
+ * Not for a caller that sends the event again after a failure, nor for a created File, Artifact or version or a
+ * Session forked with an idempotency key: there the failed request is what makes its client repeat it.
  */
 export const announceSaved =
 	<

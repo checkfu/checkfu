@@ -2127,11 +2127,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				readonly session_id: string
 				readonly data: Readonly<Record<string, string | number>>
 			},
+			repeatable = false,
 		) =>
 			webhookEvents === undefined
 				? Effect.void
 				: Effect.flatMap(Clock.currentTimeMillis, (occurredAt) =>
-						announceSaved(webhookEvents.publish)({
+						(repeatable ? webhookEvents.publish : announceSaved(webhookEvents.publish))({
 							event_id: event.event_id,
 							event_type: event.event_type,
 							resource_type: "session",
@@ -6512,15 +6513,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(400, result.message)
 					}
 					const forked = result.session
-					yield* publishSessionEvent(workspaceId, {
-						event_id: `evt_session_forked_${forked.id}`,
-						event_type: "session.forked",
-						session_id: forked.id,
-						data: {
-							forked_from_session_id: source.id,
-							...(payload.at_seq === undefined ? {} : { at_seq: payload.at_seq }),
+					yield* publishSessionEvent(
+						workspaceId,
+						{
+							event_id: `evt_session_forked_${forked.id}`,
+							event_type: "session.forked",
+							session_id: forked.id,
+							data: {
+								forked_from_session_id: source.id,
+								...(payload.at_seq === undefined ? {} : { at_seq: payload.at_seq }),
+							},
 						},
-					})
+						idempotencyKey !== undefined,
+					)
 					const agent = yield* resolvePinnedAgent(
 						forked.agent_id,
 						forked.agent_version,
