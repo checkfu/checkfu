@@ -359,6 +359,42 @@ describe("retryTransientModelFailures", () => {
 		},
 	)
 
+	it.each([
+		{ retryAfter: "11", asked: ["gpt-4.1", "backup"], waited: 0 },
+		{ retryAfter: "10", asked: ["gpt-4.1", "gpt-4.1"], waited: 10_000 },
+	])(
+		"moves to a backup at once when a provider asks to wait longer than ten seconds ($retryAfter s)",
+		async ({ retryAfter, asked, waited }) => {
+			vi.useFakeTimers()
+			try {
+				const moved: Array<string> = []
+				const pending = run(
+					[
+						{ kind: "http", status: 429, message: "Slow down", retryAfter },
+						{ kind: "reply", text: "Done." },
+					],
+					{
+						backups: {
+							current: (from) => from,
+							after: (from) => (from.id === "backup" ? undefined : { ...from, id: "backup" }),
+							moved: (_from, to) => {
+								moved.push(to.id)
+							},
+						},
+					},
+				)
+				await vi.advanceTimersByTimeAsync(20_000)
+				const { requests, message } = await pending
+				expect(message.content).toEqual([{ type: "text", text: "Done." }])
+				expect(["gpt-4.1", message.model]).toEqual(asked)
+				expect(moved).toEqual(asked.includes("backup") ? ["backup"] : [])
+				expect((requests[1] ?? 0) - (requests[0] ?? 0)).toBe(waited)
+			} finally {
+				vi.useRealTimers()
+			}
+		},
+	)
+
 	it("does not retry a rejected key", async () => {
 		const result = await run(
 			[
