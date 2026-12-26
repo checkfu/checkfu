@@ -41,7 +41,7 @@ import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { publishSessionTo } from "../Session/SessionPublication.ts"
 import type { SessionContextChange, SessionSettingsPatch } from "../Session/SessionStore.ts"
-import { SUBAGENT_PARENT_KEY } from "../Session/SubagentSpend.ts"
+import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
 	tenantAgentHeadToVersionSnapshot,

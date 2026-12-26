@@ -202,9 +202,7 @@ export default RunSpendReportWorker.make(
 						.forTenant(DEFAULT_WORKSPACE_ID)
 						.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID, session_id })
 					const state: SpendState = {
-						session:
-							(yield* sessions.forSession(session_id).getSnapshot())?.state.spend.settledMicroUsd ??
-							0,
+						session: yield* sessions.forSession(session_id).getSettledSpend(),
 						run: yield* heldBy(`arun_${name}`),
 						above: yield* heldBy(`arun_${name}_above`),
 						workspace: entries.map(({ cost_micro_usd }) => cost_micro_usd),

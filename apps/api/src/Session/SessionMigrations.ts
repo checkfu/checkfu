@@ -211,18 +211,4 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "scheduled_input_repeats",
 		statements: ["ALTER TABLE scheduled_inputs ADD COLUMN repeat_json TEXT"],
 	},
-	{
-		// What a session settled before this version was never reported to the session that started it.
-		version: 29,
-		name: "subagent_spend",
-		statements: [
-			"ALTER TABLE session_meta ADD COLUMN unreported_micro_usd INTEGER NOT NULL DEFAULT 0",
-			"UPDATE session_meta SET unreported_micro_usd = COALESCE(json_extract(state_json, '$.spend.settledMicroUsd'), 0)",
-			"ALTER TABLE subagent_sessions ADD COLUMN spend_turn INTEGER",
-			"ALTER TABLE subagent_sessions ADD COLUMN run_limit_micro_usd INTEGER",
-			"ALTER TABLE subagent_sessions ADD COLUMN unreported_micro_usd INTEGER NOT NULL DEFAULT 0",
-			"ALTER TABLE subagent_sessions ADD COLUMN unreported_final INTEGER NOT NULL DEFAULT 0",
-			"CREATE TABLE subagent_model_requests (request_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn INTEGER NOT NULL, status TEXT NOT NULL, micro_usd INTEGER, started_at INTEGER NOT NULL)",
-		],
-	},
 ]

@@ -66,10 +66,6 @@ export const makeSessionClientMemory = (
 		},
 	}
 
-	const service: SessionClientService = {
-		forSession: (sessionId) => controllerFor(sessionId),
-	}
-
 	const controllerFor = (sessionId: string): SessionObjectController => {
 		let controller = controllers.get(sessionId)
 		if (controller === undefined) {
@@ -77,7 +73,6 @@ export const makeSessionClientMemory = (
 			dbs.set(sessionId, db)
 			controller = makeSessionObjectController({
 				sql: makeNodeDoSql(db),
-				sessionClient: service,
 				alarmPlatform: {
 					setAlarm: (atMs) => {
 						scheduledAlarms.set(sessionId, atMs)
@@ -117,6 +112,9 @@ export const makeSessionClientMemory = (
 		return db
 	}
 
+	const service: SessionClientService = {
+		forSession: (sessionId) => controllerFor(sessionId),
+	}
 	const layer = Layer.succeed(SessionClient, service)
 
 	const close = () => {

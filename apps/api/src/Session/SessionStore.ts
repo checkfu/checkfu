@@ -84,15 +84,11 @@ import type {
 	HoldingStopReason,
 	JournalStepSummary,
 	ModelAdmission,
-	SpendAdmissionDecision,
 	SessionAction,
 	SessionCoreState,
 	SessionStopReason,
 	SessionTransitionResult,
 } from "./SessionState.ts"
-
-import { makeSubagentSpendStore } from "./SubagentSpendStore.ts"
-import type { SubagentSpendCheck } from "./SubagentSpendStore.ts"
 
 export * from "./SessionRuntimeStore.ts"
 
@@ -207,8 +203,6 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	totalTokens: Schema.Int,
 	costMicroUsd: Schema.NullOr(Schema.Int),
 	settledAt: Schema.Int,
-	/** The session that started this one as a subagent and counts what it spends. */
-	subagentOf: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	/** What the run whose budget holds the session is told, kept here once the session's own rows are erased. */
 	runBudget: Schema.optionalKey(
 		Schema.Struct({
@@ -229,8 +223,6 @@ export interface SettledModelRequest {
 	readonly transition: SessionTransitionResult
 	/** What to report to the Automation run whose budget holds the session, once `run_budget` asked for it. */
 	readonly runBudget?: SessionRunBudgetReport | null
-	/** The session that counts the request too, because it started this one as a subagent. */
-	readonly subagentOf: string | null
 }
 
 /** A session's spend so far, for the Automation run whose budget holds it. */
@@ -546,12 +538,6 @@ export type AgentVersionMoveResult =
 
 /** What a Session did with a request for another model: took it, or why it did not. */
 export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
-
-/** A model spend limit of a session or of its running run that lets no further request go. */
-export interface SpentLimit {
-	readonly limit: "session" | "run"
-	readonly reason: "budget_reached" | "budget_unavailable"
-}
 
 /** A session a subagent tool started from this session, with the turn that started it. */
 export interface SubagentSessionRow {
@@ -1381,10 +1367,13 @@ export const makeSessionStore = (
 		return decodeMeta(row)
 	}
 
-	/** What the session settled before its code reported it to the session that started it. */
-	const getUnreportedSpend = (): number => {
-		const row = sqlOne(sql, "SELECT unreported_micro_usd AS spent FROM session_meta WHERE id = 1")
-		return row === undefined ? 0 : rowNumber(row, "spent")
+	/** The model spend settled so far, 0 for a session that was never opened. */
+	const getSettledSpend = (): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
+		)
+		return row === undefined ? 0 : rowNumber(row, "settled")
 	}
 
 	/**
@@ -1569,13 +1558,12 @@ export const makeSessionStore = (
 		readonly state: SessionCoreState
 		readonly sessionId: string
 		readonly tenantId: string
-		readonly parentSessionId: string | null
 	}
 
 	const readStateInTx = (): StoredState => {
 		const row = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, parent_session_id, state_json FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, state_json FROM session_meta WHERE id = 1",
 		)
 		if (row === undefined) {
 			throw new Error("SessionDO has not been initialized")
@@ -1584,7 +1572,6 @@ export const makeSessionStore = (
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			sessionId: rowString(row, "session_id"),
 			tenantId: rowString(row, "tenant_id"),
-			parentSessionId: rowNullableString(row, "parent_session_id"),
 		}
 	}
 
@@ -2380,8 +2367,14 @@ export const makeSessionStore = (
 		return next === undefined ? getMeta().agentVersion : rowNumber(next, "version")
 	}
 
-	const recordSubagentSession = (sessionId: string, turn: number): void =>
-		sql.transaction(() => subagentSpend.assign(sessionId, turn, runSpendLimitInTx(turn)))
+	const recordSubagentSession = (sessionId: string, turn: number): void => {
+		sql.exec(
+			"INSERT OR IGNORE INTO subagent_sessions (session_id, turn, created_at) VALUES (?, ?, ?)",
+			sessionId,
+			turn,
+			Math.floor(now()),
+		)
+	}
 
 	const listSubagentSessions = (): ReadonlyArray<SubagentSessionRow> =>
 		sqlAll(sql, "SELECT session_id, turn FROM subagent_sessions ORDER BY seq ASC").map((row) => ({
@@ -2985,6 +2978,7 @@ FROM session_meta WHERE id=1`,
 	// Whom a turn's usage counts for. Never who may answer in it: a subagent's message has no author.
 	const TURN_USAGE_ACTOR_SQL =
 		"SELECT COALESCE(json_extract(payload_json, '$.actor'), json_extract(payload_json, '$.started_for')) FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
+	// A fork also names a parent session, but its metadata does not name the same one.
 	const resultTakenBy = (turn: number): ResultTaker | null => {
 		if (
 			sqlOne(
@@ -2995,7 +2989,11 @@ FROM session_meta WHERE id=1`,
 		) {
 			return "automation"
 		}
-		return subagentParent() === null ? null : "parent"
+		const subagent = sqlOne(
+			sql,
+			"SELECT 1 AS subagent FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
+		)
+		return subagent === undefined ? null : "parent"
 	}
 
 	/**
@@ -3023,15 +3021,6 @@ FROM session_meta WHERE id=1`,
 	const getTurnActor = (turn: number): string | null => {
 		const opening = sqlOne(sql, TURN_ACTOR_SQL, turn)
 		return opening === undefined ? null : rowNullableString(opening, "actor")
-	}
-
-	const getTurnOpener = (turn: number): string | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT event_id FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1",
-			turn,
-		)
-		return row === undefined ? null : rowString(row, "event_id")
 	}
 
 	/** The first turn with a message: 1, or a later one when the messages of every turn before it were taken back. */
@@ -3725,31 +3714,20 @@ FROM session_meta WHERE id=1`,
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
-	const subagentSpend = makeSubagentSpendStore(sql, now)
 	const { claimIdempotencyInTx, settleModelRequestInTx, ...runtimeStore } = makeSessionRuntimeStore(
 		sql,
 		now,
 		{ initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null },
 	)
 
-	// The session that started this one as a subagent. A fork names its parent too, but not in its metadata.
-	const subagentParent = (): string | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT parent_session_id FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
-		)
-		return row === undefined ? null : rowNullableString(row, "parent_session_id")
-	}
-
 	const queueUsageSettlementInTx = (
 		request: SessionModelRequestRecord,
 		costMicroUsd: number | null,
 		settledAt: number,
 		dueAt: number,
-		subagentOf: string | null,
 	): void => {
 		sql.exec(
-			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?, 'subagentOf', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
 			request.turn,
 			request.request_id,
 			usageModelId(request.provider, request.model),
@@ -3758,7 +3736,6 @@ FROM session_meta WHERE id=1`,
 			request.total_tokens,
 			costMicroUsd,
 			settledAt,
-			subagentOf,
 			settledAt,
 			dueAt,
 		)
@@ -3776,7 +3753,7 @@ FROM session_meta WHERE id=1`,
 		for (const row of cut) {
 			const request = runtimeStore.getModelRequest(rowString(row, "request_id"))
 			if (request !== null) {
-				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS, subagentParent())
+				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS)
 			}
 		}
 		const unsettled = new Set(cut.map((row) => rowString(row, "request_id")))
@@ -3868,21 +3845,17 @@ FROM session_meta WHERE id=1`,
 				return null
 			}
 			const settledAt = settled.settled_at ?? now()
-			const stored = readStateInTx()
-			const subagentOf = stored.parentSessionId === null ? null : subagentParent()
 			if (settled.status === "settled") {
 				queueUsageSettlementInTx(
 					settled,
 					settled.priced ? settled.cost_micro_usd : null,
 					settledAt,
 					settledAt,
-					subagentOf,
 				)
 			}
 			const transition = applyActionInTx(
 				{ type: "model_settled", costMicroUsd: input.priced ? input.cost_micro_usd : null },
 				settledAt,
-				stored,
 			)
 			const { state } = transition
 			const turnOpen =
@@ -3896,7 +3869,6 @@ FROM session_meta WHERE id=1`,
 			return {
 				settledAt,
 				transition,
-				subagentOf,
 				...(input.run_budget === true ? { runBudget: getRunBudgetReport(input.request_id) } : {}),
 			}
 		})
@@ -4888,7 +4860,7 @@ FROM session_meta WHERE id=1`,
 		sql.exec("DELETE FROM steered_inputs")
 		// Usage, machine time and run summaries stay until deletion delivers them to the workspace.
 		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
-		subagentSpend.erase()
+		sql.exec("DELETE FROM subagent_sessions")
 		sql.exec("DELETE FROM session_meta")
 		sessionIds = null
 	}
@@ -4979,108 +4951,6 @@ FROM session_meta WHERE id=1`,
 				]
 	}
 
-	/** Every request the session's limits hold is checked here, its own and its subagents'. */
-	const checkLimitsInTx = (request: {
-		readonly spend: SessionCoreState["spend"]
-		readonly stale: boolean
-		readonly turn: number
-		readonly runLimit: number | undefined
-		readonly max_cost_micro_usd?: number
-		/** The subagents were asked for what they had not reported. */
-		readonly checked?: boolean
-	}): SpendAdmissionDecision | { readonly check: SubagentSpendCheck } => {
-		const { spend, stale, turn, runLimit } = request
-		if (spend.limitMicroUsd === undefined && runLimit === undefined) {
-			return checkSpendAdmission(spend, stale)
-		}
-		const unread =
-			spend.limitMicroUsd === undefined || request.checked === true ? [] : subagentSpend.unread()
-		if (unread.length > 0) {
-			return { check: { unread, held: subagentSpend.unsettled(turn) } }
-		}
-		const subagents = subagentSpend.spent(turn)
-		const total = {
-			...spend,
-			settledMicroUsd: spend.settledMicroUsd + subagents.settledMicroUsd,
-			unpricedRequests: spend.unpricedRequests + subagents.unpricedRequests,
-		}
-		if (runLimit === undefined) {
-			return checkSpendAdmission(total, stale)
-		}
-		const decision = checkRunSpendAdmission(
-			total,
-			stale,
-			runLimit,
-			runtimeStore.turnModelSpend(turn) + subagents.runMicroUsd,
-			request.max_cost_micro_usd,
-		)
-		const held = decision.ok || request.checked === true ? [] : subagentSpend.unsettled(turn)
-		return held.length === 0 ? decision : { check: { unread: [], held } }
-	}
-
-	/** Admits a subagent's request under this session's limits and holds its most, in one step. */
-	const admitSubagentRequest = (input: {
-		readonly session_id: string
-		readonly request_id: string
-		/** The subagent's turn was started by a message of this session, so a run's cap holds it. */
-		readonly from_parent: boolean
-		readonly max_cost_micro_usd?: number
-		readonly checked: boolean
-	}): ModelAdmission | { readonly check: SubagentSpendCheck } =>
-		sql.transaction(() => {
-			const assigned = subagentSpend.assignment(input.session_id)
-			if (assigned === null) {
-				return { allowed: false, reason: "budget_unavailable" }
-			}
-			const { turn } = assigned
-			const runLimit = input.from_parent
-				? (assigned.runLimit ?? runSpendLimitInTx(turn))
-				: undefined
-			const spend = { ...readStateInTx().state.spend, tenantBudgetBlocked: false }
-			const allowed: ModelAdmission =
-				runLimit === undefined && spend.limitMicroUsd === undefined
-					? { allowed: true }
-					: { allowed: true, capped: true }
-			if (subagentSpend.isCounted(input.request_id)) {
-				return allowed
-			}
-			const admission = checkLimitsInTx({ ...input, spend, stale: false, turn, runLimit })
-			if ("check" in admission) {
-				return admission
-			}
-			if (!admission.ok) {
-				return { allowed: false, reason: admission.stopReason }
-			}
-			subagentSpend.hold(
-				input.session_id,
-				input.request_id,
-				input.from_parent ? turn : null,
-				input.max_cost_micro_usd,
-			)
-			return allowed
-		})
-
-	/** Which of the session's limits is spent, its subagents' spend counted. Null while both leave room. */
-	const spentLimit = (turn: number): SpentLimit | null =>
-		sql.transaction(() => {
-			const { spend } = readStateInTx().state
-			const subagents = subagentSpend.spent(turn)
-			const own = checkSpendAdmission({
-				...spend,
-				tenantBudgetBlocked: false,
-				settledMicroUsd: spend.settledMicroUsd + subagents.settledMicroUsd,
-				unpricedRequests: spend.unpricedRequests + subagents.unpricedRequests,
-			})
-			if (!own.ok) {
-				return { limit: "session", reason: own.stopReason }
-			}
-			const runLimit = runSpendLimitInTx(turn)
-			return runLimit !== undefined &&
-				runtimeStore.turnModelSpend(turn) + subagents.runMicroUsd >= runLimit
-				? { limit: "run", reason: "budget_reached" }
-				: null
-		})
-
 	const admitModelRequest = (
 		input: {
 			readonly request_id: string
@@ -5091,10 +4961,10 @@ FROM session_meta WHERE id=1`,
 			readonly workspace_budget?: "open" | "guarded"
 			readonly unpriced_acks?: number
 			readonly max_cost_micro_usd?: number
-			readonly checked?: boolean
+			readonly subagents_spent_micro_usd?: number
 		},
 		atMs?: number,
-	): ModelAdmission | { readonly check: SubagentSpendCheck } =>
+	): ModelAdmission =>
 		sql.transaction(() => {
 			const stored = readStateInTx()
 			const state = stored.state
@@ -5104,6 +4974,7 @@ FROM session_meta WHERE id=1`,
 				...state.spend,
 				// What stopped a turn that is over does not hold here: the workspace's budgets were asked just now.
 				tenantBudgetBlocked: state.spend.tenantBudgetBlocked && state.status === "running",
+				settledMicroUsd: state.spend.settledMicroUsd + (input.subagents_spent_micro_usd ?? 0),
 			}
 			if (!acceptsModelRequest(state, input)) {
 				return { allowed: false, reason: "turn_ended" }
@@ -5130,10 +5001,16 @@ FROM session_meta WHERE id=1`,
 					"SELECT 1 FROM session_meta WHERE id=1 AND (unpriced_acks != ? OR EXISTS (SELECT 1 FROM tenant_outbox WHERE kind='usage_settlement' AND json_type(payload_json,'$.costMicroUsd')='null'))",
 					input.unpriced_acks ?? 0,
 				) !== undefined
-			const admission = checkLimitsInTx({ ...input, spend, stale, turn, runLimit })
-			if ("check" in admission) {
-				return admission
-			}
+			const admission =
+				runLimit === undefined
+					? checkSpendAdmission(spend, stale)
+					: checkRunSpendAdmission(
+							spend,
+							stale,
+							runLimit,
+							runtimeStore.turnModelSpend(turn),
+							input.max_cost_micro_usd,
+						)
 			if (!admission.ok) {
 				if (!contextChange) {
 					applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
@@ -5223,16 +5100,12 @@ FROM session_meta WHERE id=1`,
 		slot,
 		getMeta,
 		getState,
-		getUnreportedSpend,
-		getTurnOpener,
+		getSettledSpend,
 		getRunBudgetReport,
 		getSnapshot,
 		selectRuntime,
 		applyAction,
 		admitModelRequest,
-		admitSubagentRequest,
-		recordSubagentSpend: subagentSpend.recordSubagentSpend,
-		spentLimit,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,

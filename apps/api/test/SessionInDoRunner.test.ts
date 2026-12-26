@@ -115,7 +115,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getMeta: w0("getMeta", c.getMeta),
 				getState: w0("getState", c.getState),
 				getSnapshot: w0("getSnapshot", c.getSnapshot),
-				getUnreportedSpend: w0("getUnreportedSpend", c.getUnreportedSpend),
+				getSettledSpend: w0("getSettledSpend", c.getSettledSpend),
 				slot: w0("slot", c.slot),
 				archive: w0("archive", c.archive),
 				applyAction: w1("applyAction", c.applyAction),
@@ -149,7 +149,6 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getRunForEvent: w1("getRunForEvent", c.getRunForEvent),
 				findInput: w1("findInput", c.findInput),
 				getTurnActor: w1("getTurnActor", c.getTurnActor),
-				getTurnOpener: w1("getTurnOpener", c.getTurnOpener),
 				getFirstTurn: w0("getFirstTurn", c.getFirstTurn),
 				readTurnEvents: w2("readTurnEvents", c.readTurnEvents),
 				getRunCommits: w1("getRunCommits", c.getRunCommits),
@@ -198,9 +197,6 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getSessionOutputs: w1("getSessionOutputs", c.getSessionOutputs),
 				listSessionOutputs: w1("listSessionOutputs", c.listSessionOutputs),
 				admitModelRequest: w1("admitModelRequest", c.admitModelRequest),
-				admitSubagentRequest: w1("admitSubagentRequest", c.admitSubagentRequest),
-				recordSubagentSpend: w1("recordSubagentSpend", c.recordSubagentSpend),
-				spentLimit: w1("spentLimit", c.spentLimit),
 				settleModelRequest: w1("settleModelRequest", c.settleModelRequest),
 				getModelRequest: w1("getModelRequest", c.getModelRequest),
 				listModelRequests: w1("listModelRequests", c.listModelRequests),
@@ -432,7 +428,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"getMeta",
 							"getState",
 							"getSnapshot",
-							"getUnreportedSpend",
+							"getSettledSpend",
 							"getDetails",
 							"patchDetails",
 							"applyAction",
@@ -1035,16 +1031,6 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							)
 							sql.exec("DELETE FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
 							sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
-							sql.exec("DROP TABLE subagent_model_requests")
-							sql.exec("ALTER TABLE session_meta DROP COLUMN unreported_micro_usd")
-							for (const column of [
-								"spend_turn",
-								"run_limit_micro_usd",
-								"unreported_micro_usd",
-								"unreported_final",
-							]) {
-								sql.exec(`ALTER TABLE subagent_sessions DROP COLUMN ${column}`)
-							}
 							sql.exec("UPDATE schema_meta SET schema_version = 25")
 							armedAt = null
 						} else {

@@ -108,7 +108,7 @@ import { FileStore } from "../Files/FileStore.ts"
 import type { FileStoreService } from "../Files/FileStore.ts"
 import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { SessionClient } from "../Session/SessionClient.ts"
-import { SUBAGENT_PARENT_KEY } from "../Session/SubagentSpend.ts"
+import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { PreloadedTurnReads } from "../Session/SessionRunner.ts"
 import {
