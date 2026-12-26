@@ -1,5 +1,6 @@
 import { PendingBlock } from "@checkfu/ui/pending-block"
 import { PageHeader } from "@checkfu/ui/collection"
+import { capabilitiesRetrieve } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -9,7 +10,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { errorMessage } from "../api.ts"
+import { apiRequest, errorMessage } from "../api.ts"
 import { refuseOtherKey } from "../other-key.ts"
 import { AgentCredentials, ListModels, ModelRetirement } from "../effect-ui/AgentData.ts"
 import { listOf } from "../effect-ui/query-result.ts"
@@ -279,6 +280,20 @@ export const ProviderCredentialsPanel = Html.component({
 	})
 	.pipe(Component.provide([ListCredentials.layer, Revoke.layer, Refresh.layer]))
 
+/** Whether the server lets a workspace name default models: it lists what it can do. */
+class OffersDefaultModels extends Query.Service<OffersDefaultModels>()(
+	"dashboard/OffersDefaultModels",
+	{ success: Schema.Boolean, error: Schema.String, staleTime: "5 minutes" },
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: async () =>
+				(await apiRequest(capabilitiesRetrieve, {})).capabilities.includes("workspace_models"),
+			catch: errorMessage,
+		}),
+	)
+}
+
 /** The keys a workspace runs models with, and the models its agents run on when they name none of their own. */
 export const Models = Html.component({
 	name: "Models",
@@ -286,28 +301,37 @@ export const Models = Html.component({
 	model: Schema.Struct({}),
 	message: Schema.Never,
 	restore: false,
-}).make({
-	init: () => ({}),
-	update: ($) => $.model,
-	view: (h) => {
-		const { provider: selected } = h.props
-		const provider = selected !== undefined && isProvider(selected) ? selected : undefined
-		return h.div.attrs(sx(styles.root)).children(
-			PageHeader(h, {
-				title: "Models",
-				description: "The provider keys and default models of this workspace.",
-			}),
-			ProviderCredentialsPanel(h, {
-				key: provider ?? "provider-credentials",
-				props: provider === undefined ? {} : { provider },
-			}),
-			DefaultModels(h, {
-				props: {},
-				fallback: (result) =>
-					result._tag === "Failure"
-						? Callout(h, "error", ["Could not load the default models. Reload the page."])
-						: PendingBlock(h, "Loading default models", 2),
-			}),
-		)
-	},
+	queries: { offered: { query: OffersDefaultModels, args: () => ({}) } },
 })
+	.make({
+		init: () => ({}),
+		update: ($) => $.model,
+		view: (h) => {
+			const { provider: selected } = h.props
+			const { offered } = h.queries
+			const withDefaults = !AsyncResult.isSuccess(offered) || offered.value
+			const provider = selected !== undefined && isProvider(selected) ? selected : undefined
+			return h.div.attrs(sx(styles.root)).children(
+				PageHeader(h, {
+					title: "Models",
+					description: withDefaults
+						? "The provider keys and default models of this workspace."
+						: "The provider keys of this workspace.",
+				}),
+				ProviderCredentialsPanel(h, {
+					key: provider ?? "provider-credentials",
+					props: provider === undefined ? {} : { provider },
+				}),
+				withDefaults && !AsyncResult.isInitial(offered)
+					? DefaultModels(h, {
+							props: {},
+							fallback: (result) =>
+								result._tag === "Failure"
+									? Callout(h, "error", ["Could not load the default models. Reload the page."])
+									: PendingBlock(h, "Loading default models", 2),
+						})
+					: null,
+			)
+		},
+	})
+	.pipe(Component.provide(OffersDefaultModels.layer))
