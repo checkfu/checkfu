@@ -45629,6 +45629,7 @@
 					"session_queue_full",
 					"model_retired",
 					"admission_timeout",
+					"message_cancelled",
 					"idempotency_key_reused",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",

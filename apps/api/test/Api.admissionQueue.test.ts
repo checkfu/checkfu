@@ -4,6 +4,7 @@ import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it, vi } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
@@ -410,6 +411,57 @@ it(
 	},
 )
 
+it.each(["taken back", "dropped from the queue"] as const)(
+	"ends a wait as soon as its message is %s, and says so",
+	{ timeout: 60_000 },
+	async (end) => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call, hosted) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				yield* call("POST", `/v1/sessions/${first}/events`, { events: [message("one")] })
+				yield* waitFor(call, first, "running", 1)
+				const session = end === "taken back" ? first : second
+				const queuedAt = yield* Clock.currentTimeMillis
+				const waiting = yield* Effect.forkChild(
+					Effect.timed(
+						call("POST", `/v1/sessions/${session}/runs`, {
+							prompt: "two",
+							admission: "queue",
+							wait: true,
+							timeout_ms: 15_000,
+						}),
+					),
+				)
+				const input = yield* waitingInput(call, session)
+				yield* Effect.sleep("200 millis")
+				if (end === "taken back") {
+					expect((yield* call("DELETE", `/v1/sessions/${session}/inputs/${input}`)).status).toBe(
+						200,
+					)
+				} else {
+					yield* Effect.promise(() =>
+						hosted.sessionClient
+							.controllerFor(session)
+							.fireAlarm(queuedAt + ADMISSION_WAIT_MS + 60_000),
+					)
+				}
+				const [took, answer] = yield* Fiber.join(waiting)
+				expect(answer, `${Duration.toMillis(took)} ${JSON.stringify(answer)}`).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							code: end === "taken back" ? "message_cancelled" : "admission_timeout",
+						},
+					},
+				})
+				expect(Duration.toMillis(took)).toBeLessThan(5000)
+				expect(model.asked).toEqual(["one"])
+			}).pipe(Effect.ensuring(Effect.sync(model.releaseAll))),
+		)
+	},
+)
+
 it(
 	"runs a turn for its own sender after an earlier message was dropped from the queue",
 	{
@@ -547,7 +599,9 @@ it.each(["the message was taken back", "the session was deleted"] as const)(
 						: `/v1/sessions/${second}/inputs/${input}`,
 				)
 				expect(removed.status).toBeLessThan(300)
-				expect((yield* Fiber.join(waiting)).status).toBe(404)
+				expect((yield* Fiber.join(waiting)).status).toBe(
+					why === "the session was deleted" ? 404 : 409,
+				)
 				model.release("one")
 				yield* waitFor(call, first, "idle", 1)
 				// A session with no message left gives its place up when it next looks at the queue.
