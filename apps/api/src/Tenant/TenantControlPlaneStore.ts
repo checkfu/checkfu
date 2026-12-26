@@ -277,7 +277,7 @@ export type TenantWorkspaceBudgetRecord = {
 }
 
 /** The blocking budget that stops a session's next model request, and why. */
-export interface TenantBudgetStop {
+interface TenantBudgetStop {
 	readonly budget: TenantWorkspaceBudgetRecord
 	readonly reason: "limit_reached" | "unpriced_request"
 }
@@ -2642,12 +2642,14 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		resumeWorkspaceBudget,
 		archiveWorkspaceBudget,
 		listWorkspaceBudgets,
+		/** Reports whether blocking workspace budgets apply to a session and whether one is spent. */
 		workspaceBudgetAdmission: (input: {
 			readonly workspace_id: string
 			readonly agent_id: string
 			readonly session_id: string
 			readonly now_ms?: number
 		}) => checkWorkspaceBudgetsThreshold(input, "block"),
+		/** The blocking budget that stops the session's next model request, and why; null when none does. */
 		blockingWorkspaceBudget: (input: {
 			readonly workspace_id: string
 			readonly agent_id: string

@@ -1609,7 +1609,10 @@ ORDER BY 1 LIMIT ?`,
 	const listUsageLedgerRows = (filter: TenantUsageLedgerFilter, options?: TenantUsageListOptions) =>
 		readUsage(filter, options)
 
-	/** The usage of one person's turns. Machine and agent time are not kept per person and answer 0. */
+	/**
+	 * The usage of one person's turns. Machine and agent time are not kept per person and answer 0.
+	 * A method of its own: an object still on older code would drop the person and answer for everyone.
+	 */
 	const listActorUsageRows = (
 		actor: string,
 		filter: TenantUsageLedgerFilter,
@@ -2075,6 +2078,7 @@ ORDER BY 1 LIMIT ?`,
 		}
 	}
 
+	/** Erases every record in this object, which must be the workspace's own and never the directory. */
 	const eraseWorkspaceRecords = (workspaceId: string): void =>
 		sql.transaction(() => {
 			if (pendingSessionCleanup(workspaceId).length) {
@@ -2218,6 +2222,7 @@ ORDER BY 1 LIMIT ?`,
 		return { ok: true, seq: claim.seq, at_limit: running + 1 >= limit }
 	}
 
+	/** Stops counting a session as running when the turn it claimed for never started. */
 	const releaseRunningClaim = (input: { readonly session_id: string; readonly seq: number }) => {
 		if (runningClaims.get(input.session_id)?.seq === input.seq) {
 			runningClaims.delete(input.session_id)

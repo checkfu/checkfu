@@ -738,6 +738,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		)
 	}
 
+	/** Ids of every vault or session in the deployment after `after`, in id order, for custody sweeps. */
 	const listCustodyHolders = (input: {
 		readonly kind: "vault" | "session"
 		readonly after: string
@@ -2496,6 +2497,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	const writeMemoryV2 = (input: TenantMemoryWriteInput): TenantMemoryWriteResult =>
 		sql.transaction(() => writeMemoryRows(input))
 
+	/** Sessions of an Agent with events the notes file has not folded in, oldest first. */
 	const consolidationSources = (input: {
 		readonly workspace_id: string
 		readonly agent_id: string
@@ -2517,6 +2519,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			after_seq: rowNumber(row, "after_seq"),
 		}))
 
+	/** Writes the notes file, when given, and moves the Sessions' marks with it, or neither. */
 	const commitConsolidation = (input: {
 		readonly memory_store_id: string
 		readonly path: string

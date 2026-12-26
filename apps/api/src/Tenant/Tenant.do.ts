@@ -3,28 +3,13 @@ import { previousReleaseCalls } from "./PreviousRelease.ts"
 import * as Context from "effect/Context"
 import { MetricWriter } from "../MetricWriter.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
-import type { ExperimentChange } from "./TenantExperiments.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
-import type { WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
-import type {
-	TenantRunIndexFilter,
-	TenantRunIndexGroup,
-	TenantRunIndexGroupBy,
-	TenantRunIndexPage,
-	TenantRunIndexRecord,
-} from "./TenantRunIndex.ts"
-import type {
-	FailureIssueStatus,
-	FailureIssueUpdate,
-	TenantFailureIssue,
-	TenantFailureIssueFilter,
-	TenantFailureIssuePage,
-} from "./TenantFailureIssues.ts"
+import type { TenantRunIndexRecord } from "./TenantRunIndex.ts"
+import type { FailureIssueStatus } from "./TenantFailureIssues.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import {
@@ -34,111 +19,18 @@ import {
 	makeTenantStore,
 	runTenantAlarmJobs,
 } from "./TenantStore.ts"
-import type { TenantEvalStore } from "./TenantEvalStore.ts"
 import type {
-	AuditFilter,
 	ApiKeyRecord,
-	TenantAgentCreateResult,
-	TenantAgentMutationResult,
-	TenantAgentPage,
-	TenantAgentRecord,
-	TenantAgentVersionPage,
-	TenantAgentVersionRecord,
-	TenantArtifactMutationResult,
-	TenantArtifactPage,
-	TenantArtifactRecord,
-	TenantArtifactReserveResult,
-	TenantArtifactVersionPage,
-	TenantArtifactVersionRecord,
-	TenantAuditChainAppendInput,
-	TenantAuditChainAppendResult,
-	TenantAuditChainChronologicalOptions,
-	TenantAuditChainChronologicalPage,
-	TenantAuditChainHeadRecord,
-	TenantAuditChainRow,
-	AutomationMemoryStoreRef,
-	TenantArtifactDeletion,
-	TenantSkillUser,
-	TenantAutomationResourceClaimResult,
-	TenantBudgetCreateResult,
-	TenantBudgetMutationResult,
-	ConnectMatch,
-	CredentialCatalogSource,
-	TenantCredentialCreateResult,
-	TenantCredentialMutationResult,
-	TenantCredentialPage,
-	TenantCredentialRecord,
-	TenantEnvironmentCreateResult,
-	TenantEnvironmentDeletion,
-	TenantEnvironmentMutationResult,
-	TenantEnvironmentPage,
-	TenantEnvironmentRecord,
-	TenantFileCreateResult,
-	TenantFilePage,
 	ByteKind,
 	TenantFileRecord,
-	TenantFileReserveResult,
-	TenantListingEntry,
-	TenantListingFilter,
-	TenantListingSessionLink,
-	TenantListingUpsertRow,
-	TenantMcpEventAuthorizeResult,
-	TenantMcpEventConfiguration,
-	TenantMcpEventLease,
 	TenantMcpEventSubscriptionRecord,
-	TenantMemoryDeleteResult,
-	TenantMemoryIndexPage,
-	TenantMemoryRecord,
-	TenantMemoryStoreCreateResult,
-	TenantMemoryStoreArchival,
-	TenantMemoryStoreMutationResult,
-	TenantMemoryStorePage,
-	TenantMemoryStoreRecord,
 	TenantConsolidationMark,
-	TenantConsolidationSource,
 	TenantMemoryWriteInput,
-	TenantMemoryWritePrecondition,
 	TenantMemoryWriteResult,
-	TenantNamedApiKeyPage,
-	TenantNamedApiKeyRecord,
 	TenantBudgetAlert,
-	TenantSettleWorkspaceBudgetsInput,
-	TenantSettleWorkspaceBudgetsResult,
 	TenantStore,
-	TenantTurnContextInput,
-	TenantTurnContextResult,
-	TenantUsageLedgerFilter,
 	TenantTimeUsageRow,
 	TenantUsageLedgerRow,
-	TenantUsageListOptions,
-	TenantUsageListResult,
-	TenantUsageSeriesGranularity,
-	TenantUsageSeriesResult,
-	TenantVaultCreateResult,
-	TenantVaultEndResult,
-	TenantVaultPage,
-	TenantVaultRecord,
-	TenantVaultUpdateResult,
-	TenantWebhookCreateResult,
-	TenantWebhookEndpointRecord,
-	TenantWebhookMutationResult,
-	TenantWebhookOutcomeKind,
-	TenantWebhookPage,
-	TenantWebhookRotateResult,
-	TenantWebhookSubscriptionEntry,
-	TenantAdmissionPlace,
-	TenantBudgetStop,
-	TenantWorkspaceBudgetAction,
-	TenantWorkspaceBudgetMetric,
-	TenantWorkspaceBudgetPage,
-	TenantWorkspaceBudgetRecord,
-	TenantWorkspaceBudgetScopeKind,
-	TenantWorkspaceBudgetWindowKind,
-	TenantWorkspaceCreateResult,
-	TenantWorkspaceMutationResult,
-	TenantWorkspacePage,
-	TenantWorkspaceRecord,
-	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
 import { TenantDO } from "./TenantWorkerDef.ts"
@@ -146,13 +38,70 @@ import { TenantDO } from "./TenantWorkerDef.ts"
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
 
-/** RPC surface exposed by a per-tenant `TenantDO` Durable Object. */
-export type TenantObjectShape = {
+type StoreMethod = Exclude<keyof TenantStore, "migrationReport">
+type Answer<K extends StoreMethod> = Effect.Effect<ReturnType<TenantStore[K]>>
+
+/** Store methods that only the object itself runs. */
+type StoreOnly =
+	| "countStorage"
+	| "expireFile"
+	| "expirePreviousWebhookSecret"
+	| "isErasing"
+	| "ownedBytePurge"
+	| "pruneExpiredRetentionData"
+	| "queueOverdueFiles"
+	| "recordStorageBudgets"
+	| "verifyApiKeyHash"
+
+/** Calls whose input leaves out `now_ms`: the object's clock gives it. */
+type ClockedInput =
+	| "createWorkspace"
+	| "updateWorkspace"
+	| "createNamedApiKey"
+	| "createWorkspaceBudget"
+	| "updateWorkspaceBudget"
+	| "recordWebhookOutcome"
+	| "listWebhookEndpoints"
+	| "createVault"
+	| "updateVault"
+	| "archiveVault"
+	| "deleteVault"
+	| "createCredential"
+	| "rotateCredential"
+	| "updateCredential"
+	| "archiveCredential"
+	| "deleteCredential"
+	| "confirmCredentialErased"
+	| "configureMcpEventSubscription"
+	| "claimMcpEventLease"
+	| "settleMcpEventLease"
+	| "expireMcpEventLease"
+	| "claimMcpEventCleanup"
+	| "settleMcpEventCleanup"
+	| "expireMcpEventCleanup"
+	| "authorizeMcpEventDelivery"
+	| "reserveFile"
+	| "createFile"
+	| "listFiles"
+	| "createEnvironmentV2"
+	| "updateEnvironmentV2"
+	| "setEnvironmentRunnerKey"
+	| "archiveEnvironmentV2"
+	| "createAgentV2"
+	| "updateAgentV2"
+	| "archiveAgentV2"
+	| "reserveArtifactV2"
+	| "createArtifactV2"
+	| "addArtifactVersionV2"
+	| "createMemoryStoreV2"
+	| "updateMemoryStoreV2"
+	| "archiveMemoryStoreV2"
+	| "writeMemoryV2"
+	| "deleteMemoryV2"
+
+/** Calls that differ from the store in more than that; most leave out its last argument, the time. */
+type OwnCalls = {
 	readonly verifyApiKey: (rawKey: string) => Effect.Effect<ApiKeyRecord | null>
-	/** Refuses every token of the session issued before `notBefore` (seconds); answers the cutoff now kept. */
-	readonly cutSessionTokens: (sessionId: string, notBefore: number) => Effect.Effect<number>
-	/** The issue time, in seconds, a session's tokens need; null when none was ever cut. */
-	readonly sessionTokensNotBefore: (sessionId: string) => Effect.Effect<number | null>
 	readonly createApiKey: (input: {
 		readonly id: string
 		readonly prefix: string
@@ -161,45 +110,6 @@ export type TenantObjectShape = {
 		readonly scopesJson?: string
 		readonly expiresAt?: number | null
 	}) => Effect.Effect<ApiKeyRecord>
-	readonly revokeApiKey: (id: string) => Effect.Effect<boolean>
-	readonly editingPlatform: (
-		...args: Parameters<TenantStore["editingPlatform"]>
-	) => Effect.Effect<ReturnType<TenantStore["editingPlatform"]>>
-	readonly indexPlatform: (
-		...args: Parameters<TenantStore["indexPlatform"]>
-	) => Effect.Effect<ReturnType<TenantStore["indexPlatform"]>>
-	readonly platformPage: (
-		...args: Parameters<TenantStore["platformPage"]>
-	) => Effect.Effect<ReturnType<TenantStore["platformPage"]>>
-	readonly recordListingRows: (
-		rows: ReadonlyArray<TenantListingUpsertRow>,
-		links: ReadonlyArray<TenantListingSessionLink>,
-		allMemoryStores?: boolean,
-	) => Effect.Effect<boolean>
-	readonly pageListingRows: (
-		filter: TenantListingFilter,
-		after: TenantListingEntry | undefined,
-		limit: number,
-	) => Effect.Effect<ReadonlyArray<TenantListingEntry>>
-	readonly getListingRow: (
-		kind: string,
-		id: string,
-		workspaceId?: string,
-	) => Effect.Effect<TenantListingEntry | null>
-	readonly getListingAgentId: (id: string, workspaceId: string) => Effect.Effect<string | null>
-	readonly insertAuditChainRow: (row: TenantAuditChainRow) => Effect.Effect<void>
-	readonly listAuditChainRows: (
-		workspaceId: string,
-		options?: AuditFilter & { readonly limit?: number; readonly page?: number },
-	) => Effect.Effect<{
-		readonly records: ReadonlyArray<TenantAuditChainRow>
-		readonly next_page: string | null
-	}>
-	readonly listAuditChainRowsChronological: (
-		workspaceId: string,
-		options?: TenantAuditChainChronologicalOptions,
-	) => Effect.Effect<TenantAuditChainChronologicalPage>
-	/** Writes a model request's usage row and debits the budgets it falls under; a repeat changes nothing. */
 	/** Writes the usage row, debits the budgets once per request, and returns the alerts it raised. */
 	readonly recordUsageSettlement: (
 		entry: TenantUsageLedgerRow,
@@ -207,987 +117,90 @@ export type TenantObjectShape = {
 	readonly recordTimeUsage: (
 		entry: TenantTimeUsageRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
-	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
-	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
-	/** Gives a run's Idempotency-Key to its first request; a repeat reads back that request's attempt. */
-	readonly claimRun: (
-		input: Parameters<TenantStore["claimRun"]>[0],
-	) => Effect.Effect<ReturnType<TenantStore["claimRun"]>>
-	readonly keyedRun: (keyHash: string) => Effect.Effect<ReturnType<TenantStore["keyedRun"]>>
-	/** Keeps the first answer of a run's Idempotency-Key and returns the one kept. */
-	readonly keepRunAnswer: (
-		input: Parameters<TenantStore["keepRunAnswer"]>[0],
-	) => Effect.Effect<ReturnType<TenantStore["keepRunAnswer"]>>
-	/** Frees the Idempotency-Key of a run that was refused. */
-	readonly releaseRun: (input: Parameters<TenantStore["releaseRun"]>[0]) => Effect.Effect<void>
-	readonly createExporter: (
-		...args: Parameters<TenantStore["createExporter"]>
-	) => Effect.Effect<ReturnType<TenantStore["createExporter"]>>
-	readonly listExporters: (
-		...args: Parameters<TenantStore["listExporters"]>
-	) => Effect.Effect<ReturnType<TenantStore["listExporters"]>>
-	readonly resealExporter: (
-		...args: Parameters<TenantStore["resealExporter"]>
-	) => Effect.Effect<ReturnType<TenantStore["resealExporter"]>>
-	readonly deleteExporter: (
-		...args: Parameters<TenantStore["deleteExporter"]>
-	) => Effect.Effect<ReturnType<TenantStore["deleteExporter"]>>
-	readonly recordExport: (
-		...args: Parameters<TenantStore["recordExport"]>
-	) => Effect.Effect<ReturnType<TenantStore["recordExport"]>>
-	readonly membership: (
-		...args: Parameters<TenantStore["membership"]>
-	) => Effect.Effect<ReturnType<TenantStore["membership"]>>
-	readonly changeMembership: (
-		...args: Parameters<TenantStore["changeMembership"]>
-	) => Effect.Effect<ReturnType<TenantStore["changeMembership"]>>
-	readonly activeMember: (
-		...args: Parameters<TenantStore["activeMember"]>
-	) => Effect.Effect<ReturnType<TenantStore["activeMember"]>>
-	readonly openDashboard: (
-		...args: Parameters<TenantStore["openDashboard"]>
-	) => Effect.Effect<ReturnType<TenantStore["openDashboard"]>>
-	readonly getDashboard: (
-		...args: Parameters<TenantStore["getDashboard"]>
-	) => Effect.Effect<ReturnType<TenantStore["getDashboard"]>>
-	readonly listDashboards: (
-		...args: Parameters<TenantStore["listDashboards"]>
-	) => Effect.Effect<ReturnType<TenantStore["listDashboards"]>>
-	readonly revokeDashboard: (
-		...args: Parameters<TenantStore["revokeDashboard"]>
-	) => Effect.Effect<ReturnType<TenantStore["revokeDashboard"]>>
-	readonly createInvite: (
-		...args: Parameters<TenantStore["createInvite"]>
-	) => Effect.Effect<ReturnType<TenantStore["createInvite"]>>
-	readonly listInvites: (
-		...args: Parameters<TenantStore["listInvites"]>
-	) => Effect.Effect<ReturnType<TenantStore["listInvites"]>>
-	readonly revokeInvite: (
-		...args: Parameters<TenantStore["revokeInvite"]>
-	) => Effect.Effect<ReturnType<TenantStore["revokeInvite"]>>
-	readonly acceptInvite: (
-		...args: Parameters<TenantStore["acceptInvite"]>
-	) => Effect.Effect<ReturnType<TenantStore["acceptInvite"]>>
-	readonly planExperiment: (
-		...args: Parameters<TenantStore["planExperiment"]>
-	) => Effect.Effect<ReturnType<TenantStore["planExperiment"]>>
-	readonly getExperiment: (
-		...args: Parameters<TenantStore["getExperiment"]>
-	) => Effect.Effect<ReturnType<TenantStore["getExperiment"]>>
-	readonly finishExperiment: (
-		...args: Parameters<TenantStore["finishExperiment"]>
-	) => Effect.Effect<ReturnType<TenantStore["finishExperiment"]>>
-	readonly recordExperimentSession: (
-		...args: Parameters<TenantStore["recordExperimentSession"]>
-	) => Effect.Effect<ReturnType<TenantStore["recordExperimentSession"]>>
-	readonly experimentGoals: (
-		...args: Parameters<TenantStore["experimentGoals"]>
-	) => Effect.Effect<ReturnType<TenantStore["experimentGoals"]>>
-	readonly agentProfiles: (
-		...args: Parameters<TenantStore["agentProfiles"]>
-	) => Effect.Effect<ReturnType<TenantStore["agentProfiles"]>>
-	readonly saveAgentProfile: (
-		...args: Parameters<TenantStore["saveAgentProfile"]>
-	) => Effect.Effect<ReturnType<TenantStore["saveAgentProfile"]>>
-	readonly oauthGrant: (
-		...args: Parameters<TenantStore["oauthGrant"]>
-	) => Effect.Effect<ReturnType<TenantStore["oauthGrant"]>>
-	readonly createGoal: (
-		...args: Parameters<TenantStore["createGoal"]>
-	) => Effect.Effect<ReturnType<TenantStore["createGoal"]>>
-	readonly listGoals: (
-		...args: Parameters<TenantStore["listGoals"]>
-	) => Effect.Effect<ReturnType<TenantStore["listGoals"]>>
-	readonly deleteGoal: (
-		...args: Parameters<TenantStore["deleteGoal"]>
-	) => Effect.Effect<ReturnType<TenantStore["deleteGoal"]>>
-	readonly goalRate: (
-		...args: Parameters<TenantStore["goalRate"]>
-	) => Effect.Effect<ReturnType<TenantStore["goalRate"]>>
-	/** Set or revoke the workspace history grant for one reader. */
-	readonly writeHistoryStore: (
-		...args: Parameters<TenantStore["writeHistoryStore"]>
-	) => Effect.Effect<ReturnType<TenantStore["writeHistoryStore"]>>
-	/** Access the workspace history grant for one reader. */
-	readonly getHistoryStore: (
-		...args: Parameters<TenantStore["getHistoryStore"]>
-	) => Effect.Effect<ReturnType<TenantStore["getHistoryStore"]>>
-	readonly listPeople: (
-		...args: Parameters<TenantStore["listPeople"]>
-	) => Effect.Effect<ReturnType<TenantStore["listPeople"]>>
-	/** The runs that pass the filter, newest first. */
-	readonly listRunIndex: (
-		filter: TenantRunIndexFilter,
-		after: { readonly finished_at: number; readonly id: string } | null,
-		limit: number,
-	) => Effect.Effect<TenantRunIndexPage>
-	/** The runs that pass the filter, grouped. */
-	readonly groupRunIndex: (
-		filter: TenantRunIndexFilter,
-		groupBy: TenantRunIndexGroupBy,
-	) => Effect.Effect<ReadonlyArray<TenantRunIndexGroup>>
-	/** One issue per agent version and error type that failed often enough, newest failure first. */
-	readonly listFailureIssues: (
-		filter: TenantFailureIssueFilter,
-		after: { readonly last_seen_at: number; readonly id: string } | null,
-		limit: number,
-	) => Effect.Effect<TenantFailureIssuePage>
-	readonly getFailureIssue: (
-		workspaceId: string,
-		id: string,
-	) => Effect.Effect<TenantFailureIssue | null>
-	/** Sets an issue's status and resolution note. */
+	readonly recordRunIndex: (row: TenantRunIndexRecord) => Answer<"recordRunIndex">
+	readonly claimRun: (input: Parameters<TenantStore["claimRun"]>[0]) => Answer<"claimRun">
 	readonly updateFailureIssue: (
 		workspaceId: string,
 		id: string,
 		change: { readonly status: FailureIssueStatus; readonly note?: string | null },
-	) => Effect.Effect<FailureIssueUpdate>
-	readonly listUsageLedgerRows: (
-		filter: TenantUsageLedgerFilter,
-		options?: TenantUsageListOptions,
-	) => Effect.Effect<TenantUsageListResult>
-	/** A method of its own: an object still on older code would drop the person and answer for everyone. */
-	readonly listActorUsageRows: (
-		actor: string,
-		filter: TenantUsageLedgerFilter,
-		options?: TenantUsageListOptions,
-	) => Effect.Effect<TenantUsageListResult>
-	readonly aggregateUsageLedgerSeries: (
-		filter: TenantUsageLedgerFilter,
-		granularity: TenantUsageSeriesGranularity,
-	) => Effect.Effect<TenantUsageSeriesResult>
-	/** Erases every record in this object, which must be the workspace's own and never the directory. */
-	readonly eraseWorkspaceRecords: (workspaceId: string) => Effect.Effect<void>
-
-	// --- Control Plane (Workspaces, Named API Keys, Audit Chain, Budgets, Erasure, Webhooks) ---
-	readonly getWorkspace: (id: string) => Effect.Effect<TenantWorkspaceRecord | null>
-	readonly ensureDefaultWorkspace: () => Effect.Effect<TenantWorkspaceRecord>
-	readonly createWorkspace: (input: {
-		readonly id: string
-		readonly name: string
-		readonly description: string
-		readonly metadata_json: string
-		readonly idempotency_key_hash?: string
-		readonly fingerprint?: string
-	}) => Effect.Effect<TenantWorkspaceCreateResult>
-	readonly updateWorkspace: (input: {
-		readonly id: string
-		readonly name: string | null
-		readonly description: string | null
-		readonly metadata_json: string | null
-		readonly expected_metadata_json?: string
-		readonly admission?: { readonly paused: boolean; readonly reason: string }
-		readonly limits?: {
-			readonly requests_per_minute?: WorkspaceRequestsPerMinute
-			readonly max_running_sessions?: number
-			readonly when_full?: "reject" | "queue"
-		}
-		readonly event_archive_after_turns?: number | null
-		readonly default_model?: WorkspaceModel | null
-		readonly default_fast_model?: WorkspaceModel | null
-	}) => Effect.Effect<TenantWorkspaceMutationResult>
-	readonly archiveWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
-	readonly restoreWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
-	readonly beginWorkspaceStop: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
-	readonly completeWorkspaceStop: (id: string, requestedAt: number) => Effect.Effect<boolean>
+	) => Answer<"updateFailureIssue">
+	readonly ensureDefaultWorkspace: () => Answer<"ensureDefaultWorkspace">
+	readonly archiveWorkspace: (id: string) => Answer<"archiveWorkspace">
+	readonly restoreWorkspace: (id: string) => Answer<"restoreWorkspace">
+	readonly beginWorkspaceStop: (id: string) => Answer<"beginWorkspaceStop">
+	readonly completeWorkspaceStop: (
+		id: string,
+		requestedAt: number,
+	) => Answer<"completeWorkspaceStop">
 	readonly beginWorkspaceErasure: (
 		id: string,
 		allowDefault?: boolean,
-	) => Effect.Effect<TenantWorkspaceMutationResult>
+	) => Answer<"beginWorkspaceErasure">
 	/** The deletion of v0.0.9 sends the id alone, after it erased less. */
 	readonly completeWorkspaceErasure: (
 		id: string,
 		done?: { readonly recordsErased: boolean },
-	) => Effect.Effect<TenantWorkspaceMutationResult>
-	readonly listWorkspaces: (options?: {
-		readonly include_archived?: boolean
-		readonly name_contains?: string
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly cursor?: string
-	}) => Effect.Effect<TenantWorkspacePage>
-
-	readonly createNamedApiKey: (input: {
-		readonly member_id?: string | null
-		readonly created_by_member?: string | null
-		readonly id: string
-		readonly name: string
-		readonly hint: string
-		readonly secret_hash: string
-		readonly workspace_id: string
-		readonly expires_at?: number | null
-		readonly scopes?: ReadonlyArray<string> | null
-	}) => Effect.Effect<TenantNamedApiKeyRecord>
-	readonly getNamedApiKey: (id: string) => Effect.Effect<TenantNamedApiKeyRecord | null>
-	readonly getNamedApiKeyByHash: (
-		secretHash: string,
-	) => Effect.Effect<TenantNamedApiKeyRecord | null>
-	readonly recordNamedApiKeyUse: (id: string) => Effect.Effect<void>
-	readonly archiveNamedApiKey: (id: string) => Effect.Effect<TenantNamedApiKeyRecord | null>
-	readonly listNamedApiKeys: (options?: {
-		readonly include_archived?: boolean
-		readonly workspace_id?: string
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly cursor?: string
-	}) => Effect.Effect<TenantNamedApiKeyPage>
-
-	readonly getAuditChainHead: (workspaceId: string) => Effect.Effect<TenantAuditChainHeadRecord>
-	readonly appendAuditChainRecord: (
-		input: TenantAuditChainAppendInput,
-	) => Effect.Effect<TenantAuditChainAppendResult>
-
-	readonly getWorkspaceBudget: (id: string) => Effect.Effect<TenantWorkspaceBudgetRecord | null>
-	readonly createWorkspaceBudget: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly name: string
-		readonly scope_kind: TenantWorkspaceBudgetScopeKind
-		readonly scope_resource_id: string
-		readonly metric: TenantWorkspaceBudgetMetric
-		readonly window_kind: TenantWorkspaceBudgetWindowKind
-		readonly soft_limit: number
-		readonly hard_limit: number
-		readonly action: TenantWorkspaceBudgetAction
-		readonly period_key: string
-		readonly idempotency_key_hash?: string
-		readonly fingerprint?: string
-	}) => Effect.Effect<TenantBudgetCreateResult>
-	readonly updateWorkspaceBudget: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly name: string
-		readonly soft_limit: number
-		readonly hard_limit: number
-		readonly action: TenantWorkspaceBudgetAction
-	}) => Effect.Effect<TenantBudgetMutationResult>
-	readonly pauseWorkspaceBudget: (
-		id: string,
-		workspaceId: string,
-	) => Effect.Effect<TenantBudgetMutationResult>
+	) => Answer<"completeWorkspaceErasure">
+	readonly listWorkspaces: (
+		options?: Omit<NonNullable<Parameters<TenantStore["listWorkspaces"]>[0]>, "now_ms">,
+	) => Answer<"listWorkspaces">
+	readonly recordNamedApiKeyUse: (id: string) => Answer<"recordNamedApiKeyUse">
+	readonly archiveNamedApiKey: (id: string) => Answer<"archiveNamedApiKey">
+	readonly pauseWorkspaceBudget: (id: string, workspaceId: string) => Answer<"pauseWorkspaceBudget">
 	readonly resumeWorkspaceBudget: (
 		id: string,
 		workspaceId: string,
-	) => Effect.Effect<TenantBudgetMutationResult>
+	) => Answer<"resumeWorkspaceBudget">
 	readonly archiveWorkspaceBudget: (
 		id: string,
 		workspaceId: string,
-	) => Effect.Effect<TenantBudgetMutationResult>
-	readonly listWorkspaceBudgets: (options: {
-		readonly workspace_id: string
-		readonly include_archived?: boolean
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly cursor?: string
-	}) => Effect.Effect<TenantWorkspaceBudgetPage>
-	/** Reports whether blocking workspace budgets apply to a session and whether one is spent. */
-	readonly workspaceBudgetAdmission: (input: {
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly session_id: string
-		readonly now_ms?: number
-	}) => Effect.Effect<WorkspaceBudgetAdmission>
-	/** The blocking budget that stops the session's next model request, and why; null when none does. */
-	readonly blockingWorkspaceBudget: (input: {
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly session_id: string
-		readonly now_ms?: number
-	}) => Effect.Effect<TenantBudgetStop | null>
-	readonly isRunawayOverWorkspaceBudget: (input: {
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly session_id: string
-		readonly now_ms?: number
-	}) => Effect.Effect<boolean>
-	readonly settleWorkspaceBudgets: (
-		input: TenantSettleWorkspaceBudgetsInput,
-	) => Effect.Effect<TenantSettleWorkspaceBudgetsResult>
-	readonly readTurnContext: (
-		input: TenantTurnContextInput,
-	) => Effect.Effect<TenantTurnContextResult>
-	/** Stops counting a session as running when the turn it claimed for never started. */
-	readonly releaseRunningClaim: (input: {
-		readonly session_id: string
-		readonly seq: number
-	}) => Effect.Effect<void>
-	/** Where a session waits for a running slot; null when it does not. */
-	readonly admissionPlace: (sessionId: string) => Effect.Effect<TenantAdmissionPlace | null>
-	/** Takes a session out of the admission queue; true when it was waiting there. */
-	readonly leaveAdmissionQueue: (sessionId: string) => Effect.Effect<boolean>
-	/** Eval sets and runs: see TenantEvalStore. */
-	readonly createEvalSet: (
-		...args: Parameters<TenantEvalStore["createEvalSet"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["createEvalSet"]>>
-	readonly getEvalSet: (
-		...args: Parameters<TenantEvalStore["getEvalSet"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["getEvalSet"]>>
-	readonly updateEvalSet: (
-		...args: Parameters<TenantEvalStore["updateEvalSet"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["updateEvalSet"]>>
-	readonly deleteEvalSet: (
-		...args: Parameters<TenantEvalStore["deleteEvalSet"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["deleteEvalSet"]>>
-	readonly listEvalSets: (
-		...args: Parameters<TenantEvalStore["listEvalSets"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["listEvalSets"]>>
-	readonly claimedEvalRun: (
-		...args: Parameters<TenantEvalStore["claimedEvalRun"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["claimedEvalRun"]>>
-	readonly createEvalRun: (
-		...args: Parameters<TenantEvalStore["createEvalRun"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["createEvalRun"]>>
-	readonly getEvalRun: (
-		...args: Parameters<TenantEvalStore["getEvalRun"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["getEvalRun"]>>
-	readonly completeEvalRun: (
-		...args: Parameters<TenantEvalStore["completeEvalRun"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["completeEvalRun"]>>
-	readonly listEvalRuns: (
-		...args: Parameters<TenantEvalStore["listEvalRuns"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["listEvalRuns"]>>
-	readonly keepEvalCaseGrades: (
-		...args: Parameters<TenantEvalStore["keepEvalCaseGrades"]>
-	) => Effect.Effect<ReturnType<TenantEvalStore["keepEvalCaseGrades"]>>
-
-	readonly registerWebhookDirectory: (webhookId: string, workspaceId: string) => Effect.Effect<void>
-	readonly lookupWebhookWorkspace: (webhookId: string) => Effect.Effect<string | null>
-	readonly getWebhookEndpoint: (id: string) => Effect.Effect<TenantWebhookEndpointRecord | null>
-	readonly createWebhookEndpoint: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly url: string
-		readonly description: string
-		readonly event_types: string
-		readonly filters?: string
-		readonly secret_salt: string
-		readonly idempotency_key_hash?: string
-		readonly fingerprint?: string
-		readonly now_ms?: number
-	}) => Effect.Effect<TenantWebhookCreateResult>
-	readonly updateWebhookEndpoint: (input: {
-		readonly id: string
-		readonly workspace_id?: string
-		readonly url: string | null
-		readonly description: string | null
-		readonly event_types: string | null
-		readonly filters?: string | null
-		readonly reactivate: boolean
-		readonly now_ms?: number
-	}) => Effect.Effect<TenantWebhookMutationResult>
-	readonly pauseWebhookEndpoint: (
-		id: string,
-		workspaceId?: string,
-		nowMs?: number,
-	) => Effect.Effect<TenantWebhookMutationResult>
-	readonly resumeWebhookEndpoint: (
-		id: string,
-		workspaceId?: string,
-		nowMs?: number,
-	) => Effect.Effect<TenantWebhookMutationResult>
-	readonly rotateWebhookSecret: (input: {
-		readonly id: string
-		readonly workspace_id?: string
-		readonly next_secret_salt: string
-		readonly rotated_at: number
-		readonly idempotency_key_hash?: string
-		readonly fingerprint?: string
-	}) => Effect.Effect<TenantWebhookRotateResult>
-	readonly recordWebhookOutcome: (input: {
-		readonly id: string
-		readonly outcome_id: string
-		readonly definition_revision: number
-		readonly outcome: TenantWebhookOutcomeKind
-		readonly observed_at: number
-	}) => Effect.Effect<TenantWebhookEndpointRecord | null>
+	) => Answer<"archiveWorkspaceBudget">
+	readonly getWebhookEndpoint: (id: string) => Answer<"getWebhookEndpoint">
 	readonly deleteWebhookEndpoint: (
 		id: string,
 		workspaceId?: string,
-	) => Effect.Effect<TenantWebhookMutationResult>
-	readonly listWebhookEndpoints: (options: {
-		readonly workspace_id: string
-		readonly id?: string
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly cursor?: string
-	}) => Effect.Effect<TenantWebhookPage>
-	readonly getWebhookSubscriptionAt: (
-		webhookId: string,
-		occurredAt: number,
-	) => Effect.Effect<TenantWebhookSubscriptionEntry | null>
-	readonly listWebhookSubscriptionHistory: (
-		webhookId: string,
-	) => Effect.Effect<ReadonlyArray<TenantWebhookSubscriptionEntry>>
-
-	// --- Vaults, Credentials, and MCP Event Subscriptions ---
-	readonly registerVaultDirectory: (vaultId: string, workspaceId: string) => Effect.Effect<void>
-	readonly lookupVaultWorkspace: (vaultId: string) => Effect.Effect<string | null>
-	readonly registerMcpEventSubscriptionDirectory: (
-		subscriptionId: string,
-		workspaceId: string,
-	) => Effect.Effect<void>
-	readonly lookupMcpEventSubscriptionWorkspace: (
-		subscriptionId: string,
-	) => Effect.Effect<string | null>
-	readonly getVault: (id: string) => Effect.Effect<TenantVaultRecord | null>
-	readonly createVault: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly display_name: string
-		readonly metadata_json: string
-		readonly idempotency_key_hash?: string
-		readonly idempotency_fingerprint?: string
-	}) => Effect.Effect<TenantVaultCreateResult>
-	readonly updateVault: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly expected_configuration_version?: number
-		readonly display_name?: string
-		readonly metadata_json?: string
-	}) => Effect.Effect<TenantVaultUpdateResult>
-	readonly archiveVault: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly expected_configuration_version?: number
-	}) => Effect.Effect<TenantVaultEndResult>
-	readonly deleteVault: (input: {
-		readonly id: string
-		readonly workspace_id: string
-	}) => Effect.Effect<TenantVaultEndResult>
-	readonly confirmVaultSealed: (id: string) => Effect.Effect<TenantVaultRecord | null>
-	readonly listVaults: (options: {
-		readonly workspace_id: string
-		readonly include_archived?: boolean
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly page?: string
-	}) => Effect.Effect<TenantVaultPage>
-	readonly listPendingVaultSeals: () => Effect.Effect<ReadonlyArray<TenantVaultRecord>>
-	readonly getCredential: (id: string) => Effect.Effect<TenantCredentialRecord | null>
-	readonly getActiveCredentialByUrlClaim: (
-		urlClaim: string,
-	) => Effect.Effect<TenantCredentialRecord | null>
-	readonly listActiveCredentialsInVault: (
-		vaultId: string,
-	) => Effect.Effect<ReadonlyArray<TenantCredentialRecord>>
-	readonly createCredential: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly vault_id: string
-		readonly auth_json: string
-		readonly display_name: string | null
-		readonly url_claim: string
-		readonly metadata_json: string
-		readonly max_credentials: number
-		readonly catalog?: CredentialCatalogSource
-		readonly connect?: ConnectMatch
-		readonly idempotency_key_hash?: string
-		readonly idempotency_fingerprint?: string
-	}) => Effect.Effect<TenantCredentialCreateResult>
-	readonly confirmCredentialStored: (input: {
-		readonly vault_id: string
-		readonly credential_id: string
-	}) => Effect.Effect<TenantCredentialRecord | null>
-	readonly rotateCredential: (input: {
-		readonly vault_id: string
-		readonly credential_id: string
-		readonly auth_json?: string
-		readonly catalog?: CredentialCatalogSource
-	}) => Effect.Effect<TenantCredentialMutationResult>
-	readonly updateCredential: (input: {
-		readonly vault_id: string
-		readonly credential_id: string
-		readonly display_name?: string | null
-		readonly metadata_json?: string
-	}) => Effect.Effect<TenantCredentialMutationResult>
-	readonly archiveCredential: (input: {
-		readonly vault_id: string
-		readonly credential_id: string
-	}) => Effect.Effect<TenantCredentialMutationResult>
-	readonly deleteCredential: (input: {
-		readonly vault_id: string
-		readonly credential_id: string
-	}) => Effect.Effect<TenantCredentialMutationResult>
-	readonly confirmCredentialErased: (input: {
-		readonly vault_id: string
-		readonly credential_id: string
-	}) => Effect.Effect<TenantCredentialRecord | null>
-	readonly listCredentials: (options: {
-		readonly workspace_id: string
-		readonly vault_id: string
-		readonly include_archived?: boolean
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly page?: string
-	}) => Effect.Effect<TenantCredentialPage>
-	readonly getMcpEventSubscription: (
-		id: string,
-	) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
-	readonly configureMcpEventSubscription: (input: {
-		readonly id: string
-		readonly configuration: TenantMcpEventConfiguration
-	}) => Effect.Effect<{
-		readonly configured: boolean
-		readonly subscription: TenantMcpEventSubscriptionRecord
-	}>
-	readonly listMcpEventSubscriptions: (options: {
-		readonly workspace_id: string
-		readonly automation_id?: string
-	}) => Effect.Effect<ReadonlyArray<TenantMcpEventSubscriptionRecord>>
-	readonly claimMcpEventLease: (input: {
-		readonly id: string
-		readonly expected_attempt: number
-	}) => Effect.Effect<{
-		readonly claimed: boolean
-		readonly subscription: TenantMcpEventSubscriptionRecord | null
-	}>
-	readonly settleMcpEventLease: (input: {
-		readonly id: string
-		readonly attempt: number
-		readonly lease: TenantMcpEventLease | null
-	}) => Effect.Effect<{
-		readonly outcome: "noop" | "confirmed" | "uncertain" | "revoked_located"
-		readonly subscription: TenantMcpEventSubscriptionRecord | null
-	}>
-	readonly expireMcpEventLease: (input: {
-		readonly id: string
-		readonly attempt: number
-	}) => Effect.Effect<{
-		readonly outcome: "noop" | "uncertain" | "revoked_elapsed"
-		readonly subscription: TenantMcpEventSubscriptionRecord | null
-	}>
+	) => Answer<"deleteWebhookEndpoint">
+	readonly confirmVaultSealed: (id: string) => Answer<"confirmVaultSealed">
 	readonly revokeMcpEventSubscription: (id: string) => Effect.Effect<{
 		readonly revoked: boolean
 		readonly subscription: TenantMcpEventSubscriptionRecord | null
 	}>
-	readonly claimMcpEventCleanup: (input: {
-		readonly id: string
-		readonly remote_id: string
-	}) => Effect.Effect<{
-		readonly claimed: boolean
-		readonly subscription: TenantMcpEventSubscriptionRecord | null
-	}>
-	readonly settleMcpEventCleanup: (input: {
-		readonly id: string
-		readonly remote_id: string
-		readonly removed: boolean
-	}) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
-	readonly expireMcpEventCleanup: (input: {
-		readonly id: string
-		readonly remote_id: string
-	}) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
-	readonly authorizeMcpEventDelivery: (input: {
-		readonly subscription_id: string
-		readonly vault_id: string
-		readonly credential_id: string
-		readonly credential_revision: string
-		readonly remote_id: string
-		readonly event: string
-		readonly event_id: string
-		readonly delivery_digest: string
-	}) => Effect.Effect<TenantMcpEventAuthorizeResult>
-	// ─── Resource directories ────────────────────────────────────────────────
-	readonly registerFileDirectory: (fileId: string, workspaceId: string) => Effect.Effect<void>
-	readonly lookupFileWorkspace: (fileId: string) => Effect.Effect<string | null>
-	readonly registerEnvironmentDirectory: (
-		environmentId: string,
-		workspaceId: string,
-	) => Effect.Effect<void>
-	readonly lookupEnvironmentWorkspace: (environmentId: string) => Effect.Effect<string | null>
-	readonly registerAgentDirectory: (agentId: string, workspaceId: string) => Effect.Effect<void>
-	readonly lookupAgentWorkspace: (agentId: string) => Effect.Effect<string | null>
-	readonly registerArtifactDirectory: (
-		artifactId: string,
-		workspaceId: string,
-	) => Effect.Effect<void>
-	readonly lookupArtifactWorkspace: (artifactId: string) => Effect.Effect<string | null>
-	readonly registerMemoryStoreDirectory: (
-		storeId: string,
-		workspaceId: string,
-	) => Effect.Effect<void>
-	readonly lookupMemoryStoreWorkspace: (storeId: string) => Effect.Effect<string | null>
-	readonly deleteMemoryStoreDirectory: (storeId: string) => Effect.Effect<void>
-	readonly registerSessionDirectory: (input: {
-		readonly session_id: string
-		readonly workspace_id: string
-		readonly agent_id?: string
-		readonly environment_id?: string
-	}) => Effect.Effect<void>
-	/** Ids of every vault or session in the deployment after `after`, in id order, for custody sweeps. */
-	readonly listCustodyHolders: (input: {
-		readonly kind: "vault" | "session"
-		readonly after: string
-		readonly limit: number
-	}) => Effect.Effect<ReadonlyArray<string>>
-	readonly lookupSessionDirectory: (sessionId: string) => Effect.Effect<{
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly environment_id: string
-	} | null>
-	readonly deleteSessionDirectory: (sessionId: string) => Effect.Effect<void>
-	readonly registerAutomationDirectory: (
-		automationId: string,
-		workspaceId: string,
-	) => Effect.Effect<void>
-	readonly lookupAutomationWorkspace: (automationId: string) => Effect.Effect<string | null>
-	readonly deleteAutomationDirectory: (automationId: string) => Effect.Effect<void>
-	// ─── Files ───────────────────────────────────────────────────────────────
-	readonly getFile: (id: string) => Effect.Effect<TenantFileRecord | null>
-	readonly getFiles: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<TenantFileRecord>>
-	readonly reserveFile: (input: {
-		readonly id: string
-		readonly workspace_id: string
-	}) => Effect.Effect<TenantFileReserveResult>
-	readonly expireFileReservation: (id: string, reservation: number) => Effect.Effect<boolean>
-	readonly createFile: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly reservation: number
-		readonly filename: string
-		readonly content_type: string
-		readonly size: number
-		readonly sha256: string
-		readonly origin_session_id: string
-		readonly origin_turn: number
-		readonly origin_path: string
-		readonly expires_in_seconds: number
-		readonly internal: boolean
-		/** The session whose message the image was sent inside; the file goes with it until something else names it. */
-		readonly image_of_session?: string
-	}) => Effect.Effect<TenantFileCreateResult>
-	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
-	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
-	readonly beginRecordErasure: (workspaceId: string) => Effect.Effect<void>
-	readonly eraseWorkspaceBytePage: (
-		workspaceId: string,
-	) => Effect.Effect<ReturnType<TenantStore["eraseWorkspaceBytePage"]>>
-	readonly confirmBytePurge: (kind: ByteKind, id: string) => Effect.Effect<void>
-	readonly deleteFile: (id: string) => Effect.Effect<TenantFileRecord | null>
-	/** The file, for a use that outlasts the message it came with: it no longer goes with a session. */
-	readonly keepFile: (id: string) => Effect.Effect<TenantFileRecord | null>
-	/** Keeps every image sent inside the session's messages so far. */
-	readonly keepSessionImages: (sessionId: string) => Effect.Effect<void>
-	/** Deletes a batch of the images that go with a session; true when more are left. */
-	readonly deleteSessionImages: (sessionId: string) => Effect.Effect<boolean>
-	readonly listFiles: (options: {
-		readonly workspace_id: string
-		readonly include_internal?: boolean
-		readonly session_id?: string
-		readonly filename_contains?: string
-		readonly created_from?: number
-		readonly created_through?: number
-		readonly order?: "asc" | "desc"
-		readonly cursor?: string
-		readonly limit?: number
-	}) => Effect.Effect<TenantFilePage>
-	// ─── Environments ────────────────────────────────────────────────────────
-	readonly getEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentRecord | null>
-	readonly createEnvironmentV2: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly name: string
-		readonly description: string | null
-		readonly config_json: string
-		readonly metadata_json: string
-		readonly runner_key_digest?: string
-		readonly runner_key_created_at?: number | null
-		readonly idempotency_key_hash?: string
-		readonly idempotency_fingerprint?: string
-	}) => Effect.Effect<TenantEnvironmentCreateResult>
-	readonly updateEnvironmentV2: (input: {
-		readonly id: string
-		readonly expected_version: number | null
-		readonly name?: string
-		readonly description?: string | null
-		readonly config_json?: string
-		readonly config_type?: string
-		readonly current_config_type?: string
-		readonly metadata_json?: string
-	}) => Effect.Effect<TenantEnvironmentMutationResult>
-	readonly setEnvironmentRunnerKey: (input: {
-		readonly id: string
-		readonly digest: string
-		readonly is_self_hosted: boolean
-	}) => Effect.Effect<TenantEnvironmentMutationResult>
-	readonly archiveEnvironmentV2: (input: {
-		readonly id: string
-		readonly expected_version?: number | null
-	}) => Effect.Effect<TenantEnvironmentMutationResult>
-	readonly deleteEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentDeletion>
-	readonly pageEnvironmentIds: (
-		workspaceId: string,
-		after: { readonly id: string; readonly created_at: number } | null,
-		limit: number,
-	) => Effect.Effect<ReturnType<TenantStore["pageEnvironmentIds"]>>
-	readonly listEnvironmentsV2: (options: {
-		readonly workspace_id: string
-		readonly include_archived?: boolean
-		readonly name_contains?: string
-		readonly created_from?: number
-		readonly created_through?: number
-		readonly order?: "asc" | "desc"
-		readonly cursor?: string
-		readonly limit?: number
-	}) => Effect.Effect<TenantEnvironmentPage>
-	// ─── Agents ──────────────────────────────────────────────────────────────
-	readonly getAgentV2: (id: string) => Effect.Effect<TenantAgentRecord | null>
-	readonly getAgentVersionV2: (
-		agentId: string,
-		version: number,
-	) => Effect.Effect<TenantAgentVersionRecord | null>
-	readonly createAgentV2: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly version_id: string
-		readonly name: string
-		readonly harness: string
-		readonly replies_only: boolean
-		readonly model_id: string
-		readonly provider_credential_id: string
-		readonly model_effort: string
-		readonly model_fallbacks?: string
-		readonly has_system: boolean
-		readonly system: string
-		readonly has_description: boolean
-		readonly description: string
-		readonly mcp_servers: string
-		readonly tools: string
-		readonly skills: string
-		readonly skill_history: string
-		readonly subagents: string
-		readonly requires_action_timeout_seconds?: number
-		readonly git_identity?: string
-		readonly default_model_spend_limit_micro_usd?: number | null
-		readonly memory_stores?: string
-		readonly turn_timeout_seconds?: number | null
-		readonly stream_idle_timeout_seconds?: number | null
-		readonly max_identical_tool_calls?: number | null
-		readonly max_tool_calls_per_turn?: number | null
-		readonly handoff_tools?: string
-		readonly metadata_json: string
-		readonly idempotency_key_hash?: string
-		readonly idempotency_fingerprint?: string
-	}) => Effect.Effect<TenantAgentCreateResult>
-	readonly updateAgentV2: (input: {
-		readonly id: string
-		readonly expected_version: number
-		readonly version_id: string
-		readonly name: string
-		readonly harness: string
-		readonly replies_only: boolean
-		readonly model_id: string
-		readonly provider_credential_id: string
-		readonly model_effort: string
-		readonly model_fallbacks?: string
-		readonly has_system: boolean
-		readonly system: string
-		readonly has_description: boolean
-		readonly description: string
-		readonly mcp_servers: string
-		readonly tools: string
-		readonly skills: string
-		readonly skill_history: string
-		readonly subagents: string
-		readonly requires_action_timeout_seconds?: number
-		readonly git_identity?: string
-		readonly default_model_spend_limit_micro_usd?: number | null
-		readonly memory_stores?: string
-		readonly turn_timeout_seconds?: number | null
-		readonly stream_idle_timeout_seconds?: number | null
-		readonly max_identical_tool_calls?: number | null
-		readonly max_tool_calls_per_turn?: number | null
-		readonly handoff_tools?: string
-		readonly experiment?: ExperimentChange
-		readonly clear_draft?: boolean
-		readonly metadata_json: string
-	}) => Effect.Effect<TenantAgentMutationResult>
-	readonly setAgentDraftV2: (input: {
-		readonly id: string
-		readonly expected_version: number
-		readonly draft_json: string
-	}) => Effect.Effect<TenantAgentMutationResult>
-	readonly archiveAgentV2: (input: {
-		readonly id: string
-		readonly expected_version?: number | null
-	}) => Effect.Effect<TenantAgentMutationResult>
-	readonly listAgentsV2: (options: {
-		readonly workspace_id: string
-		readonly include_archived?: boolean
-		readonly model_id?: string
-		readonly name_contains?: string
-		readonly created_from?: number
-		readonly created_through?: number
-		readonly order?: "asc" | "desc"
-		readonly cursor?: string
-		readonly limit?: number
-	}) => Effect.Effect<TenantAgentPage>
-	readonly listAgentVersionsV2: (options: {
-		readonly agent_id: string
-		readonly order?: "asc" | "desc"
-		readonly after_version?: number
-		readonly limit?: number
-	}) => Effect.Effect<TenantAgentVersionPage>
-	// ─── Artifacts ───────────────────────────────────────────────────────────
-	readonly getArtifactV2: (id: string) => Effect.Effect<TenantArtifactRecord | null>
-	readonly getArtifactVersionV2: (
-		artifactId: string,
-		version: number,
-	) => Effect.Effect<TenantArtifactVersionRecord | null>
-	readonly reserveArtifactV2: (input: {
-		readonly id: string
-		readonly workspace_id: string
-	}) => Effect.Effect<TenantArtifactReserveResult>
-	readonly expireArtifactReservationV2: (id: string, reservation: number) => Effect.Effect<boolean>
-	readonly createArtifactV2: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly reservation: number
-		readonly name: string
-		readonly manifest: string
-		readonly capabilities: string
-		readonly made_from: string
-		readonly creation_request: string
-		readonly file_count: number
-		readonly total_bytes: number
-	}) => Effect.Effect<TenantArtifactMutationResult>
-	readonly addArtifactVersionV2: (input: {
-		readonly id: string
-		readonly expected_version: number
-		readonly manifest: string
-		readonly capabilities: string
-		readonly made_from: string
-		readonly version_request: string
-		readonly file_count: number
-		readonly total_bytes: number
-	}) => Effect.Effect<TenantArtifactMutationResult>
-	readonly deleteArtifactV2: (id: string) => Effect.Effect<TenantArtifactRecord | null>
-	readonly skillUsers: (
-		workspaceId: string,
-		artifactId: string,
-	) => Effect.Effect<ReadonlyArray<TenantSkillUser>>
-	readonly deleteUnusedArtifact: (
-		workspaceId: string,
+	readonly expireFileReservation: (
 		id: string,
-	) => Effect.Effect<TenantArtifactDeletion>
-	readonly listArtifactsV2: (options: {
-		readonly workspace_id: string
-		readonly name_contains?: string
-		readonly created_from?: number
-		readonly created_through?: number
-		readonly order?: "asc" | "desc"
-		readonly cursor?: string
-		readonly limit?: number
-	}) => Effect.Effect<TenantArtifactPage>
-	readonly listArtifactVersionsV2: (options: {
-		readonly artifact_id: string
-		readonly order?: "asc" | "desc"
-		readonly after_version?: number
-		readonly limit?: number
-	}) => Effect.Effect<TenantArtifactVersionPage>
-	// ─── Memory Stores & Memories ────────────────────────────────────────────
-	readonly getMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
-	readonly createMemoryStoreV2: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly name: string
-		readonly description: string
-		readonly metadata_json: string
-		readonly lineage_id?: string
-		readonly idempotency_key_hash?: string
-		readonly idempotency_fingerprint?: string
-	}) => Effect.Effect<TenantMemoryStoreCreateResult>
-	readonly updateMemoryStoreV2: (input: {
-		readonly id: string
-		readonly expected_configuration_version?: number
-		readonly name?: string
-		readonly description?: string
-		readonly metadata_json?: string
-	}) => Effect.Effect<TenantMemoryStoreMutationResult>
-	readonly archiveMemoryStoreV2: (input: {
-		readonly id: string
-		readonly expected_configuration_version?: number
-		readonly for_deletion?: boolean
-	}) => Effect.Effect<TenantMemoryStoreArchival>
-	readonly deleteMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
+		reservation: number,
+	) => Answer<"expireFileReservation">
+	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
+	readonly eraseWorkspaceBytePage: (workspaceId: string) => Answer<"eraseWorkspaceBytePage">
+	readonly deleteFile: (id: string) => Answer<"deleteFile">
+	readonly deleteSessionImages: (sessionId: string) => Answer<"deleteSessionImages">
+	readonly deleteEnvironmentV2: (id: string) => Answer<"deleteEnvironmentV2">
+	readonly expireArtifactReservationV2: (
+		id: string,
+		reservation: number,
+	) => Answer<"expireArtifactReservationV2">
+	readonly deleteArtifactV2: (id: string) => Answer<"deleteArtifactV2">
+	readonly deleteUnusedArtifact: (workspaceId: string, id: string) => Answer<"deleteUnusedArtifact">
+	readonly deleteMemoryStoreV2: (id: string) => Answer<"deleteMemoryStoreV2">
 	readonly deleteMemoryStorePage: (
 		workspaceId: string,
 		after: { readonly id: string; readonly created_at: number } | null,
 		limit: number,
-	) => Effect.Effect<ReadonlyArray<TenantMemoryStoreRecord>>
-	readonly listMemoryStoresV2: (options: {
-		readonly workspace_id: string
-		readonly include_archived?: boolean
-		readonly name_contains?: string
-		readonly created_from?: number
-		readonly created_through?: number
-		readonly order?: "asc" | "desc"
-		readonly cursor?: string
-		readonly limit?: number
-	}) => Effect.Effect<TenantMemoryStorePage>
-	readonly getMemoryV2: (
-		storeId: string,
-		memoryId: string,
-	) => Effect.Effect<TenantMemoryRecord | null>
-	readonly getMemoryByPathV2: (
-		storeId: string,
-		path: string,
-	) => Effect.Effect<TenantMemoryRecord | null>
-	readonly writeMemoryV2: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly memory_store_id: string
-		readonly path: string
-		readonly content: string
-		readonly content_sha256: string
-		readonly content_size_bytes: number
-		readonly precondition: TenantMemoryWritePrecondition
-		readonly redaction?: true
-		readonly max_memories: number
-		readonly commit_id?: string | null
-		readonly session_id?: string | null
-	}) => Effect.Effect<TenantMemoryWriteResult>
-	/** Sessions of an Agent with events the notes file has not folded in, oldest first. */
-	readonly consolidationSources: (input: {
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly memory_store_id: string
-		readonly path: string
-		readonly limit: number
-	}) => Effect.Effect<ReadonlyArray<TenantConsolidationSource>>
-	/** Writes the notes file, when given, and moves the Sessions' marks with it, or neither. */
+	) => Answer<"deleteMemoryStorePage">
 	readonly commitConsolidation: (input: {
 		readonly memory_store_id: string
 		readonly path: string
 		readonly write: Omit<TenantMemoryWriteInput, "now_ms"> | null
 		readonly marks: ReadonlyArray<TenantConsolidationMark>
 	}) => Effect.Effect<TenantMemoryWriteResult | { readonly status: "marked" }>
-	readonly deleteMemoryV2: (input: {
-		readonly memory_store_id: string
-		readonly path?: string
-		readonly id?: string
-		readonly expected_content_sha256?: string
-	}) => Effect.Effect<TenantMemoryDeleteResult>
-	readonly pageMemoryIndex: (options: {
-		readonly memory_store_id: string
-		readonly path_prefix: string
-		readonly direct_children_only: boolean
-		readonly after_path: string
-		readonly limit: number
-	}) => Effect.Effect<TenantMemoryIndexPage>
-	readonly claimAutomationResourceRefs: (input: {
-		readonly automation_id: string
-		readonly workspace_id: string
-		readonly agent_ids: ReadonlyArray<string>
-		readonly environment_ids: ReadonlyArray<string>
-		readonly agent_versions?: ReadonlyArray<string>
-		readonly artifact_ids?: ReadonlyArray<string>
-		readonly saved?: ReadonlyArray<string>
-		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
-		readonly epoch?: number
-		readonly reserve?: boolean
-		readonly allow_archived?: boolean
-	}) => Effect.Effect<TenantAutomationResourceClaimResult>
-	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
+}
+
+/** What a tenant's object answers: its store's methods, each as an Effect. */
+export type TenantObjectShape = OwnCalls & {
+	readonly [K in ClockedInput]: (input: Omit<Parameters<TenantStore[K]>[0], "now_ms">) => Answer<K>
+} & {
+	readonly [K in Exclude<StoreMethod, StoreOnly | ClockedInput | keyof OwnCalls>]: (
+		...args: Parameters<TenantStore[K]>
+	) => Answer<K>
 }
 
 /** Lets Tenant alarms ask the byte owner to purge a tombstoned resource and confirm completion. */
