@@ -1823,7 +1823,7 @@ it("lists only ids in a run whose session matches two credentials", () =>
 
 it("says in a step why its credential was refused before anything was sent", async () => {
 	const reconnect =
-		"needs to be reconnected: its sign-in no longer works. Replace its tokens, or sign in again and choose the credential you get in this step."
+		"needs to be reconnected: its sign-in does not work. Replace its tokens, or sign in again and choose the credential you get in this step."
 	const busy = "The connection could not be refreshed. Try again."
 	const refusal = (type: string, message: string) => ({
 		type,

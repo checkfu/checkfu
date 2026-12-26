@@ -171,7 +171,7 @@ describe("OAuth tokens supplied through the vault API", () => {
 		)
 		const refused = await failing.credentials.resolve(credential, server)
 		expect(refused).toEqual({
-			refused: `Credential ${credential} needs to be reconnected: its sign-in no longer works. Replace its tokens, then try again.`,
+			refused: `Credential ${credential} needs to be reconnected: its sign-in does not work. Replace its tokens, then try again.`,
 			kind: "authentication",
 			reconnect: true,
 		})
@@ -184,6 +184,12 @@ describe("OAuth tokens supplied through the vault API", () => {
 		expect(suppliedOAuthSummary(failing.grants.read(credential))).toEqual({
 			expires_at: null,
 			refresh: null,
+		})
+
+		const linked = fixture({ ...supplied, refresh: null, connect_link: true }, rotation)
+		expect(await linked.credentials.resolve(credential, server)).toMatchObject({
+			refused: `Credential ${credential} needs to be reconnected: its sign-in does not work. Sign in again from a connect link, or replace its tokens, then try again.`,
+			reconnect: true,
 		})
 
 		const unrefreshed = fixture({ ...supplied, refresh: null }, rotation)
