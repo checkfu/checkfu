@@ -122,7 +122,7 @@ await client.agents.update(agent.id, {
 })
 ```
 
-- Without `agents`, subagents clone the parent Agent's prompt, model, effort, and tools.
+- Without `agents`, subagents clone the parent Agent's prompt, model, effort, and tools. They do not get its custom tools without a `url`, since no app reads the subagent's Session to answer them.
 - With `agents`, you can list up to 8 other Agents (unique names up to 64 characters, not `replies_only`). Each listed Agent uses its own prompt, model, effort, and tools, MCP servers and OpenAPI toolsets included, including workspace-saved [provider credentials](/concepts/models-and-providers).
 - Archiving a listed Agent takes it out of use. A new Session of a parent that lists it is refused with `409 resource_archived`, and so is an edit to that parent, with `400`, until the edit drops it from `agents`. Sessions created before the archive keep their pinned roster.
 - A listed Agent's MCP servers and OpenAPI toolsets use credentials from the parent Session's Vaults, so a subagent reaches nothing the parent could not. A server or toolset must match exactly one credential there: `mcp_server_credentials` on the parent names the parent's own servers and is not passed on. A custom tool of a listed Agent needs a `url`, since no app reads the subagent's Session to answer it.
@@ -132,6 +132,7 @@ await client.agents.update(agent.id, {
 - A merge is one commit in the parent's workspace, and `workspace_restore` can undo it. A text file both changed is merged by lines. Where both changed the same lines, the parent's version stays and the subagent's is written beside it as `<file>.<subagent ID>`, with a number after it when that name is taken. When both changed a file that is not text or is over 256 KB, the parent's version stays. Git data is left out, so the files come over and the subagent's git commits do not. A merge puts the parent's machine to sleep, so its running processes stop.
 - Interrupting the parent does not stop its subagents. They keep running in their own Sessions.
 - A subagent Session cannot start subagents of its own.
+- When the parent asks for several subagents at once, they start one after another, and those over `max_concurrent` are refused.
 - Each subagent Session keeps its own events, runs and usage. Pass `subagents: null` to disable.
 - When the parent has a model spend limit, its subagents spend from it. A subagent Session starts with what is left of the limit: the limit, less what the parent and its other subagents have settled. `subagent_start` refuses when nothing is left, and the parent's next model request is refused once its spend and theirs reach the limit.
 
