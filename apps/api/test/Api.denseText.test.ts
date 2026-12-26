@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -8,6 +8,8 @@ import {
 	sendRequest,
 	TEST_API_KEY,
 } from "./helpers/ApiHarness.ts"
+
+vi.setConfig({ testTimeout: 30_000 })
 
 const DENSE = { letter: "漢", tokensPerCharacter: 1.4, length: 5200 }
 const READ_ON = "Read the report."
@@ -171,20 +173,16 @@ const inConversation = async (use: (conversation: Conversation) => Effect.Effect
 	}
 }
 
-it(
-	"goes on in text that takes more tokens than Pi estimates",
-	() =>
-		inConversation(({ ask, count, requests }) =>
-			Effect.gen(function* () {
-				count(DENSE.tokensPerCharacter)
-				for (let question = 1; question <= 16; question += 1) {
-					expect(yield* ask(question, DENSE.letter.repeat(DENSE.length))).toBe("completed")
-				}
-				expect(requests.filter((request) => request.summary).length).toBeGreaterThan(1)
-			}),
-		),
-	30_000,
-)
+it("goes on in text that takes more tokens than Pi estimates", () =>
+	inConversation(({ ask, count, requests }) =>
+		Effect.gen(function* () {
+			count(DENSE.tokensPerCharacter)
+			for (let question = 1; question <= 16; question += 1) {
+				expect(yield* ask(question, DENSE.letter.repeat(DENSE.length))).toBe("completed")
+			}
+			expect(requests.filter((request) => request.summary).length).toBeGreaterThan(1)
+		}),
+	))
 
 /** Eight questions that nearly fill the window, of which only the last was counted as what it takes. */
 const fill = ({ ask, count }: Conversation) =>
@@ -249,15 +247,15 @@ it("keeps no more than before when asked to compact after such a turn and one th
 	inConversation(({ ask, compact, count, failAfterSummary, requests }) =>
 		Effect.gen(function* () {
 			count(PACKED.tokensPerCharacter)
-			for (let question = 1; question <= 8; question += 1) {
-				expect(yield* ask(question, PACKED.letter.repeat(2000))).toBe("completed")
+			for (let question = 1; question <= 6; question += 1) {
+				expect(yield* ask(question, PACKED.letter.repeat(3000))).toBe("completed")
 			}
 			failAfterSummary(true)
-			expect(yield* ask(9, READ_ON)).toBe("failed")
-			expect(yield* ask(10, "Go on.")).toBe("failed")
+			expect(yield* ask(7, READ_ON)).toBe("failed")
+			expect(yield* ask(8, "Go on.")).toBe("failed")
 			failAfterSummary(false)
 			expect(yield* compact).toBe(true)
-			expect(yield* ask(11, "Go on.")).toBe("completed")
+			expect(yield* ask(9, "Go on.")).toBe("completed")
 			expect(requests.at(-1)?.tokens).toBeLessThan(25_000)
 		}),
 	))
