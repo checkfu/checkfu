@@ -1108,6 +1108,26 @@ describe("a channel set up by hand", () => {
 		expect(failure).toBeDefined()
 	})
 
+	it.each([
+		["agent_archived", /The last delivery failed: the agent is archived\./u],
+		["workspace_paused", /The last delivery failed: the workspace is paused\./u],
+		["turn_failed", /The last delivery failed: the agent's turn failed or was stopped/u],
+		["not_in_conversation", /The last delivery failed: the bot is not in the chat\./u],
+	])("says what %s means", async (reason, text) => {
+		stubCustom([event(2, "failed", reason), event(1, "received")], [conversation])
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		const failure = await view.findByText(text, undefined, wait)
+		expect(failure).toBeDefined()
+	})
+
 	it("says what open conversations run, changes it, and names one that could not move", async () => {
 		let saved: "follow" | "keep" = "keep"
 		let failing = false
