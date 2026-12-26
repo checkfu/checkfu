@@ -129,8 +129,8 @@ export const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 			: `memory-stores archive --memory-store-id ${id}`
 	}\`, then apply with --prune.${
 		kind === "vault"
-			? ""
-			: " If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
+			? " Archiving erases its secrets."
+			: " Archiving makes it read-only, and no new Session can mount it. If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
 	}`
 
 /** Why a create or an update that pins an Agent version of the project is refused: the Agent will have no such version. */
