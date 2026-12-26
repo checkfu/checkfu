@@ -7,6 +7,7 @@ import { SessionClient } from "../src/Session/SessionClient.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
+import type { SubagentReply } from "../src/Session/SessionSubagents.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeWorkspaceHarness } from "./SessionWorkspaceHarness.ts"
 
@@ -16,6 +17,36 @@ vi.mock("@cloudflare/computer", async () => ({
 }))
 
 const PARENT = "sess_parentofmany"
+
+const TURN = { turn: 1 }
+
+/** The parent's real workspace object, whose subagent calls `ask` answers. */
+const workspaceAsking = async (
+	ask: (...args: Parameters<typeof sessionSubagent>) => Promise<SubagentReply>,
+) => {
+	const harness = makeWorkspaceHarness(PARENT, {
+		api: {
+			artifactMounts: async () => [],
+			memoryMounts: async () => [],
+			newWorkPaused: async () => false,
+			reportMachineTime: async () => undefined,
+			sessionSubagent: ask,
+		},
+	})
+	const workspace = await harness.boot()
+	return {
+		start: (taskId: number) =>
+			Effect.runPromise(
+				workspace.runTool(
+					{ id: `call_${taskId}`, name: "subagent_start", arguments: { task: "Count." } },
+					TURN,
+					taskId,
+				),
+			),
+		stop: (taskId: number) => Effect.runPromise(workspace.stopTask(TURN, taskId)),
+		[Symbol.dispose]: () => harness[Symbol.dispose](),
+	}
+}
 
 /** Four `subagent_start` calls at once, as an answer with four calls or a script's `Promise.all` makes them. */
 const startFour = async (maxConcurrent: number, before: number) => {
@@ -54,36 +85,17 @@ const startFour = async (maxConcurrent: number, before: number) => {
 		}),
 		Layer.mock(RepoClient, { forLineage: () => ({}) as never }),
 	)
-	const harness = makeWorkspaceHarness(PARENT, {
-		api: {
-			artifactMounts: async () => [],
-			memoryMounts: async () => [],
-			newWorkPaused: async () => false,
-			reportMachineTime: async () => undefined,
-			sessionSubagent: (...args: Parameters<typeof sessionSubagent>) =>
-				Effect.runPromise(sessionSubagent(...args).pipe(Effect.provide(services))),
-		},
-	})
 	try {
-		const workspace = await harness.boot()
-		const answers = await Promise.all(
-			[1, 2, 3, 4].map((taskId) =>
-				Effect.runPromise(
-					workspace.runTool(
-						{ id: `call_${taskId}`, name: "subagent_start", arguments: { task: "Count." } },
-						{ turn: 1 },
-						taskId,
-					),
-				),
-			),
+		using workspace = await workspaceAsking((...args) =>
+			Effect.runPromise(sessionSubagent(...args).pipe(Effect.provide(services))),
 		)
+		const answers = await Promise.all([1, 2, 3, 4].map(workspace.start))
 		return {
 			running: running.size,
 			recorded: store.listSubagentSessions().length,
 			refused: answers.filter(({ isError }) => isError).map(({ content }) => content),
 		}
 	} finally {
-		harness[Symbol.dispose]()
 		memory.close()
 	}
 }
@@ -103,4 +115,34 @@ it("does not pass 64 subagents of one session with four asked for at once", asyn
 	const { running, recorded, refused } = await startFour(4, 62)
 	expect({ running, recorded }).toEqual({ running: 2, recorded: 64 })
 	expect(JSON.stringify(refused)).toContain("A session starts at most 64 subagents.")
+})
+
+it("sends no start that was stopped while it waited, and lets a later one through", async () => {
+	const asked: Array<number> = []
+	const first = Promise.withResolvers<void>()
+	using workspace = await workspaceAsking((_session, _turn, taskId) => {
+		asked.push(taskId)
+		first.resolve()
+		return taskId === 1
+			? Promise.withResolvers<never>().promise
+			: Promise.resolve({ text: "Started.", is_error: false })
+	})
+	const starts = Promise.allSettled([1, 2, 3].map(workspace.start))
+	await first.promise
+	await setTimeout(20)
+	await Promise.all([1, 2, 3].map(workspace.stop))
+	await starts
+	expect(asked).toEqual([1])
+	expect(await workspace.start(4)).toMatchObject({ isError: false })
+	expect(asked).toEqual([1, 4])
+})
+
+it("lets the next start through after one that failed", async () => {
+	using workspace = await workspaceAsking((_session, _turn, taskId) =>
+		taskId === 1
+			? Promise.reject(new Error("The API could not be reached."))
+			: Promise.resolve({ text: "Started.", is_error: false }),
+	)
+	const answers = await Promise.all([1, 2].map(workspace.start))
+	expect(answers.map(({ isError }) => isError)).toEqual([true, false])
 })

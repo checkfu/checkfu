@@ -1876,7 +1876,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							runSubagentTool(
 								call.name,
 								call.arguments,
-								(body) => askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
+								(body) => {
+									// A call stopped while it waited its turn would still be sent.
+									signal.throwIfAborted()
+									return askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal })
+								},
 								(subagent) => subagentFiles(call.name, subagent, turn),
 							).catch((error: unknown) => failed(messageOf(error)))
 						if (call.name !== "subagent_start") {
