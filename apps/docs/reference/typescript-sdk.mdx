@@ -295,6 +295,8 @@ if (result.stopReason === "end_turn" && !result.interrupted) {
 
 These helpers take the Promise client. A turn that failed or was refused does not throw: `stopReason` says how it ended, such as `retries_exhausted` or `refusal`. The call has no time limit of its own; pass a `signal` to stop waiting.
 
+Each call holds an open event stream. Bun sends at most 256 requests at once, open streams included, so from that many calls on none can send its tool's answer and all wait. To run more in one Bun process, start it with a higher `BUN_CONFIG_MAX_HTTP_REQUESTS`, such as `2000`. Node.js has no such limit.
+
 ### Answer a tool call in the Effect client
 
 Read the turn until it stops. When it stops with `requires_action`, send a `user.custom_tool_result` for each call and go on after the `seq` of that stop:
