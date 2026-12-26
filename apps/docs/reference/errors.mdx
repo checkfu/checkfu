@@ -21,8 +21,6 @@ Batch event sends (`POST /v1/sessions/{session_id}/events`) may also include `ac
 
 Provider webhook and Channel deliveries, which both arrive at `POST /v1/incoming/{binding_id}` (a Channel under its own ID), return `{ "error": "Invalid or expired signature." }` with `401` on signature failure; branch on HTTP status for delivery responses.
 
-A running Session reports errors in [`session.error` events](/reference/events). For example, `turn_idle_timeout` means the turn made no progress within its [idle window](/concepts/sessions#turn-deadlines). Check the events for completed work before asking the Agent to continue.
-
 ## Status codes
 
 | Status | `error.type`             | Meaning                                                                                                     | Retry                                                                                          |
