@@ -160,3 +160,18 @@ it("warns before one credential is archived", async () => {
 		await page.unmount()
 	}
 })
+
+it("warns before archiving when a blank cursor interrupts the Automation list", async () => {
+	let reads = 0
+	const { page } = await open(() => ({
+		body: { data: [], next_page: ++reads === 1 ? " " : null },
+	}))
+	try {
+		await page.findByText("Registry", {}, { timeout: 10_000 })
+		await click(last(page.container, "Archive"))
+		await page.findByText(/Could not check which Automations use this vault/u)
+		expect(reads).toBe(1)
+	} finally {
+		await page.unmount()
+	}
+})

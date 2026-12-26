@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import { channelForm, orderChannels, refusalField } from "../src/channel-setup.ts"
 import type { ChannelEntry } from "../src/channel-setup.ts"
+import { findOrCreateChannelVault } from "../src/channel-vault.ts"
 import { AddChannel } from "../src/pages/AddChannel.ts"
 import { AgentChannels } from "../src/pages/AgentChannels.ts"
 import { ChannelDetail } from "../src/pages/ChannelDetail.ts"
@@ -179,6 +180,27 @@ describe("channel form", () => {
 		expect(refusalField("Active agent or environment not found.", fields)).toBe("environment")
 		expect(refusalField("Slack refused the request.", fields)).toBeNull()
 	})
+})
+
+it("never creates another channel vault when the list repeats a page", async () => {
+	const sent = stubApi(({ method }) =>
+		method === "POST"
+			? { status: 201, body: vault("vlt_new", "Channel credentials") }
+			: { body: { data: [], next_page: "again" } },
+	)
+	await expect(findOrCreateChannelVault(new AbortController().signal)).rejects.toThrow(/page/i)
+	expect(sent.map(({ method }) => method)).toEqual(["GET", "GET"])
+})
+
+it("only creates a channel vault after reaching the end of the list", async () => {
+	let pages = 0
+	const sent = stubApi(({ method }) =>
+		method === "POST"
+			? { status: 201, body: vault("vlt_new", "Channel credentials") }
+			: { body: { data: [], next_page: String(++pages) } },
+	)
+	await expect(findOrCreateChannelVault(new AbortController().signal)).rejects.toThrow(/vault/i)
+	expect(posts(sent, "/v1/vaults")).toEqual([])
 })
 
 describe("adding a channel", () => {
