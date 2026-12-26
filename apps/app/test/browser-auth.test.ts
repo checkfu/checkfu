@@ -15,7 +15,7 @@ it.skipIf(!required && !chrome)(
 			async () => Response.json({ data: [], next_page: null }),
 			(origin) =>
 				withChrome(chrome, async (browser) => {
-					const { evaluate, send } = browser
+					const { evaluate, send, reload } = browser
 					const palette = () =>
 						evaluate<{ background: string; sidebar: string; text: string } | null>(`(() => {
 							const sidebar = document.querySelector("aside")
@@ -55,7 +55,7 @@ it.skipIf(!required && !chrome)(
 							? current
 							: undefined
 					}, "dark page, sidebar and text colors")
-					await send("Page.reload")
+					await reload()
 					await until(
 						async () => JSON.stringify(await palette()) === JSON.stringify(dark),
 						"the saved dark colors after reloading the dashboard",

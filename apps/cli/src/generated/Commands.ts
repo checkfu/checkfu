@@ -1996,7 +1996,7 @@ const agentsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
+		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -3640,7 +3640,7 @@ const automationRunsRerunCommand = CommandMake(
 		),
 		start: FlagString("start").pipe(
 			FlagWithDescription(
-				"The node to run from; left out, the workflow's entry or its one default agent node.",
+				"The step to run from; left out, the workflow's entry. References to steps before it render empty.",
 			),
 			FlagOptional,
 		),
@@ -3659,7 +3659,7 @@ const automationRunsRerunCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsRerunCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+		"Queue a new run using the original delivery and current published workflow. It begins at the workflow's entry and repeats every step, also those the original run finished. To begin at a later step, such as an agent, name it in start. Reuse an Idempotency-Key to retry the same request.",
 	),
 )
 
@@ -12946,7 +12946,9 @@ const runsListCommand = CommandMake(
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(
-			FlagWithDescription("Only the runs for this person: the actor their opening message named."),
+			FlagWithDescription(
+				"Only the runs this person started: the actor their opening message named. The runs of subagents name no person; what they used is in GET /v1/usage with actor.",
+			),
 			FlagOptional,
 		),
 		handedOff: FlagBoolean("handed-off").pipe(
@@ -12981,7 +12983,7 @@ const runsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(runsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+		"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 	),
 )
 
@@ -15597,7 +15599,7 @@ const sessionsRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
+		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the error that made it fail, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 	),
 )
 
@@ -16422,7 +16424,7 @@ const usageListCommand = CommandMake(
 		),
 		actor: FlagString("actor").pipe(
 			FlagWithDescription(
-				'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+				'Only the usage of the turns this person opened: the actor their opening message named, and what subagents used on messages from those turns. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
 			),
 			FlagOptional,
 		),
@@ -16436,7 +16438,7 @@ const usageListCommand = CommandMake(
 		),
 		groupBy: FlagLiterals("group-by", ["agent", "model", "session", "actor"]).pipe(
 			FlagWithDescription(
-				'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn. Requests without a recorded actor share the null group.',
+				'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn, or for a subagent by that of the turn that sent it the message. Requests without a recorded actor share the null group.',
 			),
 			FlagOptional,
 		),

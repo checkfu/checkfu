@@ -19,7 +19,7 @@ it("carries every workspace dependency's inputs through a transit task", () => {
 
 it("makes every test task depend on the transit task", () => {
 	const missing = Object.entries(tasks)
-		.filter(([name]) => name === "test" || name.endsWith("#test"))
+		.filter(([name]) => /(?:^|#)test(?::package)?$/u.test(name))
 		.filter(([, task]) => !task.dependsOn?.includes("transit"))
 		.map(([name]) => name)
 	expect(missing, `test tasks without a transit dependency: ${missing.join(", ")}`).toEqual([])

@@ -329,11 +329,7 @@ export const renderCoreRoute = <M>(
 		case "NewEnvironment":
 			return NewEnvironment(h, {
 				props: { signedOut: accessDenied },
-				onEmit: {
-					ChangedCreate: onChangedOperation,
-					Created: () => undefined,
-					Cancelled: () => undefined,
-				},
+				onEmit: { ChangedCreate: onChangedOperation },
 				fallback,
 			})
 		case "Vaults": {

@@ -1,6 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai"
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models"
-import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models"
 import { isKnownNonChatModel } from "./CatalogIndex.ts"
 import type { CatalogIndexEntry } from "./CatalogIndex.ts"
 import {
@@ -11,6 +10,7 @@ import {
 } from "./ModelFamilies.ts"
 import { DELISTED_VENDOR_MODELS } from "./DelistedVendorModels.generated.ts"
 import { findListedModel } from "./ModelTables.ts"
+import { OPENAI_MODELS } from "./PriceCorrections.ts"
 import { DEFAULT_SYNTHESIZED_CONTEXT_WINDOW, isWireFormat, ownProperty } from "./Types.ts"
 import type { ProviderModelDefaults, ProviderSpec, WireFormat } from "./Types.ts"
 

@@ -74,7 +74,7 @@ List pending invitations with `checkfu workspaces:invites list` and withdraw one
 
 Explicit key scopes can narrow this access. Root-only operations, including managing the directory, still require the root key. Existing keys without a member ID keep their original permissions.
 
-Open **Members** in the Dashboard to change a role or remove a person. The next request checks the current role. Removal archives all keys tied to that membership. Adding the same identifier again creates a new member ID and requires new keys.
+Open **Members** in the Dashboard to change a role or remove a person. The next request checks the current role. Removal archives all keys tied to that membership. It also ends the [session tokens](/concepts/sessions#session-tokens) made with those keys at the next request, and so does a lower role that no longer allows all of a token's scopes. Adding the same identifier again creates a new member ID and requires new keys.
 
 ### Synchronize a directory
 

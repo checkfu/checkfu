@@ -120,7 +120,7 @@ it.skipIf(!required && !chrome)(
 		await withDashboard(
 			forward,
 			(base) =>
-				withChrome(chrome, async ({ evaluate, send }) => {
+				withChrome(chrome, async ({ evaluate, send, reload }) => {
 					await send("Page.navigate", {
 						url: `${base}/integrations?view=catalog&channel=${source}`,
 					})
@@ -184,7 +184,7 @@ it.skipIf(!required && !chrome)(
 					await visible("Registration pending")
 					resource_state = "registered"
 					await visible("Channel registered")
-					await send("Page.reload")
+					await reload()
 					await visible("Channel registered")
 					expect(
 						await evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),

@@ -87,8 +87,6 @@ const decodeGraphJson = Schema.decodeOption(graphJson)
 const encodeGraphJson = Schema.encodeUnknownOption(graphJson)
 const fitsGraphText = Schema.is(AutomationGraphText)
 
-const stepsJson = Schema.fromJsonString(Schema.Array(AutomationRunStep))
-const decodeStepsJson = Schema.decodeOption(stepsJson)
 const OPEN = "{{"
 const CLOSE = "}}"
 const TRIGGER_ROOT = "trigger"
@@ -1403,9 +1401,6 @@ export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
 	encodeGraph(graph) === encodeGraph(DEFAULT_GRAPH)
 
-export const decodeRunSteps = (text: string | undefined): ReadonlyArray<AutomationRunStep> =>
-	text === undefined ? [] : Option.getOrElse(decodeStepsJson(text), () => [])
-
 const parseBody = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 
 export const automationTriggerType = (
@@ -1653,6 +1648,7 @@ type WorkflowBranchJoin<R> = Effect.Effect<
 	{
 		readonly join: Effect.Effect<Json | WorkflowParked, JudgmentFailure, R>
 		readonly branch_id?: string
+		readonly child_run_id?: string
 	},
 	JudgmentFailure,
 	R
@@ -2165,6 +2161,19 @@ const childAction = <R>(
 		Effect.flatMap(({ join }) => join),
 	)
 
+const MAX_NAMED_ITEMS = 10
+
+/** Names the items by number only: what they hold may be private. */
+const eachFailureMessage = (failed: ReadonlyArray<number>, count: number, reason: string) => {
+	const [first] = failed
+	if (failed.length === 1) {
+		return `Item ${first} of ${count}: ${reason}`
+	}
+	const more = failed.length - MAX_NAMED_ITEMS
+	const named = failed.slice(0, MAX_NAMED_ITEMS).join(", ")
+	return `${failed.length} of ${count} items failed: ${named}${more > 0 ? ` and ${more} more` : ""}. Item ${first}: ${reason}`
+}
+
 const runEach = <R>(
 	nodeId: string,
 	id: string,
@@ -2264,6 +2273,7 @@ const runEach = <R>(
 		const outputs: Array<Json> = []
 		const calls: Array<AutomationScriptCall> = []
 		const attempts: Array<AutomationActionAttempt> = []
+		const failed: Array<number> = []
 		let failure: WorkflowActionFailure | undefined
 		for (const [item_index, result] of results.entries()) {
 			const scriptCalls = Result.isFailure(result)
@@ -2276,6 +2286,7 @@ const runEach = <R>(
 			attempts.push(...(itemAttempts ?? []).map((attempt) => ({ ...attempt, item_index })))
 			if (Result.isFailure(result)) {
 				failure ??= result.failure
+				failed.push(item_index + 1)
 			} else {
 				outputs.push(result.success.output)
 			}
@@ -2294,7 +2305,11 @@ const runEach = <R>(
 				: {}),
 		}
 		if (failure !== undefined) {
-			return yield* Effect.fail({ ...failure, ...trace })
+			return yield* Effect.fail({
+				...failure,
+				...trace,
+				message: eachFailureMessage(failed, results.length, failure.message),
+			})
 		}
 		if (utf8.encode(JSON.stringify(outputs)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
 			return yield* Effect.fail({
@@ -3421,7 +3436,7 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "run") {
-				const child = childAction(
+				const child = startChildAction(
 					activity,
 					node,
 					context(),
@@ -3435,12 +3450,25 @@ export const walkGraph = <R>(
 					yield* append({ node: id, type: "run", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
-				const result = yield* Effect.result(child)
+				const started = yield* Effect.result(child)
+				const result = yield* Effect.result(
+					Result.isFailure(started) ? Effect.fail(started.failure) : started.success.join,
+				)
+				const childRun =
+					Result.isFailure(started) || started.success.child_run_id === undefined
+						? {}
+						: { child_run_id: started.success.child_run_id }
 				if (Result.isSuccess(result)) {
 					if (isWorkflowParked(result.success)) {
 						return { kind: "waiting", steps } satisfies GraphOutcome
 					}
-					yield* append({ node: id, type: "run", exit: "out", output: result.success })
+					yield* append({
+						node: id,
+						type: "run",
+						exit: "out",
+						...childRun,
+						output: result.success,
+					})
 					at = node.then.out
 				} else {
 					const failure = result.failure
@@ -3448,6 +3476,7 @@ export const walkGraph = <R>(
 						node: id,
 						type: "run",
 						exit: "error",
+						...childRun,
 						error: { type: failure.error_type, message: failure.message },
 					})
 					if (node.then.error === null) {

@@ -64,7 +64,9 @@ const run = await client.evalRuns.create({ eval_set_id: set.id, agent_id: "agent
 const read = await client.evalRuns.retrieve(run.id)
 ```
 
-A run is `running` until every case's run has stopped, then `completed`. Each result has the case's `session_id`, its `run_status`, `passed`, one grade per grader with the `reason` a failed one gives, the reply `text`, `latency_ms`, `usage` and `cost_micro_usd`. A case whose run did not complete gets one grade of type `run`. If the decision model or the script sandbox cannot answer, the run stays `running`: the case shows its reply, `passed` is null and `grades` is empty. It asks again by itself for up to an hour after the last case settles, and after that whenever you read the run. A question the model refuses, such as one with an unknown `model`, fails its grader. `summary` totals the run: `passed`, `failed`, `pass_rate` over settled cases, tokens, cost, and p50 and p90 latency.
+A run whose set has a `rubric` grader with no usable key or saved credential for the decision model, or a `code` grader on a deployment without the script sandbox, is refused before any case starts.
+
+A run is `running` until every case's run has stopped, then `completed`. Each result has the case's `session_id`, its `run_status`, `passed`, one grade per grader with the `reason` a failed one gives, the reply `text`, `latency_ms`, `usage` and `cost_micro_usd`. A case whose run did not complete gets one grade of type `run`. So does a case that waited an hour for a running slot: its `run_status` is null, and it counts as failed. If the decision model or the script sandbox cannot answer, the run stays `running`: the case shows its reply, `passed` is null and `grades` is empty. It asks again by itself for up to an hour after the last case settles, and after that whenever you read the run. A question the model refuses, such as one with an unknown `model`, fails its grader. `summary` totals the run: `passed`, `failed`, `pass_rate` over settled cases, tokens, cost, and p50 and p90 latency.
 
 `GET /v1/eval_sets/{id}/runs` (`checkfu eval-sets:runs list`) lists a set's runs newest first, each completed one with its `summary`.
 

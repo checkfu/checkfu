@@ -248,11 +248,11 @@ Output field names keep their capitalization, punctuation, and spaces. Use a sin
 
 The `transform` node returns its list as `{{nodes.<id>.output}}`, in input order. An empty list takes `out`. An input that is missing, isn't a list or has more than 50 items takes `error`. Map accepts up to 16 fields. The result limit is 256 KiB, in a test as in a run.
 
-Use `each` to run one HTTP request, tool call, script, resource action, or child run for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails.
+Use `each` to run one HTTP request, tool call, script, resource action, or child run for every item in a list. Set `items` to a single reference such as `{{trigger.body.entries}}` and put the action configuration under `do`. The action can read `trigger.item` and the zero-based `trigger.index`. Use `max_items` to cap the input and `concurrency` to control how many actions run together. `then.out` receives the results in input order. An invalid list, an action error, or an oversized combined result takes `then.error`. Actions in the group can complete even when another action fails. The step's error then names the items that failed by their number, counted from 1, with the reason of the first: `2 of 10 items failed: 3, 7. Item 3: …`. It lists up to 10 numbers and counts the rest.
 
 For Memory, Files, Artifacts, Sessions, and Session messages, each result contains `exit` and `output`. The `missing`, `conflict`, and `none` resource exits are item outcomes you can check downstream. The run trace shows each resource exit in input order, including when an error ends the step. Reading Sessions requires concurrency of one so the Session cursor advances in order. Child workflows also require concurrency of one. Each item waits for its child outcome, and the ordered results include the child run ID, status, and any result.
 
-Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
+Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. The recorded step names the child in `child_run_id`, also when the child failed. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
 
 If the `run` node reaches its timeout, the workflow requests cancellation of that child before taking the `error` exit.
 
@@ -417,7 +417,7 @@ Select a step in the workflow editor and choose **Preview selected step**. To pr
 
 The last selected step Preview stays with its step as you move through the workflow map. Select the step again to see its result.
 
-For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider.
+For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider. `absent_references` in the answer lists each reference that names no field of the sample, such as a misspelled one, with its step. It renders as empty text.
 
 ## Draft and publish changes
 
@@ -453,7 +453,7 @@ Set `platform_triggers` in the automation definition to run when a session idles
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
 | File           | `file.created`, `file.deleted`                                                                            |
 
-A run whose last step is an agent, as in every Automation without steps of its own, sends `automation_run.succeeded` once the agent's Session has started. If the agent's turn then fails, no `automation_run.failed` follows: the Session sends `session.status_idled`, and the run's `first_turn` shows how the turn ended.
+A run whose last step is an agent, as in every Automation without steps of its own, sends `automation_run.succeeded` once the agent's Session has started. If the agent's turn then fails, no `automation_run.failed` follows: the Session sends `session.status_idled`, and the run's `first_turn` shows how the turn ended. The run keeps the status `started`, so find it with `outcome=failed` (`checkfu automation-runs list --outcome failed`), or with `outcome=terminated` when the turn ended its Session.
 
 `artifact.published` and `artifact.unpublished` are accepted for older files and never start a run.
 
@@ -489,7 +489,7 @@ nodes:
 
 `trigger.body.files` lists each file's `id` and `path`. It holds at most 50 files, as many as an `each` step takes, and fewer when their paths are very long. `trigger.body.file_count` counts all of them, and `trigger.body.files_truncated` is `true` when the list leaves some out. To read the rest, call [`GET /v1/sessions/{session_id}/outputs`](/concepts/files#files-from-session-outputs) with the Session ID from `trigger.body.resource.id`. Files whose `origin.turn` is the turn are the ones it saved.
 
-Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
+Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. Nor does it start from the end of a turn that its own `message` step started, from the end of a subagent of its Sessions, or from the files that they save. A run that a workflow starts belongs to its parent's chain. A chain can advance through three platform-triggered runs. To limit what Automations may spend, set a [budget](/concepts/budgets) with `action: "block"`.
 
 ### Workflow usage
 
@@ -617,7 +617,7 @@ checkfu sessions retrieve --session-id "$SESSION_ID"
 
 To run a saved delivery again, select **Rerun**. The new run uses the current published workflow and records the original run ID in `rerun_of`. For a skipped delivery with a default Agent step, select **Run anyway** to start directly at that step.
 
-When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` starts at the workflow entry. When it has a single `agent` node or one named `agent`, omitting `--start` starts at that Agent step. Use `--start <node>` with a node ID from your workflow to choose a different entry or to resolve which node to run when there are multiple Agent steps with no default. References to steps before the chosen node render empty. The API, SDK and MCP use the same `start` option.
+`checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` does the same as **Rerun**. A rerun begins at the workflow's entry and repeats every step, also those that the original run finished. To begin at a later step, such as an agent, pass its node ID with `--start <node>`. References to steps before it render empty. The API, SDK and MCP use the same `start` option.
 
 For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. A step you changed since then is not used: to run it, publish the change and rerun. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
 
@@ -635,7 +635,7 @@ If the run has step outputs or a result without a delivery, use **Delete stored 
 
 ### Calibrate a decision
 
-For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If they change, it sends the original decision inputs to the current provider. Runs with deleted deliveries are skipped during calibration. Labels are kept until you clear them or newer labels replace them at the 500-label limit. Clear the node's stored labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
+For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If the question, model or credential changes, it sends the original decision inputs to the current provider, once for each label. The answers are kept, for the last three questions asked, so comparing again asks only for labels without one. Runs with deleted deliveries are skipped during calibration. Labels are kept until you clear them or newer labels replace them at the 500-label limit. Clear the node's stored labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
 
 ## Pause and archive
 

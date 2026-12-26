@@ -1,10 +1,18 @@
+import { REPLY_MS, makeChannelReplies } from "./ChannelReplies.ts"
+import type {
+	Admitted,
+	ApprovalRequest,
+	ReplyChat,
+	ReplyFailure,
+	ReplyJob,
+} from "./ChannelReplies.ts"
+import { reschedule } from "./Reschedule.ts"
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { MessageImage } from "@checkfu/domain/Session"
 import {
 	channelActionLimits,
 	channelActionRequest,
@@ -88,7 +96,6 @@ import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { openCounted, unpinnedVersion } from "../Session/UnpinnedVersion.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
-import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { placedObjectCalls } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -143,9 +150,9 @@ import {
 	channelImage,
 	channelDocuments,
 	makeInboundChannelImages,
-	unreadAttachment,
 	undeliveredAttachments,
 } from "./InboundChannelImages.ts"
+import type { ChannelAttachments } from "./InboundChannelImages.ts"
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
 import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -405,23 +412,10 @@ interface Binding {
 	readonly apiOrigin?: string
 }
 
-interface DeliveryJob {
-	readonly deliveryId: string
+interface DeliveryJob extends ChannelAttachments {
 	readonly position: number
 	readonly thread: string
 	readonly text: string
-	readonly receivedAt: number
-	readonly file?: ChannelImageRequest
-	readonly image?: MessageImage | null
-	/** Says why `file` is not delivered, when `image` is null for that. */
-	readonly imageLine?: string
-	readonly documents?: ReadonlyArray<ChannelDocumentRequest>
-	/** One line for each of `documents`, kept once they are mounted so a retry sends the same text. */
-	readonly documentLines?: ReadonlyArray<string>
-	/** When an attachment first could not be read for now. */
-	readonly unreadSince?: number
-	/** A defect while an attachment was prepared is in the log, which later tries do not repeat. */
-	readonly defectLogged?: true
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -545,65 +539,6 @@ interface SendWindow {
 	readonly count: number
 }
 
-interface ReplyJob {
-	readonly session: SessionId
-	readonly thread: string
-	readonly turn: number
-	readonly receivedAt: number
-	readonly state: "pending" | "sending" | "sent" | "failed" | "uncertain"
-	readonly address?: ChannelAddress
-	/** The part of a long reply to send next. */
-	readonly part?: number
-	/** How many times the vendor has put that part off. */
-	readonly attempts?: number
-	/** The inbound message that started the turn. */
-	readonly messageId?: string
-	/** The tool calls the conversation was asked about, or is to be by one of `requests`. */
-	readonly asked?: ReadonlyArray<string>
-	/** The approval requests that are not sent yet, in order. */
-	readonly requests?: ReadonlyArray<ApprovalRequest>
-	/** The earlier reply of the conversation that is still being sent, which this one waits for. */
-	readonly behind?: string
-	/** When a press last let the turn go on, so its end is looked for quickly again. */
-	readonly resumedAt?: number
-}
-
-/**
- * A message the channel sent into a turn, with what a reply to it needs. It is kept under its turn until that
- * turn's reply is read: a turn that ended without reading the message has by then moved it to a later turn.
- */
-interface SentMessage {
-	/** Its place in the session's events, which a move to another turn does not change. */
-	readonly seq: number
-	readonly receivedAt: number
-	readonly address?: ChannelAddress
-	readonly messageId?: string
-}
-const sentPrefix = (session: SessionId, turn: number) => `sent:${session}:${turn}:`
-
-/** A message its session took: the wait for its turn's reply, and the message to keep under that turn. */
-interface Admitted {
-	readonly wait: ReplyJob
-	readonly id: string
-	readonly sent: SentMessage
-}
-
-/** A message that asks a person to approve calls, until the vendor has taken it. */
-interface ApprovalRequest {
-	/** The one call its buttons answer, or every call a text names. */
-	readonly calls: ReadonlyArray<string>
-	/** The token of its buttons, the same in every try, so those of a try that did arrive work too. */
-	readonly token?: string
-	/** The vendor refused its buttons, so it goes as text. */
-	readonly text?: true
-	/** How many times the vendor has put it off. */
-	readonly attempts: number
-	/** When to send it next. */
-	readonly at: number
-	/** Set during the send, whose receipt can be lost. */
-	readonly sending?: true
-}
-
 /** Approve and Deny buttons sent for one tool call that waits on approval. */
 interface ApprovalPrompt {
 	readonly session: SessionId
@@ -658,44 +593,16 @@ const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 /** How long a message waits for its session to take it. */
 const ADMIT_MS = 10 * 60 * 1000
-/** How long after its arrival a message waits for an attachment that cannot be read for now. The messages behind it wait too, so the time is not counted from its turn; one whose turn comes later still gets a second try, unless the first was slow. */
-const ATTACHMENT_MS = 2 * 60 * 1000
-const SLOW_READ_MS = 5000
-/** A message this close to its own limit waits for no attachment, so that at least its text arrives. */
-const ADMIT_MARGIN_MS = 60 * 1000
-const LATE_ATTACHMENT = "It could not be prepared in time."
-/** How long a turn may take, waits for approval included, before its reply is dropped. */
-const REPLY_MS = 24 * 60 * 60 * 1000
-const QUICK_REPLY_MS = 10 * 60 * 1000
-const MAX_REPLY_POLL_MS = 5 * 60 * 1000
-/** How long until a running turn is looked at again: 2 seconds at first, then 30 seconds growing to 5 minutes. */
-const replyPollMs = (waitedMs: number) =>
-	waitedMs < QUICK_REPLY_MS ? 2000 : Math.min(MAX_REPLY_POLL_MS, Math.round(waitedMs / 20))
 /** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
 type DeliveryFailure =
-	| "reply_refused"
-	| "reply_throttled"
-	| "reply_unavailable"
-	| "reply_unconfirmed"
-	| "credential_unavailable"
-	| "message_expired"
+	| ReplyFailure
 	| "message_too_long"
 	| "session_unavailable"
 	| "agent_archived"
 	| "workspace_paused"
-	| "turn_failed"
-const REPLY_FAILURES = {
-	refused: "reply_refused",
-	throttled: "reply_throttled",
-	unavailable: "reply_unavailable",
-	uncertain: "reply_unconfirmed",
-	credential: "credential_unavailable",
-} as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
 const STOPPED_REPLY = "I stopped before I could finish that request. You can ask again."
-const MAX_ASKED = 64
-const MAX_PROMPTS = 5
 const PRESS_MS = 10 * 60 * 1000
 const APPROVE = "y"
 const DENY = "n"
@@ -772,19 +679,6 @@ const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
 	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it. ${TYPED_ANSWER_CANCELS}`
 	const summary = only === undefined ? null : summaryOf(only)
 	return summary === null ? notice : `${notice}\n${summary}`
-}
-/** With the doubling waits, about 18 minutes. */
-const MAX_REPLY_ATTEMPTS = 10
-const PROMPT_REPLY_ATTEMPTS = 5
-const REPLY_BACKOFF_MS = 2000
-const MAX_REPLY_BACKOFF_MS = 5 * 60_000
-/**
- * The wait before a part the vendor put off is sent again. The vendor's own wait replaces a doubling
- * one at first, and later only lengthens it, so short ones do not use up every try in an outage.
- */
-const replyWaitMs = (attempts: number, asked: number | undefined) => {
-	const doubling = Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
-	return attempts < PROMPT_REPLY_ATTEMPTS ? (asked ?? doubling) : Math.max(asked ?? 0, doubling)
 }
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
@@ -865,7 +759,6 @@ function canonicalStandardKey(secret: string): string | null {
 		: null
 }
 
-const replyKey = (session: SessionId, turn: number | "") => `reply:${session}:${turn}`
 const missing: ChannelReply = { status: 404, body: { error: "Incoming channel not found." } }
 const unauthorized: ChannelReply = { status: 401, body: { error: "Invalid or expired signature." } }
 const accepted: ChannelReply = { status: 200, body: { status: "accepted" } }
@@ -1058,21 +951,6 @@ function deliveryRoute(
 				address: admission.reply,
 			}
 }
-
-const reschedule = <A>(
-	callback: Callback.Callback<A>,
-	id: string,
-	payload: A,
-	after: Duration.Input = "2 seconds",
-) =>
-	Effect.gen(function* () {
-		const status = yield* callback.getStatus(id)
-		yield* callback.schedule(id, {
-			after,
-			payload,
-			progress: (status?.progress ?? 0) + 1,
-		})
-	})
 
 const decodeMcpServerCredentialsJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(McpServerCredentials),
@@ -1446,14 +1324,24 @@ const channelObject = Effect.gen(function* () {
 				thread: string,
 				job: string,
 				reason: DeliveryFailure,
-				sender?: string,
-				session?: SessionId,
+				about: {
+					readonly sender?: string | undefined
+					readonly session?: SessionId
+					/** Stores that what failed is over, together with the log line, so a stop leaves both or neither. */
+					readonly ended?: Effect.Effect<unknown>
+				} = {},
 			) {
-				yield* record(channel.id, "failed", thread, {
-					reason,
-					...senderOf(sender),
-					...(session === undefined ? {} : { session_id: session }),
-				})
+				const { sender, session, ended = Effect.void } = about
+				yield* storage.transaction(
+					Effect.andThen(
+						ended,
+						record(channel.id, "failed", thread, {
+							reason,
+							...senderOf(sender),
+							...(session === undefined ? {} : { session_id: session }),
+						}),
+					),
+				)
 				if (webhookEvents === undefined) {
 					return
 				}
@@ -2211,77 +2099,34 @@ const channelObject = Effect.gen(function* () {
 				})
 			})
 
-			/**
-			 * Asks in the chat for approval of the turn's waiting calls. A request the vendor puts off is sent again
-			 * like a reply, while a call it asks about still waits. Returns when the next one is due.
-			 */
-			const askInChat = Effect.fnUntraced(function* (
+			const approvalsOf = Effect.fnUntraced(function* (
 				owned: Binding,
 				route: NonNullable<ReturnType<typeof replyRoute>>,
 				job: ReplyJob,
-				key: string,
 			) {
 				const waiting = new Map(
 					(yield* pendingApprovals(job.session, job.turn)).map((call) => [call.tool_use_id, call]),
 				)
 				const limits = yield* buttonLimits(owned, route)
-				const known = job.asked ?? []
-				const fresh = [...waiting.keys()].filter((id) => !known.includes(id))
-				const told = limits === null ? fresh : fresh.slice(0, MAX_PROMPTS)
-				const asked = [...known, ...told].slice(-MAX_ASKED)
-				const groups = limits === null ? [told] : told.map((id) => [id])
-				let requests: ReadonlyArray<ApprovalRequest> = [
-					...(job.requests ?? []),
-					...groups.map((calls) => ({ calls, attempts: 0, at: 0 })),
-				].filter(({ calls }) => calls.some((id) => waiting.has(id)))
-				const keep = (next: typeof requests) =>
-					Effect.suspend(() => {
-						requests = next
-						return storage.put(key, { ...job, asked, requests } satisfies ReplyJob)
-					})
-				for (;;) {
-					const [request, ...others] = requests
-					const now = yield* Clock.currentTimeMillis
-					if (request === undefined || request.at > now) {
-						return request?.at
-					}
-					const [first = ""] = request.calls
-					const calls = request.calls.flatMap((id) => waiting.get(id) ?? [])
-					const report = (status: keyof typeof REPLY_FAILURES) =>
-						reportFailure(
-							owned,
-							job.thread,
-							`${key}:approval:${first}`,
-							REPLY_FAILURES[status],
-							undefined,
-							job.session,
-						)
-					if (request.sending) {
-						// The channel stopped during this send. It may have arrived, so it is not repeated.
-						yield* report("uncertain")
-						yield* keep(others)
-						continue
-					}
-					const [call] = calls
-					let token = request.token
-					if (limits !== null && call !== undefined && request.text !== true) {
-						token ??= yield* randomId(random, PROMPT_TOKEN)
-						if (request.token === undefined) {
-							yield* keepPrompt(job, call.tool_use_id, token)
-						}
-					}
-					const { token: _, ...plain } = request
-					const current = token === undefined ? plain : { ...plain, token }
-					yield* keep([{ ...current, sending: true }, ...others])
-					const callId = `${key}:approval:${first}:${request.attempts}`
-					const scope = ["approval", first]
-					const buttons =
-						token === undefined || call === undefined || limits === null
-							? null
-							: approvalButtons(call, token, limits)
-					const outcome: ChannelSendOutcome =
-						token === undefined
-							? yield* sendPart(
+				return {
+					waiting: new Set(waiting.keys()),
+					buttons: limits !== null,
+					prompt: Effect.fnUntraced(function* (call: string) {
+						const token = yield* randomId(random, PROMPT_TOKEN)
+						yield* keepPrompt(job, call, token)
+						return token
+					}),
+					forget: (token: string) => Effect.asVoid(storage.delete(promptKey(token))),
+					send: ({ calls: ids, token }: ApprovalRequest, callId: string) => {
+						const calls = ids.flatMap((id) => waiting.get(id) ?? [])
+						const [call] = calls
+						const scope = ["approval", ids[0] ?? ""]
+						const buttons =
+							token === undefined || call === undefined || limits === null
+								? null
+								: approvalButtons(call, token, limits)
+						return token === undefined
+							? sendPart(
 									owned,
 									route,
 									job,
@@ -2294,276 +2139,88 @@ const channelObject = Effect.gen(function* () {
 									true,
 								)
 							: buttons === null
-								? { status: "refused" }
-								: yield* sendButtons(owned, route, job, buttons, callId, scope).pipe(
+								? Effect.succeed({ status: "refused" } as const)
+								: sendButtons(owned, route, job, buttons, callId, scope).pipe(
 										Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)),
 									)
-					if (token !== undefined && outcome.status === "refused") {
-						// An earlier try that failed may have shown its buttons, so they still work.
-						if (request.attempts === 0) {
-							yield* storage.delete(promptKey(token))
-						}
-						yield* keep([{ calls: request.calls, text: true, attempts: 0, at: now }, ...others])
-						continue
-					}
-					if (outcome.status === "throttled" || outcome.status === "unavailable") {
-						const at =
-							(yield* Clock.currentTimeMillis) + replyWaitMs(request.attempts, outcome.retryAfterMs)
-						if (request.attempts < MAX_REPLY_ATTEMPTS && at < job.receivedAt + REPLY_MS) {
-							yield* keep([{ ...current, attempts: request.attempts + 1, at }, ...others])
-							return at
-						}
-					}
-					if (outcome.status !== "sent") {
-						yield* report(outcome.status)
-					}
-					yield* keep(others)
+					},
 				}
 			})
 
-			// Stores the wait for a turn's reply, unless the turn has one.
-			const awaitReply = Effect.fnUntraced(function* (wait: ReplyJob) {
-				const key = replyKey(wait.session, wait.turn)
-				if ((yield* storage.get<ReplyJob>(key)) === undefined) {
-					yield* storage.put(key, wait)
-					yield* reply.schedule(key, { after: "1 second", payload: key })
-					yield* forget.schedule(key, { after: "2 days", payload: key })
-				}
-			})
-
-			const keepSent = Effect.fnUntraced(function* ({ wait, id, sent }: Admitted) {
-				const key = `${sentPrefix(wait.session, wait.turn)}${id}`
-				yield* storage.put(key, sent)
-				yield* forget.schedule(key, { after: "2 days", payload: key })
-			})
-
-			// A message the turn ended without reading was moved to a later turn, which answers it there.
-			const followMoved = Effect.fnUntraced(function* (job: ReplyJob) {
-				const sent = yield* storage.list<SentMessage>({
-					prefix: sentPrefix(job.session, job.turn),
-				})
-				if (sent.size === 0) {
-					return
-				}
-				const turns = yield* readMessageTurns(
-					job.session,
-					[...sent.values()].map(({ seq }) => seq),
-				)
-				for (const [key, { seq, ...from }] of sent) {
-					const turn = turns.get(seq)
-					yield* storage.transaction(
-						Effect.gen(function* () {
-							if (turn !== undefined && turn > job.turn) {
-								yield* awaitReply({
-									session: job.session,
-									thread: job.thread,
-									turn,
-									state: "pending",
-									...from,
-								})
-							}
-							yield* storage.delete(key)
-						}),
-					)
-				}
-			})
-
-			// A wait that is over follows nothing, so a message sent into its turn waits where it is now.
-			const placed = Effect.fnUntraced(function* (taken: Admitted) {
-				const { wait, sent } = taken
-				const waiting = yield* storage.get<ReplyJob>(replyKey(wait.session, wait.turn))
-				if (waiting === undefined || waiting.state === "pending") {
-					return taken
-				}
-				const turn = (yield* readMessageTurns(wait.session, [sent.seq])).get(sent.seq)
-				return turn === undefined || turn <= wait.turn
-					? taken
-					: { ...taken, wait: { ...wait, turn } }
-			})
-
-			/**
-			 * The key of an earlier reply that is ready but not sent, so a conversation reads in order. Replies run one
-			 * at a time, so one found in the middle of a send was cut off there. It is never sent again.
-			 */
-			const replyAhead = Effect.fnUntraced(function* (job: ReplyJob) {
-				if (job.behind !== undefined) {
-					const known = yield* storage.get<ReplyJob>(job.behind)
-					if (known?.state === "pending") {
-						return job.behind
-					}
-				}
-				const waits = yield* storage.list<ReplyJob>({ prefix: replyKey(job.session, "") })
-				for (const [key, wait] of waits) {
+			const replyChat = (owned: Binding): ReplyChat => ({
+				report: (job, at, reason, ended) =>
+					reportFailure(owned, job.thread, at, reason, { session: job.session, ended }),
+				replied: (job, ended) =>
+					storage.transaction(
+						Effect.andThen(
+							ended,
+							record(owned.channel.id, "replied", job.thread, { session_id: job.session }),
+						),
+					),
+				open: Effect.fnUntraced(function* (now) {
+					const resource = owned.resource
 					if (
-						wait.thread === job.thread &&
-						wait.turn < job.turn &&
-						wait.state === "pending" &&
-						(yield* readPublishedTurnReply(job.session, wait.turn))?.type === "reply"
-					) {
-						return key
-					}
-				}
-				return undefined
-			})
-
-			const runReply = Effect.fnUntraced(function* (key: string) {
-				const job = yield* storage.get<ReplyJob>(key)
-				if (job === undefined || (job.state !== "pending" && job.state !== "sending")) {
-					return
-				}
-				const owned = yield* binding
-				const reportReply = (to: Binding, reason: DeliveryFailure) =>
-					reportFailure(to, job.thread, key, reason, undefined, job.session)
-				if (job.state === "sending") {
-					// The channel stopped during this send. It may have arrived, so it is not repeated.
-					if (owned !== undefined) {
-						yield* reportReply(owned, REPLY_FAILURES.uncertain)
-					}
-					yield* storage.put(key, { ...job, state: "uncertain" } satisfies ReplyJob)
-					return
-				}
-				const now = yield* Clock.currentTimeMillis
-				const resource = owned?.resource
-				if (owned !== undefined && now - job.receivedAt >= REPLY_MS) {
-					yield* reportReply(owned, "message_expired")
-					yield* storage.delete(key)
-					return
-				}
-				const waited = now - (job.resumedAt ?? job.receivedAt)
-				const later = Duration.millis(replyPollMs(waited))
-				if (
-					owned === undefined ||
-					(resource !== undefined &&
+						resource !== undefined &&
 						(resource.phase !== "registered" ||
 							resource.receipt === undefined ||
-							Date.parse(resource.receipt.expiresAt) <= now))
-				) {
-					yield* storage.delete(key)
-					return
-				}
-				const route = replyRoute(owned)
-				if (route === null) {
-					yield* storage.delete(key)
-					return
-				}
-				const access = yield* vault.active(owned)
-				if (access === "ended") {
-					yield* reportReply(owned, "credential_unavailable")
-					yield* storage.delete(key)
-					return
-				}
-				if (access === "unavailable") {
-					yield* reschedule(reply, key, key, later)
-					return
-				}
-				const turn = yield* readPublishedTurnReply(job.session, job.turn)
-				if (turn?.type === "requires_action") {
-					const due = yield* askInChat(owned, route, job, key)
-					const wait =
-						due === undefined ? undefined : Duration.millis(due - (yield* Clock.currentTimeMillis))
-					yield* reschedule(reply, key, key, wait === undefined ? later : Duration.min(later, wait))
-					return
-				}
-				if (turn !== undefined) {
-					yield* followMoved(job)
-				}
-				if (turn?.type === "silent") {
-					yield* storage.delete(key)
-					return
-				}
-				if (turn?.type !== "reply") {
-					// While it is polled every two seconds, an indication every other poll keeps it showing.
-					const polls = (yield* reply.getStatus(key))?.progress ?? 0
-					if (waited < QUICK_REPLY_MS && polls % 2 === 0) {
-						yield* indicateTyping(
-							owned,
-							route,
-							job.address,
-							job.messageId,
-							`${key}:typing:${polls}`,
-						).pipe(Effect.catchDefect(() => Effect.void))
+							Date.parse(resource.receipt.expiresAt) <= now)
+					) {
+						return "closed"
 					}
-					yield* reschedule(reply, key, key, later)
-					return
-				}
-				const { text } = turn
-				// Held past its token, a Discord reply needs the bot's own right to post, which it may lack.
-				const behind =
-					owned.channel.type === "discord" && discordTokenUsable(job.receivedAt, now)
-						? undefined
-						: yield* replyAhead(job)
-				if (behind !== undefined) {
-					if (behind !== job.behind) {
-						yield* storage.put(key, { ...job, behind } satisfies ReplyJob)
+					const route = replyRoute(owned)
+					if (route === null) {
+						return "closed"
 					}
-					yield* reschedule(reply, key, key, later)
-					return
-				}
-				// A text message or a threaded resource reply stays one message, cut at its limit.
-				const split =
-					route.form !== null || resource !== undefined
-						? Option.none()
-						: yield* Effect.try({
-								try: () => splitText(route.source, text),
-								catch: () => "unsplit" as const,
-							}).pipe(Effect.option)
-				const parts = Option.match(split, {
-					onNone: () => [truncateText(text, route.maxReplyCharacters)],
-					onSome: (pieces) =>
-						pieces.filter((piece) => piece.trim() !== "").slice(0, MAX_REPLY_PARTS),
-				})
-				let attempts = job.attempts ?? 0
-				for (let part = job.part ?? 0; part < parts.length; part++) {
-					// Keep this durable fence before an external POST whose receipt can be lost.
-					yield* storage.put(key, { ...job, part, attempts, state: "sending" } satisfies ReplyJob)
-					const piece = parts[part] ?? ""
-					const callId = `${key}:${part}:${attempts}`
-					const outcome = yield* sendPart(owned, route, job, piece, callId, [part], part === 0)
-					if (outcome.status === "sent") {
-						attempts = 0
-						continue
+					const access = yield* vault.active(owned)
+					if (access !== "active") {
+						return access
 					}
-					if (outcome.status === "throttled" || outcome.status === "unavailable") {
-						const wait = replyWaitMs(attempts, outcome.retryAfterMs)
-						if (
-							attempts < MAX_REPLY_ATTEMPTS &&
-							(yield* Clock.currentTimeMillis) + wait < job.receivedAt + REPLY_MS
-						) {
-							yield* storage.put(key, {
-								...job,
-								part,
-								attempts: attempts + 1,
-								state: "pending",
-							} satisfies ReplyJob)
-							yield* reschedule(reply, key, key, Duration.millis(wait))
-							return
-						}
+					return {
+						approvals: (job) => approvalsOf(owned, route, job),
+						typing: (job, callId) =>
+							indicateTyping(owned, route, job.address, job.messageId, callId),
+						// Held past its token, a Discord reply needs the bot's own right to post, which it may lack.
+						mayWait: (job) =>
+							owned.channel.type !== "discord" || !discordTokenUsable(job.receivedAt, now),
+						split: Effect.fnUntraced(function* (text: string) {
+							// A text message or a threaded resource reply stays one message, cut at its limit.
+							const split =
+								route.form !== null || resource !== undefined
+									? Option.none()
+									: yield* Effect.try({
+											try: () => splitText(route.source, text),
+											catch: () => "unsplit" as const,
+										}).pipe(Effect.option)
+							return Option.match(split, {
+								onNone: () => [truncateText(text, route.maxReplyCharacters)],
+								onSome: (pieces) =>
+									pieces.filter((piece) => piece.trim() !== "").slice(0, MAX_REPLY_PARTS),
+							})
+						}),
+						send: (job, part, piece, callId) =>
+							sendPart(owned, route, job, piece, callId, [part], part === 0),
 					}
-					yield* storage.put(key, {
-						...job,
-						part,
-						attempts,
-						state: outcome.status === "uncertain" ? "uncertain" : "failed",
-					} satisfies ReplyJob)
-					yield* reportReply(owned, REPLY_FAILURES[outcome.status])
-					return
-				}
-				yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
-				if (turn.failed) {
-					yield* reportReply(owned, "turn_failed")
-				} else {
-					yield* record(owned.channel.id, "replied", job.thread, { session_id: job.session })
-				}
+				}),
 			})
+
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
 				"replyToChannelTurn",
-				(key: string) => Effect.orDie(hold.withPermits(1)(runReply(key))),
+				(key: string) => Effect.orDie(hold.withPermits(1)(replies.run(key))),
 			)
 
 			const forget: Callback.Callback<string> = yield* Callback.makeCallback(
 				"expireChannelDelivery",
 				(key: string) => Effect.orDie(storage.delete(key)),
 			)
+
+			const replies = makeChannelReplies({
+				storage,
+				reply,
+				forget,
+				turnReply: readPublishedTurnReply,
+				messageTurns: readMessageTurns,
+				chat: Effect.map(binding, (owned) => (owned === undefined ? undefined : replyChat(owned))),
+			})
 
 			/** One ID for a platform's message, however often it delivers it. */
 			const messageDeliveryId = (
@@ -2859,15 +2516,7 @@ const channelObject = Effect.gen(function* () {
 								...asked,
 								decision,
 							} satisfies ApprovalPrompt)
-							const waiting = replyKey(asked.session, asked.turn)
-							const waitingJob = yield* storage.get<ReplyJob>(waiting)
-							if (waitingJob !== undefined) {
-								yield* storage.put(waiting, {
-									...waitingJob,
-									resumedAt: yield* Clock.currentTimeMillis,
-								} satisfies ReplyJob)
-								yield* reschedule(reply, waiting, waiting)
-							}
+							yield* replies.resume(asked.session, asked.turn)
 						}
 					}
 					// Read at each press and never stored here, so it is gone with its session.
@@ -3114,111 +2763,25 @@ const channelObject = Effect.gen(function* () {
 						),
 					)
 				}
-				let defectLogged = job.defectLogged === true
-				const orRetry = Effect.catchDefect((defect) => {
-					if (defectLogged) {
-						return Effect.succeed("retry" as const)
-					}
-					defectLogged = true
-					return Effect.as(
-						Effect.logWarning("An attachment could not be prepared", {
-							channel: owned.channel.id,
-							delivery: job.deliveryId,
-							defect,
-						}),
-						"retry" as const,
-					)
-				})
-				const triedAt = yield* Clock.currentTimeMillis
-				/** Set once this try gave a slow file up: the channel waits meanwhile, so its other files get less time. */
-				let readMs: number | undefined
-				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
-					const now = yield* Clock.currentTimeMillis
-					const waited = now - job.receivedAt
-					if (
-						(waited >= ATTACHMENT_MS &&
-							(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
-						waited >= ADMIT_MS - ADMIT_MARGIN_MS
-					) {
-						if (now - triedAt >= SLOW_READ_MS) {
-							readMs = SLOW_READ_MS
-						}
-						return false
-					}
-					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
-						yield* storage.put(jobKey(job.deliveryId), {
-							...latest,
-							unreadSince: job.unreadSince ?? now,
-							...(defectLogged ? { defectLogged } : {}),
-						})
-					}
-					return true
-				})
-				let image = job.image ?? null
-				let imageLine = job.imageLine
-				if (job.file !== undefined && job.image === undefined) {
-					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-					if (view === null) {
-						return "retry"
-					}
-					const prepared = yield* images
-						.prepare(owned, owned.channel.type, job.file, view, job.deliveryId)
-						.pipe(orRetry)
-					if (prepared === "retry" && (yield* waitsForAttachment(job))) {
-						return "retry"
-					}
-					if (prepared !== "retry" && "image" in prepared) {
-						image = prepared.image
-					} else {
-						imageLine =
-							prepared === "retry" ? unreadAttachment(job.file, LATE_ATTACHMENT) : prepared.line
-					}
-				}
-				const withImage: DeliveryJob = {
-					...job,
-					...(job.file === undefined ? {} : { image }),
-					...(imageLine === undefined ? {} : { imageLine }),
-				}
-				if (job.file !== undefined && job.image === undefined) {
+				const prepared = yield* images.attachments(
+					owned,
+					owned.channel.type,
+					job,
+					sessionRunner.getSession(session, owned.workspaceId),
+					job.receivedAt + ADMIT_MS,
+				)
+				if (prepared.job !== job) {
 					// Fence the message content before a command whose receipt could be lost.
-					yield* storage.put(jobKey(job.deliveryId), withImage)
+					yield* storage.put(jobKey(job.deliveryId), {
+						...job,
+						...prepared.job,
+					} satisfies DeliveryJob)
 				}
-				let documentLines = job.documentLines ?? []
-				if (job.documents !== undefined && job.documentLines === undefined) {
-					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-					if (view === null) {
-						return "retry"
-					}
-					const resources = [...view.resources]
-					const lines: Array<string> = []
-					for (const [index, document] of job.documents.entries()) {
-						const prepared = yield* images
-							.prepareDocument(
-								owned,
-								owned.channel.type,
-								document,
-								{ ...view, resources },
-								job.deliveryId,
-								index,
-								readMs,
-							)
-							.pipe(orRetry)
-						if (prepared === "retry") {
-							if (yield* waitsForAttachment(withImage)) {
-								return "retry"
-							}
-							lines.push(unreadAttachment(document, LATE_ATTACHMENT))
-							continue
-						}
-						lines.push(prepared.line)
-						if (prepared.mount !== undefined) {
-							resources.push(prepared.mount)
-						}
-					}
-					documentLines = lines
-					yield* storage.put(jobKey(job.deliveryId), { ...withImage, documentLines })
+				if (prepared.status === "wait") {
+					return "retry"
 				}
-				const written = [job.text, imageLine ?? "", ...documentLines]
+				const { image = null, imageLine = "", documentLines = [] } = prepared.job
+				const written = [job.text, imageLine, ...documentLines]
 					.filter((line) => line !== "")
 					.join("\n")
 				if (written === "" && image === null) {
@@ -3308,7 +2871,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const owned = yield* binding
 				const taken =
-					typeof admitted === "string" || admitted === null ? null : yield* placed(admitted)
+					typeof admitted === "string" || admitted === null ? null : yield* replies.placed(admitted)
 				const replyJob = taken?.wait ?? null
 				if (typeof admitted === "string" && owned !== undefined) {
 					yield* reportFailure(owned, job.thread, jobKey(id), admitted)
@@ -3337,8 +2900,7 @@ const channelObject = Effect.gen(function* () {
 							yield* storage.put(conversationKey(conversation.id), conversation)
 						}
 						if (taken !== null) {
-							yield* awaitReply(taken.wait)
-							yield* keepSent(taken)
+							yield* replies.owe(taken)
 						}
 						const head = yield* storage.get<ThreadQueue>(key)
 						if (head === undefined || head.head !== job.position) {
@@ -4420,7 +3982,7 @@ const channelObject = Effect.gen(function* () {
 					yield* record(owned.channel.id, "deduplicated", thread, senderOf(sender))
 					return
 				}
-				yield* reportFailure(owned, thread, deliveryId, "message_too_long", sender)
+				yield* reportFailure(owned, thread, deliveryId, "message_too_long", { sender })
 				yield* storage.put(key, true)
 				yield* forget.schedule(key, {
 					after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),

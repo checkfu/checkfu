@@ -64,7 +64,7 @@ If the Agent search repeats a page token or still has more results after 20 page
 
 The timeout covers the whole command: finding the Agent, opening the Session, sending the prompt and waiting for a reply. Exit code `7` on timeout means the CLI stopped waiting. When the message says that the prompt was not sent, run the command again. Otherwise the turn may still be running. Check `checkfu sessions:runs list --session-id ID` before sending the prompt again.
 
-`checkfu sessions wait --session-id ID` returns when nothing more happens in the Session: no turn runs or is about to start, and no subagent or background process is still working. It prints the last run as JSON. It exits `0` when that run ended with a reply, `3` when it waits for an approval or a tool result, and `7` when `--timeout SECONDS` passes first. A run that was refused or failed exits with the code `checkfu run` uses for it.
+`checkfu sessions wait --session-id ID` returns when nothing more happens in the Session: no turn runs or is about to start, and no subagent or background process is still working. It prints the last run as JSON. It exits `0` when that run ended with a reply, `3` when it waits for an approval or a tool result, and `7` when `--timeout SECONDS` passes first. A run that was refused or failed exits with the code `checkfu run` uses for it. It exits `1` when the Session's last message was dropped after an hour in the queue for a running slot.
 
 `checkfu sessions:runs create --wait`, `checkfu runs create`, `checkfu agents message` and `checkfu inbound-channels test` wait for a run too, and end with the exit code `checkfu run` uses for it. They exit `7` when the run is still going after `--timeout-ms` (30 seconds without the flag, 60 for `agents message`); `runs create` stops the run then and exits `1`. `stdout` has the same answer either way. The answer of `agents message` does not say why the turn ended, so a refusal exits `0` there. Without `--wait`, or with `agents message --no-wait`, exit code `0` means that the message was sent.
 
@@ -85,7 +85,7 @@ A run whose reply does not match `--output-schema`, or whose `--verify` command 
 
 A typed or pasted line can be as long as a message, and the arrow keys edit it. Each line of a pasted text is sent as its own message; to send several lines as one, use `checkfu sessions:events send`.
 
-With piped `stdin`, `sessions connect` waits for the turn to complete and exits (code `3` on `requires_action`):
+With piped `stdin`, `sessions connect` waits for the turn to complete and exits (code `3` on `requires_action`, `1` when the message was dropped from the queue for a running slot):
 
 ```sh
 echo "Write a short status report." | checkfu sessions connect "$SESSION_ID"

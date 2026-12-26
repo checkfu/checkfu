@@ -136,13 +136,13 @@ await client.agents.update(agent.id, {
 
 ## Message an agent
 
-`POST /v1/agents/{agent_id}/message {input, key?, actor?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text}`. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. When several people write under one key, name each message's sender with [`actor`](/concepts/sessions#actors). By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the `message` tool does the same.
+`POST /v1/agents/{agent_id}/message {input, key?, actor?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text, error, warning}`. `error` says why a run failed. `warning` is the last error a run went on after, such as an MCP server that did not answer. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. When several people write under one key, name each message's sender with [`actor`](/concepts/sessions#actors). By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the `message` tool does the same.
 
 Send an `Idempotency-Key` to retry a lost answer without sending the message twice: a repeat with the same key waits for the first message's run and returns it. With a conversation `key`, the `Idempotency-Key` counts within that conversation. After its Session was archived or deleted, a repeat sends the message again, in the new conversation, and is a new paid run. The TypeScript SDK sends one by itself.
 
 ## Versions
 
-Every change to an Agent saves a new version; a no-op update keeps the current version. Sessions pin one version at creation and keep it for their entire lifetime.
+Every change to an Agent saves a new version; a no-op update keeps the current version. Sessions pin one version at creation and keep it until you [move them to another](/concepts/sessions#move-to-another-agent-version).
 
 Send only changed fields on update, and pass `version` for optimistic concurrency (`409` on mismatch):
 
@@ -230,7 +230,7 @@ Every change answers with the `experiment` it left, with the `confirmation` toke
 
 An answer with only an `id` still means the change is saved. The `experiment` is missing when the API key has no `agents:read` scope, when another change came right after yours, or when it could not be read back. Read the experiment before the next change then. The CLI does this read for you and says so on stderr.
 
-While the split runs, a Session created with only the Agent ID gets the baseline or the candidate version. The choice follows the `actor` of its first message, or the Session ID when there is none, so one person stays on one version. A Session that names a `version` or a `profile` is not part of the split, and existing Sessions keep their version. An Agent has one plan or split at a time.
+While the split runs, a Session created with only the Agent ID gets the baseline or the candidate version. The choice follows the `actor` of its first message, or the Session ID when there is none, so one person stays on one version. A Session that names a `version` or a `profile` is not part of the split, and existing Sessions keep their version. A new conversation in a [channel](/concepts/channels) takes part too, by its sender. An Agent has one plan or split at a time. While the split runs, saving or publishing a new version answers `409`; saving a draft works.
 
 Reading the experiment compares the two versions over the retained runs of its Sessions: runs, completed and failed counts with 95% intervals, median and 90th-percentile duration, priced spend, unpriced requests, and the rate of each [goal](/concepts/evals#measure-outcomes-in-real-runs).
 

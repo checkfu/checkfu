@@ -1238,7 +1238,7 @@ it.skipIf(!required && !chrome)(
 						const pinned = `${path}?${new URLSearchParams({ version: "1", path: filename })}`
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { send, evaluate, onDownloadProgress } = browser
+								const { send, evaluate, onDownloadProgress, reload } = browser
 								const viewport = (width: number) =>
 									send("Emulation.setDeviceMetricsOverride", {
 										width,
@@ -1435,7 +1435,7 @@ it.skipIf(!required && !chrome)(
 									stopDownload()
 									await rm(downloads, { recursive: true, force: true })
 								}
-								await send("Page.reload")
+								await reload()
 								await readPreview(first)
 								expect(await location()).toEqual({ path, version: "1", file: filename })
 								const saved = await owner.artifacts.versions.file(artifact.id, 1, {
@@ -1452,7 +1452,7 @@ it.skipIf(!required && !chrome)(
 									version: 2,
 									files: [{ path: filename, content: revised }],
 								})
-								await send("Page.reload")
+								await reload()
 								await until(
 									async () => (await versionLinks()).includes("Follow latest (v3)"),
 									"the newer available version",

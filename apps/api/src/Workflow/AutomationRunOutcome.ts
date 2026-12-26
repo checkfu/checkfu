@@ -94,7 +94,6 @@ export const makeGraphOutcome = ({
 				rootRunId: params.rootRunId,
 				...(params.isInlineBranch ? { branchId: params.runId } : {}),
 				automationName: params.config.name,
-				config: params.config,
 				details: params.details,
 				trigger: params.trigger,
 				nodeId: lastNodeId,

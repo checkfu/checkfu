@@ -187,7 +187,6 @@ export interface AutomationConfigRecord {
 	readonly version: number
 	readonly graphJson: string
 	readonly maxConcurrency: number
-	readonly reuseKey: string | null
 	readonly scheduleCron: string | null
 	readonly createdAt: number
 	readonly updatedAt: number
@@ -259,7 +258,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		readonly status: AutomationConfigRecord["status"]
 		readonly graphJson: string
 		readonly maxConcurrency?: number
-		readonly reuseKey?: string | null
 		readonly scheduleCron?: string | null
 	}): AutomationConfigRecord => {
 		const ts = now()
@@ -268,7 +266,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		const createdAt = existing === undefined ? ts : rowNumber(existing, "created_at")
 		const maxConcurrency = Math.max(1, input.maxConcurrency ?? MAX_AUTOMATION_INFLIGHT_RUNS)
 		sql.exec(
-			"INSERT INTO automation_meta (id, automation_id, tenant_id, name, status, version, graph_json, max_concurrency, reuse_key, schedule_cron, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, status = excluded.status, version = excluded.version, graph_json = excluded.graph_json, max_concurrency = excluded.max_concurrency, reuse_key = excluded.reuse_key, schedule_cron = excluded.schedule_cron, updated_at = excluded.updated_at",
+			"INSERT INTO automation_meta (id, automation_id, tenant_id, name, status, version, graph_json, max_concurrency, schedule_cron, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, status = excluded.status, version = excluded.version, graph_json = excluded.graph_json, max_concurrency = excluded.max_concurrency, schedule_cron = excluded.schedule_cron, updated_at = excluded.updated_at",
 			input.automationId,
 			input.tenantId,
 			input.name,
@@ -276,7 +274,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			version,
 			input.graphJson,
 			maxConcurrency,
-			input.reuseKey ?? null,
 			input.scheduleCron ?? null,
 			createdAt,
 			ts,
@@ -289,7 +286,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			version,
 			graphJson: input.graphJson,
 			maxConcurrency,
-			reuseKey: input.reuseKey ?? null,
 			scheduleCron: input.scheduleCron ?? null,
 			createdAt,
 			updatedAt: ts,
@@ -299,7 +295,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	const getConfig = (): AutomationConfigRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT automation_id, tenant_id, name, status, version, graph_json, max_concurrency, reuse_key, schedule_cron, created_at, updated_at FROM automation_meta WHERE id = 1",
+			"SELECT automation_id, tenant_id, name, status, version, graph_json, max_concurrency, schedule_cron, created_at, updated_at FROM automation_meta WHERE id = 1",
 		)
 		if (row === undefined) {
 			return null
@@ -313,7 +309,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			version: rowNumber(row, "version"),
 			graphJson: rowString(row, "graph_json"),
 			maxConcurrency: rowNumber(row, "max_concurrency"),
-			reuseKey: rowNullableString(row, "reuse_key"),
 			scheduleCron: rowNullableString(row, "schedule_cron"),
 			createdAt: rowNumber(row, "created_at"),
 			updatedAt: rowNumber(row, "updated_at"),

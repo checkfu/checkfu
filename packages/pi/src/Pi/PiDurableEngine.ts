@@ -717,13 +717,16 @@ const settledOutcome = (
 ): Effect.Effect<HarnessTurnOutcome> =>
 	Effect.gen(function* () {
 		const restoredLimit = yield* RestoredHistoryLimit
-		const preloadedOmit = {
-			record: snapshot.record,
-			conversation: snapshot.conversation,
-			ids: snapshot.ownEntries,
-		}
+		const leaveOut = Effect.promise(() =>
+			omitTurnEntries(pi, operationId, restoredLimit, {
+				record: snapshot.record,
+				conversation: snapshot.conversation,
+				ids: snapshot.ownEntries,
+			}),
+		)
+		const settleUsage = Effect.promise(() => settleTurnUsage(pi, operationId))
 		if (limit !== undefined && settled.status === "done") {
-			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
+			const usage = yield* settleUsage
 			return {
 				ok: true,
 				reply: {
@@ -734,6 +737,8 @@ const settledOutcome = (
 			}
 		}
 		if (settled.status === "unanswered") {
+			yield* leaveOut
+			const usage = yield* settleUsage
 			const failed = settled.reason === "model_error" ? snapshot.failedAssistant : undefined
 			if (
 				settled.reason === "aborted" ||
@@ -741,12 +746,8 @@ const settledOutcome = (
 				settled.reason === "restart_limit" ||
 				(failed !== undefined && isTurnOverMessage(failed))
 			) {
-				yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
-				const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 				return { ok: false, error: { _tag: "TurnInterrupted", model_usage: usage } }
 			}
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
-			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 			const error = mapUnansweredToError(
 				settled.reason,
 				failed,
@@ -776,8 +777,8 @@ const settledOutcome = (
 
 		const assistantTurn = snapshot.assistantTurn
 		if (assistantTurn === null) {
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
-			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
+			yield* leaveOut
+			const usage = yield* settleUsage
 			return {
 				ok: false,
 				error: {
@@ -796,12 +797,12 @@ const settledOutcome = (
 			thinkingMessages,
 		)
 		if (!outcome.ok) {
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
+			yield* leaveOut
 		}
 		const output = outcome.ok
 			? yield* Effect.promise(() => gradeTurnOutput(pi, operationId, snapshot, outcome.reply.text))
 			: undefined
-		const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
+		const usage = yield* settleUsage
 		return outcome.ok
 			? {
 					...outcome,

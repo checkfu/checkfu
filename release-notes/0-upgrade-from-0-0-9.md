@@ -38,6 +38,7 @@ Before you deploy:
     - Archiving an agent or environment, or deleting an environment, answers 409 while an automation uses it, even a paused one. Archive that automation first, or point it elsewhere.
     - Archiving an agent, environment, automation, memory store or vault over plain HTTP with a body, even `{}`, answers 400. Send no body.
     - `POST /v1/runs` answers `status: stopped` with an `error` of type `timeout` for a run still going at its `timeout_ms`. 0.0.9 answers `running`.
+    - A rerun of a workflow without `start` begins at its first step. 0.0.9 begins at the agent. Name `start` in scripts that rerun a workflow whose agent is not the first step: 0.0.9 accepts it too, so do it now.
     - Creating or updating an eval set with a `contains` or `exact_match` grader answers 400 when a case has no `expected` text. Stored sets keep running.
     - A run that ends on a `batch` step now ends as `succeeded`, not `skipped`. Subscribe webhooks on `automation_run.skipped` to `automation_run.succeeded` too, and accept both statuses in code and workflows. Keep both until a day after the deploy.
     - Webhooks receive more events: `file.created` and `artifact.version_added` for what a workflow step saves, and `memory_store.created` for an Agent's own memory store. They already received `file.created` for a session's outputs.
