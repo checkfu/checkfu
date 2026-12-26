@@ -574,6 +574,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "eval_run.completed"',
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "inbound_channel.identity_created"',
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "model.retiring"',
+			'PROJECT_WEBHOOK_EVENT_TYPES may now be "webhook.disabled"',
 			"SessionEventFields.session.agent_updated is new",
 			"SessionEventFields.session.machine_used is new",
 			"SessionEventFields.session.model_fallback is new",
