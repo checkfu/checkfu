@@ -42,15 +42,22 @@ it.each([
 	expect(await readAfter(first)).toEqual({ status: 200, early: 1, sent: 2 })
 })
 
-it.each<readonly [string, Response, string?, RequestInit?]>([
-	["the API says not to", failed(503, { "x-should-retry": "false" })],
-	["the API asks for a longer wait", failed(503, { "retry-after": "30" })],
-	["the API names a time", failed(503, { "retry-after": "Sat, 26 Dec 2026 12:00:00 GMT" })],
-	["the request was refused", failed(404)],
-	["the limit was reached", failed(429)],
-	["it was a write", failed(503), "/v1/agents", { method: "POST" }],
-	["it was the calibration", failed(503), "/v1/automations/auto_1/nodes/judge/calibration"],
-])("does not ask again when %s", async (_name, first, url, init) => {
+it.each<{ why: string; first: Response; url?: string; init?: RequestInit }>([
+	{ why: "the API says not to", first: failed(503, { "x-should-retry": "false" }) },
+	{ why: "the API asks for a longer wait", first: failed(503, { "retry-after": "30" }) },
+	{
+		why: "the API names a time",
+		first: failed(503, { "retry-after": "Sat, 26 Dec 2026 12:00:00 GMT" }),
+	},
+	{ why: "the request was refused", first: failed(404) },
+	{ why: "the limit was reached", first: failed(429) },
+	{ why: "it was a write", first: failed(503), init: { method: "POST" } },
+	{
+		why: "it was the calibration",
+		first: failed(503),
+		url: "/v1/automations/auto_1/nodes/judge/calibration",
+	},
+])("does not ask again when $why", async ({ first, url, init }) => {
 	expect(await readAfter(first, url, init)).toEqual({ status: first.status, early: 1, sent: 1 })
 })
 
