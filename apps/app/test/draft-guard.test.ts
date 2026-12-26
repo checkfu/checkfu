@@ -92,7 +92,7 @@ const memory = {
 	updated_at: at,
 }
 const workspace = { default_model: null, default_fast_model: null }
-const reads = new Map<string, object>([
+const reads = new Map<string, object | Promise<unknown>>([
 	["/v1/agents/agent_1", agent],
 	["/v1/environments/env_1", environment],
 	["/v1/automations/auto_1", automation],
@@ -370,7 +370,7 @@ it.each([
 	await savePressed(page, edit.save, writes)
 	follow(page, "/agents")
 	await page.findByText("Leave without saving?", undefined, wait)
-	reads.set(read, new Promise(() => undefined))
+	reads.set(read, new Promise(() => {}))
 	answer("saved")
 	await waitFor(() => expect(page.location().url).toBe("/agents"), wait)
 	await page.navigate(edit.path)
