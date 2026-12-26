@@ -1018,8 +1018,11 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				if (!recordsErased) {
 					return { ok: true as const, workspace: existing }
 				}
-				sql.exec("UPDATE workspaces SET records_erased = 1 WHERE id = ?", id)
-				return { ok: true as const, workspace: { ...existing, records_erased: true } }
+				sql.exec("UPDATE workspaces SET records_erased = 1, admission_reason = '' WHERE id = ?", id)
+				return {
+					ok: true as const,
+					workspace: { ...existing, admission_reason: "", records_erased: true },
+				}
 			}
 			if (existing.status !== "erasing") {
 				return { ok: false as const, error: "not_found" as const }

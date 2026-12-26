@@ -416,9 +416,8 @@ it(
 				)
 				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
 				expect((yield* call("GET", `/v1/workspaces/${gone.workspace}`)).status).toBe(404)
-				expect(
-					yield* runWorkspaceDeletionStep(firstWorkspaceDeletionStep(gone.workspace)),
-				).toBeNull()
+				expect((yield* call("DELETE", `/v1/workspaces/${gone.workspace}`)).status).toBe(200)
+				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
 			}),
 		)
 	},
@@ -1254,8 +1253,9 @@ it("erases what v0.0.9 left of a deleted workspace once, when its delete is sent
 			})
 			expect(yield* records(kept)).toEqual(before)
 
-			expect(yield* runWorkspaceDeletionStep(firstWorkspaceDeletionStep(gone.workspace))).toBeNull()
 			expect((yield* resend).status).toBe(200)
+			expect(yield* records(gone)).toEqual(ERASED_RECORDS)
+			expect(yield* records(kept)).toEqual(before)
 			const deletions = yield* call("GET", "/v1/audit?action=workspace.deleted")
 			expect(deletions.body).toMatchObject({ data: [] })
 		}),

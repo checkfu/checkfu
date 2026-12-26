@@ -82,16 +82,19 @@ export type WorkspaceDeletionServices =
  * Seals must settle before record erasure.
  * The records phase waits for all File and Artifact owners, including pending purges, and erases the
  * setup layers of the workspace's Environments, before deleting usage, audit and every other record of the workspace. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
- * walk that restarts from any page reaches the same end. A workspace that an earlier
- * release deleted is walked once more when its delete is sent again.
+ * walk that restarts from any page reaches the same end. A deleted
+ * workspace is walked once more each time its delete is sent again.
  */
 export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: WorkspaceDeletionStep) {
 	const tenants = yield* TenantClient
 	const workspaceId = step.workspace_id
 	const workspace = yield* tenants.directory.getWorkspace(workspaceId)
 	const erasing = workspace?.status === "erasing"
-	// A page of walk 3 or later is one that a new delete asked for: v0.0.9's own pages have none.
-	const again = workspace?.status === "erased" && !workspace.records_erased && (step.walk ?? 0) >= 3
+	// A page of walk 3 or 4 is one that a new delete asked for: v0.0.9's own pages have none. Walk 4 also
+	// goes over a finished deletion, for what an earlier walk left out or a late request stored behind it.
+	const again =
+		workspace?.status === "erased" &&
+		(step.walk === 4 || (step.walk === 3 && !workspace.records_erased))
 	if (!erasing && !again) {
 		return null
 	}

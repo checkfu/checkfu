@@ -1,7 +1,9 @@
 import { AutomationId, McpEventRegistration } from "@checkfu/domain/Automation"
 import { CredentialId, VaultId } from "@checkfu/domain/Vault"
 import {
+	DEFAULT_WORKSPACE_ID,
 	OAuthClientId,
+	ProviderCredentialId,
 	WORKSPACE_HEADER,
 	WebhookDeliveryId,
 	WebhookEventId,
@@ -15,6 +17,7 @@ import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
@@ -58,8 +61,34 @@ interface McpServer {
 	answer: Effect.Effect<{ readonly removed: boolean }>
 }
 
+/** Holds a creation back: `reached` once it waits, and it goes on after `release`. */
+const makeGate = () => {
+	const reached = Promise.withResolvers<void>()
+	const released = Promise.withResolvers<void>()
+	return {
+		reached: reached.promise,
+		release: () => released.resolve(),
+		wait: () => {
+			reached.resolve()
+			return released.promise
+		},
+	}
+}
+
+interface LateCreations {
+	provider: ReturnType<typeof makeGate> | null
+	client: ReturnType<typeof makeGate> | null
+}
+
 const makeWorld = () => {
-	const keys = makeProviderCredentialTestStore(async () => Response.json({ data: [] }))
+	const late: LateCreations = {
+		provider: null,
+		client: null,
+	}
+	const keys = makeProviderCredentialTestStore(async () => {
+		await late.provider?.wait()
+		return Response.json({ data: [] })
+	})
 	const clients = makeOAuthClientTestStore()
 	const endpoints = makeMemoryObjectStorage()
 	const base = makePiDurableTestLayer(async (model) =>
@@ -93,7 +122,7 @@ const makeWorld = () => {
 	/** The registrations that vendors were asked to end, with whether the vault was still there. */
 	const ended: Array<{ readonly id: string; readonly vaults: number }> = []
 	const server: McpServer = { answer: Effect.never }
-	return { keys, clients, endpoints, base, objectHost, ended, server }
+	return { keys, clients, endpoints, base, objectHost, ended, server, late }
 }
 type World = ReturnType<typeof makeWorld>
 
@@ -110,7 +139,14 @@ const inWorld = async (
 	const world = makeWorld()
 	const registries = Layer.mergeAll(
 		Layer.succeed(ProviderCredentialRegistry, world.keys.registry),
-		Layer.succeed(OAuthClientRegistry, world.clients.registry),
+		Layer.succeed(OAuthClientRegistry, {
+			...world.clients.registry,
+			createOAuthClient: (...args) =>
+				Effect.andThen(
+					Effect.promise(async () => world.late.client?.wait()),
+					world.clients.registry.createOAuthClient(...args),
+				),
+		}),
 	)
 	try {
 		await Effect.runPromise(
@@ -312,7 +348,11 @@ const populate = (call: Call, world: World, name: string) =>
 const ways: ReadonlyArray<
 	readonly [
 		string,
-		(call: Call, id: WorkspaceId) => Effect.Effect<void, never, WorkspaceDeletionServices>,
+		(
+			call: Call,
+			id: WorkspaceId,
+			world: World,
+		) => Effect.Effect<void, never, WorkspaceDeletionServices>,
 		McpServer["answer"],
 		/** How many vaults the workspace still has when its vendors are asked. */
 		number,
@@ -361,7 +401,7 @@ const ways: ReadonlyArray<
 	],
 	[
 		"when v0.0.9 deleted it and the delete is sent again",
-		(call, id) =>
+		(call, id, world) =>
 			Effect.gen(function* () {
 				const { directory, forTenant } = yield* TenantClient
 				const tenant = forTenant(id)
@@ -375,9 +415,14 @@ const ways: ReadonlyArray<
 					yield* tenant.deleteVault({ id: vault.id, workspace_id: id })
 				}
 				yield* directory.completeWorkspaceErasure(id)
+				world.base.tenantClient
+					.dbFor(DEFAULT_WORKSPACE_ID)
+					.prepare("UPDATE workspaces SET admission_reason = 'late_payment' WHERE id = ?")
+					.run(id)
 				expect(yield* directory.getWorkspace(id)).toMatchObject({
 					status: "erased",
 					records_erased: false,
+					admission_reason: "late_payment",
 				})
 				expect((yield* call("DELETE", `/v1/workspaces/${id}`)).status).toBe(200)
 				expect(yield* directory.getWorkspace(id)).toMatchObject({ records_erased: true })
@@ -386,6 +431,42 @@ const ways: ReadonlyArray<
 		0,
 	],
 ]
+
+type Populated = Effect.Success<ReturnType<typeof populate>>
+
+/** Every stored row of these workspaces, by store. */
+const heldBy = (world: World, workspaces: ReadonlyArray<Populated>) =>
+	Effect.gen(function* () {
+		const deliveries = yield* WebhookDeliveryStore
+		const { forTenant } = yield* TenantClient
+		const queued = yield* Effect.forEach(workspaces, ({ webhook }) =>
+			Effect.orDie(deliveries.listDeliveries(webhook, {})),
+		)
+		const subscriptions = yield* Effect.forEach(workspaces, ({ workspace }) =>
+			forTenant(workspace).listMcpEventSubscriptions({ workspace_id: workspace }),
+		)
+		return {
+			subscriptions: subscriptions.flat(),
+			keys: world.keys.rows(),
+			clients: world.clients.rows(),
+			failures: world.clients.failures(),
+			endpoints: [...(yield* world.endpoints.list())],
+			queued: queued.flatMap(({ data }) => data),
+		}
+	})
+
+const of = (
+	all: Partial<Effect.Success<ReturnType<typeof heldBy>>>,
+	{ name, ...rest }: Populated,
+) =>
+	Object.entries(all).flatMap(([store, rows]) =>
+		rows
+			.map((row: unknown) => JSON.stringify(row))
+			.filter((row) => [name, ...Object.values(rest)].some((text) => row.includes(text)))
+			.map((row) => `${store} ${row}`),
+	)
+
+const isMark = (row: string) => /^endpoints \["(?:revoked|subscription-cleanup):/u.test(row)
 
 it.each(ways)(
 	"erases what a deleted workspace kept in shared objects and nothing else, %s, whatever its vendors do",
@@ -396,32 +477,7 @@ it.each(ways)(
 				world.server.answer = answer
 				const gone = yield* populate(call, world, "Gone")
 				const kept = yield* populate(call, world, "Kept")
-				const deliveries = yield* WebhookDeliveryStore
-				const held = Effect.gen(function* () {
-					const queued = yield* Effect.forEach([gone, kept], ({ webhook }) =>
-						Effect.orDie(deliveries.listDeliveries(webhook, {})),
-					)
-					const subscriptions = yield* Effect.forEach([gone, kept], ({ workspace }) =>
-						Effect.flatMap(TenantClient, ({ forTenant }) =>
-							forTenant(workspace).listMcpEventSubscriptions({ workspace_id: workspace }),
-						),
-					)
-					return {
-						subscriptions: subscriptions.flat(),
-						keys: world.keys.rows(),
-						clients: world.clients.rows(),
-						failures: world.clients.failures(),
-						endpoints: [...(yield* world.endpoints.list())],
-						queued: queued.flatMap(({ data }) => data),
-					}
-				})
-				const of = (all: Effect.Success<typeof held>, { name, ...rest }: typeof gone) =>
-					Object.entries(all).flatMap(([store, rows]) =>
-						rows
-							.map((row: unknown) => JSON.stringify(row))
-							.filter((row) => [name, ...Object.values(rest)].some((text) => row.includes(text)))
-							.map((row) => `${store} ${row}`),
-					)
+				const held = heldBy(world, [gone, kept])
 				const before = yield* held
 				const keptBefore = of(before, kept)
 				expect(keptBefore).toHaveLength(1 + 27 + 1 + 1 + 2 + 1)
@@ -431,7 +487,7 @@ it.each(ways)(
 				expect(
 					(yield* call("POST", `/v1/workspaces/${gone.workspace}`, { admission: paused })).status,
 				).toBe(200)
-				yield* remove(call, gone.workspace)
+				yield* remove(call, gone.workspace, world)
 				expect(yield* (yield* TenantClient).directory.getWorkspace(gone.workspace)).toMatchObject({
 					status: "erased",
 					name: "",
@@ -449,11 +505,7 @@ it.each(ways)(
 						[`subscription-cleanup:${gone.registered}`, "uncertain"],
 					]),
 				)
-				expect(
-					of(after, gone).filter(
-						(row) => !/^endpoints \["(?:revoked|subscription-cleanup):/u.test(row),
-					),
-				).toEqual([])
+				expect(of(after, gone).filter((row) => !isMark(row))).toEqual([])
 				expect(world.ended.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
 					{ id: "lease-of-Gone", vaults },
 					{ id: "registration-of-Gone", vaults },
@@ -461,6 +513,102 @@ it.each(ways)(
 
 				expect((yield* call("DELETE", `/v1/workspaces/${gone.workspace}`)).status).toBe(200)
 				expect(yield* held).toEqual(after)
+			}),
+		),
+)
+
+it("erases the shared stores of a workspace whose deletion ended without them, each time its delete is sent", () =>
+	inWorld((call, world) =>
+		Effect.gen(function* () {
+			const gone = yield* populate(call, world, "Gone")
+			const kept = yield* populate(call, world, "Kept")
+			const { directory, forTenant } = yield* TenantClient
+			const { workspace } = gone
+			const shared = Effect.map(
+				heldBy(world, [gone, kept]),
+				({ keys, clients, failures, endpoints }) => ({ keys, clients, failures, endpoints }),
+			)
+			const keptBefore = of(yield* shared, kept)
+			yield* directory.beginWorkspaceErasure(workspace, false)
+			yield* forTenant(workspace).eraseWorkspaceRecords(workspace)
+			yield* directory.completeWorkspaceErasure(workspace, { recordsErased: true })
+			expect(of(yield* shared, gone)).toHaveLength(27 + 1 + 1 + 2)
+
+			const resend = call("DELETE", `/v1/workspaces/${workspace}`)
+			expect((yield* resend).status).toBe(200)
+			expect(of(yield* shared, gone).filter((row) => !isMark(row))).toEqual([])
+
+			// A key whose creation was under way when the first walk passed.
+			yield* world.keys.registry.createProviderCredential(
+				ProviderCredentialId.make(`pcrd_${"0".repeat(32)}`),
+				"openai",
+				"Gone",
+				{},
+				"sk-late-key",
+				null,
+				null,
+				workspace,
+			)
+			expect(of(yield* shared, gone).filter((row) => !isMark(row))).toHaveLength(1)
+			expect((yield* resend).status).toBe(200)
+			expect(of(yield* shared, gone).filter((row) => !isMark(row))).toEqual([])
+			expect(of(yield* shared, kept)).toEqual(keptBefore)
+			expect((yield* call("GET", `/v1/workspaces/${workspace}`)).status).toBe(404)
+		}),
+	))
+
+it.each([
+	[
+		"provider",
+		"/v1/provider_credentials",
+		{ provider: "openai", display_name: "Late", key: "sk-late-key" },
+	],
+	[
+		"client",
+		"/v1/oauth_clients",
+		{ service: "github", client_id: "late", client_secret: "late-secret" },
+	],
+] as const)(
+	"keeps no %s that was being created while its workspace was deleted",
+	{ timeout: 60_000 },
+	(kind, path, payload) =>
+		inWorld((call, world) =>
+			Effect.gen(function* () {
+				const create = (name: string) =>
+					Effect.map(call("POST", "/v1/workspaces", { name }), ({ body }) =>
+						WorkspaceId.make(idOf(body)),
+					)
+				const gone = yield* create("Gone")
+				const erasing = yield* create("Erasing")
+				const kept = yield* create("Kept")
+				const { directory } = yield* TenantClient
+				const during = (workspace: WorkspaceId, happens: Effect.Effect<unknown>) =>
+					Effect.gen(function* () {
+						const gate = makeGate()
+						world.late[kind] = gate
+						const creation = yield* Effect.forkChild(call("POST", path, payload, workspace))
+						yield* Effect.promise(() => gate.reached)
+						yield* happens
+						gate.release()
+						return yield* Fiber.join(creation)
+					})
+				const rows = () => [...world.keys.rows(), ...world.clients.rows()]
+
+				expect((yield* during(kept, Effect.void)).status).toBe(201)
+				const before = rows()
+				expect(before).toHaveLength(1)
+				expect(yield* during(gone, call("DELETE", `/v1/workspaces/${gone}`))).toMatchObject({
+					status: 404,
+					body: { error: { message: `Workspace ${gone} not found.` } },
+				})
+				expect(rows()).toEqual(before)
+				expect(
+					yield* during(erasing, directory.beginWorkspaceErasure(erasing, false)),
+				).toMatchObject({
+					status: 409,
+					body: { error: { message: `Workspace ${erasing} is being erased.` } },
+				})
+				expect(rows()).toEqual(before)
 			}),
 		),
 )

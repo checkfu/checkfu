@@ -18,11 +18,12 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import type { StoredProviderDefinition } from "../Connection/ProviderCredentialRegistry.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { canonicalJsonDigest, idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { tooMuchMetadata } from "./ResourceMetadata.ts"
-import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import { CurrentWorkspace, keepOnlyInWorkspace } from "./WorkspaceContext.ts"
 
 const PREFIX = "pcrd_"
 const ID_HEX_LENGTH = 32
@@ -51,6 +52,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 	"provider_credentials",
 	(handlers) =>
 		Effect.gen(function* () {
+			const { directory } = yield* TenantClient
 			const digest = yield* Digest.Digest
 			const random = yield* SecureRandom.SecureRandom
 			const customProviders = yield* configuredApiCustomProviders
@@ -166,6 +168,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							definition,
 							workspaceId,
 						)
+						yield* keepOnlyInWorkspace(directory, workspaceId, services.eraseProviderCredentials)
 						if (credential === "key_refused") {
 							return yield* keyRefused
 						}
