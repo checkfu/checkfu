@@ -218,7 +218,7 @@ asyncio.run(later())
 )
 
 it.runIf(python)(
-	"runs the documented approval, schedule, file, automation and memory examples",
+	"runs the documented approval, schedule, file, automation, memory and artifact examples",
 	{ timeout: 60_000 },
 	async () => {
 		const docs = await readFile(
@@ -234,6 +234,14 @@ it.runIf(python)(
 				throw new Error(`The Python page has no example with ${words}`)
 			}
 			return found
+		}
+		const artifacts = await readFile(
+			join(import.meta.dirname, "../../apps/docs/concepts/artifacts.mdx"),
+			"utf8",
+		)
+		const publish = artifacts.match(/```python publish\.py\n([\s\S]+?)```/u)?.[1]
+		if (!publish) {
+			throw new Error("The artifact page has no Python example")
 		}
 		await withTestApi(
 			async (url) => {
@@ -294,6 +302,11 @@ ${example("memory_stores")}
 with Checkfu() as client:
     saved = client.memory_stores.memories.retrieve(store["id"], memory["id"])
     assert saved["content"] == "Prefers short answers.\\nTimezone: Europe/London\\n", saved
+${publish}
+assert (updated["version"], page) == (2, b'<link rel="stylesheet" href="style.css"><h1>Degraded</h1>'), page
+with Checkfu() as client:
+    style_file = {"file": "style.css"}
+    assert client.artifacts.versions.download(artifact["id"], 2, params=style_file).startswith(b"h1 {")
 `,
 					PI_API_KEY,
 				)
