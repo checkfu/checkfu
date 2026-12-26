@@ -258,7 +258,7 @@ it(
 				{
 					chat_id: String(asking),
 					message_id: "100",
-					text: "Request to use send_channel_message\nSend to this conversation: Approved report\n\nApproved.",
+					text: "Request to use send_channel_message\n\nApproved.",
 				},
 			])
 			expect(

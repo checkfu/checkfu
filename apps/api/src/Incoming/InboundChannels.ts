@@ -622,8 +622,6 @@ interface PressJob {
 	readonly address: ChannelAddress
 	readonly message: string | null
 	readonly receivedAt: number
-	/** Names who pressed, in a conversation of several people whose platform can show it. */
-	readonly by?: string
 }
 
 const BINDING = "binding"
@@ -730,23 +728,13 @@ const approvalButtons = (
 		? { text: truncateText(actionPrompt(pending), maxText), actions }
 		: null
 }
-const requestQuestion = (pending: ApprovalAsk) => {
-	const summary = summaryOf(pending)
-	const asked = `Request to use ${pending.tool_name}`
-	return summary === null ? asked : `${asked}\n${summary}`
-}
-/** `text` as the platform shows it, where a part of it could call people. */
-const withoutMentions = (type: string, text: string) =>
-	type === "slack"
-		? text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
-		: type === "google-chat"
-			? text.replaceAll("<", "‹")
-			: text
-/** Shows a person by the ID a press names; undefined where the platform would show the bare ID. */
-const mentionOf = (type: string, sender: string) =>
-	type === "slack" || type === "discord" ? `<@${sender}>` : undefined
-const decisionText = (allow: boolean, by: string | undefined) =>
-	`${allow ? "Approved" : "Denied"}${by === undefined ? "" : ` by ${by}`}.`
+/** The characters MCP gives a tool's name. A server can send any others, and a platform may read those as markup. */
+const TOOL_NAME = /^[A-Za-z0-9_./-]+$/u
+/** What became of a request, as its message shows it afterwards. */
+const answeredText = (tool: string, outcome: string) =>
+	TOOL_NAME.test(tool) ? `Request to use ${tool}\n\n${outcome}` : outcome
+const APPROVED_TEXT = "Approved."
+const DENIED_TEXT = "Denied."
 const ANSWERED_TEXT = "This request was already answered."
 const UNANSWERED_TEXT = "This request ended before anyone answered it. The call did not run."
 const EXPIRED_TEXT =
@@ -2828,7 +2816,7 @@ const channelObject = Effect.gen(function* () {
 							return
 						}
 						if (answered.status === "ok") {
-							decision = decisionText(job.allow, job.by)
+							decision = job.allow ? APPROVED_TEXT : DENIED_TEXT
 							yield* storage.put(promptKey(job.token), {
 								...asked,
 								decision,
@@ -2844,7 +2832,7 @@ const channelObject = Effect.gen(function* () {
 							}
 						}
 					}
-					// Read at each press and never stored here, so what was asked is gone with its session.
+					// Read at each press and never stored here, so it is gone with its session.
 					const call = yield* sessionClient
 						.forSession(asked.session)
 						.getToolConfirmation(toolConfirmationId(asked.session, asked.toolUseId))
@@ -2860,7 +2848,7 @@ const channelObject = Effect.gen(function* () {
 								: call.status === "pending" && expired
 									? EXPIRED_TEXT
 									: UNANSWERED_TEXT
-						text = `${withoutMentions(owned.channel.type, requestQuestion(call))}\n\n${decision}`
+						text = answeredText(call.tool_name, decision)
 					}
 				}
 				const callId = `${key}:update`
@@ -2904,8 +2892,6 @@ const channelObject = Effect.gen(function* () {
 					return false
 				}
 				const deliveryId = yield* idempotentId(digest, "press", [owned.channel.id, action.id])
-				const by =
-					action.kind === "shared" ? mentionOf(owned.channel.type, action.sender) : undefined
 				return yield* storage.transaction(
 					Effect.gen(function* () {
 						if ((yield* binding) === undefined) {
@@ -2922,7 +2908,6 @@ const channelObject = Effect.gen(function* () {
 							address,
 							message: action.message,
 							receivedAt,
-							...(by === undefined ? {} : { by }),
 						} satisfies PressJob)
 						yield* press.schedule(deliveryId, { after: "1 second", payload: deliveryId })
 						yield* forget.schedule(seen, { after: "1 day", payload: seen })

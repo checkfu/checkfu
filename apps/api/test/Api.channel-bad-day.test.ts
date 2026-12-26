@@ -3,15 +3,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { afterEach, expect, it, vi } from "vitest"
 import type { ChannelSendFailure } from "../src/Incoming/InboundChannelVault.ts"
-import {
-	channelIn,
-	idIn,
-	inWorld,
-	mention,
-	message,
-	openWorkspace,
-	press,
-} from "./helpers/ChannelWorld.ts"
+import { channelIn, idIn, inWorld, message, openWorkspace, press } from "./helpers/ChannelWorld.ts"
 import type { World } from "./helpers/ChannelWorld.ts"
 
 const Conversations = Schema.Struct({
@@ -83,7 +75,7 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 					},
 				),
 			/** `user` presses Approve under the approval request that was sent `nth`. */
-			approve: (nth: number, user = "UONE", room?: string, again = 0) =>
+			approve: (nth: number, user = "UONE", again = 0) =>
 				Effect.map(
 					world.deliver(
 						channel.path,
@@ -92,7 +84,6 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 							user,
 							world.platform.buttons[nth]?.[0] ?? "",
 							`176000000${9 - again}.0000${10 + nth}`,
-							room,
 						),
 					),
 					(status) => {
@@ -126,18 +117,6 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
 				data.map(({ session_id }) => session_id),
 			),
-			/** A message in a room that mentions the bot. */
-			mention: (id: string, user = "UONE") =>
-				Effect.map(
-					world.deliver(
-						channel.path,
-						secret,
-						mention(`1760000001.00000${id}`, user, `Message ${id}`),
-					),
-					(status) => {
-						expect(status).toBe(200)
-					},
-				),
 			/** Everything the channel stores, as text. */
 			held: world.host.held(channel.id),
 			deleteSession: Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
@@ -538,22 +517,38 @@ it("asks about two waiting calls in order after an outage, once each", { timeout
 )
 
 it(
-	"keeps the request in a room's answered message, says who answered, and calls nobody by its text",
+	"keeps the name of the tool in an answered message, and nothing the call was made with",
 	{ timeout: 90_000 },
 	() =>
 		inWorld((world) =>
 			Effect.gen(function* () {
-				const { mention, approve, pass } = yield* openChannel(world)
+				const { say, approve, pass } = yield* openChannel(world)
 				world.platform.asks = 1
-				world.platform.input = { note: "<!channel> & <@UTHREE>" }
-				yield* mention("1")
+				world.platform.input = { note: "<!channel>" }
+				yield* say("1")
 				yield* pass(1)
-				yield* approve(0, "UTWO", "CROOM")
+				yield* approve(0)
 				yield* pass(1)
-				expect(world.replies.slice(1)).toEqual([
-					'Request to use publish\n{"note":"&lt;!channel&gt; &amp; &lt;@UTHREE&gt;"}\n\nApproved by <@UTWO>.',
-					"ok",
-				])
+				expect(world.replies.slice(1)).toEqual([approved, "ok"])
+			}),
+		),
+)
+
+it(
+	"leaves a tool's name out of an answered message when its server put markup in it",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.markup = true
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([expect.stringContaining("<!channel> publish")])
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
 			}),
 		),
 )
@@ -604,27 +599,23 @@ it(
 		),
 )
 
-it(
-	"repeats the request and its answer at a second press, until the session is deleted",
-	{ timeout: 90_000 },
-	() =>
-		inWorld((world) =>
-			Effect.gen(function* () {
-				const { mention, approve, deleteSession, pass } = yield* openChannel(world)
-				world.platform.asks = 1
-				yield* mention("1")
-				yield* pass(1)
-				yield* approve(0, "UTWO", "CROOM")
-				yield* pass(1)
-				const answer = `${request}Approved by <@UTWO>.`
-				expect(world.replies.slice(1)).toEqual([answer, "ok"])
-				yield* approve(0, "UONE", "CROOM", 1)
-				yield* pass(1)
-				expect(world.replies.slice(3)).toEqual([answer])
-				yield* deleteSession
-				yield* approve(0, "UONE", "CROOM", 2)
-				yield* pass(1)
-				expect(world.replies.slice(4)).toEqual(["This request can no longer be answered."])
-			}),
-		),
+it("repeats the answer at a second press, until the session is deleted", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, approve, deleteSession, pass } = yield* openChannel(world)
+			world.platform.asks = 1
+			yield* say("1")
+			yield* pass(1)
+			yield* approve(0)
+			yield* pass(1)
+			expect(world.replies.slice(1)).toEqual([approved, "ok"])
+			yield* approve(0, "UONE", 1)
+			yield* pass(1)
+			expect(world.replies.slice(3)).toEqual([approved])
+			yield* deleteSession
+			yield* approve(0, "UONE", 2)
+			yield* pass(1)
+			expect(world.replies.slice(4)).toEqual(["This request can no longer be answered."])
+		}),
+	),
 )

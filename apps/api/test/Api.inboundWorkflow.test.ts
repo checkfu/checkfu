@@ -6322,7 +6322,7 @@ const approvalFixture =
 	}
 
 const acknowledged = (id: string) => ({ method: "answerCallbackQuery", callback_query_id: id })
-const asked = 'Request to use publish\n{"title":"Q3 report"}\n\n'
+const asked = "Request to use publish\n\n"
 const confirmations = (events: ReadonlyArray<SessionEventView>) =>
 	events.flatMap(({ type, result }) => (type === "user.tool_confirmation" ? [result] : []))
 
