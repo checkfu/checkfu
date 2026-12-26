@@ -994,6 +994,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const config = { type: "cloud", networking: { type: "unrestricted" } }
 					const empty = yield* create(config)
 					expect((yield* post(empty + "/rebuild", {})).status).toBe(400)
+					const busy = yield* create({ ...config, setup: { script: "sleep 60" } })
+					const second = yield* post(busy + "/rebuild", {})
+					expect(second.status).toBe(409)
+					expect(yield* Effect.promise(() => second.text())).toContain(
+						"running since 2026-01-01T00:00:00.000Z",
+					)
 					const path = yield* create({ ...config, setup: { script: "exit 1" } })
 					const read = Effect.gen(function* () {
 						const response = yield* sendRequest(fetch, {

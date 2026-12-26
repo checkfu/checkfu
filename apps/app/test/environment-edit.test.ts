@@ -925,3 +925,36 @@ it.each([
 		}
 	},
 )
+
+it("shows the build that is running when a second rebuild is refused", async () => {
+	const message = "A rebuild of this environment has been running since 2026-01-01T00:00:00.000Z."
+	const built = {
+		...environment,
+		config: { ...environment.config, type: "cloud", setup: { script: "bun install" } },
+	}
+	let refused = false
+	stubApi(({ method, path }) => {
+		if (path === `${endpoint}/rebuild` && method === "POST") {
+			refused = true
+			return { status: 409, body: { type: "error", error: { type: "conflict_error", message } } }
+		}
+		return path === endpoint
+			? {
+					body: {
+						...built,
+						build: refused
+							? { state: "pending", started_at: at, finished_at: null }
+							: { state: "never_built", started_at: null, finished_at: null },
+					},
+				}
+			: { body: { data: [], next_page: null } }
+	})
+	const page = await showEnvironment()
+	try {
+		await click(button(page.container, "Rebuild"))
+		await page.findByText("Building")
+		expect(page.container.textContent).toContain(message)
+	} finally {
+		await page.unmount()
+	}
+})
