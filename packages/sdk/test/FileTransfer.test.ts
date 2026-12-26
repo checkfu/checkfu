@@ -624,6 +624,34 @@ describe("Uploadable bodies and toFile", () => {
 		}
 	})
 
+	it.each([
+		["hello", undefined, "For text, pass new Blob([text])"],
+		[undefined, undefined, "The upload body is missing"],
+		[undefined, "a.txt", "The upload body is missing"],
+		[null, "a.txt", "The upload body is missing"],
+	])(
+		"says what is wrong with the body %j when the filename is %j",
+		async (body, filename, said) => {
+			const { client, seen } = recording()
+			const params = { body, filename } as unknown as UploadFileParams
+			const refused = { _tag: "CheckfuConfigError", message: expect.stringContaining(said) }
+			try {
+				await expect(client.files.upload(params)).rejects.toMatchObject(refused)
+				await expect(toFile(params.body, filename)).rejects.toMatchObject(refused)
+				const failed = await Effect.runPromise(
+					Effect.gen(function* () {
+						const effect = yield* CheckfuClient
+						return yield* Effect.flip(effect.files.upload(params))
+					}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey: "ck_test" }))),
+				)
+				expect(failed).toMatchObject(refused)
+				expect(seen).toEqual([])
+			} finally {
+				await client.close()
+			}
+		},
+	)
+
 	it("infers the filename and type from each kind of body", async () => {
 		const { client, seen } = recording()
 		try {
