@@ -223,6 +223,8 @@ See [Build on your users' accounts](/guides/build-on-your-users-accounts) for th
 
 Register one workspace OAuth client per service (`POST /v1/oauth_clients`); Checkfu runs script-free PKCE sign-in and stores an `api_oauth` Credential in the link's Vault.
 
+After you change the client's secret at the service, update it with `POST /v1/oauth_clients/{oauth_client_id}`. People who signed in earlier stay signed in: when the service refuses the earlier secret, Checkfu refreshes their sign-in with the new one.
+
 ### When a sign-in ends
 
 If a vendor revokes a refresh token, Checkfu refuses requests with that Credential, emits a `vault_credential.reconnect_required` [webhook](/concepts/webhooks#events), and fails Automation `http` steps with `http_credential_reconnect_required` and `tool` steps with `tool_credential_reconnect_required`. Send the user a fresh connect session for the same Vault and service — re-authorizing replaces the existing Credential's tokens in place while keeping its ID.
