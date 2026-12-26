@@ -613,7 +613,6 @@ interface ApprovalPrompt {
 	readonly thread: string
 	readonly receivedAt: number
 	readonly address?: ChannelAddress
-	readonly answered?: true
 }
 
 /** A press of one of those buttons, answered after the vendor has its acknowledgement. */
@@ -2070,6 +2069,24 @@ const channelObject = Effect.gen(function* () {
 						)
 			})
 
+			/** What edits or follows up a Discord interaction, while its token is still valid. */
+			const interactionOf = Effect.fnUntraced(function* (
+				owned: Binding,
+				address: ChannelAddress | undefined,
+				receivedAt: number,
+			) {
+				return address === undefined ||
+					address.thread === null ||
+					address.route === undefined ||
+					!discordTokenUsable(receivedAt, yield* Clock.currentTimeMillis)
+					? undefined
+					: {
+							application: address.route,
+							space: address.space,
+							token: yield* secrets.open(discordTokenScope(owned.channel.id), address.thread),
+						}
+			})
+
 			const replyDiscord = Effect.fnUntraced(function* (
 				owned: Binding,
 				address: ChannelAddress | undefined,
@@ -2081,14 +2098,10 @@ const channelObject = Effect.gen(function* () {
 					return { status: "refused" }
 				}
 				const now = yield* Clock.currentTimeMillis
-				if (
-					address.thread !== null &&
-					address.route !== undefined &&
-					receivedAt !== undefined &&
-					discordTokenUsable(receivedAt, now)
-				) {
-					const token = yield* secrets.open(discordTokenScope(owned.channel.id), address.thread)
-					const request = discordReplyRequest(address.route, token, text)
+				const interaction =
+					receivedAt === undefined ? undefined : yield* interactionOf(owned, address, receivedAt)
+				if (interaction !== undefined) {
+					const request = discordReplyRequest(interaction.application, interaction.token, text)
 					const response = yield* Effect.promise(() =>
 						fetchWithoutRedirect(
 							network,
@@ -2159,18 +2172,13 @@ const channelObject = Effect.gen(function* () {
 					])
 				}
 				// Buttons follow up the interaction, so they need its token while it is still valid.
-				const address = job.address
-				if (
-					address?.thread === null ||
-					address?.thread === undefined ||
-					address.route === undefined ||
-					!discordTokenUsable(job.receivedAt, yield* Clock.currentTimeMillis)
-				) {
+				const interaction = yield* interactionOf(owned, job.address, job.receivedAt)
+				if (interaction === undefined) {
 					return { status: "refused" }
 				}
-				const token = yield* secrets.open(discordTokenScope(owned.channel.id), address.thread)
+				const { application, space, token } = interaction
 				const request = yield* Effect.try({
-					try: () => discordActionRequest(address.route ?? "", address.space, token, message),
+					try: () => discordActionRequest(application, space, token, message),
 					catch: () => "invalid_actions" as const,
 				}).pipe(Effect.option)
 				return Option.isNone(request)
@@ -2756,17 +2764,13 @@ const channelObject = Effect.gen(function* () {
 				}
 				const source = route.source
 				if (owned.channel.type === "discord") {
-					if (
-						address.thread === null ||
-						address.route === undefined ||
-						!discordTokenUsable(job.receivedAt, yield* Clock.currentTimeMillis)
-					) {
+					const interaction = yield* interactionOf(owned, address, job.receivedAt)
+					if (interaction === undefined) {
 						return null
 					}
-					const token = yield* secrets.open(discordTokenScope(owned.channel.id), address.thread)
+					const { application, space, token } = interaction
 					const request = yield* Effect.try({
-						try: () =>
-							discordActionUpdateRequest(address.route ?? "", address.space, token, message, text),
+						try: () => discordActionUpdateRequest(application, space, token, message, text),
 						catch: () => "invalid_update" as const,
 					}).pipe(Effect.option)
 					if (Option.isNone(request)) {
@@ -2818,7 +2822,7 @@ const channelObject = Effect.gen(function* () {
 				let decision = job.decision
 				if (decision === undefined) {
 					decision = closed ? CLOSED_TEXT : ANSWERED_TEXT
-					if (asked !== undefined && asked.answered === undefined) {
+					if (asked !== undefined) {
 						// The same answer the session API's tool confirmation event gives.
 						const answered = yield* sessionRunner
 							.answerToolConfirmation({
@@ -2839,10 +2843,6 @@ const channelObject = Effect.gen(function* () {
 						}
 						if (answered.status === "ok") {
 							decision = job.allow ? APPROVED_TEXT : DENIED_TEXT
-							yield* storage.put(promptKey(job.token), {
-								...asked,
-								answered: true,
-							} satisfies ApprovalPrompt)
 							const waiting = replyKey(asked.session, asked.turn)
 							const waitingJob = yield* storage.get<ReplyJob>(waiting)
 							if (waitingJob !== undefined) {
