@@ -6415,7 +6415,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running.",
+				"description": "Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if an update could not set the model, fallbacks or model credential of that version, or if a skill, subagent or memory store of it is gone or archived. A memory store that the current version names too does not count, and neither do model settings that are all the same as the current version's. Returns 409 if the current version changed or an experiment is running.",
 				"summary": "Restore an earlier agent version",
 				"requestBody": {
 					"content": {
@@ -56374,6 +56374,14 @@
 						"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
 						"description": "Set when a call to this MCP server's tool waits for the person's input (elicitation). `input.input_requests` holds the server's requests, and the answer is a user.custom_tool_result whose text is the JSON elicitation result."
 					},
+					"expires_at": {
+						"type": "string",
+						"allOf": [
+							{
+								"description": "When a call that waits for an answer stops waiting. From this time it takes none, and the turn goes on without it. Fixed when the call starts to wait. Absent when the agent sets no requires_action_timeout_seconds: the call then waits until it is answered or the turn ends."
+							}
+						]
+					},
 					"subagent_id": {
 						"type": "string",
 						"minLength": 1,
@@ -56545,6 +56553,14 @@
 					"approval_summary": {
 						"type": "string",
 						"description": "With evaluated_permission ask: one line a person reads before approving, such as the command bash will run or the file write will change, at most 200 characters. A tool without a summary of its own shows its input. Absent when there is no input to show."
+					},
+					"expires_at": {
+						"type": "string",
+						"allOf": [
+							{
+								"description": "When a call that waits for an answer stops waiting. From this time it takes none, and the turn goes on without it. Fixed when the call starts to wait. Absent when the agent sets no requires_action_timeout_seconds: the call then waits until it is answered or the turn ends."
+							}
+						]
 					},
 					"tool_title": {
 						"type": "string",

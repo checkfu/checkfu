@@ -40,6 +40,39 @@ export const keyedSessionId = (
 /** The most generations one key walks; past it a key has been archived or deleted too often. */
 const MAX_KEY_GENERATIONS = 1000
 
+/**
+ * The first generation from `from` on whose session is live or not opened yet, with the newest archived
+ * session before it. Null when a thousand generations were archived or deleted.
+ */
+export const openGeneration = <E, R, E2, R2>(
+	idOf: (generation: number) => Effect.Effect<SessionId, E, R>,
+	slotOf: (id: SessionId) => Effect.Effect<SessionSlot, E2, R2>,
+	from = 0,
+): Effect.Effect<
+	{
+		readonly id: SessionId
+		readonly slot: "free" | "live"
+		readonly generation: number
+		readonly archived: SessionId | null
+	} | null,
+	E | E2,
+	R | R2
+> =>
+	Effect.gen(function* () {
+		let archived: SessionId | null = null
+		for (let generation = from; generation < MAX_KEY_GENERATIONS; generation++) {
+			const id = yield* idOf(generation)
+			const slot = yield* slotOf(id)
+			if (slot === "free" || slot === "live") {
+				return { id, slot, generation, archived }
+			}
+			if (slot === "archived") {
+				archived = id
+			}
+		}
+		return null
+	})
+
 /** A key whose sessions were archived or deleted more than `MAX_KEY_GENERATIONS` times. */
 export class KeyGenerationsExhausted extends Data.TaggedError("KeyGenerationsExhausted")<{
 	readonly key: string
@@ -62,17 +95,9 @@ export const keyedSession = <E, R>(
 	E | KeyGenerationsExhausted,
 	R
 > =>
-	Effect.gen(function* () {
-		let archived: SessionId | null = null
-		for (let generation = 0; generation < MAX_KEY_GENERATIONS; generation++) {
-			const id = yield* keyedSessionId(key, workspaceId, generation)
-			const slot = yield* slotOf(id)
-			if (slot === "free" || slot === "live") {
-				return { id, slot, archived }
-			}
-			if (slot === "archived") {
-				archived = id
-			}
-		}
-		return yield* new KeyGenerationsExhausted({ key })
-	})
+	openGeneration((generation) => keyedSessionId(key, workspaceId, generation), slotOf).pipe(
+		Effect.filterOrFail(
+			(open) => open !== null,
+			() => new KeyGenerationsExhausted({ key }),
+		),
+	)

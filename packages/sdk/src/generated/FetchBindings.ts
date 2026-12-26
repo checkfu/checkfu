@@ -372,7 +372,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if an update could not set the model, fallbacks or model credential of that version, or if a skill, subagent or memory store of it is gone or archived. A memory store that the current version names too does not count, and neither do model settings that are all the same as the current version's. Returns 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PromiseOperationTypes["agents.rollback"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.rollback"]["body"],
@@ -10510,6 +10510,7 @@ export type JsonAgentMcpToolUseSessionEvent = {
 	readonly input: { readonly [key: string]: JsonValue }
 	readonly evaluated_permission?: "allow" | "ask"
 	readonly approval_summary?: string
+	readonly expires_at?: string
 	readonly tool_title?: string
 	readonly tool_annotations?: {
 		readonly read_only?: boolean
@@ -10546,6 +10547,7 @@ export type JsonAgentCustomToolUseSessionEvent = {
 	readonly name: string
 	readonly input: { readonly [key: string]: JsonValue }
 	readonly mcp_server_name?: string
+	readonly expires_at?: string
 	readonly subagent_id?: string
 }
 export type JsonAgentThinkingSessionEvent = {
@@ -17149,6 +17151,7 @@ export interface PromiseOperationTypes {
 						readonly input: { readonly [key: string]: JsonValue }
 						readonly evaluated_permission?: "allow" | "ask"
 						readonly approval_summary?: string
+						readonly expires_at?: string
 						readonly tool_title?: string
 						readonly tool_annotations?: {
 							readonly read_only?: boolean
@@ -17188,6 +17191,7 @@ export interface PromiseOperationTypes {
 						readonly name: string
 						readonly input: { readonly [key: string]: JsonValue }
 						readonly mcp_server_name?: string
+						readonly expires_at?: string
 						readonly subagent_id?: string
 				  }
 				| {

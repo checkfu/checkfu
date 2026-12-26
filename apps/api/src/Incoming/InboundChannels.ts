@@ -101,6 +101,7 @@ import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import { placedObjectCalls } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
+import { openGeneration } from "../Session/SessionKey.ts"
 import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { interruptedByUser } from "../Session/SessionRunStatus.ts"
@@ -424,6 +425,22 @@ interface DeliveryJob extends ChannelAttachments {
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
 	readonly messageId?: string
+	/**
+	 * The session the message is handed to, stored before it is; null until one is chosen. A row of v0.0.9
+	 * has none.
+	 */
+	readonly session?: SessionId | null
+}
+
+/** The session a message cannot go on in: it was deleted, or a failed turn ended it. */
+interface EndedSession {
+	readonly ended: SessionId
+}
+
+/** The newest session of a conversation that had others before it. */
+interface ConversationSession {
+	readonly session: SessionId
+	readonly generation: number
 }
 
 interface ResourceDeliveryJob {
@@ -713,6 +730,7 @@ const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
 const takenKey = (id: string) => `taken:${id}`
+const newestSessionKey = (id: string) => `newest-session:${id}`
 const IDENTITY = "identity:"
 const PAIRING_OFFER = "pairing-code:"
 const PAIRING_TRIES = "pairing-tries"
@@ -1765,7 +1783,8 @@ const channelObject = Effect.gen(function* () {
 				return null
 			})
 
-			const sessionIdFor = Effect.fnUntraced(function* (
+			/** The IDs of a conversation's sessions, one after the other: v0.0.9 only used generation 0. */
+			const sessionIdsFor = Effect.fnUntraced(function* (
 				owned: Binding,
 				job: Pick<DeliveryJob, "thread" | "kind" | "sender">,
 				/** `identityFor` names the session without making the sender a vault. */
@@ -1773,21 +1792,47 @@ const channelObject = Effect.gen(function* () {
 			) {
 				// A shared conversation never runs with one member's vaults.
 				const identity = job.kind === "direct" ? yield* identityOf(owned, job.sender) : undefined
-				const session = SessionId.make(
-					yield* idempotentId(digest, "sess", [
-						"channel",
-						owned.workspaceId,
-						owned.channel.id,
-						owned.channel.application_id,
-						owned.channel.team_id,
-						owned.channel.bot_user_id,
-						job.thread,
-						owned.channel.agent_id,
-						owned.channel.environment_id,
-						...(identity === undefined ? [] : ["identity", ...identity.vaultIds]),
-					]),
-				)
-				return { identity, session }
+				const idOf = (generation: number) =>
+					Effect.map(
+						idempotentId(digest, "sess", [
+							"channel",
+							owned.workspaceId,
+							owned.channel.id,
+							owned.channel.application_id,
+							owned.channel.team_id,
+							owned.channel.bot_user_id,
+							job.thread,
+							owned.channel.agent_id,
+							owned.channel.environment_id,
+							...(identity === undefined ? [] : ["identity", ...identity.vaultIds]),
+							...(generation === 0 ? [] : ["generation", generation]),
+						]),
+						(id) => SessionId.make(id),
+					)
+				return { identity, idOf }
+			})
+
+			/** The conversation's session that is live or free, after the ones that were archived or deleted. */
+			const openSessionOf = Effect.fnUntraced(function* (
+				owned: Binding,
+				thread: string,
+				idOf: (generation: number) => Effect.Effect<SessionId>,
+			) {
+				const key = newestSessionKey(yield* conversationIdOf(digest, owned.channel.id, thread))
+				const newest = yield* storage.get<ConversationSession>(key)
+				// Another Agent, Environment or vault gives other IDs, and those start at their own first one.
+				const from =
+					newest !== undefined && (yield* idOf(newest.generation)) === newest.session
+						? newest.generation
+						: 0
+				const open = yield* openGeneration(idOf, (id) => sessionClient.forSession(id).slot(), from)
+				if (open !== null && open.generation > from) {
+					yield* storage.put(key, {
+						session: open.id,
+						generation: open.generation,
+					} satisfies ConversationSession)
+				}
+				return open
 			})
 
 			const sessionFor = Effect.fnUntraced(function* (
@@ -1795,16 +1840,25 @@ const channelObject = Effect.gen(function* () {
 				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
 				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
 			) {
-				const { identity, session } = yield* sessionIdFor(owned, job)
+				const { identity, idOf } = yield* sessionIdsFor(owned, job)
+				const open = yield* openSessionOf(owned, job.thread, idOf)
+				if (open === null) {
+					return null
+				}
+				const session = open.id
 				const [connectVault, ...otherVaults] = identity?.vaultIds ?? []
 				const sessionInputs =
 					identity === undefined
 						? owned.sessionInputs
 						: { ...owned.sessionInputs, vault_ids: identity.vaultIds }
-				const current = yield* sessionRunner.getSession(session)
+				const current = open.slot === "free" ? null : yield* sessionRunner.getSession(session)
 				if (current !== null) {
-					if (current.workspace_id !== owned.workspaceId || current.status === "terminated") {
+					if (current.workspace_id !== owned.workspaceId) {
 						return null
+					}
+					// A failed turn ended it. The next session would fail the same way, so it stays until somebody archives it.
+					if (current.status === "terminated") {
+						return { ended: session } satisfies EndedSession
 					}
 					return current.agent_id === owned.channel.agent_id &&
 						current.environment_id === owned.channel.environment_id
@@ -2757,7 +2811,7 @@ const channelObject = Effect.gen(function* () {
 
 			const admitMessage = Effect.fnUntraced(function* (
 				job: DeliveryJob,
-			): Effect.fn.Return<Admitted | "retry" | DeliveryFailure | null> {
+			): Effect.fn.Return<Admitted | EndedSession | "retry" | DeliveryFailure | null> {
 				const owned = yield* binding
 				if (owned === undefined) {
 					return null
@@ -2779,11 +2833,15 @@ const channelObject = Effect.gen(function* () {
 					id: commandId,
 					sent: { seq, ...from },
 				})
-				// An earlier try may have sent the message and lost the receipt.
-				const sentBefore = Effect.gen(function* () {
-					const session =
-						(yield* holderOf(owned, job.thread)) ??
-						(yield* sessionIdFor(owned, job, identityFor)).session
+				// The session an earlier try may have sent the message to.
+				const triedSession = Effect.gen(function* () {
+					if (job.session !== undefined) {
+						return job.session
+					}
+					const holder = yield* holderOf(owned, job.thread)
+					return holder ?? (yield* (yield* sessionIdsFor(owned, job, identityFor)).idOf(0))
+				})
+				const sentTo = Effect.fnUntraced(function* (session: SessionId) {
 					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
 					if (view === null) {
 						return undefined
@@ -2791,6 +2849,10 @@ const channelObject = Effect.gen(function* () {
 					const { sent } = yield* readSessionMessageState(session, view.turn, commandId)
 					return sent === undefined ? undefined : replyTo(session, sent)
 				})
+				// An earlier try may have sent the message and lost the receipt.
+				const sentBefore = Effect.flatMap(triedSession, (session) =>
+					session === null ? Effect.undefined : sentTo(session),
+				)
 				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
 					// A message this old only reads. None of these reads has a typed failure, so the catch ends
 					// the message however one fails, where a retry would hold its conversation's later messages.
@@ -2813,6 +2875,19 @@ const channelObject = Effect.gen(function* () {
 					})
 					return null
 				}
+				const tried = yield* triedSession
+				const slot = tried === null ? "free" : yield* sessionClient.forSession(tried).slot()
+				// The conversation may have another session by now, also while this one is live.
+				if (tried !== null && (slot === "archived" || slot === "live")) {
+					const taken = yield* sentTo(tried)
+					if (taken !== undefined) {
+						return taken
+					}
+				}
+				// Whether a deleted session had the message cannot be read any more, and no message runs twice.
+				if (tried !== null && slot === "deleted") {
+					return { ended: tried }
+				}
 				const holder = yield* holderOf(owned, job.thread)
 				// Its session hears each message as the person who wrote it, so one that names nobody is left out.
 				if (holder !== null && job.sender === undefined) {
@@ -2828,6 +2903,9 @@ const channelObject = Effect.gen(function* () {
 				}
 				if (session === null) {
 					return "session_unavailable"
+				}
+				if (typeof session === "object") {
+					return session
 				}
 				if (holder === null) {
 					yield* followAgent(owned, session).pipe(
@@ -2864,7 +2942,8 @@ const channelObject = Effect.gen(function* () {
 				const text = written === "" ? "Image attachment" : written
 				const snapshot = yield* sessionRunner.getSession(session, owned.workspaceId)
 				if (snapshot === null || snapshot.status === "terminated") {
-					return "session_unavailable"
+					// It ended since it was chosen, so the next try chooses again.
+					return "retry"
 				}
 				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
 				// Taken by an earlier try whose receipt was lost.
@@ -2889,6 +2968,13 @@ const channelObject = Effect.gen(function* () {
 				if (current !== "active") {
 					return current === "unavailable" ? "retry" : "credential_unavailable"
 				}
+				if (job.session !== session) {
+					yield* storage.put(jobKey(job.deliveryId), {
+						...job,
+						...prepared.job,
+						session,
+					} satisfies DeliveryJob)
+				}
 				const sent = yield* sessionRunner.sendUserMessage({
 					session_id: session,
 					workspace_id: owned.workspaceId,
@@ -2908,10 +2994,12 @@ const channelObject = Effect.gen(function* () {
 				if (sent.status === "workspace_paused") {
 					return "workspace_paused"
 				}
-				if (sent.status === "not_found" || sent.status === "terminated") {
-					return "session_unavailable"
-				}
-				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
+				if (
+					sent.status === "not_found" ||
+					sent.status === "terminated" ||
+					sent.status === "queue_full" ||
+					sent.status === "concurrency_limited"
+				) {
 					return "retry"
 				}
 				return replyTo(session, { seq: sent.event.seq, turn: sent.turn })
@@ -2944,10 +3032,17 @@ const channelObject = Effect.gen(function* () {
 				}
 				const owned = yield* binding
 				const taken =
-					typeof admitted === "string" || admitted === null ? null : yield* replies.placed(admitted)
+					typeof admitted === "string" || admitted === null || "ended" in admitted
+						? null
+						: yield* replies.placed(admitted)
 				const replyJob = taken?.wait ?? null
 				if (typeof admitted === "string" && owned !== undefined) {
 					yield* reportFailure(owned, job.thread, jobKey(id), admitted)
+				}
+				if (typeof admitted === "object" && admitted !== null && "ended" in admitted && owned) {
+					yield* reportFailure(owned, job.thread, jobKey(id), "session_unavailable", {
+						session: admitted.ended,
+					})
 				}
 				const channel = owned?.channel
 				const conversation: Conversation | undefined =
@@ -3996,7 +4091,7 @@ const channelObject = Effect.gen(function* () {
 				return null
 			})
 			const enqueue = Effect.fnUntraced(function* (
-				incoming: Omit<DeliveryJob, "position">,
+				incoming: Omit<DeliveryJob, "position" | "session">,
 				retrySeconds?: number,
 			) {
 				const { deliveryId, thread } = incoming
@@ -4029,6 +4124,7 @@ const channelObject = Effect.gen(function* () {
 						yield* storage.put(jobKey(deliveryId), {
 							...incoming,
 							position,
+							session: null,
 						} satisfies DeliveryJob)
 						yield* deliver.schedule(deliveryId, {
 							after: "1 second",
@@ -5461,7 +5557,10 @@ const channelObject = Effect.gen(function* () {
 									metadata: { inbound_channel_id: owned.channel.id, channel_test: "true" },
 								},
 							)
-							return session === null || session === "retry" || session === "agent_archived"
+							return session === null ||
+								session === "retry" ||
+								session === "agent_archived" ||
+								typeof session === "object"
 								? "unavailable"
 								: session
 						}),

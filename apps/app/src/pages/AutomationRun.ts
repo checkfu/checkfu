@@ -549,6 +549,9 @@ export const AutomationRun = Html.component({
 					? null
 					: h.div.attrs(sx(styles.status)).children(
 							cause === null || !isModelKeyError(cause.type) ? null : modelKeysLink(h),
+							firstTurnError?.runBudget === true
+								? actionLink(h, history, go(history), "outline").children("Review automation")
+								: null,
 							credential === undefined
 								? null
 								: ButtonLink(

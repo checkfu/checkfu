@@ -67,7 +67,7 @@ export const EXIT_CODES = [
 	`  ${USAGE_EXIT_CODE}  Invalid arguments or configuration`,
 	`  ${ACTION_REQUIRED_EXIT_CODE}  Action required`,
 	`  ${NOT_FOUND_EXIT_CODE}  Resource not found`,
-	`  ${CONFLICT_EXIT_CODE}  Conflict or precondition failed`,
+	`  ${CONFLICT_EXIT_CODE}  Conflict, precondition failed, or a session opened but its first message refused (do not run it again)`,
 	`  ${AUTH_EXIT_CODE}  Authentication or permission denied`,
 	`  ${RETRY_EXIT_CODE}  Run still going after a wait (follow it, do not resend), or transient service or network failure`,
 	`  ${INTERRUPTED_EXIT_CODE}  Interrupted`,

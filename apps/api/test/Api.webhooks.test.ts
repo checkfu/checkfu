@@ -559,7 +559,9 @@ describe("Webhooks HTTP API", () => {
 							type: "event",
 							id: req.headers[STANDARD_WEBHOOK_HEADERS.id],
 							created_at: expect.any(String),
-							data: { type: expect.any(String), id: expect.any(String) },
+							data: delivery.data.type.startsWith("session.")
+								? { type: expect.any(String), id: session.id, turn: 1 }
+								: { type: expect.any(String), id: expect.any(String) },
 						})
 						const valid = yield* Effect.promise(() =>
 							verifyWebhookSignature(req.body, req.headers, {

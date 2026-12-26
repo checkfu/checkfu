@@ -11,7 +11,7 @@ import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
-import { CONNECTION_LOST } from "../dashboard-fetch.ts"
+import { CONNECTION_LOST, NO_ANSWER } from "../dashboard-fetch.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionOrigin } from "../session-origin.ts"
@@ -404,7 +404,8 @@ const hasReply = (model: typeof Model.Type) =>
 	model.readingImages ||
 	draftedAnswer(model.answers) !== undefined
 
-const unlessLost = (error: string | null) => (error === CONNECTION_LOST ? null : error)
+const unlessLost = (error: string | null) =>
+	error === CONNECTION_LOST || error === NO_ANSWER ? null : error
 
 export const SessionDetail = Html.component({
 	name: "SessionDetail",

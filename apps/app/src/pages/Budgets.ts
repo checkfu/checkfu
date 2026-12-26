@@ -876,11 +876,13 @@ export const Budgets = Html.component({
 								{
 									key: "spent",
 									heading: "Used",
+									namedWhenStacked: true,
 									cell: ({ metric, spent }) => BUDGET_METRICS[metric].show(spent),
 								},
 								{
 									key: "limit",
 									heading: "Limit",
+									namedWhenStacked: true,
 									cell: ({ metric, limit, warnAt, window }) =>
 										h.div
 											.attrs(sx(styles.stacked))

@@ -2997,7 +2997,20 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 		})
 
-	const answerToolConfirmation: SessionRunnerService["answerToolConfirmation"] = (input) =>
+	/** Answers one pending call of the running turn, once per event ID. */
+	const answerPending = <Refusal extends "question">(
+		input: {
+			readonly session_id: SessionId
+			readonly workspace_id: WorkspaceId
+			readonly tool_use_id: string
+			readonly event_id?: string
+		},
+		kind: "confirmation" | "custom_tool",
+		answerTo: (
+			pending: { readonly id: string; readonly turn: number; readonly tool_name: string },
+			nowMs: number,
+		) => Pick<Parameters<typeof commitAnswer>[2], "decision" | "event"> | Refusal,
+	) =>
 		Effect.gen(function* () {
 			const outcome = yield* withSessionLock(
 				input.session_id,
@@ -3040,7 +3053,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (
 						existing === null ||
 						existing.status !== "pending" ||
-						existing.kind !== "confirmation" ||
+						existing.kind !== kind ||
 						existing.turn !== state.turn
 					) {
 						const answered =
@@ -3050,36 +3063,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { result: { status: "not_pending" as const, ...answered }, fork: null }
 					}
 					const nowMs = yield* Clock.currentTimeMillis
+					const given = answerTo({ ...existing, id: confirmationId }, nowMs)
+					if (typeof given === "string") {
+						return { result: { status: given }, fork: null }
+					}
 					const answer = yield* commitAnswer(input.session_id, input.workspace_id, {
 						turn: existing.turn,
 						...(runnerKey === undefined ? {} : { receiptKey: runnerKey }),
-						decision: {
-							id: confirmationId,
-							status: input.allow ? "approved" : "denied",
-							approved: input.allow,
-							result_json:
-								input.deny_message === undefined || input.deny_message === null
-									? null
-									: JSON.stringify({ deny_message: input.deny_message }),
-						},
-						event: {
-							eventId:
-								input.event_id ??
-								sessionEventId(input.session_id, `confirm:${input.tool_use_id}:${nowMs}`),
-							turn: existing.turn,
-							type: "user.tool_confirmation",
-							payload: {
-								type: "user.tool_confirmation",
-								...(input.actor === undefined ? {} : { actor: input.actor }),
-								tool_use_id: input.tool_use_id,
-								result: input.allow ? "allow" : "deny",
-								...(input.deny_message === undefined ||
-								input.deny_message === null ||
-								input.deny_message === ""
-									? {}
-									: { deny_message: input.deny_message }),
-							},
-						},
+						...given,
 					})
 					if (answer?.event === undefined) {
 						return { result: { status: "not_pending" as const }, fork: null }
@@ -3096,64 +3087,44 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return outcome.result
 		})
 
+	const answerToolConfirmation: SessionRunnerService["answerToolConfirmation"] = (input) =>
+		answerPending<never>(input, "confirmation", (existing, nowMs) => ({
+			decision: {
+				id: existing.id,
+				status: input.allow ? "approved" : "denied",
+				approved: input.allow,
+				result_json:
+					input.deny_message === undefined || input.deny_message === null
+						? null
+						: JSON.stringify({ deny_message: input.deny_message }),
+			},
+			event: {
+				eventId:
+					input.event_id ??
+					sessionEventId(input.session_id, `confirm:${input.tool_use_id}:${nowMs}`),
+				turn: existing.turn,
+				type: "user.tool_confirmation",
+				payload: {
+					type: "user.tool_confirmation",
+					...(input.actor === undefined ? {} : { actor: input.actor }),
+					tool_use_id: input.tool_use_id,
+					result: input.allow ? "allow" : "deny",
+					...(input.deny_message === undefined ||
+					input.deny_message === null ||
+					input.deny_message === ""
+						? {}
+						: { deny_message: input.deny_message }),
+				},
+			},
+		}))
+
 	const returnCustomToolResult: SessionRunnerService["returnCustomToolResult"] = (input) =>
-		Effect.gen(function* () {
-			const outcome = yield* withSessionLock(
-				input.session_id,
-				Effect.gen(function* () {
-					const stub = sessions.forSession(input.session_id)
-					const snapshot = yield* stub.getSnapshot()
-					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
-						return { result: { status: "not_found" as const }, fork: null }
-					}
-					const { state, details } = snapshot
-					const runnerKey =
-						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
-					if (runnerKey !== undefined && input.event_id !== undefined) {
-						const claim = yield* stub.claimIdempotency({
-							key_hash: runnerKey,
-							fingerprint: input.event_id,
-							result_json: "{}",
-						})
-						if (claim.status === "reused" && claim.result_json !== "{}") {
-							const cached = Option.getOrUndefined(decodeCachedActionReceipt(claim.result_json))
-							if (cached !== undefined) {
-								return {
-									result: { status: "ok" as const, event: cached.event, resumed: cached.resumed },
-									fork: null,
-								}
-							}
-						}
-					}
-					if (details.deleted) {
-						return { result: { status: "not_found" as const }, fork: null }
-					}
-					if (details.archived || state.status === "terminated") {
-						return { result: { status: "terminated" as const }, fork: null }
-					}
-					if (details.interrupted || (state.status !== "running" && state.status !== "paused")) {
-						return { result: { status: "not_pending" as const }, fork: null }
-					}
-					const confirmationId = toolConfirmationId(input.session_id, input.tool_use_id)
-					const existing = yield* stub.getToolConfirmation(confirmationId)
-					if (
-						existing === null ||
-						existing.status !== "pending" ||
-						existing.kind !== "custom_tool" ||
-						existing.turn !== state.turn
-					) {
-						return { result: { status: "not_pending" as const }, fork: null }
-					}
-					if (existing.tool_name === ASK_USER_TOOL && input.source !== "user.answer") {
-						return { result: { status: "question" as const }, fork: null }
-					}
-					const nowMs = yield* Clock.currentTimeMillis
-					const contentBlocks = input.content ?? [{ type: "text" as const, text: input.text }]
-					const answer = yield* commitAnswer(input.session_id, input.workspace_id, {
-						turn: existing.turn,
-						...(runnerKey === undefined ? {} : { receiptKey: runnerKey }),
+		answerPending<"question">(input, "custom_tool", (existing, nowMs) =>
+			existing.tool_name === ASK_USER_TOOL && input.source !== "user.answer"
+				? "question"
+				: {
 						decision: {
-							id: confirmationId,
+							id: existing.id,
 							status: "returned",
 							result_json: JSON.stringify({
 								text: input.text,
@@ -3171,25 +3142,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 								type: "user.custom_tool_result",
 								...(input.actor === undefined ? {} : { actor: input.actor }),
 								custom_tool_use_id: input.tool_use_id,
-								content: contentBlocks,
+								content: input.content ?? [{ type: "text" as const, text: input.text }],
 								...(input.is_error ? { is_error: true as const } : {}),
 							},
 						},
-					})
-					if (answer?.event === undefined) {
-						return { result: { status: "not_pending" as const }, fork: null }
-					}
-					return {
-						result: { status: "ok" as const, event: answer.event, resumed: answer.fork !== null },
-						fork: answer.fork,
-					}
-				}),
-			)
-			if (outcome.fork !== null) {
-				yield* forkTurnExecution(input.session_id, outcome.fork.turn, outcome.fork.segment, null)
-			}
-			return outcome.result
-		})
+					},
+		)
 
 	const archiveSession = (
 		sessionId: SessionId,

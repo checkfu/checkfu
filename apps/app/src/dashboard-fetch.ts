@@ -4,6 +4,9 @@ import { asThisTab } from "./signed-in-key.ts"
 export const CONNECTION_LOST =
 	"The connection was lost before Checkfu answered. Check your connection."
 
+/** What an answer says that came from in front of the API: it has no error of Checkfu's in it. */
+export const NO_ANSWER = "Checkfu did not answer. Try again shortly."
+
 /** A browser reports a lost connection as a `TypeError` in words of its own. */
 const send: typeof globalThis.fetch = async (input, init) => {
 	try {

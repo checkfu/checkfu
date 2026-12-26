@@ -980,12 +980,19 @@ ORDER BY 1 LIMIT ?`,
 			workspace,
 			workspace,
 		).map((row) => rowString(row, "id"))
-	const confirmSessionCleanup = (workspace: string, id: string): void => {
+	const confirmSessionCleanup = (workspace: string, id: string, reusable = false): void => {
 		sql.exec(
 			"UPDATE listing SET cleanup_done=1 WHERE workspace_id=? AND kind='session' AND status=2 AND id=?",
 			workspace,
 			id,
 		)
+		if (reusable) {
+			sql.exec(
+				"DELETE FROM listing WHERE workspace_id=? AND kind='session' AND status=2 AND id=?",
+				workspace,
+				id,
+			)
+		}
 		sql.exec("DELETE FROM retired_sessions WHERE workspace_id=? AND id=?", workspace, id)
 	}
 

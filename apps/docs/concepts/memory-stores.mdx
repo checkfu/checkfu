@@ -163,7 +163,7 @@ nodes:
 
 An idle Session of any Agent in the workspace starts the second one. The step still reads only the Agent it names, so a run started by another Agent's Session ends without a model call when the named Agent has nothing new. In a busy workspace the nightly file starts fewer runs.
 
-Save either file under `automations/` and run [`checkfu apply`](/guides/agents-as-code). To update the notes at once, start a run of the Automation yourself: `checkfu automations run --automation-id <id>`.
+Save either file under `automations/` and run [`checkfu apply`](/guides/agents-as-code). When the Agent and the store are files of the same project, name them by path instead of by ID: `agent_id: ../agents/support.md` and `memory_store_id: ../memory_stores/support.yaml`. To update the notes at once, start a run of the Automation yourself: `checkfu automations run --automation-id <id>`.
 
 If you or the Agent edit the notes while a run works on them, both edits are merged, by lines where that works and by the model where it does not. The step leaves by `conflict` only if the notes change again while that merge is saved, or the versions are too large for the model to merge. What the run had already saved stays, and the next run reads the rest of the messages again. To review the notes with a second Agent before they are saved, use [Write nightly lessons](/guides/write-nightly-lessons) instead.
 
