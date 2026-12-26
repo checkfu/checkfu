@@ -1795,7 +1795,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "requires-action-timeout-seconds",
 			wireName: "requires_action_timeout_seconds",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -1811,7 +1811,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "default-model-spend-limit-micro-usd",
 			wireName: "default_model_spend_limit_micro_usd",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -1828,7 +1828,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "turn-timeout-seconds",
 			wireName: "turn_timeout_seconds",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -1836,7 +1836,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "stream-idle-timeout-seconds",
 			wireName: "stream_idle_timeout_seconds",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -1844,7 +1844,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "max-identical-tool-calls",
 			wireName: "max_identical_tool_calls",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -1852,7 +1852,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "max-tool-calls-per-turn",
 			wireName: "max_tool_calls_per_turn",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -1943,10 +1943,10 @@ const agentsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		requiresActionTimeoutSeconds: FlagInt("requires-action-timeout-seconds").pipe(
-			FlagWithMetavar("INT"),
+		requiresActionTimeoutSeconds: FlagString("requires-action-timeout-seconds").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit.",
+				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -1957,10 +1957,10 @@ const agentsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		defaultModelSpendLimitMicroUsd: FlagInt("default-model-spend-limit-micro-usd").pipe(
-			FlagWithMetavar("INT"),
+		defaultModelSpendLimitMicroUsd: FlagString("default-model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it.",
+				"Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -1971,29 +1971,31 @@ const agentsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		turnTimeoutSeconds: FlagInt("turn-timeout-seconds").pipe(
-			FlagWithMetavar("INT"),
+		turnTimeoutSeconds: FlagString("turn-timeout-seconds").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"Replacement turn time limit in seconds. null gives turns the deployment's limit again.",
+				"Replacement turn time limit in seconds. null gives turns the deployment's limit again. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
-		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
-			FlagWithMetavar("INT"),
+		streamIdleTimeoutSeconds: FlagString("stream-idle-timeout-seconds").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"Replacement stream idle timeout in seconds. null gives turns the usual timeout again.",
+				"Replacement stream idle timeout in seconds. null gives turns the usual timeout again. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
-		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Replacement limit of identical tool calls in a row. null turns it off."),
+		maxIdenticalToolCalls: FlagString("max-identical-tool-calls").pipe(
+			FlagWithMetavar("INT|null"),
+			FlagWithDescription(
+				"Replacement limit of identical tool calls in a row. null turns it off. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
-		maxToolCallsPerTurn: FlagInt("max-tool-calls-per-turn").pipe(
-			FlagWithMetavar("INT"),
+		maxToolCallsPerTurn: FlagString("max-tool-calls-per-turn").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"Replacement limit of tool calls in a turn. null gives turns the usual limit again.",
+				"Replacement limit of tool calls in a turn. null gives turns the usual limit again. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -5529,7 +5531,7 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "run-budget-micro-usd",
 			wireName: "run_budget_micro_usd",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -5664,10 +5666,10 @@ const automationsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
-			FlagWithMetavar("INT"),
+		runBudgetMicroUsd: FlagString("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"The most each later run may spend on models, or null to remove the budget.",
+				"The most each later run may spend on models, or null to remove the budget. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -13499,7 +13501,7 @@ const sessionsForkCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "model-spend-limit-micro-usd",
 			wireName: "model_spend_limit_micro_usd",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -13538,10 +13540,10 @@ const sessionsForkCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
-			FlagWithMetavar("INT"),
+		modelSpendLimitMicroUsd: FlagString("model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"The fork's own model spend limit in micro-USD. Defaults to the source's; null for none.",
+				"The fork's own model spend limit in micro-USD. Defaults to the source's; null for none. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -14173,7 +14175,7 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "model-spend-limit-micro-usd",
 			wireName: "model_spend_limit_micro_usd",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -14233,10 +14235,10 @@ const sessionsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
-			FlagWithMetavar("INT"),
+		modelSpendLimitMicroUsd: FlagString("model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn.",
+				"New model spend limit in millionths of one US dollar, or null to remove it. It applies to later requests billed through Checkfu; raising or removing it does not start a turn. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -18529,7 +18531,7 @@ const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "event-archive-after-turns",
 			wireName: "event_archive_after_turns",
 			location: "body",
-			kind: "int",
+			kind: "structured",
 			required: false,
 		},
 		{
@@ -18584,10 +18586,10 @@ const workspacesUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		eventArchiveAfterTurns: FlagInt("event-archive-after-turns").pipe(
-			FlagWithMetavar("INT"),
+		eventArchiveAfterTurns: FlagString("event-archive-after-turns").pipe(
+			FlagWithMetavar("INT|null"),
 			FlagWithDescription(
-				"Settled turns each session keeps inline. When a turn ends, the tool calls, tool results and thinking of older turns move to cheaper storage, a few turns at a time; every event is still listed and read by sequence, and messages stay searchable. Null keeps every event inline.",
+				"Settled turns each session keeps inline. When a turn ends, the tool calls, tool results and thinking of older turns move to cheaper storage, a few turns at a time; every event is still listed and read by sequence, and messages stay searchable. Null keeps every event inline. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

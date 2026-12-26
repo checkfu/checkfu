@@ -719,6 +719,86 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live.each([
+		{
+			budget_stop: {
+				reason: "limit_reached",
+				budget: { id: "bdg_1", name: "Support cap", scope_kind: "agent" },
+				limit: "workspace",
+			},
+			says: [
+				'Budget "Support cap" (bdg_1) is spent.',
+				"budgets update --budget-id bdg_1 --hard-limit INT",
+				"budgets pause --budget-id bdg_1",
+			],
+		},
+		{
+			budget_stop: {
+				reason: "unpriced_request",
+				budget: { id: "bdg_1", name: "Support cap", scope_kind: "agent" },
+				limit: "workspace",
+			},
+			says: ['Budget "Support cap" (bdg_1) covers a request of unknown price'],
+		},
+		{
+			budget_stop: { reason: "limit_reached", budget: null, limit: "session" },
+			says: ["is reached. Raise the limit first.", "--model-spend-limit-micro-usd INT"],
+		},
+		{
+			budget_stop: { reason: "unpriced_request", budget: null, limit: "session" },
+			says: ["--model-spend-limit-micro-usd null"],
+		},
+	])("names the limit that stopped a run: $says.0", ({ budget_stop, says }) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const stopped = yield* cli.run(["run", "hello"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) => {
+						const response = await next(request)
+						if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/runs")) {
+							return response
+						}
+						const run = (await response.json()) as object
+						return Response.json(
+							{
+								...run,
+								status: "stopped",
+								stop_reason: { type: "budget_reached" },
+								budget_stop,
+								text: null,
+							},
+							{ status: response.status },
+						)
+					},
+				})
+				expect(stopped.exitCode).toBe(1)
+				for (const text of says) {
+					expect(stopped.stderr).toContain(text)
+				}
+				expect(stopped.stderr).not.toContain("To see which limit it was")
+				if (budget_stop.limit === "session" && budget_stop.reason === "unpriced_request") {
+					const command = stopped.stderr.match(
+						/sessions update --session-id [^ ]+ --model-spend-limit-micro-usd null/u,
+					)
+					if (command === null) {
+						throw new Error(stopped.stderr)
+					}
+					const env = { CHECKFU_API_KEY: TEST_API_KEY }
+					const args = command[0].split(" ")
+					const limited = yield* cli.run([...args.slice(0, -1), "2000000"], { env })
+					expect(limited.exitCode, limited.stderr).toBe(0)
+					expect(JSON.parse(limited.stdout)).toMatchObject({
+						model_spend_limit_micro_usd: 2_000_000,
+					})
+					const cleared = yield* cli.run(args, { env })
+					expect(cleared.exitCode, cleared.stderr).toBe(0)
+					expect(JSON.parse(cleared.stdout)).not.toHaveProperty("model_spend_limit_micro_usd")
+				}
+			}),
+		),
+	)
+
 	it.live("names the new session when its first run is refused, and only then", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

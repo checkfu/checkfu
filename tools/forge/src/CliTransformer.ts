@@ -508,11 +508,13 @@ const collectMethodFlags = (
 					: Array.from(choices)
 		const structured =
 			isObjectOrComplexUnion(field.type) || isAnyJson(field.type) || isNumberScalar(field.type)
+		const integer = isIntegerScalar(field.type)
+		const nullableInteger = integer && field.type.kind === "union"
 		const kind = fileFields.has(field.wireName)
 			? "file-text"
 			: textOrObjectFields.has(field.wireName)
 				? "text-or-object"
-				: isIntegerScalar(field.type)
+				: integer && !nullableInteger
 					? "int"
 					: isBooleanScalar(field.type)
 						? "boolean"
@@ -528,6 +530,7 @@ const collectMethodFlags = (
 			wireName: field.wireName,
 			location: "body",
 			kind,
+			...(nullableInteger ? { metavar: "INT|null" } : {}),
 			required: false,
 			description: withShapes(
 				formatCliFlagDescription(field.description ?? "", kind),
