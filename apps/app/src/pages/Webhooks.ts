@@ -1,5 +1,4 @@
 import { webhooksDelete, webhooksPause, webhooksResume, webhooksUpdate } from "@checkfu/sdk/fetch"
-import { WebhookDeliveryStatus } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
@@ -16,6 +15,7 @@ import { readWebhookDetails, signedInForWebhookRotation, webhooks } from "../web
 import { OTHER_KEY, OTHER_KEY_STATUS } from "../../session-scope.ts"
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
+import { WebhookDeliveryStatus } from "../effect-ui/routes.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"

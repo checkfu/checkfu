@@ -1,7 +1,7 @@
-import { WebhookDeliveryStatus } from "@checkfu/sdk/Schemas"
 import { Route } from "effect/ui"
 import { Schema } from "effect"
 
+export const WebhookDeliveryStatus = Schema.Literals(["pending", "succeeded", "failed", "skipped"])
 const optionalText = Schema.optional(Schema.String)
 const optionalTextKey = Schema.optionalKey(Schema.String)
 const artifactSetupSearch = {
