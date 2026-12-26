@@ -4,6 +4,6 @@ When a conversation no longer fits the model's context window, Checkfu has the m
 
 `POST /v1/sessions/{session_id}/compact` gives the same reasons.
 
-Breaking: when the summary fails, `compact` answers `409` if a program should not repeat the request by itself, and `503` if the provider may answer later. The TypeScript SDK repeats a `503` when the request has an idempotency key, and never a `409`.
+Breaking: when the summary fails, `compact` answers `409` if a program should not repeat the request by itself, and `503` if the provider may answer later. Do not repeat the request after this `409`: read its message, which says what helps. The TypeScript SDK repeats a `503` when the request has an idempotency key, and never a `409`.
 
 Config changes: none
