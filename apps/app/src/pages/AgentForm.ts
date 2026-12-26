@@ -1121,7 +1121,7 @@ export const AgentForm = Html.component({
 							checkFailed
 								? checksFailed(h, h.queries.duplicates.waiting, Message.RetryDuplicateCheck())
 								: null,
-							h.div.attrs(sx(styles.formActions)).children(
+							h.div.attrs({ "data-form-buttons": "", ...sx(styles.formActions) }).children(
 								unchecked && !checkFailed
 									? h.span.attr("role", "status").children("Checking custom tools…")
 									: null,

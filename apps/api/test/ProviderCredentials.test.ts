@@ -252,8 +252,8 @@ it("sends a workflow model step to its credential's provider when that provider 
 			expect(priced.listed_price).toEqual({
 				input: listed.cost.input,
 				output: listed.cost.output,
-				...(listed.cost.cacheRead > 0 ? { cache_read: listed.cost.cacheRead } : {}),
-				...(listed.cost.cacheWrite > 0 ? { cache_write: listed.cost.cacheWrite } : {}),
+				cache_read: listed.cost.cacheRead || listed.cost.input,
+				cache_write: listed.cost.cacheWrite || listed.cost.input,
 			})
 			expect(await sent()).toMatchObject({
 				url: `${fireworks}/chat/completions`,
@@ -536,6 +536,24 @@ it("replays a keyed create, patches metadata, and rotates the key in place", asy
 		expect(
 			store.create(first, "openai", "First", { team: "a" }, Redacted.make(tokenA), "f1"),
 		).toBeNull()
+	} finally {
+		db.close()
+	}
+})
+
+it("answers as a gateway that stopped waiting when a sent request got no reply", async () => {
+	const db = makeCustodyDatabase()
+	const store = makeProviderCredentials(
+		db.sql,
+		() => Promise.reject(new Error("Network connection lost.")),
+		() => 0,
+		encryption,
+	)
+	try {
+		store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
+		const response = await store.dispatch(first, "openai", request())
+		expect(response.status).toBe(504)
+		expect(await response.text()).toContain("could not be reached")
 	} finally {
 		db.close()
 	}

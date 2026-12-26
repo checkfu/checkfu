@@ -2362,7 +2362,7 @@ const artifactsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -2692,7 +2692,7 @@ const artifactsVersionsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsVersionsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
+		"Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -3036,7 +3036,7 @@ const auditListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(auditListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+		"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 	),
 )
 
@@ -6964,7 +6964,7 @@ const environmentsCreateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Environment configuration. Omitted networking uses the default policy. (JSON, YAML, or @file)",
+				"Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -6977,7 +6977,7 @@ const environmentsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(environmentsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -7378,7 +7378,7 @@ const environmentsUpdateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. (JSON, YAML, or @file)",
+				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -10706,7 +10706,7 @@ const memoryStoresArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresArchiveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 	),
 )
 
@@ -10814,7 +10814,11 @@ const memoryStoresDeleteCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresDeleteCommandSpec, flags),
-).pipe(CommandWithDescription("Delete a memory store and make its memories unreachable"))
+).pipe(
+	CommandWithDescription(
+		"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
+	),
+)
 
 const memoryStoresListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores list",
@@ -17992,6 +17996,14 @@ const webhooksDeliveriesListCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -18018,6 +18030,12 @@ const webhooksDeliveriesListCommand = CommandMake(
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Webhook ID"),
+		),
+		status: FlagLiterals("status", ["pending", "succeeded", "failed", "skipped"]).pipe(
+			FlagWithDescription(
+				"Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.",
+			),
+			FlagOptional,
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque page token from the previous response's next_page."),

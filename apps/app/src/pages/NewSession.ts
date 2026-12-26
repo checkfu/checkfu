@@ -1604,7 +1604,7 @@ const SessionForm = Html.component({
 									info.rulesFailed
 										? checksFailed(h, queries.rules.waiting, Message.RetryRules())
 										: null,
-									h.div.attrs(sx(styles.actions)).children(
+									h.div.attrs({ "data-form-buttons": "", ...sx(styles.actions) }).children(
 										h.p
 											.attrs({
 												id: "session-start-hint",

@@ -56,6 +56,15 @@ export const automationRunPathOf = ({
 	return run === undefined ? undefined : automationRunPath(automation_id, run)
 }
 
+/** A child run belongs to another Automation, which only its ID names. */
+export const childRunPath = (run_id: string | undefined) =>
+	run_id === undefined
+		? undefined
+		: automationRunPathOf({
+				automation_id: run_id.slice("arun_".length, run_id.lastIndexOf("_")),
+				run_id,
+			})
+
 const workspaceRunHistory = "/automations/runs"
 
 export const workspaceRunHistoryPath = (status?: AutomationRunStatus, automationId?: string) =>

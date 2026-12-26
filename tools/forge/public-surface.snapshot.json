@@ -805,7 +805,7 @@
 					},
 					"409": {
 						"contentTypes": ["application/json"],
-						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -5262,7 +5262,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
+						"schemaHash": "789a4fa498b85214e13e4a0c274915e73ef15e86e15dd77eebb684f17dce10d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10276,6 +10276,12 @@
 						"name": "page",
 						"required": false,
 						"schemaHash": "74eb13ad85dbf8d53fe579187c2182378542b1a7b4263439a16a072037785837"
+					},
+					{
+						"in": "query",
+						"name": "status",
+						"required": false,
+						"schemaHash": "4a0ffd281cba5d53392fa70d46b46fd00d43197640aea32f43127d6b37160d26"
 					}
 				],
 				"responses": {
@@ -15119,7 +15125,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
+						"schemaHash": "789a4fa498b85214e13e4a0c274915e73ef15e86e15dd77eebb684f17dce10d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17301,7 +17307,7 @@
 					},
 					"409": {
 						"contentTypes": ["application/json"],
-						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -23119,7 +23125,7 @@
 			"ErrorCode": {
 				"fields": [],
 				"required": [],
-				"schemaHash": "d047e578c0ac171c8a3f6ac5239a908cacb28fa0c730009a413250da0aa45dac"
+				"schemaHash": "6611bf787d0cc38077a87a0bf3ed637967d11bf720a399b332840386e9575060"
 			},
 			"IssueExampleRun": {
 				"fields": ["finished_at", "run_id", "session_id"],
@@ -25992,6 +25998,7 @@
 					"isAPIStatusError",
 					"isCheckfuError",
 					"isDecisionCredentialProvider",
+					"isLostConnection",
 					"isNotBlank",
 					"isSinglePathSegment",
 					"isTransientHttpError",
@@ -26923,6 +26930,7 @@
 					"isApiErrorEnvelope",
 					"isAPIStatusError",
 					"isCheckfuError",
+					"isLostConnection",
 					"isTransientHttpError",
 					"isTransientHttpStatus",
 					"makeApiStatusError",
@@ -38055,6 +38063,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "status",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "webhook-id",

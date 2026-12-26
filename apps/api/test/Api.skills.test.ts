@@ -253,7 +253,7 @@ describe("Skills in a session", () => {
 				]) {
 					const [status, message] = yield* refusal([{ path: "SKILL.md", content }])
 					expect([content.slice(0, 40), status]).toEqual([content.slice(0, 40), 400])
-					expect(message).toMatch(/^Artifact <id> is not a skill: .+\.$/)
+					expect(message).toMatch(/^Artifact <id> is not a skill: .+[^.]\.$/)
 				}
 
 				const manual = yield* refusal([

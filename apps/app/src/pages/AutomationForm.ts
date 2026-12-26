@@ -1271,7 +1271,7 @@ export const AutomationForm = Html.component({
 							),
 							model.error === null ? null : Callout(h, "error", [model.error]),
 							state.failed ? checksFailed(h, h.queries.rules.waiting, Message.RetryRules()) : null,
-							h.div.attrs(sx(styles.buttonBar)).children(
+							h.div.attrs({ "data-form-buttons": "", ...sx(styles.buttonBar) }).children(
 								h.span
 									.attr("role", "status")
 									.children(

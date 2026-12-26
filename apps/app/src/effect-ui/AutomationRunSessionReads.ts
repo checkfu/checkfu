@@ -105,7 +105,7 @@ export class ReadFirstTurnError extends Query.Service<ReadFirstTurnError>()(
 	"dashboard/ReadFirstTurnError",
 	{
 		args: SessionKey,
-		success: Schema.NullOr(Schema.String),
+		success: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 		error: CollectionError,
 		staleTime: 0,
 	},
@@ -120,7 +120,7 @@ export class ReadFirstTurnError extends Query.Service<ReadFirstTurnError>()(
 					query: { limit: 1, order: "asc" },
 					signal,
 				})
-				return first?.error?.message ?? null
+				return first?.error ?? null
 			},
 			catch: collectionError,
 		}),
