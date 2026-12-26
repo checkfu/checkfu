@@ -1,6 +1,5 @@
 import { afterEach } from "vitest"
-import { stackOutputs } from "./WorkerdStack.ts"
-import { reportWorkerOutput } from "./FailureTail.ts"
+import { reportWorkerOutput, stackOutputs } from "./FailureTail.ts"
 
 afterEach(({ task }) => {
 	reportWorkerOutput(

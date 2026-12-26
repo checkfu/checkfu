@@ -5,6 +5,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import type * as Schema from "effect/Schema"
+import { stackOutputs } from "./FailureTail.ts"
+import type { WorkerOutput } from "./FailureTail.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
 
@@ -67,15 +69,6 @@ interface ApiRequestOptions {
 	readonly body?: unknown
 	readonly headers?: Readonly<Record<string, string>>
 }
-
-interface StackOutput {
-	readonly stage: string
-	readonly logs: ReadonlyArray<string>
-	running: boolean
-}
-
-// A test that fails prints the output of every stack it used: see FailureOutput.ts.
-export const stackOutputs = new Set<StackOutput>()
 
 const LOCAL_R2_ACCESS_KEY = "alchemy-local-r2"
 const LOCAL_R2_SECRET_KEY = "alchemy-local-r2-secret"
@@ -649,7 +642,7 @@ const startAlchemyDevOnce = async (
 		child.once("close", () => resolve())
 	})
 	const logs: Array<string> = options?.logs ?? []
-	const output: StackOutput = { stage, logs, running: true }
+	const output: WorkerOutput = { stage, logs, running: true }
 	stackOutputs.add(output)
 	let readyUrl: string | null = null
 	let apiUrl: string | null = null

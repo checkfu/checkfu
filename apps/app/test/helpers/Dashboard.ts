@@ -4,6 +4,7 @@ import { access, readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, resolve } from "node:path"
 import { once } from "node:events"
+import { inspect } from "node:util"
 import dashboard from "../../worker.ts"
 import type { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPreview.ts"
 import type { OpenApiPreview } from "../../../api/src/OpenApi/Preview.ts"
@@ -112,12 +113,14 @@ export const withDashboard = async <A>(
 				outgoing.off("close", disconnect)
 				reader.releaseLock()
 			}
-		})().catch(() => {
+		})().catch((error: unknown) => {
 			if (outgoing.headersSent) {
 				outgoing.destroy()
 				return
 			}
-			outgoing.writeHead(500).end("Dashboard test server failed.")
+			const failure = `Dashboard test server failed: ${inspect(error)}`
+			process.stderr.write(`${incoming.method} ${incoming.url?.split("?")[0]}: ${failure}\n`)
+			outgoing.writeHead(500).end(failure)
 		})
 	})
 	try {
