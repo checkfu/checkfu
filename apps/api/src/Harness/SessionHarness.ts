@@ -82,7 +82,7 @@ import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
-import { providersForModel } from "../Connection/WorkspaceProviders.ts"
+import { credentialWithoutPublicHost, providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { isCatalogMcpServer } from "../Connection/CatalogMcpServers.ts"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { toolUrlRequest } from "./ToolUrlRequest.ts"
@@ -167,6 +167,7 @@ import {
 } from "../Workspaces/WorkspaceModels.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 
 const imageUnavailable = (message: string): TurnFailed => ({
 	_tag: "TurnFailed",
@@ -1070,7 +1071,7 @@ export const SessionHarnessLive = boundedHarness(
 						if (view === null) {
 							return
 						}
-						yield* webhookEvents.publish({
+						yield* announceSaved(webhookEvents.publish)({
 							event_id: `evt_workspace_checkpoint_${args.session_id}_${args.turn}_${args.segment}`,
 							event_type: "workspace.checkpoint",
 							resource_type: "session",
@@ -1079,7 +1080,7 @@ export const SessionHarnessLive = boundedHarness(
 							occurred_at: yield* Clock.currentTimeMillis,
 							data: { turn: args.turn },
 						})
-					}).pipe(Effect.ignore)
+					})
 
 		const settled = (
 			args: TurnArgs & {
@@ -1358,6 +1359,23 @@ export const SessionHarnessLive = boundedHarness(
 						})
 					}
 					const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
+					// A model the deployment itself serves needs no saved address, so no turn on one waits for this read.
+					const unreachable =
+						resolved === null || providers !== customProviders
+							? yield* credentialWithoutPublicHost(
+									modelId,
+									version.model.provider_credential_id || undefined,
+									workspaceId,
+								)
+							: undefined
+					if (unreachable !== undefined) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "model_request_failed_error",
+							message: `The model "${modelId}" was not asked: the base_url of its saved provider credential ${unreachable.id} is not a public HTTPS address. Save a provider credential with a public base_url and choose it on the agent, or switch this session to another model with POST /v1/sessions/{session_id}/runtime.`,
+							terminal: false,
+						})
+					}
 					if (resolved === null) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",

@@ -9,7 +9,7 @@ import {
 } from "../src/Api.ts"
 import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
-import { ArtifactFilesInput, AutomationNode } from "../src/Schemas.ts"
+import { ArtifactFilesInput, AutomationNode, FileMountParams } from "../src/Schemas.ts"
 
 const refusalOf = (schema: Schema.Decoder<unknown>, body: unknown) =>
 	requestSchemaMessage(
@@ -141,6 +141,17 @@ it.each([
 		}),
 	).toMatch(
 		/^Expected a file path under \/mnt\/session\/uploads, such as reports\/input\.csv, .*\n {2}at resources\[0\]\.mount_path$/,
+	)
+})
+
+it("says when a repository can be given to a session", () => {
+	expect(
+		refusalOf(Schema.Union([FileMountParams]), {
+			type: "github_repository",
+			url: "https://github.com/acme/api",
+		}),
+	).toBe(
+		'Expected "type" to be one of "file". Only files can be added to a session that exists. Repositories and other resources are given when it is created.',
 	)
 })
 

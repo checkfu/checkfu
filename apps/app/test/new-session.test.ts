@@ -30,6 +30,15 @@ import {
 	type,
 } from "./native-dom.ts"
 
+const noResults = {
+	runs: 0,
+	completed: 0,
+	completion_95: null,
+	p50_duration_ms: null,
+	cost_micro_usd: 0,
+	unpriced_requests: 0,
+}
+
 const AT = "2026-11-24T00:00:00.000Z"
 
 const agent: JsonAgent = {
@@ -1380,8 +1389,8 @@ it("lets a running experiment choose the version unless the person picked one", 
 					state: "running",
 					share: 50,
 					confirmation: "confirm_1",
-					baseline: { version: 1 },
-					candidate: { version: 2 },
+					baseline: { ...noResults, version: 1 },
+					candidate: { ...noResults, version: 2 },
 				})
 			: answer(path, init),
 	)

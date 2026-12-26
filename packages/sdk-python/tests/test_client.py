@@ -165,13 +165,15 @@ class Configuration(unittest.TestCase):
         for client in (Checkfu, AsyncCheckfu):
             with patch.dict("os.environ", env, clear=True), patch.object(client, "_transport") as transport:
                 client(base_url=None, api_key=None)
-                transport.assert_called_once_with(
-                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=600
-                )
+                given = transport.call_args.kwargs
+                self.assertEqual(given["base_url"], "https://server.test")
+                self.assertEqual(given["headers"], {"Authorization": "Bearer ambient"})
+                self.assertEqual(given["timeout"], 600)
                 client(base_url="http://localhost", api_key="\texplicit ", timeout=10)
-                transport.assert_called_with(
-                    base_url="http://localhost", headers={"Authorization": "Bearer explicit"}, timeout=10
-                )
+                given = transport.call_args.kwargs
+                self.assertEqual(given["base_url"], "http://localhost")
+                self.assertEqual(given["headers"], {"Authorization": "Bearer explicit"})
+                self.assertEqual(given["timeout"], 10)
 
     def test_invalid_api_key_never_reaches_transport(self):
         for client in (Checkfu, AsyncCheckfu):
@@ -1002,6 +1004,28 @@ class Calls(BothClients):
         for result, _, _ in await self.both([begun], lambda api: api.files.upload(Stuck(b"abc"), filename="a")):
             self.assertIsInstance(result, RuntimeError)
             self.assertIn("cannot seek", " ".join(getattr(result, "__notes__", [])))
+
+    async def test_sends_while_many_streams_are_open(self):
+        async def answer(reader, writer):
+            opened.append(writer)
+            while line := await reader.readline():
+                if line.startswith(b"GET /v1/sessions/"):
+                    event = b'data: {"seq": 1, "type": "agent.message"}\n\n'
+                    writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" + event)
+                elif line.startswith(b"GET /v1/agents"):
+                    writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n" + b'{"data": []}')
+
+        opened = []
+        server = await asyncio.start_server(answer, "127.0.0.1", 0)
+        url = "http://127.0.0.1:{}".format(server.sockets[0].getsockname()[1])
+        async with AsyncCheckfu(base_url=url, api_key="test", timeout=5) as api:
+            streams = [api.sessions.events.stream(f"ses_{number}") for number in range(120)]
+            await asyncio.gather(*(anext(stream) for stream in streams))
+            self.assertEqual(await api.agents.list(), {"data": []})
+            await asyncio.gather(*(stream.aclose() for stream in streams))
+        for writer in opened:
+            writer.close()
+        server.close()
 
     async def test_holds_no_part_of_a_file_that_has_arrived(self):
         part = 1 << 20

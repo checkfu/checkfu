@@ -1,16 +1,23 @@
 import { unwrapWebhookEvent, verifyWebhookSignature } from "@checkfu/sdk"
 import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import { callOnce, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import type * as Schema from "effect/Schema"
+import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
+	WEBHOOK_MAX_PENDING_DELIVERIES,
+	makeWebhookDeliveryEngine,
+} from "../src/Webhooks/WebhookDeliveryEngine.ts"
+import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
+	orStoreError,
 } from "../src/Webhooks/WebhookDeliveryStore.ts"
 import { STANDARD_WEBHOOK_HEADERS } from "../src/Webhooks/WebhookSigning.ts"
 import { requireCredentialReconnect } from "../src/Connection/CredentialCustody.ts"
@@ -1581,4 +1588,78 @@ describe("Webhooks HTTP API", () => {
 			await harness.closeAll()
 		}
 	})
+
+	it("says that a webhook's queue is full, as its object answers it", async () => {
+		const harness = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 5, 3),
+		)
+		const engines = new Map<string, ReturnType<typeof makeWebhookDeliveryEngine>>()
+		const engineOf = (id: Parameters<typeof makeWebhookDeliveryEngine>[0]) => {
+			const engine = engines.get(id) ?? makeWebhookDeliveryEngine(id, makeMemoryObjectStorage())
+			engines.set(id, engine)
+			return engine
+		}
+		const calls = <A>(answer: Effect.Effect<A, WebhookDeliveryStoreError>) =>
+			orStoreError(callOnce<A>(reportDefects(Effect.orDie(answer))))
+		const ObjectDeliveries = Layer.effect(
+			WebhookDeliveryStore,
+			Effect.map(WebhookDeliveryStore, (store) => ({
+				...store,
+				enqueue: (webhookId, input) =>
+					calls(Effect.map(engineOf(webhookId).enqueue(input, 1), ({ record }) => record)),
+				redeliver: (webhookId, deliveryId, newDeliveryId) =>
+					calls(
+						Effect.map(
+							engineOf(webhookId).redeliver(deliveryId, newDeliveryId, 1),
+							(result) => result?.record ?? null,
+						),
+					),
+			})),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const json = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					const post = (path: string, body?: Schema.JsonObject) =>
+						sendRequest(apiFetch, {
+							method: "POST",
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const webhook = yield* Effect.flatMap(
+						post("/v1/webhooks", {
+							url: "https://hooks.example.com/full",
+							event_types: ["agent.created"],
+						}),
+						(response) => json<WebhookJson>(response),
+					)
+					const first = yield* Effect.flatMap(post(`/v1/webhooks/${webhook.id}/test`), (response) =>
+						json<WebhookDeliveryJson>(response),
+					)
+					yield* Effect.repeat(post(`/v1/webhooks/${webhook.id}/test`), {
+						times: WEBHOOK_MAX_PENDING_DELIVERIES - 2,
+					})
+					for (const path of ["test", `deliveries/${first.id}/redeliver`]) {
+						const refused = yield* post(`/v1/webhooks/${webhook.id}/${path}`)
+						expect(yield* json(refused)).toMatchObject({
+							error: {
+								type: "rate_limit_error",
+								message:
+									"The webhook has as many deliveries waiting as it can hold. Send the request again after some of them are delivered.",
+							},
+						})
+						expect(refused.status).toBe(429)
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(ObjectDeliveries.pipe(Layer.provideMerge(harness.layer))),
+				),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	}, 60_000)
 })

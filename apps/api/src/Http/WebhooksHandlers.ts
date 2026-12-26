@@ -28,6 +28,7 @@ import {
 	WEBHOOK_TEST_EVENT_TYPE,
 	WebhookDeliveryStore,
 	buildWebhookEventEnvelopeJson,
+	isWebhookQueueFull,
 } from "../Webhooks/WebhookDeliveryStore.ts"
 import type {
 	WebhookDeliveryRecord,
@@ -83,17 +84,19 @@ const publicWebhookUrl = Effect.fnUntraced(function* (url: string) {
 	)
 })
 
-const storedDelivery = <A, E extends { readonly _tag: string }, R>(
-	effect: Effect.Effect<A, E | WebhookDeliveryStoreError, R>,
-) =>
-	effect.pipe(
-		Effect.catchTag("WebhookDeliveryStoreError", (error) =>
-			Effect.andThen(
-				Effect.logError("Webhook delivery store failed", error),
-				reject(503, "Webhook delivery storage is unavailable. Retry the request."),
-			),
-		),
-	)
+const rejectUnstored = Effect.fnUntraced(function* (error: WebhookDeliveryStoreError) {
+	if (isWebhookQueueFull(error)) {
+		return yield* reject(
+			429,
+			"The webhook has as many deliveries waiting as it can hold. Send the request again after some of them are delivered.",
+		)
+	}
+	yield* Effect.logError("Webhook delivery store failed", error)
+	return yield* reject(503, "Webhook delivery storage is unavailable. Retry the request.")
+})
+
+const storedDelivery = <A, R>(effect: Effect.Effect<A, WebhookDeliveryStoreError, R>) =>
+	effect.pipe(Effect.catchTag("WebhookDeliveryStoreError", rejectUnstored))
 
 /** The address an audit record names: without its query or a login, which can hold a secret. */
 const auditedUrl = (url: string) => {

@@ -33,6 +33,15 @@ import {
 	signedInKey,
 } from "./native-dom.ts"
 
+const noResults = {
+	runs: 0,
+	completed: 0,
+	completion_95: null,
+	p50_duration_ms: null,
+	cost_micro_usd: 0,
+	unpriced_requests: 0,
+}
+
 const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UTC" }
 
 const automation = {
@@ -348,8 +357,8 @@ const editor = async ({
 							state: "running",
 							share: 50,
 							confirmation: "confirm_1",
-							baseline: { version: experiment.baseline },
-							candidate: { version: experiment.candidate },
+							baseline: { ...noResults, version: experiment.baseline },
+							candidate: { ...noResults, version: experiment.candidate },
 						},
 					}
 		}

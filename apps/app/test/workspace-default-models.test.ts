@@ -34,6 +34,8 @@ interface Setup {
 	/** Refuses to read the workspace again once it has changed. */
 	readonly unread?: boolean
 	readonly main?: Model
+	/** The names the server lists of what it can do. */
+	readonly capabilities?: ReadonlyArray<string>
 	/** What the API says of a model by its ID; it knows no other. */
 	readonly facts?: Readonly<Record<string, Facts>>
 }
@@ -43,6 +45,7 @@ const open = async ({
 	answer,
 	unread,
 	main,
+	capabilities = ["workspace_models"],
 	facts = { "openai/gpt-6": {} },
 }: Setup = {}) => {
 	let changed = false
@@ -52,6 +55,9 @@ const open = async ({
 	}
 	const sent = stubApi(async ({ method, path, body }) => {
 		const { pathname } = new URL(path, "https://dashboard.test")
+		if (pathname === "/v1/capabilities") {
+			return { body: { type: "capabilities", revision: null, capabilities, limits: {} } }
+		}
 		if (pathname === "/v1/models") {
 			return { body: { data: [], next_page: null } }
 		}
@@ -154,6 +160,14 @@ it("shows a default the model list no longer has, and leaves it alone when the o
 	expect(changes()).toEqual([{ default_fast_model: { id: "groq/quick" } }])
 	expect(main.getByLabelText("Default model")).toHaveProperty("value", "openai/gpt-6")
 	expect(main.queryByRole("alert")).toBeNull()
+})
+
+it("leaves out the default models of a server that does not offer them", async () => {
+	const { view, reads } = await open({ capabilities: ["batch_runs"] })
+	await view.findByText("The provider keys of this workspace.", {}, { timeout: 10_000 })
+	await view.findByRole("heading", { name: "Model provider credentials" })
+	expect(view.queryByRole("heading", { name: "Default models" })).toBeNull()
+	expect(reads()).toBe(0)
 })
 
 it("shows why a change was refused and keeps what was typed", async () => {

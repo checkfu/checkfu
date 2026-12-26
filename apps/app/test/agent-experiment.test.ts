@@ -13,6 +13,20 @@ const at = "2026-12-11T00:00:00Z"
 const id = "agent_reporter"
 const endpoint = `/v1/agents/${id}`
 
+const results = (version: number, runs: number, completed: number) => ({
+	version,
+	runs,
+	completed,
+	failed: runs - completed,
+	completion_95: runs === 0 ? null : { low: 0.24, high: 0.76 },
+	failure_95: runs === 0 ? null : { low: 0.24, high: 0.76 },
+	p50_duration_ms: runs === 0 ? null : 1250,
+	p90_duration_ms: runs === 0 ? null : 2000,
+	cost_micro_usd: runs * 2000,
+	unpriced_requests: 0,
+	goals: [],
+})
+
 const running = "The agent has a running experiment. Promote or discard it first."
 
 const world = async (refusal?: string) => {
@@ -61,8 +75,8 @@ const world = async (refusal?: string) => {
 					state,
 					share: 30,
 					confirmation: "confirm_1",
-					baseline: { version: 1 },
-					candidate: { version: 2 },
+					baseline: results(1, 10, 5),
+					candidate: results(2, 0, 0),
 				},
 			}
 		}
@@ -117,6 +131,18 @@ it("says which share of new sessions gets which version, and promotes the candid
 	expect(changes()).toEqual([{ type: "promote", confirmation: "confirm_1" }])
 	await page.findByRole("link", { name: "Version 2 (current)" })
 	expect(page.queryByText(/Experiment running/u)).toBeNull()
+}, 30_000)
+
+it("shows how both versions did beside the choice and while it asks", async () => {
+	const { page, press } = await world()
+	const baseline = "v1: 5 of 10 runs completed (95% interval 24% to 76%), median 1.3 s, $0.02"
+	await page.findByText(baseline)
+	await page.findByText("v2: no finished runs yet")
+
+	await press("Promote")
+	await page.findByText(/give v2 to all new sessions\?/u)
+	await page.findByText(baseline)
+	await page.findByText("v2: no finished runs yet")
 }, 30_000)
 
 it("discards the candidate, or keeps the experiment when the person cancels", async () => {

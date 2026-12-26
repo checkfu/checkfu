@@ -110,6 +110,7 @@ import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 
 export { IsSupportedAgentModel } from "./ModelCheck.ts"
 
@@ -407,16 +408,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (webhookEvents === undefined) {
 					return
 				}
-				yield* webhookEvents
-					.publish({
-						event_id: `evt_agent_${input.resource_id}_${input.change}`,
-						event_type: input.event_type,
-						resource_type: "agent",
-						resource_id: input.resource_id,
-						workspace_id: input.workspace_id,
-						occurred_at: input.occurred_at,
-					})
-					.pipe(Effect.ignore)
+				yield* announceSaved(webhookEvents.publish)({
+					event_id: `evt_agent_${input.resource_id}_${input.change}`,
+					event_type: input.event_type,
+					resource_type: "agent",
+					resource_id: input.resource_id,
+					workspace_id: input.workspace_id,
+					occurred_at: input.occurred_at,
+				})
 			})
 
 		const declaredMemoryStores = Effect.fnUntraced(function* (
@@ -1569,7 +1568,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					const tenant = tenants.forTenant(workspaceId)
 					const { version, ...fields } = update
-					const kept = decodeAgentDraft((yield* tenant.getAgentV2(id))?.draft_json ?? "")
+					const before = yield* tenant.getAgentV2(id)
+					const stored = before?.workspace_id === workspaceId ? before.draft_json : ""
+					const kept = decodeAgentDraft(stored)
+					if (stored !== "" && kept === null) {
+						return yield* reject(
+							409,
+							"The agent's saved draft cannot be read, so this save did not replace it. Update the agent without a target to change it directly.",
+							{ resource_id: id },
+						)
+					}
 					const changes = { ...kept?.changes, ...fields }
 					const head = yield* updateAgent(
 						workspaceId,
