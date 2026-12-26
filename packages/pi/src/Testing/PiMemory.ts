@@ -14,7 +14,7 @@ import { createCheckfuRegistry } from "../Pi/PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "../Pi/PiRequestRecovery.ts"
 import { makePiHarnessBackend } from "../Pi/Session.ts"
 import { withStreamLoopGuard } from "../Pi/RunValidation.ts"
-import { firstToolExtension, notingFirstDelta, turnTimingLog } from "../Harness/TurnTiming.ts"
+import { toolTimingExtension, notingDeltas, turnTimingLog } from "../Harness/TurnTiming.ts"
 import { checkCatalogProviderCredentials } from "../Pi/PiCatalog.ts"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 
@@ -36,6 +36,7 @@ export interface StoredWrite {
 export const storedWrites: Array<StoredWrite> = []
 
 class InstrumentedMemoryStorage extends MemoryStorage {
+	readonly timingValues = new Map<string, Schema.Json>()
 	readonly cancelledOps = new Set<string>()
 	readonly #documentKinds = new Map<unknown, string>()
 
@@ -173,17 +174,17 @@ export const createInMemoryPiDurableBackend = async (
 ): Promise<InMemoryPiDurableBackend> => {
 	const shared = object.storage ?? new InstrumentedMemoryStorage()
 	const storage = new ObjectStorage(shared)
-	const timingValues = new Map<string, Schema.Json>()
+	const { timingValues } = shared
 	const turnTiming = turnTimingLog({
 		get: (key) => timingValues.get(key),
 		put: (key, value) => void timingValues.set(key, value),
 	})
-	registry.install(firstToolExtension(turnTiming.tool))
+	registry.install(toolTimingExtension(turnTiming))
 	const pi = await PiHarnessRuntime.open(
 		storage,
 		{
 			models: withCompactionShortCircuit(
-				notingFirstDelta(withStreamLoopGuard(capOutputTokens(models)), turnTiming.token),
+				notingDeltas(withStreamLoopGuard(capOutputTokens(models)), turnTiming.token),
 				compactionShortCircuitFor(registry),
 			),
 			registry,

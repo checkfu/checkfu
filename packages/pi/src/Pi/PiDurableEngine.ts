@@ -422,7 +422,6 @@ const admitPiTurnUnderWay = (
 		const restoredLimit = yield* RestoredHistoryLimit
 		let finalizedPrevious: string | undefined
 		let discovered = false
-		backend.turnTiming?.start(operationId)
 		while (true) {
 			const admitted = yield* backend.withLock(
 				Effect.promise(async () => {
@@ -496,6 +495,7 @@ const admitPiTurnUnderWay = (
 						lastTurnTokens = turnState.lastTurnTokens
 						break
 					}
+					backend.turnTiming?.start(operationId)
 					if (hasRoot) {
 						await configureRoot(lastTurnTokens)
 					}
@@ -574,6 +574,48 @@ const admitPiTurnUnderWay = (
 	})
 }
 
+/** Long-running tools can buffer their output until completion. Their own limits and the hard turn deadline still apply. */
+const guardProgress = (backend: PiDurableBackend, operation: string, segment: number) =>
+	Effect.gen(function* () {
+		const timing = backend.turnTiming
+		if (!timing) {
+			return
+		}
+		const limit = yield* TurnIdleTimeoutMs
+		while (!backend.isCancelled(operation)) {
+			const remaining = timing.remaining(operation, segment, limit)
+			if (remaining === undefined) {
+				return
+			}
+			if (remaining > 0) {
+				yield* Effect.sleep(Math.min(remaining, limit))
+				continue
+			}
+			const pi = yield* Effect.promise(() => backend.pi())
+			const current = yield* Effect.promise(() => submissionOf(pi, operation))
+			if (current?.status !== "placed") {
+				return
+			}
+			const inspection = yield* Effect.promise(() => pi.inspect(BACKGROUND_CONTEXT))
+			if (inspection.tasks.some(({ record }) => record.kind === "pi.tool")) {
+				yield* Effect.sleep(limit)
+				continue
+			}
+			// Inspection can race a delta, a new segment or a user interrupt.
+			const left = timing.remaining(operation, segment, limit)
+			if (left !== undefined && left <= 0 && !backend.isCancelled(operation)) {
+				timing.expire(operation, segment)
+				yield* abortPiDurableTurn(backend, operation)
+				return
+			}
+		}
+	})
+
+/** Milliseconds of silence allowed between durable turn steps. */
+export const TurnIdleTimeoutMs = Context.Reference<number>("@checkfu/pi/TurnIdleTimeoutMs", {
+	defaultValue: () => 600_000,
+})
+
 const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(function* (
 	backend: PiDurableBackend,
 	operationId: string,
@@ -593,10 +635,13 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 		}
 	}
 	const settled = yield* Effect.scoped(
-		Effect.raceFirst(
-			Effect.promise((signal) => backend.wait(operationId, signal)),
-			observePause(backend, operationId, turn),
-		),
+		Effect.gen(function* () {
+			yield* Effect.forkScoped(guardProgress(backend, operationId, segment ?? 1))
+			return yield* Effect.raceFirst(
+				Effect.promise((signal) => backend.wait(operationId, signal)),
+				observePause(backend, operationId, turn),
+			)
+		}),
 	)
 	const late =
 		settled.status === "paused"
@@ -677,6 +722,21 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				snapshot,
 				(provider) => backend.savedCredential?.(operationId, provider),
 			)
+			if (
+				!outcome.ok &&
+				outcome.error._tag === "TurnInterrupted" &&
+				backend.turnTiming?.expired(operationId)
+			) {
+				return {
+					...failedHarnessTurn(
+						"turn_idle_timeout",
+						"The turn stopped because it made no progress.",
+						false,
+						outcome.error.model_usage,
+					),
+					...reports,
+				}
+			}
 			return outcome.ok === true && late.length > 0
 				? { ...outcome, ...reports, reply: { ...outcome.reply, late_steers: late } }
 				: { ...outcome, ...reports }
@@ -882,6 +942,7 @@ export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(fun
 			}
 			if ((await submissionOf(pi, operationId)) !== undefined) {
 				if (segment !== undefined && !backend.isCancelled(operationId)) {
+					backend.turnTiming?.resume(operationId, segment)
 					backend.enterPreviewSegment?.(operationId, segment)
 				}
 				return "submitted" as const

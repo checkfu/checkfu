@@ -12,6 +12,9 @@ const Moment = Schema.Struct({ at: Schema.Finite, reported: Schema.Boolean })
 const TurnTimingRecord = Schema.Struct({
 	operation: Schema.String,
 	started_at: Schema.Finite,
+	segment: Schema.optionalKey(Schema.Int),
+	progress_at: Schema.optionalKey(Schema.Finite),
+	idled: Schema.optionalKey(Schema.Boolean),
 	first_token: Schema.optionalKey(Moment),
 	first_tool: Schema.optionalKey(Moment),
 })
@@ -32,6 +35,8 @@ export const turnTimingLog = (
 	now: () => number = Date.now,
 ) => {
 	let loaded = false
+	// The request and its retry timer live only in this object. A reopen inherits only durable progress.
+	let requestUntil = 0
 	let cached: TurnTimingRecord | undefined
 	const read = (): TurnTimingRecord | undefined => {
 		if (!loaded) {
@@ -44,12 +49,19 @@ export const turnTimingLog = (
 		kv.put(KEY, record)
 		cached = record
 	}
-	const note = (moment: "first_token" | "first_tool"): void => {
+	const note = (moment?: "first_token" | "first_tool"): void => {
 		const record = read()
-		if (record === undefined || record[moment] !== undefined) {
+		if (record === undefined || record.idled) {
 			return
 		}
-		write({ ...record, [moment]: { at: now(), reported: false } })
+		requestUntil = 0
+		const at = now()
+		const first = moment !== undefined && record[moment] === undefined
+		// Bound storage writes on a fast stream. Round up so a restart cannot shorten the window.
+		const progress_at = Math.ceil(at / 1000) * 1000
+		if (first || progress_at > (record.progress_at ?? record.started_at)) {
+			write({ ...record, progress_at, ...(first ? { [moment]: { at, reported: false } } : {}) })
+		}
 	}
 	const since = (record: TurnTimingRecord, moment: typeof Moment.Type | undefined) =>
 		moment === undefined || moment.reported
@@ -58,9 +70,37 @@ export const turnTimingLog = (
 	return {
 		start: (operationId: string): void => {
 			if (read()?.operation !== operationId) {
+				requestUntil = 0
 				write({ operation: operationId, started_at: now() })
 			}
 		},
+		resume: (operation: string, segment: number): void => {
+			const record = read()
+			if (record?.operation === operation && segment > (record.segment ?? 1)) {
+				requestUntil = 0
+				write({ ...record, segment, progress_at: now(), idled: false })
+			}
+		},
+		awaitRequest: (ms: number): void => {
+			requestUntil = now() + ms
+		},
+		remaining: (operation: string, segment: number, limit: number): number | undefined => {
+			const record = read()
+			return record?.operation === operation && (record.segment ?? 1) === segment
+				? Math.max(requestUntil, (record.progress_at ?? record.started_at) + limit) - now()
+				: undefined
+		},
+		expire: (operation: string, segment: number): void => {
+			const record = read()
+			if (record?.operation === operation && (record.segment ?? 1) === segment) {
+				write({ ...record, idled: true })
+			}
+		},
+		expired: (operation: string): boolean => {
+			const record = read()
+			return record?.operation === operation && record.idled === true
+		},
+		result: (): void => note(),
 		/** Notes the first token of the turn started last; one object runs one turn at a time. */
 		token: (): void => note("first_token"),
 		/** Notes the first tool call of the turn started last. */
@@ -96,25 +136,23 @@ export const turnTimingLog = (
 export type TurnTimingLog = ReturnType<typeof turnTimingLog>
 
 /**
- * Decorates a model registry so the first text, thinking or tool-argument delta of a turn's own request is noted, or
+ * Decorates a model registry so each text, thinking or tool-argument delta of a turn's own request is noted, or
  * its whole reply when the provider sent it in one piece.
  */
-export const notingFirstDelta = <M extends Models>(models: M, noted: () => void): M => ({
+export const notingDeltas = <M extends Models>(models: M, noted: () => void): M => ({
 	...models,
 	streamSimple: (model, context, options) => {
 		const source = models.streamSimple(model, context, options)
 		const original = source[Symbol.asyncIterator].bind(source)
 		source[Symbol.asyncIterator] = async function* () {
-			let seen = false
 			for await (const event of { [Symbol.asyncIterator]: original }) {
 				if (
-					!seen &&
-					(event.type === "text_delta" ||
+					event.type === "done" ||
+					((event.type === "text_delta" ||
 						event.type === "thinking_delta" ||
-						event.type === "toolcall_delta" ||
-						event.type === "done")
+						event.type === "toolcall_delta") &&
+						event.delta.length > 0)
 				) {
-					seen = true
 					noted()
 				}
 				yield event
@@ -124,15 +162,19 @@ export const notingFirstDelta = <M extends Models>(models: M, noted: () => void)
 	},
 })
 
-/** An extension noting the start of a turn's first top-level tool call. */
-export const firstToolExtension = (noted: () => void): Extension =>
+/** An extension noting top-level tool calls and completed results. */
+export const toolTimingExtension = (timing: TurnTimingLog): Extension =>
 	defineExtension({
 		name: "checkfu.first-tool",
 		hooks: [
 			hook(ToolTask, {
+				afterTool: () => {
+					timing.result()
+					return undefined
+				},
 				beforeTool: (call) => {
 					if (call.parent === undefined) {
-						noted()
+						timing.tool()
 					}
 					return undefined
 				},

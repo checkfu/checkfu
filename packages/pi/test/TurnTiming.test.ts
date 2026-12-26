@@ -48,3 +48,73 @@ describe("turn timing", () => {
 		expect(log.report("op_2")).toEqual({ first_token_ms: 100 })
 	})
 })
+
+it("keeps progress through restart and starts a fresh idle window only on resume", () => {
+	const kv = memoryKv()
+	let now = 0
+	let log = turnTimingLog(kv, () => now)
+	log.start("op")
+	for (let minute = 1; minute <= 45; minute++) {
+		now = minute * 60_000
+		if (minute === 25) {
+			log = turnTimingLog(kv, () => now)
+			log.start("op")
+		}
+		expect(log.remaining("op", 1, 600_000)).toBe(540_000)
+		log.token()
+	}
+	now += 600_000
+	log = turnTimingLog(kv, () => now)
+	log.resume("op", 1)
+	expect(log.remaining("op", 1, 600_000)).toBe(0)
+	log.resume("op", 2)
+	expect(log.remaining("op", 1, 600_000)).toBeUndefined()
+	expect(log.remaining("op", 2, 600_000)).toBe(600_000)
+	log.resume("op", 1)
+	expect(log.remaining("op", 2, 600_000)).toBe(600_000)
+})
+
+it("leaves the first silent request its retry without renewing a stale turn", () => {
+	const kv = memoryKv()
+	let now = 0
+	const log = turnTimingLog(kv, () => now)
+	log.start("a")
+	log.awaitRequest(660_000)
+	now = 600_000
+	expect(log.remaining("a", 1, 600_000)).toBe(60_000)
+	expect(turnTimingLog(kv, () => now).remaining("a", 1, 600_000)).toBe(0)
+	log.awaitRequest(660_000)
+	log.token()
+	expect(log.remaining("a", 1, 600_000)).toBe(600_000)
+	log.start("b")
+	log.expire("a", 1)
+	expect(log.remaining("a", 1, 600_000)).toBeUndefined()
+	expect(log.expired("b")).toBe(false)
+})
+
+it("coalesces a burst of deltas without consulting durable storage on each token", () => {
+	const kv = memoryKv()
+	let reads = 0
+	let writes = 0
+	let now = 0
+	const log = turnTimingLog(
+		{
+			get: (key) => {
+				reads++
+				return kv.get(key)
+			},
+			put: (key, value) => {
+				writes++
+				kv.put(key, value)
+			},
+		},
+		() => now,
+	)
+	log.start("op")
+	for (now = 1; now <= 2000; now++) {
+		log.token()
+	}
+	expect(reads).toBe(1)
+	expect(writes).toBe(3)
+	expect(turnTimingLog(kv, () => 602_000).remaining("op", 1, 600_000)).toBe(0)
+})
