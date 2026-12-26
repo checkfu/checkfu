@@ -4,6 +4,7 @@ import { ROOT_CONVERSATION_ID, defineExtension, defineTool } from "@earendil-wor
 import type { Storage } from "@earendil-works/pi-durable"
 import { obj, str } from "@earendil-works/pi-schema"
 import { PiHarness } from "agents/harness/pi"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Latch from "effect/Latch"
 import { describe, expect, it, vi } from "vitest"
@@ -1747,6 +1748,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 		return {
 			fakeDo,
 			signed,
+			stop: (turn: number) => Effect.runPromise(session.abortTurn(`turn:${turn}`)),
 			run: (
 				turn: number,
 				own: Pick<
@@ -1863,6 +1865,52 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 					{ content: "", sections: { session_context: "Answer in French" } },
 				],
 			])
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("stops at once when its turn is stopped while a server lists its tools, and lists them in the next turn", async () => {
+		const answering = makeFakeMcpFetch()
+		const listing = Deferred.makeUnsafe<void>()
+		let holding = true
+		let cutOff = 0
+		let asked = 0
+		const { fakeDo, run, stop } = await turnSession(
+			"sess_stop_listing",
+			async (model) => {
+				asked += 1
+				return makeAssistantReply(model, null, "done", 4, 2)
+			},
+			{},
+			(input, init) => {
+				const body = typeof init?.body === "string" ? init.body : "{}"
+				if (!holding || !body.includes('"tools/list"')) {
+					return answering(input, init)
+				}
+				Deferred.doneUnsafe(listing, Effect.void)
+				return new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () => {
+						cutOff += 1
+						reject(new Error("The request was cut off."))
+					})
+				})
+			},
+		)
+		const docs = naming([server("docs", "always_allow")])
+		try {
+			const turn = run(1, docs)
+			await Effect.runPromise(Deferred.await(listing))
+			const stoppedAt = performance.now()
+			await stop(1)
+			expect(await turn).toMatchObject({ ok: false, error: { _tag: "TurnInterrupted" } })
+			expect(performance.now() - stoppedAt).toBeLessThan(5000)
+			expect(cutOff).toBe(1)
+			expect(asked).toBe(0)
+
+			holding = false
+			expect((await run(2, docs)).ok).toBe(true)
+			expect(asked).toBe(1)
 		} finally {
 			fakeDo.close()
 		}
