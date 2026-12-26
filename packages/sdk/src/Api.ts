@@ -9980,7 +9980,8 @@ const Sessions = HttpApiGroup.make("sessions")
 				),
 				actor: Schema.optionalKey(
 					Schema.String.annotate({
-						description: "Only the runs for this person: the actor their opening message named.",
+						description:
+							"Only the runs this person started: the actor their opening message named. The runs of subagents name no person; what they used is in GET /v1/usage with actor.",
 					}),
 				),
 				handed_off: Schema.optionalKey(
@@ -14687,7 +14688,7 @@ const Usage = HttpApiGroup.make("usage")
 				actor: Schema.optionalKey(
 					Schema.String.annotate({
 						description:
-							'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+							'Only the usage of the turns this person opened: the actor their opening message named, and what subagents used on messages from those turns. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
 					}),
 				),
 				limit: Schema.optionalKey(ListLimitFromString),
@@ -14695,7 +14696,7 @@ const Usage = HttpApiGroup.make("usage")
 				group_by: Schema.optionalKey(
 					UsageGroupBy.annotate({
 						description:
-							'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn. Requests without a recorded actor share the null group.',
+							'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn, or for a subagent by that of the turn that sent it the message. Requests without a recorded actor share the null group.',
 					}),
 				),
 			},

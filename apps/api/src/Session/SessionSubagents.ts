@@ -360,12 +360,14 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					}
 					return failed(TURN_ENDED)
 				}
+				const person = yield* parent.getTurnActor(turn)
 				// Also when the session was there: an earlier try of this call may have ended before it sent the task.
 				const sent = yield* runner.sendUserMessage({
 					session_id: childId,
 					workspace_id: workspaceId,
 					text: request.task,
 					event_id: `subagent_task_${taskId}`,
+					...(person === null ? {} : { started_for: person }),
 					traceparent: yield* traceparent,
 				})
 				if (sent.status !== "ok") {
@@ -415,11 +417,13 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				if (childOf(request.subagent_id) === undefined) {
 					return unknownChild(request.subagent_id)
 				}
+				const person = yield* parent.getTurnActor(turn)
 				const sent = yield* runner.sendUserMessage({
 					session_id: SessionId.make(request.subagent_id),
 					workspace_id: workspaceId,
 					text: request.text,
 					event_id: subagentMessageId(turn, taskId),
+					...(person === null ? {} : { started_for: person }),
 					traceparent: yield* traceparent,
 				})
 				return sent.status === "ok"

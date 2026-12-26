@@ -12946,7 +12946,9 @@ const runsListCommand = CommandMake(
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(
-			FlagWithDescription("Only the runs for this person: the actor their opening message named."),
+			FlagWithDescription(
+				"Only the runs this person started: the actor their opening message named. The runs of subagents name no person; what they used is in GET /v1/usage with actor.",
+			),
 			FlagOptional,
 		),
 		handedOff: FlagBoolean("handed-off").pipe(
@@ -16422,7 +16424,7 @@ const usageListCommand = CommandMake(
 		),
 		actor: FlagString("actor").pipe(
 			FlagWithDescription(
-				'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+				'Only the usage of the turns this person opened: the actor their opening message named, and what subagents used on messages from those turns. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
 			),
 			FlagOptional,
 		),
@@ -16436,7 +16438,7 @@ const usageListCommand = CommandMake(
 		),
 		groupBy: FlagLiterals("group-by", ["agent", "model", "session", "actor"]).pipe(
 			FlagWithDescription(
-				'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn. Requests without a recorded actor share the null group.',
+				'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn, or for a subagent by that of the turn that sent it the message. Requests without a recorded actor share the null group.',
 			),
 			FlagOptional,
 		),
