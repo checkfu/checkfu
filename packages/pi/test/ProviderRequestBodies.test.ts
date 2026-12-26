@@ -151,3 +151,44 @@ describe("what each built-in provider sends", () => {
 		expect(sent[0]).toMatchSnapshot()
 	})
 })
+
+it.each([
+	{ cached: 4, expected: { input: 14, cacheRead: 4, cacheWrite: 2, output: 5, totalTokens: 25 } },
+	{ cached: 21, expected: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, totalTokens: 0 } },
+])(
+	"keeps valid token counts on a failed Responses event with $cached cached tokens",
+	async ({ cached, expected }) => {
+		const models = createProviderModels({ env })
+		const model = models.getModel("openai", "gpt-5.5")
+		if (!model) {
+			throw new Error("Missing model")
+		}
+		const data = {
+			type: "response.failed",
+			response: {
+				status: "failed",
+				error: { code: "server_error", message: "interrupted generation" },
+				usage: {
+					input_tokens: 20,
+					output_tokens: 5,
+					total_tokens: 25,
+					input_tokens_details: { cached_tokens: cached, cache_write_tokens: 2 },
+				},
+			},
+		}
+		const message = await models.completeSimple(
+			model,
+			{ messages: [{ role: "user", content: "Hello", timestamp: 1 }] },
+			{
+				fetch: async () =>
+					new Response(`event: response.failed\ndata: ${JSON.stringify(data)}\n\n`, {
+						headers: { "content-type": "text/event-stream" },
+					}),
+				maxRetries: 0,
+			},
+		)
+		expect(message.stopReason).toBe("error")
+		expect(message.errorMessage).toContain("interrupted generation")
+		expect(message.usage).toMatchObject(expected)
+	},
+)
