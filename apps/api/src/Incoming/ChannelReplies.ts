@@ -14,7 +14,8 @@ export interface ReplyJob {
 	readonly thread: string
 	readonly turn: number
 	readonly receivedAt: number
-	readonly state: "pending" | "sending" | "sent" | "failed" | "uncertain"
+	/** Earlier releases wrote what a finished one ended as; it reads as `done`, since it is neither of the others. */
+	readonly state: "pending" | "sending" | "done"
 	readonly address?: ChannelAddress
 	/** The part of a long reply to send next. */
 	readonly part?: number
@@ -106,6 +107,19 @@ const replyWaitMs = (attempts: number, asked: number | undefined) => {
 	const doubling = Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
 	return attempts < PROMPT_REPLY_ATTEMPTS ? (asked ?? doubling) : Math.max(asked ?? 0, doubling)
 }
+/**
+ * When to try again what the vendor put off after `attempts` tries; undefined when the tries, or the time
+ * since the message, are used up.
+ */
+const nextTry = Effect.fnUntraced(function* (
+	receivedAt: number,
+	attempts: number,
+	asked: number | undefined,
+) {
+	const wait = replyWaitMs(attempts, asked)
+	const at = (yield* Clock.currentTimeMillis) + wait
+	return attempts < MAX_REPLY_ATTEMPTS && at < receivedAt + REPLY_MS ? { at, wait } : undefined
+})
 const replyKey = (session: SessionId, turn: number | "") => `reply:${session}:${turn}`
 
 /** The calls of a turn that wait for a person, and how its chat is asked about them. */
@@ -230,11 +244,10 @@ export const makeChannelReplies = (given: {
 				continue
 			}
 			if (outcome.status === "throttled" || outcome.status === "unavailable") {
-				const at =
-					(yield* Clock.currentTimeMillis) + replyWaitMs(request.attempts, outcome.retryAfterMs)
-				if (request.attempts < MAX_REPLY_ATTEMPTS && at < job.receivedAt + REPLY_MS) {
-					yield* keep([{ ...current, attempts: request.attempts + 1, at }, ...others])
-					return at
+				const next = yield* nextTry(job.receivedAt, request.attempts, outcome.retryAfterMs)
+				if (next !== undefined) {
+					yield* keep([{ ...current, attempts: request.attempts + 1, at: next.at }, ...others])
+					return next.at
 				}
 			}
 			if (outcome.status !== "sent") {
@@ -327,30 +340,36 @@ export const makeChannelReplies = (given: {
 		return undefined
 	})
 
+	/** Keeps the row of a reply that is over, so a later message of its turn does not send the answer again. */
+	const finish = (key: string, { part: _, attempts: __, ...job }: ReplyJob) =>
+		storage.put(key, { ...job, state: "done" } satisfies ReplyJob)
+
 	const runReply = Effect.fnUntraced(function* (key: string) {
 		const job = yield* storage.get<ReplyJob>(key)
 		if (job === undefined || (job.state !== "pending" && job.state !== "sending")) {
 			return
 		}
 		const chat = yield* given.chat
+		if (chat === undefined) {
+			yield* storage.delete(key)
+			return
+		}
 		if (job.state === "sending") {
 			// The channel stopped during this send. It may have arrived, so it is not repeated.
-			if (chat !== undefined) {
-				yield* chat.report(job, key, REPLY_FAILURES.uncertain)
-			}
-			yield* storage.put(key, { ...job, state: "uncertain" } satisfies ReplyJob)
+			yield* chat.report(job, key, REPLY_FAILURES.uncertain)
+			yield* finish(key, job)
 			return
 		}
 		const now = yield* Clock.currentTimeMillis
-		if (chat !== undefined && now - job.receivedAt >= REPLY_MS) {
+		if (now - job.receivedAt >= REPLY_MS) {
 			yield* chat.report(job, key, "message_expired")
 			yield* storage.delete(key)
 			return
 		}
 		const waited = now - (job.resumedAt ?? job.receivedAt)
 		const later = Duration.millis(replyPollMs(waited))
-		const open = chat === undefined ? "closed" : yield* chat.open(now)
-		if (chat === undefined || open === "closed") {
+		const open = yield* chat.open(now)
+		if (open === "closed") {
 			yield* storage.delete(key)
 			return
 		}
@@ -411,31 +430,23 @@ export const makeChannelReplies = (given: {
 				continue
 			}
 			if (outcome.status === "throttled" || outcome.status === "unavailable") {
-				const wait = replyWaitMs(attempts, outcome.retryAfterMs)
-				if (
-					attempts < MAX_REPLY_ATTEMPTS &&
-					(yield* Clock.currentTimeMillis) + wait < job.receivedAt + REPLY_MS
-				) {
+				const next = yield* nextTry(job.receivedAt, attempts, outcome.retryAfterMs)
+				if (next !== undefined) {
 					yield* storage.put(key, {
 						...job,
 						part,
 						attempts: attempts + 1,
 						state: "pending",
 					} satisfies ReplyJob)
-					yield* reschedule(reply, key, key, Duration.millis(wait))
+					yield* reschedule(reply, key, key, Duration.millis(next.wait))
 					return
 				}
 			}
-			yield* storage.put(key, {
-				...job,
-				part,
-				attempts,
-				state: outcome.status === "uncertain" ? "uncertain" : "failed",
-			} satisfies ReplyJob)
+			yield* finish(key, job)
 			yield* chat.report(job, key, REPLY_FAILURES[outcome.status])
 			return
 		}
-		yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
+		yield* finish(key, job)
 		if (turn.failed) {
 			yield* chat.report(job, key, "turn_failed")
 		} else {

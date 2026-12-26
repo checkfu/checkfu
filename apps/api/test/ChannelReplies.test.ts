@@ -47,6 +47,7 @@ const makeQueue = Effect.gen(function* () {
 			Effect.succeed({ status: "sent" } as const),
 		access: "active" as "active" | "closed" | "ended" | "unavailable",
 		mayWait: true,
+		gone: false,
 		approvals: [] as ReadonlyArray<string>,
 		tried: [] as Array<{ readonly text: string; readonly at: number }>,
 		shown: [] as Array<string>,
@@ -80,6 +81,11 @@ const makeQueue = Effect.gen(function* () {
 				return outcome
 			}),
 	}
+	const chat: ReplyChat = {
+		report: (_job, _key, reason) => Effect.sync(() => void world.reported.push(reason)),
+		replied: () => Effect.sync(() => void (world.replied += 1)),
+		open: () => Effect.sync(() => (world.access === "active" ? open : world.access)),
+	}
 	const reply: Callback.Callback<string> = yield* Callback.makeCallback("reply", (key: string) =>
 		Effect.orDie(replies.run(key)),
 	).pipe(Effect.provide(callbacks))
@@ -92,11 +98,7 @@ const makeQueue = Effect.gen(function* () {
 		forget,
 		turnReply: (_session, turn) => Effect.sync(() => world.turns.get(turn)),
 		messageTurns: () => Effect.sync(() => world.moved),
-		chat: Effect.succeed({
-			report: (_job, _key, reason) => Effect.sync(() => void world.reported.push(reason)),
-			replied: () => Effect.sync(() => void (world.replied += 1)),
-			open: () => Effect.sync(() => (world.access === "active" ? open : world.access)),
-		}),
+		chat: Effect.sync(() => (world.gone ? undefined : chat)),
 	})
 	/** Lets the clock run and runs what comes due. */
 	const pass = (ms: number) =>
@@ -115,7 +117,7 @@ const makeQueue = Effect.gen(function* () {
 			}
 		})
 	const owe = (...args: Parameters<typeof taken>) => replies.owe(taken(...args))
-	return { ...replies, world, pass, owe }
+	return { ...replies, world, storage, pass, owe }
 })
 
 const check =
@@ -287,6 +289,52 @@ it(
 			world.turns.set(1, says("Done"))
 			yield* pass(3000)
 			expect(world.shown).toEqual(["Done"])
+		}),
+	),
+)
+
+it.each([
+	{ state: "done" },
+	{ state: "sent" },
+	{ state: "failed", part: 0, attempts: 10 },
+	{ state: "uncertain", part: 0, attempts: 0 },
+])("sends no answer again for a later message of its turn, once its row says %o", (ended) =>
+	check(({ world, storage, owe, placed, pass }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, says("Answer"))
+			yield* owe(1)
+			yield* pass(MINUTE)
+			const rows = yield* storage.list<object>({ prefix: "reply:" })
+			expect([...rows.values()]).toEqual([
+				{ session, thread: "thread", turn: 1, receivedAt: 0, state: "done" },
+			])
+			yield* Effect.forEach(rows, ([key, row]) => storage.put(key, { ...row, ...ended }))
+			expect(yield* placed(taken(1))).toEqual(taken(1))
+			yield* owe(1)
+			world.turns.set(2, says("Next"))
+			yield* owe(2)
+			yield* pass(120 * MINUTE)
+			expect(world.shown).toEqual(["Answer", "Next"])
+			expect(world.reported).toEqual([])
+		}),
+	)(),
+)
+
+it(
+	"forgets a reply whose channel went away in the middle of its send, and reports nothing",
+	check(({ world, storage, owe, pass }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, says("Answer"))
+			world.send = () =>
+				Effect.suspend(() => {
+					world.gone = true
+					return Effect.die(new Error("The object stopped."))
+				})
+			yield* owe(1)
+			yield* pass(MINUTE)
+			expect(world.tried).toHaveLength(1)
+			expect(world.reported).toEqual([])
+			expect((yield* storage.list({ prefix: "reply:" })).size).toBe(0)
 		}),
 	),
 )
