@@ -65,6 +65,22 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 	expect(calls.at(-1)).toEqual({ status: "idle", page: "older-idle" })
 })
 
+it("starts a session with an agent's version only when the list is filtered to one", async () => {
+	stubApi(({ path }) => {
+		const url = new URL(path, "https://checkfu.example.test")
+		if (url.pathname === "/v1/agents/agent_1") {
+			const version = Number(url.searchParams.get("version") ?? 2)
+			return { body: { id: "agent_1", name: "Reader", version, archived_at: null } }
+		}
+		return { body: url.pathname === "/auth/session" ? {} : { data: [], next_page: null } }
+	})
+	const page = await mountRoute("/sessions?agent=agent_1")
+	const start = () => page.getAllByRole("link", { name: "New session" })[0]?.getAttribute("href")
+	await waitFor(() => expect(start()).toBe("/sessions/new?agent=agent_1"))
+	await page.navigate("/sessions?agent=agent_1&agent_version=1")
+	await waitFor(() => expect(start()).toBe("/sessions/new?agent=agent_1&agent_version=1"))
+})
+
 it("follows a newer cursor from a shared sparse page with its filters intact", async () => {
 	const newer = "newer +/=?&"
 	const deep = "shared-page"
