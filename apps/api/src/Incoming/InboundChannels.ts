@@ -435,6 +435,7 @@ interface DeliveryJob extends ChannelAttachments {
 /** The session a message cannot go on in: it was deleted, or a failed turn ended it. */
 interface EndedSession {
 	readonly ended: SessionId
+	readonly by: "deletion" | "failed_turn"
 }
 
 /** The newest session of a conversation that had others before it. */
@@ -625,6 +626,13 @@ type DeliveryFailure =
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
 const STOPPED_REPLY = "I stopped before I could finish that request. You can ask again."
+const LIMIT_REPLY =
+	"I can't answer now: a usage limit was reached. Whoever runs this assistant can raise it."
+const ENDED_REPLY =
+	"I can't go on in this conversation. Whoever runs this assistant can start a new one."
+const CUT_NOTE = "\n\n(The rest was too long for this chat.)"
+const withCutNote = (text: string, limit: number) =>
+	`${truncateText(text, limit - CUT_NOTE.length).trimEnd()}${CUT_NOTE}`
 const PRESS_MS = 10 * 60 * 1000
 const APPROVE = "y"
 const DENY = "n"
@@ -1008,6 +1016,7 @@ const decodeUserMessagePayload = Schema.decodeUnknownOption(
 )
 const AgentMessagePayloadSchema = Schema.Struct({
 	content: Schema.Array(Schema.Struct({ text: Schema.String })),
+	truncated: Schema.optionalKey(Schema.Literal(true)),
 })
 const decodeAgentMessagePayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(AgentMessagePayloadSchema),
@@ -1148,9 +1157,11 @@ const channelObject = Effect.gen(function* () {
 
 	const readPublishedTurnReply = (sessionId: SessionId, targetTurn: number) =>
 		Effect.gen(function* () {
-			let reply: { readonly text: string; readonly failed: boolean } | undefined
-			let pendingReply: string | undefined
-			let settled: "requires_action" | "stopped" | "silent" | undefined
+			let reply:
+				| { readonly text: string; readonly failed: boolean; readonly cut?: boolean }
+				| undefined
+			let pendingReply: { readonly text: string; readonly cut: boolean } | undefined
+			let settled: "requires_action" | "stopped" | "limited" | "silent" | undefined
 			let left = false
 			let sessionEnded = false
 			yield* readEvents(
@@ -1174,10 +1185,11 @@ const channelObject = Effect.gen(function* () {
 					if (event.type === "agent.message") {
 						const decoded = decodeAgentMessagePayload(event.payloadJson)
 						if (Option.isSome(decoded)) {
-							pendingReply = truncateText(
-								decoded.value.content.map(({ text }) => text).join(""),
-								MAX_MESSAGE_TEXT_LENGTH,
-							)
+							const text = decoded.value.content.map((block) => block.text).join("")
+							pendingReply = {
+								text: truncateText(text, MAX_MESSAGE_TEXT_LENGTH),
+								cut: decoded.value.truncated === true || text.length > MAX_MESSAGE_TEXT_LENGTH,
+							}
 						}
 					} else if (
 						event.type === "user.message_cancelled" ||
@@ -1199,7 +1211,7 @@ const channelObject = Effect.gen(function* () {
 						}
 						if (stopType !== "requires_action" && pendingReply !== undefined) {
 							// No stopped turn stores a text. The one of this limit is its notice, and a price can end a turn after its answer.
-							reply = { text: pendingReply, failed: stopType === "tool_limit" }
+							reply = { ...pendingReply, failed: stopType === "tool_limit" }
 							return true
 						}
 						settled =
@@ -1209,7 +1221,9 @@ const channelObject = Effect.gen(function* () {
 									stopType === "end_turn" ||
 									  (stopType === "interrupted" && interruptedByUser(event.payloadJson))
 									? "silent"
-									: "stopped"
+									: stopType === "budget_reached" || stopType === "budget_unavailable"
+										? "limited"
+										: "stopped"
 						pendingReply = undefined
 					}
 					return false
@@ -1230,8 +1244,13 @@ const channelObject = Effect.gen(function* () {
 			}
 			return settled === undefined
 				? undefined
-				: settled === "stopped"
-					? ({ type: "reply", text: STOPPED_REPLY, failed: true, sessionEnded } as const)
+				: settled === "stopped" || settled === "limited"
+					? ({
+							type: "reply",
+							text: settled === "limited" ? LIMIT_REPLY : STOPPED_REPLY,
+							failed: true,
+							sessionEnded,
+						} as const)
 					: ({ type: settled } as const)
 		})
 
@@ -1855,7 +1874,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					// A failed turn ended it. The next session would fail the same way, so it stays until somebody archives it.
 					if (current.status === "terminated") {
-						return { ended: session } satisfies EndedSession
+						return { ended: session, by: "failed_turn" } satisfies EndedSession
 					}
 					return current.agent_id === owned.channel.agent_id &&
 						current.environment_id === owned.channel.environment_id
@@ -2306,7 +2325,7 @@ const channelObject = Effect.gen(function* () {
 						// Held past its token, a Discord reply needs the bot's own right to post, which it may lack.
 						mayWait: (job) =>
 							owned.channel.type !== "discord" || !discordTokenUsable(job.receivedAt, now),
-						split: Effect.fnUntraced(function* (text: string) {
+						split: Effect.fnUntraced(function* (text: string, cut: boolean) {
 							// A text message or a threaded resource reply stays one message, cut at its limit.
 							const split =
 								route.form !== null || resource !== undefined
@@ -2316,13 +2335,35 @@ const channelObject = Effect.gen(function* () {
 											catch: () => "unsplit" as const,
 										}).pipe(Effect.option)
 							return Option.match(split, {
-								onNone: () => [truncateText(text, route.maxReplyCharacters)],
-								onSome: (pieces) =>
-									pieces.filter((piece) => piece.trim() !== "").slice(0, MAX_REPLY_PARTS),
+								onNone: () => [
+									cut || text.length > route.maxReplyCharacters
+										? withCutNote(text, route.maxReplyCharacters)
+										: text,
+								],
+								onSome: (pieces) => {
+									const written = pieces.filter((piece) => piece.trim() !== "")
+									const kept = written.slice(0, MAX_REPLY_PARTS)
+									return cut || kept.length < written.length
+										? kept.map((piece, index) =>
+												index === kept.length - 1
+													? withCutNote(piece, route.maxReplyCharacters)
+													: piece,
+											)
+										: kept
+								},
 							})
 						}),
 						send: (job, part, piece, callId) =>
-							sendPart(owned, route, job, piece, callId, [part], part === 0),
+							sendPart(
+								owned,
+								route,
+								job,
+								piece,
+								callId,
+								// Notices share a turn, so each names its message.
+								job.notice === undefined ? [part] : ["notice", job.notice.message, part],
+								part === 0,
+							),
 					}
 				}),
 			})
@@ -2882,7 +2923,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Whether a deleted session had the message cannot be read any more, and no message runs twice.
 				if (tried !== null && slot === "deleted") {
-					return { ended: tried }
+					return { ended: tried, by: "deletion" }
 				}
 				const holder = yield* holderOf(owned, job.thread)
 				// Its session hears each message as the person who wrote it, so one that names nobody is left out.
@@ -3038,6 +3079,23 @@ const channelObject = Effect.gen(function* () {
 				if (typeof admitted === "object" && admitted !== null && "ended" in admitted && owned) {
 					yield* reportFailure(owned, job.thread, jobKey(id), "session_unavailable", {
 						session: admitted.ended,
+						// After a deletion the person's next message opens a new session.
+						...(admitted.by === "deletion"
+							? {}
+							: {
+									ended: replies
+										.notify(
+											{ message: id, text: ENDED_REPLY },
+											{
+												session: admitted.ended,
+												thread: job.thread,
+												receivedAt: job.receivedAt,
+												...(job.address === undefined ? {} : { address: job.address }),
+												...(job.messageId === undefined ? {} : { messageId: job.messageId }),
+											},
+										)
+										.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
+								}),
 					})
 				}
 				const channel = owned?.channel
