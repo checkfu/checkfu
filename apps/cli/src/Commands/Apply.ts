@@ -203,7 +203,7 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			project.missing.size === 0
 		) {
 			return yield* usageError(
-				`No resource definitions found in ${options.paths.join(", ")}. Add a file such as agents/assistant.md, or run \`checkfu export <folder>\` to write this workspace's resources as files.`,
+				`No resource definitions found in ${options.paths.map((name) => JSON.stringify(name)).join(", ")}. Add a file such as agents/assistant.md, or run \`checkfu export <folder>\` to write this workspace's resources as files.`,
 			)
 		}
 		const client = yield* getClient
@@ -267,7 +267,9 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			}
 			for (const row of plan.rows) {
 				const fields = row.fields?.join(", ")
-				yield* writeStderrLine(`${row.action} ${row.file}${fields ? ` (${fields})` : ""}`)
+				yield* writeStderrLine(
+					`${row.action} ${row.file}${fields ? ` (${fields})` : ""}${row.reason === undefined ? "" : `: ${row.reason}`}`,
+				)
 			}
 			for (;;) {
 				const decision = yield* Prompt.Select({

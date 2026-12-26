@@ -3,10 +3,11 @@ import { ZERO_COST, getIndexedCost } from "./CatalogCapabilities.ts"
 import { getOpenRouterCatalogEntry, PI_CATALOG_SOURCE } from "./CatalogIndex.ts"
 import type { ResolvedProviderModelPlan } from "./ModelPlans.ts"
 import { isFreeVariantId, resolveProviderModelPlan } from "./ModelResolution.ts"
+import { correctedPriceSource } from "./PriceCorrections.ts"
 import { allProviders, findProvider } from "./Providers.ts"
 import { refreshedRates } from "../Protocol/Pricing.ts"
 import type { RefreshedModelRates, RefreshedPriceTable } from "../Protocol/Pricing.ts"
-import type { ProviderRuntimeConfig } from "./Types.ts"
+import type { ProviderRuntimeConfig, ProviderSpec } from "./Types.ts"
 
 /** The pricing source of a model whose price the operator set on its custom provider. */
 const OPERATOR_PRICE_SOURCE = "operator"
@@ -43,6 +44,12 @@ const keepsCatalogPrice = (cost: Model<Api>["cost"]): boolean =>
 
 const listedPlan = (plan: ResolvedProviderModelPlan | undefined) =>
 	plan === undefined || plan.kind === "synthesized" || !plan.cataloged ? undefined : plan
+
+/** What the catalog lists for a provider's model, once its table has loaded, zero included. */
+export const listedCost = (spec: ProviderSpec, modelId: string): Model<Api>["cost"] | undefined => {
+	const plan = listedPlan(resolveProviderModelPlan(spec, modelId, 0))
+	return plan === undefined ? undefined : catalogCost(plan)
+}
 
 /** The models of a refreshed table that keep a catalog price whose four base rates differ from the table's. */
 export const catalogPricesBehind = (
@@ -124,7 +131,9 @@ export const modelPriceEvidence = (
 			: undefined
 	return {
 		type: "catalog",
-		source: PI_CATALOG_SOURCE,
+		source:
+			correctedPriceSource(listed.kind === "indexed" ? listed.entry.id : listed.model.id) ??
+			PI_CATALOG_SOURCE,
 		explicitlyFree:
 			cost !== undefined &&
 			zeroTokenRates(cost) &&

@@ -15,8 +15,8 @@ import {
 	AUTH_HEADERS,
 	makeAssistantReply,
 	makePiDurableTestLayer,
-	sendAndSettle,
 	sendRequest,
+	waitForSession,
 } from "./helpers/ApiHarness.ts"
 
 const OUTPUTS = "/mnt/session/outputs"
@@ -98,7 +98,19 @@ const inWorld = async (
 				const environment = yield* call("POST", "/v1/environments", { name: "Cloud" })
 				const turn: World["turn"] = (session, number) =>
 					Effect.gen(function* () {
-						yield* sendAndSettle(fetch, session, ["Write the report."], number)
+						yield* call("POST", `/v1/sessions/${session}/events`, {
+							events: [
+								{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
+							],
+						})
+						// The turn's file can start an Automation that writes to the Session again at once.
+						yield* waitForSession(
+							fetch,
+							session,
+							(current) =>
+								current.turn > number || (current.turn === number && current.status === "idle"),
+							`turn ${number} did not settle`,
+						)
 						while (!harness.savedTurns.includes(`${session}:${number}`)) {
 							yield* Effect.sleep("5 millis")
 						}
@@ -326,12 +338,14 @@ it(
 					})
 				yield* turn(id, 1)
 				yield* Effect.promise(() => starting.promise)
-				const { subagent_session_id: child = "" } = yield* sessionSubagent(
+				const helper = yield* sessionSubagent(
 					id,
 					2,
 					0,
 					JSON.stringify({ op: "start", task: "Help slowly." }),
 				)
+				const child = helper.subagent_session_id ?? ""
+				expect(child, JSON.stringify(helper)).not.toBe("")
 				started.resolve()
 				yield* saved(id, 2)
 				yield* turn(id, 3)

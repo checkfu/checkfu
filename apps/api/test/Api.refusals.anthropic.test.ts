@@ -723,7 +723,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				error: {
 					error_type: "prompt_too_long",
 					message:
-						"Anthropic returned 400: prompt is too long: 213462 tokens > 200000 maximum. Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime, or shorten them on the agent and start a new session.",
+						"Anthropic returned 400: prompt is too long: 213462 tokens > 200000 maximum. Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime, or shorten them or choose a larger model on the agent, and start a new session.",
 					terminal: false,
 				},
 			})

@@ -119,7 +119,6 @@ it.effect(
 				status: "active",
 				graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
 				maxConcurrency: 10,
-				reuseKey: null,
 				scheduleCron: null,
 			})
 			yield* autoStub.patchDetails({
@@ -349,7 +348,6 @@ it.effect(
 				status: "active",
 				graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
 				maxConcurrency: 10,
-				reuseKey: null,
 				scheduleCron: null,
 			})
 			yield* autoStub.patchDetails({
@@ -467,7 +465,6 @@ const firedEvent = Effect.fnUntraced(function* () {
 			status,
 			graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
 			maxConcurrency: 10,
-			reuseKey: null,
 			scheduleCron: null,
 		})
 	yield* setStatus("active")

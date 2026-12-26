@@ -4,7 +4,7 @@ export {
 	parseProviderBaseUrl,
 } from "./Fetch.ts"
 
-export { modelPriceEvidence } from "./Pricing.ts"
+export { listedCost, modelPriceEvidence } from "./Pricing.ts"
 export type { ModelPriceEvidence } from "./Pricing.ts"
 export {
 	buildPiProvider,

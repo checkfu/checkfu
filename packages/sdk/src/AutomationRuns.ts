@@ -125,6 +125,10 @@ export const AutomationRunStep = Schema.Struct({
 	branch_runs: Schema.optionalKey(Schema.Record(AutomationNodeId, ResourceId)).annotate({
 		description: "Trace IDs for inline branches, indexed by branch name.",
 	}),
+	child_run_id: Schema.optionalKey(ResourceId).annotate({
+		description:
+			"The run that a `run` step started in the other automation, also when it failed. Left out when none was started, and on steps recorded before this field existed.",
+	}),
 	reused_branches: Schema.optionalKey(Schema.Array(AutomationNodeId)).annotate({
 		description:
 			"Branches whose settled results were reused from the original run during recovery.",
