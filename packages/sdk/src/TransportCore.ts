@@ -169,14 +169,24 @@ export const attemptMayBeDone = (error: CheckfuSdkError, method: string | undefi
 	)
 }
 
+const warnMayBeDone = ({ message, cause, transient }: APIConnectionError): APIConnectionError =>
+	new APIConnectionError({
+		message: `${message}${message.endsWith(".") ? "" : "."} ${MAY_BE_DONE}`,
+		cause,
+		transient,
+	})
+
 /** The failure of a request whose earlier attempt may have been done, when its last one was never sent. */
 export const afterUncertainAttempt = (error: CheckfuSdkError): CheckfuSdkError =>
-	error._tag === "APIConnectionError" && wasNeverSent(error)
-		? new APIConnectionError({
-				message: `${error.message} ${MAY_BE_DONE}`,
-				cause: error.cause,
-				transient: error.transient,
-			})
+	error._tag === "APIConnectionError" && wasNeverSent(error) ? warnMayBeDone(error) : error
+
+/** The failure of a request whose good answer could not be read. `method` is undefined when repeating is safe. */
+export const afterUnreadAnswer = (
+	error: CheckfuSdkError,
+	method: string | undefined,
+): CheckfuSdkError =>
+	error._tag === "APIConnectionError" && method !== undefined && isWrite(method)
+		? warnMayBeDone(error)
 		: error
 
 export const isRedirectStatus = (status: number): boolean =>
