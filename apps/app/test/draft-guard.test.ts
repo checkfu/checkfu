@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, expect, it, onTestFinished, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import { choose, click, mountRoute, settle, stubApi, type } from "./native-dom.ts"
 
@@ -219,7 +219,7 @@ const forms: readonly [Form, ...ReadonlyArray<Form>] = [
 	},
 ]
 
-type Answer = "saved" | "failed" | "signed out"
+type Answer = "saved" | "failed" | "signed out" | "not found"
 
 /** Opens a form after the Agents page, with every write waiting for `answer`. */
 const open = async ({ path: start, saved }: Pick<Form, "path" | "saved">) => {
@@ -236,6 +236,9 @@ const open = async ({ path: start, saved }: Pick<Form, "path" | "saved">) => {
 			const outcome = await answer.promise
 			if (outcome === "saved") {
 				return { status: 200, body: saved }
+			}
+			if (outcome === "not found") {
+				return { status: 404, body: { error: { type: "not_found_error", message: "Not saved." } } }
 			}
 			signedOut = outcome === "signed out"
 			return signedOut
@@ -344,10 +347,37 @@ it("stays with the error when a save with nothing unsaved fails, and asks nothin
 	await savePressed(page, "Start session", writes)
 	follow(page, "/agents")
 	await page.findByText("Leave without saving?", undefined, wait)
-	answer("failed")
+	answer("not found")
 	await page.findByText("Not saved.", undefined, wait)
-	await settle()
+	await waitFor(() => expect(page.queryByText("Leave without saving?")).toBeNull(), wait)
 	expect(page.location().url).toBe(start)
+})
+
+it("never goes on later to a place that was held for another draft", async () => {
+	const { page, answer, writes } = await open({
+		path: "/memory-stores/mstore_1",
+		saved: { ...store, archived_at: at },
+	})
+	await type(await field(page, "Content"), "The plan")
+	await press(page, "Archive")
+	await press(page, "Archive store")
+	await waitFor(() => expect(writes()).toBe(1))
+	follow(page, "/agents")
+	await page.findByText("Leave without saving?", undefined, wait)
+	reads.set("/v1/memory_stores/mstore_1", { ...store, archived_at: at })
+	onTestFinished(() => {
+		reads.set("/v1/memory_stores/mstore_1", store)
+	})
+	answer("saved")
+	await waitFor(() => expect(page.queryByText("Leave without saving?")).toBeNull(), wait)
+	expect(page.location().url).toBe("/memory-stores/mstore_1")
+
+	await page.navigate("/automations/auto_2")
+	await press(page, "Edit workflow")
+	await press(page, "Save workflow")
+	await page.findByRole("button", { name: "Edit workflow" }, wait)
+	await settle()
+	expect(page.location().url).toBe("/automations/auto_2")
 })
 
 it("closes a saved edit when the person only moved within its page", async () => {

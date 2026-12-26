@@ -1808,6 +1808,8 @@ const WorkflowEditorModel = Schema.Struct({
 	preview: Schema.NullOr(WorkflowPreview),
 	toolCheck: Schema.NullOr(ToolCheck),
 	busy: Schema.Boolean,
+	/** Whether what it is busy with is a save. */
+	saving: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
 	baseRevision: Schema.Finite,
 	baseGraph: Schema.String,
@@ -1898,6 +1900,7 @@ const AutomationWorkflow = Html.component({
 				preview: null,
 				toolCheck: null,
 				busy: false,
+				saving: false,
 				error: null,
 				baseRevision: props.revision,
 				baseGraph: canonicalJson(props.graph),
@@ -1911,7 +1914,7 @@ const AutomationWorkflow = Html.component({
 				: editor.run(revealWorkflowCard(props.selected))
 		},
 		subscriptions: ({ props, model }) => [
-			hasWorkflowChanges(model, props.id) &&
+			((model.busy && model.saving) || hasWorkflowChanges(model, props.id)) &&
 				holdDraft(props.id, { resource: "workflow", saving: model.busy }, () => Message.Discard()),
 		],
 		update: {
@@ -2480,9 +2483,13 @@ const AutomationWorkflow = Html.component({
 				if (busy || source !== null || !Object.hasOwn(graph.nodes, id)) {
 					return $.model
 				}
-				return $.evolve({ selected: id, busy: true, error: null, removalReview: null }).run(
-					PlanRemoval.make({ graph, prompt, id }),
-				)
+				return $.evolve({
+					selected: id,
+					busy: true,
+					saving: false,
+					error: null,
+					removalReview: null,
+				}).run(PlanRemoval.make({ graph, prompt, id }))
 			},
 			RemovalReviewed: ($, { review }) =>
 				$.model.selected !== review.id
@@ -2511,7 +2518,7 @@ const AutomationWorkflow = Html.component({
 				) {
 					return $.model
 				}
-				return $.evolve({ busy: true }).run(
+				return $.evolve({ busy: true, saving: false }).run(
 					PlanRemoval.make({ graph, prompt, id: selected, target: removalReview.target }),
 				)
 			},
@@ -2550,7 +2557,9 @@ const AutomationWorkflow = Html.component({
 			Reference: ($, { reference }) =>
 				$.evolve({ prompt: $.model.prompt + reference, preview: null }),
 			Load: ($, { run }) =>
-				run === "" ? $.model : $.evolve({ busy: true, error: null }).run(Load.make({ run })),
+				run === ""
+					? $.model
+					: $.evolve({ busy: true, saving: false, error: null }).run(Load.make({ run })),
 			Loaded: ($, { source, run }) =>
 				$.evolve({
 					busy: false,
@@ -2640,6 +2649,7 @@ const AutomationWorkflow = Html.component({
 						: undefined
 				return $.evolve({
 					busy: true,
+					saving: action === "save",
 					error: null,
 					...(action === "testTools" ? { toolCheck: null } : {}),
 				}).run(

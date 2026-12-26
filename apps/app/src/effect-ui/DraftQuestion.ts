@@ -15,7 +15,8 @@ class Answer extends Command.Service<Answer>()("dashboard/AnswerDraftQuestion", 
 				tell()
 				return Effect.void
 			}
-			for (const hold of holds.values()) {
+			const released = [...holds]
+			for (const [, hold] of released) {
 				hold.release()
 				hold.discard()
 			}
@@ -29,8 +30,10 @@ class Answer extends Command.Service<Answer>()("dashboard/AnswerDraftQuestion", 
 					goOn,
 					Effect.sync(() =>
 						queueMicrotask(() => {
-							for (const hold of holds.values()) {
-								hold.block()
+							for (const [key, hold] of released) {
+								if (holds.get(key) === hold) {
+									hold.block()
+								}
 							}
 						}),
 					),

@@ -26,12 +26,11 @@ interface HeldNavigation {
 	current: {
 		readonly attempt: Router.Attempt
 		readonly router: Context.Service.Shape<typeof Router.Router>
-		readonly dropped: boolean
 	} | null
 }
 export const holds = new Map<string, Hold>()
 
-/** The navigation held back. It is dropped with the last hold unless a save or a discard sent it on. */
+/** The navigation held back. It ends with the last hold unless a save or a discard sent it on. */
 export const held: HeldNavigation = { current: null }
 
 export const tell = (count: -1 | 0 | 1 = 0) => {
@@ -78,7 +77,7 @@ export const goOn = Effect.uninterruptible(
 /**
  * Holds every navigation while a form has unsaved work or saves it, and has the Dashboard ask about it.
  * Only `AfterSave` or the person's own discard sends a held navigation on: a form that stops holding
- * for another reason, such as a failed save with nothing unsaved, drops it.
+ * for another reason, such as a failed save with nothing unsaved, ends it.
  */
 export const holdDraft = <Message = never>(
 	key: string,
@@ -100,7 +99,7 @@ export const holdDraft = <Message = never>(
 						Scope.provide(scope)(
 							router.block(key, (attempt) =>
 								controls.enter(() => {
-									held.current = { attempt, router, dropped: false }
+									held.current = { attempt, router }
 									tell()
 								}),
 							),
@@ -115,9 +114,6 @@ export const holdDraft = <Message = never>(
 						}
 					}),
 			}
-			if (held.current?.dropped === true) {
-				held.current = null
-			}
 			hold.block()
 			const known = holds.has(key)
 			holds.set(key, hold)
@@ -126,10 +122,10 @@ export const holdDraft = <Message = never>(
 				hold.release()
 				// A form that starts or stops saving holds again at once: its draft was there all along.
 				queueMicrotask(() => {
-					forget(key, hold)
-					if (holds.size === 0 && held.current !== null) {
-						held.current = { ...held.current, dropped: true }
+					if (holds.get(key) === hold && holds.size === 1) {
+						held.current = null
 					}
+					forget(key, hold)
 				})
 			}
 		},
