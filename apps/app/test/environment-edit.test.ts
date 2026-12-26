@@ -926,13 +926,53 @@ it.each([
 	},
 )
 
-it("shows the build that is running when a second rebuild is refused", async () => {
+it("follows a running build to its end without a press", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
+	let ended = false
+	let failing = false
+	stubApi(({ path }) => ({
+		status: path === endpoint && failing ? 503 : 200,
+		body:
+			path === endpoint
+				? {
+						...environment,
+						config: { ...environment.config, type: "cloud", setup: { script: "bun install" } },
+						build: ended
+							? { state: "ready", started_at: at, finished_at: at }
+							: { state: "pending", started_at: at, finished_at: null },
+					}
+				: { data: [], next_page: null },
+	}))
+	const page = await showEnvironment()
+	try {
+		await page.findByText("Building")
+		await click(button(page.container, "Edit"))
+		await type(text(page.container, "Name"), "Not saved yet")
+		failing = true
+		await vi.advanceTimersByTimeAsync(5000)
+		failing = false
+		ended = true
+		await vi.advanceTimersByTimeAsync(5000)
+		expect(text(page.container, "Name").value).toBe("Not saved yet")
+		await type(text(page.container, "Name"), environment.name)
+		await click(button(page.container, "Cancel"))
+		await page.findByText("Ready")
+		button(page.container, "Rebuild")
+	} finally {
+		await page.unmount()
+		vi.useRealTimers()
+	}
+})
+
+it("shows the build that is running when a second rebuild is refused, and its message until it ends", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
 	const message = "A rebuild of this environment has been running since 2026-01-01T00:00:00.000Z."
 	const built = {
 		...environment,
 		config: { ...environment.config, type: "cloud", setup: { script: "bun install" } },
 	}
 	let refused = false
+	let ended = false
 	stubApi(({ method, path }) => {
 		if (path === `${endpoint}/rebuild` && method === "POST") {
 			refused = true
@@ -942,9 +982,11 @@ it("shows the build that is running when a second rebuild is refused", async () 
 			? {
 					body: {
 						...built,
-						build: refused
-							? { state: "pending", started_at: at, finished_at: null }
-							: { state: "never_built", started_at: null, finished_at: null },
+						build: ended
+							? { state: "ready", started_at: at, finished_at: at }
+							: refused
+								? { state: "pending", started_at: at, finished_at: null }
+								: { state: "never_built", started_at: null, finished_at: null },
 					},
 				}
 			: { body: { data: [], next_page: null } }
@@ -954,7 +996,14 @@ it("shows the build that is running when a second rebuild is refused", async () 
 		await click(button(page.container, "Rebuild"))
 		await page.findByText("Building")
 		expect(page.container.textContent).toContain(message)
+		await vi.advanceTimersByTimeAsync(5000)
+		expect(page.container.textContent).toContain(message)
+		ended = true
+		await vi.advanceTimersByTimeAsync(5000)
+		await page.findByText("Ready")
+		expect(page.container.textContent).not.toContain(message)
 	} finally {
 		await page.unmount()
+		vi.useRealTimers()
 	}
 })
