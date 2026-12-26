@@ -1103,6 +1103,64 @@ describe("Vaults", () => {
 		)
 	})
 
+	it.each([
+		{ scope: "https://github.com/acme/api.git", url: "https://github.com/acme/api" },
+		{ scope: "https://github.com/acme/api", url: "https://github.com/acme/api.git" },
+		{ scope: "https://github.com/acme/api.git", url: "https://github.com/acme/api.git" },
+	])("uses a credential for $scope to clone $url in either spelling", async ({ scope, url }) => {
+		const { run, vaults } = world()
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				const credential = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: [scope] },
+						send: { type: "basic", username: "x-access-token", password: "{token}" },
+						token: TOKEN,
+					},
+				})
+				expect(credential.body).toMatchObject({ auth: { scope: { targets: [scope] } } })
+				const agent = yield* call("POST", "/v1/agents", { name: "Release", model: "gpt-4o-mini" })
+				const environment = yield* call("POST", "/v1/environments", { name: "Build" })
+				const created = yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (environment.body as { readonly id: string }).id,
+					vault_ids: [vault.id],
+					machine_credentials: [{ credential_id: (credential.body as CredentialBody).id }],
+					resources: [{ type: "github_repository", url }],
+				})
+				expect(created.status).toBe(201)
+				const session = created.body as {
+					readonly id: string
+					readonly resources: ReadonlyArray<{ readonly url: string }>
+				}
+				const bindings = yield* (yield* MachineCredentialAccess)(session.id)
+				const sent: Array<string> = []
+				const machine = withMachineCredentials({
+					bindings: () => bindings,
+					viaVault: (_binding, request) =>
+						makeMachineFetch(vaults.custodyOf(vault.id), async (input: RequestInfo | URL) => {
+							const { headers } = new Request(input)
+							sent.push(headers.get("authorization") ?? "")
+							return new Response("ok")
+						})(request),
+					fetch: async () => {
+						sent.push("none")
+						return new Response("ok")
+					},
+				})
+				const mounted = session.resources[0]?.url ?? ""
+				for (const repository of [mounted, `${mounted}.git`, `${mounted}-internal`]) {
+					const clone = new Request(`${repository}/info/refs?service=git-upload-pack`)
+					expect((yield* Effect.promise(() => machine(clone))).status).toBe(200)
+				}
+				const basic = `Basic ${btoa(`x-access-token:${TOKEN}`)}`
+				expect(sent).toEqual([basic, basic, "none"])
+			}),
+		)
+	})
+
 	it("uses committed credential authorization for rotation and Session binding immediately with zero view lag", async () => {
 		const { run, vaults } = world()
 		await run(({ call }) =>

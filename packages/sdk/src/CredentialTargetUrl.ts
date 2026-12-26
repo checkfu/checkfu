@@ -68,6 +68,12 @@ export const credentialHost = (input: string): string | undefined => {
 export const ENCODED_SEPARATOR = /%(?:2f|5c)/iu
 const PATH_PARAMETER = /;|%3b/iu
 
+/** GitHub serves a repository at its name and at its name with .git, and lets no name end in .git. */
+const repositoryPath = ({ protocol, host, pathname }: URL): string =>
+	protocol === "https:" && host === "github.com"
+		? pathname.replace(/^(\/[^/]+\/[^/]+)\.git(?=\/|$)/u, "$1")
+		: pathname
+
 export const matchesTarget = (url: string, target: string): boolean => {
 	const request = parsedUrl(url, true)
 	const allowed = parsedUrl(target, true)
@@ -79,14 +85,15 @@ export const matchesTarget = (url: string, target: string): boolean => {
 	) {
 		return false
 	}
-	const prefix = withoutTrailingSlash(allowed.pathname)
+	const prefix = withoutTrailingSlash(repositoryPath(allowed))
 	if (prefix === "/") {
 		return true
 	}
 	if (ENCODED_SEPARATOR.test(request.pathname) || PATH_PARAMETER.test(request.pathname)) {
 		return false
 	}
-	return request.pathname === prefix || request.pathname.startsWith(`${prefix}/`)
+	const path = repositoryPath(request)
+	return path === prefix || path.startsWith(`${prefix}/`)
 }
 
 export const matchesAnyTarget = (url: string, targets: ReadonlyArray<string>): boolean =>
