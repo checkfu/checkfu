@@ -309,22 +309,24 @@ export const StoredRunPositionSchema = Schema.Struct({
 	),
 })
 
-const recordedMessage = (message: string) =>
-	truncateText(message, MAX_ERROR_MESSAGE_LENGTH) || "The step failed."
+/** An error as a step's record can hold it: a longer or an empty text would make the record unreadable. */
+export const recordedError = ({ type, message }: NonNullable<AutomationRunStep["error"]>) => ({
+	type,
+	message: truncateText(message, MAX_ERROR_MESSAGE_LENGTH) || "The step failed.",
+})
+
+const StoredErrorSchema = Schema.Struct({ type: Schema.String, message: Schema.String })
 
 /** Releases up to v0.0.9 stored a step's error at any length. */
 const StoredStepSchema = AutomationRunStep.mapFields(
 	Struct.assign({
 		error: Schema.optionalKey(
-			Schema.Struct({
-				type: Schema.String,
-				message: Schema.String.pipe(
-					Schema.decodeTo(Schema.String, {
-						decode: SchemaGetter.transform(recordedMessage),
-						encode: SchemaGetter.passthrough(),
-					}),
-				),
-			}),
+			StoredErrorSchema.pipe(
+				Schema.decodeTo(StoredErrorSchema, {
+					decode: SchemaGetter.transform(recordedError),
+					encode: SchemaGetter.passthrough(),
+				}),
+			),
 		),
 	}),
 	{ unsafePreserveChecks: true },
@@ -698,12 +700,6 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		...(parsed.next === undefined ? {} : { next: parsed.next }),
 	}
 }
-
-/** An error as a step's record can hold it: a longer or an empty text would make the record unreadable. */
-export const recordedError = ({ type, message }: NonNullable<AutomationRunStep["error"]>) => ({
-	type,
-	message: recordedMessage(message),
-})
 
 /**
  * An agent step that ends its path is recorded before its Session opens, so an error after it is
