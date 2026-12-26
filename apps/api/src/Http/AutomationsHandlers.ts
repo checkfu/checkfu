@@ -471,7 +471,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 				const pinned = agentVersion ?? settledVersion(agent)
 				if (pinned < 1 || pinned > agent.version) {
-					return yield* rejectUnavailableReference(404, "Agent version not found.")
+					return yield* rejectUnavailableReference(
+						404,
+						`Agent ${agentId} has no version ${pinned}.`,
+					)
 				}
 				resolvedAgentVersion = pinned
 			}
@@ -559,6 +562,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				purpose,
 			)
 			for (const [nodeId, node] of nodes) {
+				if (node.type === "batch" && node.agent !== undefined) {
+					const { agent_id, agent_version } = yield* agentOf(node.agent)
+					yield* validateAgentAndEnvironment(workspaceId, agent_id, agent_version, null, "saved")
+				}
 				if (
 					node.type !== "agent" ||
 					(node.agent === undefined &&

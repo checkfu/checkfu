@@ -4366,6 +4366,43 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it.each(["agent", "batch"])(
+	"refuses a version the Agent of a workflow's %s step does not have",
+	(type) =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const graph = (version: number) => ({
+					start: "work",
+					nodes: {
+						work: {
+							type,
+							...(type === "batch" ? { items: "[1,2]" } : {}),
+							prompt: "Handle the item",
+							agent: { type: "agent", id: agentId, version },
+							environment_id: environmentId,
+							then:
+								type === "batch"
+									? { out: null, error: null }
+									: { done: null, needs_action: null, error: null },
+						},
+					},
+				})
+				const save = (path: string, body: unknown) =>
+					call<ErrorBody & { readonly id: string }>(apiFetch, "POST", path, body)
+				const refused = yield* save("/v1/automations", { name: "Pinned", ...graph(2) })
+				expect([refused.status, refused.body.error]).toMatchObject([
+					404,
+					{ message: `Agent ${agentId} has no version 2.` },
+				])
+				const created = yield* save("/v1/automations", { name: "Pinned", ...graph(1) })
+				expect(created.status).toBe(201)
+				const updated = yield* save(`/v1/automations/${created.body.id}`, graph(2))
+				expect([updated.status, updated.body.error]).toEqual([404, refused.body.error])
+			}),
+		),
+)
+
 it("refuses to archive or delete an agent or environment only a batch step names, until the automation is archived", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
