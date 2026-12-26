@@ -64,16 +64,16 @@ it("asks the session once when it is asked for before the app is loaded", async 
 		location: { pathname: "/sessions" },
 		fetch,
 	})
-	expect(await signedIn(0)).toBe(true)
+	expect(await signedIn()).toBe(true)
 	expect(calls.filter(({ path }) => path === "/auth/session")).toHaveLength(1)
 	// An answer is used once: the next check asks again.
-	expect(await signedIn(1)).toBe(true)
+	expect(await signedIn()).toBe(true)
 	expect(calls.filter(({ path }) => path === "/auth/session")).toHaveLength(2)
 })
 
 it("asks for itself when no early check was started", async () => {
 	const calls = stubApi(() => ({ status: 401, body: {} }))
-	expect(await signedIn(2)).toBe(false)
+	expect(await signedIn()).toBe(false)
 	expect(calls.filter(({ path }) => path === "/auth/session")).toHaveLength(1)
 })
 
@@ -119,10 +119,13 @@ it("loads afresh for another key on a return or a new address, not when an opera
 	const place = { pathname: "/vaults/new", reload: vi.fn() }
 	vi.stubGlobal("location", place)
 	let key = "first"
-	vi.stubGlobal(
-		"fetch",
-		async () => new Response(null, { status: 204, headers: { [DASHBOARD_KEY_HEADER]: key } }),
-	)
+	let answered = Promise.resolve()
+	vi.stubGlobal("fetch", async () => {
+		const response = new Response(null, { status: 204, headers: { [DASHBOARD_KEY_HEADER]: key } })
+		await answered
+		return response
+	})
+	const goBack = () => document.dispatchEvent(new Event("visibilitychange"))
 	const open = async () => {
 		vi.resetModules()
 		place.pathname = "/vaults/new"
@@ -130,23 +133,87 @@ it("loads afresh for another key on a return or a new address, not when an opera
 		key = "first"
 		const { signedIn: check } = await import("../src/session-early.ts")
 		const { asThisTab } = await import("../src/signed-in-key.ts")
-		expect(await check(0)).toBe(true)
-		// A return under the same key.
-		expect(await check(0)).toBe(true)
+		expect(await check()).toBe(true)
+		goBack()
+		expect(await check()).toBe(true)
 		key = "second"
 		// The end of an operation.
-		expect(await check(1)).toBe(true)
+		expect(await check()).toBe(true)
 		expect(new Headers((await asThisTab(undefined)).headers).get(DASHBOARD_KEY_HEADER)).toBe(
 			"first",
 		)
 		expect(place.reload).not.toHaveBeenCalled()
 		return check
 	}
-	void (await open())(1)
+	const returning = await open()
+	goBack()
+	void returning()
 	await waitFor(() => expect(place.reload).toHaveBeenCalledOnce())
 
-	const check = await open()
+	const moving = await open()
+	const { promise, resolve: arrive } = Promise.withResolvers<void>()
+	answered = promise
+	const left = moving()
 	place.pathname = "/agents"
-	void check(2)
+	arrive()
+	// The answer for the address that was left decides nothing.
+	expect(await left).toBe(true)
+	expect(place.reload).not.toHaveBeenCalled()
+	void moving()
 	await waitFor(() => expect(place.reload).toHaveBeenCalledOnce())
 })
+
+it("asks once more when the check that ran at the return was answered before the other sign-in", async () => {
+	const place = { pathname: "/vaults/new", reload: vi.fn() }
+	vi.stubGlobal("location", place)
+	const named = (key: string) =>
+		new Response(null, { status: 204, headers: { [DASHBOARD_KEY_HEADER]: key } })
+	let answer = async () => named("first")
+	vi.stubGlobal("fetch", () => answer())
+	vi.resetModules()
+	const { signedIn: check } = await import("../src/session-early.ts")
+	expect(await check()).toBe(true)
+	const { promise, resolve: arrive } = Promise.withResolvers<Response>()
+	answer = () => promise
+	const running = check()
+	document.dispatchEvent(new Event("visibilitychange"))
+	arrive(named("first"))
+	expect(await running).toBe(true)
+	answer = async () => named("second")
+	void check()
+	await waitFor(() => expect(place.reload).toHaveBeenCalledOnce())
+})
+
+it.each(["after a failed check", "while the check is running"])(
+	"loads afresh for another key on a return at the end of an operation, %s",
+	async (moment) => {
+		const place = { pathname: "/vaults/new", reload: vi.fn() }
+		vi.stubGlobal("location", place)
+		let answer = async () =>
+			new Response(null, { status: 204, headers: { [DASHBOARD_KEY_HEADER]: "first" } })
+		vi.stubGlobal("fetch", () => answer())
+		const goBack = () => document.dispatchEvent(new Event("visibilitychange"))
+		vi.resetModules()
+		const { signedIn: check } = await import("../src/session-early.ts")
+		expect(await check()).toBe(true)
+
+		const second = new Response(null, {
+			status: 204,
+			headers: { [DASHBOARD_KEY_HEADER]: "second" },
+		})
+		if (moment === "after a failed check") {
+			answer = async () => new Response(null, { status: 503 })
+			await expect(check()).rejects.toThrow("503")
+			answer = async () => second
+			goBack()
+			void check()
+		} else {
+			const { promise, resolve: arrive } = Promise.withResolvers<Response>()
+			answer = () => promise
+			void check()
+			goBack()
+			arrive(second)
+		}
+		await waitFor(() => expect(place.reload).toHaveBeenCalledOnce())
+	},
+)

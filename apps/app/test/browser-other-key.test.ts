@@ -170,6 +170,19 @@ it.skipIf(!required && !chrome)(
 								expect(await name()).toBe("Team")
 								expect(await first.evaluate<number>("performance.timeOrigin")).toBe(formOpened)
 								expect((await owner.vaults.list()).data).toEqual([])
+
+								await first.evaluate<void>(
+									`document.querySelector('nav a[href="/agents"]').click()`,
+								)
+								await until(
+									async () =>
+										(await first.evaluate<number>("performance.timeOrigin")) !== formOpened &&
+										(await first.evaluate<string | undefined>(
+											`document.querySelector("main h1")?.innerText`,
+										)) === "Agents",
+									"the next page loaded afresh",
+								)
+								expect(await first.evaluate<string>("location.pathname")).toBe("/agents")
 							}),
 						)
 					} finally {
