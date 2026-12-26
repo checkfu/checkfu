@@ -8,6 +8,6 @@ A Session that is already in this state recovers with the next message after a f
 
 A fork whose copy of the history was interrupted by an update of the server holds that history once.
 
-For an agent without a prompt and without tools, the system messages of a Session lead the request again after a summary or a reset. Models that accept system messages in the middle of a conversation got them there instead, as a change to a prompt they had never seen.
+For a `replies_only` agent without a prompt, the system messages of a Session lead the request again after a summary or a reset. Models that accept system messages in the middle of a conversation got them there instead, as a change to a prompt they had never seen.
 
 Config changes: none
