@@ -182,7 +182,9 @@ const bareValueHint = (
 	{ commandPath, errors: [only, ...others] }: CliError.ShowHelp,
 	args: ReadonlyArray<string>,
 ): string | undefined => {
-	if (only?._tag !== "MissingOption" || others.length > 0) {
+	const command = commandPath.slice(1).join(" ")
+	// `mcp add` takes a path of its own next to its required flag.
+	if (only?._tag !== "MissingOption" || others.length > 0 || command === "mcp add") {
 		return undefined
 	}
 	// The word after a flag may be its value.
@@ -190,8 +192,12 @@ const bareValueHint = (
 		(arg, at) => !arg.startsWith("-") && !/^-[^=]*$/u.test(args[at - 1] ?? ""),
 	)
 	const value = words[commandPath.length - 1]
-	return value === undefined
-		? undefined
+	if (value === undefined) {
+		return undefined
+	}
+	// The value may be the secret itself, and stderr ends up in logs.
+	return Object.hasOwn(stdinOnlyFields, command)
+		? `A value has no flag before it. Did you mean --${only.option}?`
 		: `${JSON.stringify(value)} has no flag before it. Did you mean --${only.option} ${/^[\w.:/-]+$/u.test(value) ? value : JSON.stringify(value)}?`
 }
 

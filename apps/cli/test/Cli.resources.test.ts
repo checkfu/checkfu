@@ -211,6 +211,13 @@ describe("CLI help, errors, and resource commands", () => {
 						`${JSON.stringify(value)} has no flag before it. Did you mean ${flag}?`,
 					)
 				}
+				const secret = yield* cli.run(["vaults:credentials", "create", "a-secret-value"])
+				expect(secret.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(secret.stderr).toContain("A value has no flag before it. Did you mean --vault-id?")
+				expect(secret.stderr).not.toContain("a-secret-value")
+				const ownArgument = yield* cli.run(["mcp", "add", "./client.json"])
+				expect(ownArgument.stderr).toContain("Missing required flag: --dashboard")
+				expect(ownArgument.stderr).not.toContain("Did you mean")
 				for (const args of [
 					["sessions", "retrieve"],
 					["sessions", "retrieve", "--format", "json"],
