@@ -1733,25 +1733,37 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		)
 		const logged: Array<string> = []
 		const captureLogger = Logger.layer([
-			Logger.make(({ message, cause }) => {
-				logged.push(`${inspect(message)} ${Cause.pretty(cause)}`)
+			Logger.make(({ message, cause, fiber }) => {
+				const { platform_marks } = fiber.getRef(References.CurrentLogAnnotations)
+				logged.push(`${inspect(message)} [${platform_marks}] ${Cause.pretty(cause)}`)
 			}),
 		])
 		const own = new Error("mistake of our own")
 		const lost = Object.assign(new Error("lost by the platform"), { retryable: true })
 		const busy = Object.assign(new Error("too much queued"), { overloaded: true, retryable: true })
+		const reset = Object.assign(new Error("object was reset"), {
+			durableObjectReset: true,
+			remote: true,
+		})
 		const calls = [
-			{ method: "GET", cause: lost, status: 503, advice: "true" },
-			{ method: "HEAD", cause: lost, status: 503, advice: "true" },
-			{ method: "GET", cause: busy, status: 503, advice: null },
-			{ method: "POST", cause: lost, status: 500, advice: null },
-			{ method: "GET", cause: own, status: 500, advice: null },
+			{ method: "GET", cause: lost, status: 503, advice: "true", marks: "retryable" },
+			{ method: "HEAD", cause: lost, status: 503, advice: "true", marks: "retryable" },
+			{ method: "GET", cause: busy, status: 503, advice: "false", marks: "retryable, overloaded" },
+			{ method: "POST", cause: lost, status: 500, advice: null, marks: "retryable" },
+			{
+				method: "GET",
+				cause: reset,
+				status: 500,
+				advice: null,
+				marks: "remote, durableObjectReset",
+			},
+			{ method: "GET", cause: own, status: 500, advice: null, marks: "none" },
 		]
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const tenants = yield* TenantClient
-					for (const { method, cause, status, advice } of calls) {
+					for (const { method, cause, status, advice, marks } of calls) {
 						const fail = () =>
 							orDieObjectUpdating(Effect.fail(new RpcCallError({ method: "getAgentV2", cause })))
 						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
@@ -1774,6 +1786,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 							advice,
 						])
 						expect(logged.join("\n")).toContain(cause.message)
+						expect(logged.join("\n")).toContain(`[${marks}]`)
 						expect(logged.join("\n").includes("Unhandled API failure")).toBe(status === 500)
 					}
 				}).pipe(Effect.scoped, Effect.provide([layer, captureLogger])),

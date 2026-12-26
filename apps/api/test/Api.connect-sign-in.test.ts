@@ -6,6 +6,7 @@ import { fakeService } from "@checkfu/integrations/testing"
 import { VaultId } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import { RpcCallError } from "alchemy/Rpc"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -46,6 +47,7 @@ const world = async <A, E>(
 	definition: Parameters<typeof fakeService>[0] = github,
 	credential = "app",
 	origin = "http://localhost",
+	registryOf = (registry: typeof OAuthClientRegistry.Service) => registry,
 ) => {
 	const vendor = fakeService(definition, { credentials: {}, oauth: { [credential]: CLIENT } })
 	const sent: Array<Request> = []
@@ -105,7 +107,9 @@ const world = async <A, E>(
 			}).pipe(
 				Effect.scoped,
 				Effect.provide(
-					base.layer.pipe(Layer.provideMerge(Layer.succeed(OAuthClientRegistry, store.registry))),
+					base.layer.pipe(
+						Layer.provideMerge(Layer.succeed(OAuthClientRegistry, registryOf(store.registry))),
+					),
 				),
 			),
 		)
@@ -340,6 +344,34 @@ describe("Connect page OAuth sign-in", () => {
 				expect((yield* html(send, "GET", callback)).status).toBe(200)
 			})
 		await world(run, github, "app", origin)
+	})
+
+	it("does not ask to repeat a sign-in the platform lost, since it can be finished only once", async () => {
+		const lost = Object.assign(new Error("lost by the platform"), { retryable: true })
+		await world(
+			(send) =>
+				Effect.gen(function* () {
+					yield* registerClient(send)
+					const { path } = yield* setup(send, ["github"])
+					const authorization = yield* signIn(send, path)
+					const callback = new URL(authorization.searchParams.get("redirect_uri") ?? "")
+					const state = authorization.searchParams.get("state") ?? ""
+					const answer = yield* send(
+						"GET",
+						`${callback.pathname}?state=${state}&code=code_fixture_1`,
+					)
+					expect(answer.status).toBe(500)
+					expect(answer.headers.get("x-should-retry")).toBeNull()
+				}),
+			github,
+			"app",
+			"http://localhost",
+			(registry) => ({
+				...registry,
+				takeConnectSignIn: () =>
+					Effect.die(new RpcCallError({ method: "takeConnectSignIn", cause: lost })),
+			}),
+		)
 	})
 
 	it("refuses to finish a sign-in while the workspace is paused", async () => {
