@@ -177,21 +177,22 @@ const StdioPresenterLive = Layer.effect(
 	}),
 )
 
-/** What to type instead when a command got an ID on its own, as in `sessions retrieve sess_1`. */
-const idFlagHint = (
-	errors: ReadonlyArray<CliError.CliError>,
+/** What to type instead when a command got a value without its flag, as in `sessions retrieve sess_1`. */
+const bareValueHint = (
+	{ commandPath, errors: [only, ...others] }: CliError.ShowHelp,
 	args: ReadonlyArray<string>,
 ): string | undefined => {
-	const [only, ...others] = errors
-	const last = args.at(-1)
-	return only?._tag === "MissingOption" &&
-		others.length === 0 &&
-		only.option.endsWith("-id") &&
-		last !== undefined &&
-		/^[a-z]+_[\w-]+$/u.test(last) &&
-		args.at(-2)?.startsWith("-") === false
-		? `Did you mean --${only.option} ${last}?`
-		: undefined
+	if (only?._tag !== "MissingOption" || others.length > 0) {
+		return undefined
+	}
+	// The word after a flag may be its value.
+	const words = args.filter(
+		(arg, at) => !arg.startsWith("-") && !/^-[^=]*$/u.test(args[at - 1] ?? ""),
+	)
+	const value = words[commandPath.length - 1]
+	return value === undefined
+		? undefined
+		: `${JSON.stringify(value)} has no flag before it. Did you mean --${only.option} ${/^[\w.:/-]+$/u.test(value) ? value : JSON.stringify(value)}?`
 }
 
 /** The global flags that take their value as the next argument. */
@@ -405,7 +406,7 @@ export const runCli = (
 							loginUrlHint(error.errors, given) ??
 							secretFlagHint(error.errors) ??
 							timeRangeHint(error.errors) ??
-							idFlagHint(error.errors, given)
+							bareValueHint(error, given)
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
 						}
