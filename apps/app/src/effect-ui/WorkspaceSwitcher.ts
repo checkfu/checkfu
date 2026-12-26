@@ -297,7 +297,7 @@ export const WorkspaceSwitcher = Html.component({
 				return $.evolve({
 					workspaces,
 					deleted,
-					currentName: active?.name ?? $.model.currentName,
+					currentName: active?.name ?? ($.model.currentName || $.model.current),
 					error: null,
 				})
 			},

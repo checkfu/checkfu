@@ -18,14 +18,17 @@ afterEach(() => {
 })
 
 describe("workspace switcher", () => {
-	it("names the workspace of a key that belongs to one, and offers no other", async () => {
+	it.each([
+		{ listed: [{ id: "ws_shop", name: "Shop" }], shown: "Shop" },
+		{ listed: [], shown: "ws_shop" },
+	])("names a member's workspace as $shown, and offers no other", async ({ listed, shown }) => {
 		setActiveWorkspaceId("ws_two", "UI two")
-		stubApi(() => ({ body: { data: [{ id: "ws_shop", name: "Shop" }], next_page: null } }))
+		stubApi(() => ({ body: { data: listed, next_page: null } }))
 		visitWithKey(new Response(null, { headers: { [DASHBOARD_WORKSPACE_HEADER]: "ws_shop" } }))
 		const page = await mountView("/sessions", (container) =>
 			BrowserHost.mountEffect(WorkspaceSwitcher, {}, container),
 		)
-		await waitFor(() => expect(page.container.textContent).toBe("Workspace: Shop"))
+		await waitFor(() => expect(page.container.textContent).toBe(`Workspace: ${shown}`))
 		expect(page.queryByRole("button")).toBeNull()
 		expect(getActiveWorkspaceId()).toBe("ws_shop")
 		await page.unmount()
