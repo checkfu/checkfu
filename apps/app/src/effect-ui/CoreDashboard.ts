@@ -285,7 +285,7 @@ export const renderCoreRoute = <M>(
 		case "Webhook":
 			return Webhooks(h, {
 				key: route.params.endpoint,
-				props: { _tag: "Endpoint", ...route.params, signedOut },
+				props: { _tag: "Endpoint", ...route.params, ...route.search, signedOut },
 				onEmit: { ChangedOperation: onChangedOperation },
 				fallback,
 			})

@@ -15,6 +15,7 @@ import { readWebhookDetails, signedInForWebhookRotation, webhooks } from "../web
 import { OTHER_KEY, OTHER_KEY_STATUS } from "../../session-scope.ts"
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
+import { WebhookDeliveryStatus } from "../effect-ui/routes.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"
@@ -45,6 +46,7 @@ const styles = stylex.create({
 	},
 	identifier: { display: "block", fontSize: "0.75rem", lineHeight: "1rem" },
 	loadMore: { alignSelf: "flex-start" },
+	filters: { display: "flex", flexWrap: "wrap", gap: space.sm },
 	setup: { maxWidth: "36rem", display: "flex", flexDirection: "column", rowGap: space.lg },
 	facts: {
 		display: "grid",
@@ -58,6 +60,7 @@ const WebhooksProps = UiSchema.TaggedEnum({
 	Directory: { signedOut: Schema.Boolean },
 	Endpoint: {
 		endpoint: Schema.String,
+		status: Schema.optionalKey(WebhookDeliveryStatus),
 		signedOut: Schema.Boolean,
 	},
 	Delivery: { endpoint: Schema.String, delivery: Schema.String },
@@ -105,6 +108,26 @@ const endpointStatus: Record<JsonWebhook["status"], string> = {
 	disabled_sustained_failure: "Disabled after repeated failures",
 	deleted: "Deleted",
 }
+
+/** Why deliveries stopped, and what lets them go on. */
+const turnedOff: Partial<Record<JsonWebhook["status"], string>> = {
+	disabled_redirect:
+		"The receiver answered with a redirect. Edit the destination to the address it redirects to, then resume deliveries.",
+	disabled_sustained_failure:
+		"Every delivery failed for 24 hours. Repair the receiver, then resume deliveries.",
+}
+
+const DeliveryFilter = Schema.UndefinedOr(WebhookDeliveryStatus)
+const deliveryFilters: ReadonlyArray<{
+	readonly status: typeof DeliveryFilter.Type
+	readonly label: string
+}> = [
+	{ status: undefined, label: "All" },
+	{ status: "pending", label: "Waiting" },
+	{ status: "succeeded", label: "Delivered" },
+	{ status: "failed", label: "Failed" },
+	{ status: "skipped", label: "Skipped" },
+]
 
 const outcome: Record<NonNullable<JsonWebhookDelivery["last_outcome"]>, string> = {
 	http_2xx: "Accepted by receiver",
@@ -214,6 +237,11 @@ const limitsOf = ({ filters }: JsonWebhook): ReadonlyArray<typeof Limit.Type> =>
 		{ label: "Automations", ids: filters.automation_ids ?? [] },
 	].filter(({ ids }) => ids.length > 0)
 
+const turnedOffOf = ({ status, last_failure_at }: JsonWebhook) => {
+	const why = turnedOff[status]
+	return why === undefined ? null : { why, at: last_failure_at }
+}
+
 class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", {
 	args: { endpoint: Schema.String },
 	success: Schema.Struct({
@@ -221,6 +249,9 @@ class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", 
 		url: Schema.String,
 		eventTypes: Schema.Array(Schema.String),
 		limits: Schema.Array(Limit),
+		turnedOff: Schema.NullOr(
+			Schema.Struct({ why: Schema.String, at: Schema.NullOr(Schema.String) }),
+		),
 		previousExpiresAt: Schema.NullOr(Schema.String),
 		rotationScope: Schema.NullOr(Schema.String),
 	}),
@@ -235,6 +266,7 @@ class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", 
 					url: webhook.url,
 					eventTypes: webhook.event_types,
 					limits: limitsOf(webhook),
+					turnedOff: turnedOffOf(webhook),
 					previousExpiresAt: webhook.previous_secret_expires_at,
 					rotationScope: scope,
 				})),
@@ -274,7 +306,7 @@ class ReloadReceiptAccess extends Command.Service<ReloadReceiptAccess>()(
 }
 
 class ListDeliveries extends Query.InfiniteService<ListDeliveries>()("dashboard/ListDeliveries", {
-	args: { endpoint: Schema.String },
+	args: { endpoint: Schema.String, status: DeliveryFilter },
 	page: Schema.Struct({
 		rows: Schema.Array(Delivery),
 		next: Schema.NullOr(Schema.String),
@@ -287,10 +319,15 @@ class ListDeliveries extends Query.InfiniteService<ListDeliveries>()("dashboard/
 	error: ReadFailure,
 	staleTime: 0,
 }) {
-	static readonly layer = this.toLayer(({ endpoint }, cursor) =>
+	static readonly layer = this.toLayer(({ endpoint, status }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await webhooks.deliveries(endpoint, Option.getOrUndefined(cursor), signal)
+				const page = await webhooks.deliveries(
+					endpoint,
+					status,
+					Option.getOrUndefined(cursor),
+					signal,
+				)
 				return {
 					rows: page.data.map(deliveryOf),
 					next: page.next_page,
@@ -301,6 +338,9 @@ class ListDeliveries extends Query.InfiniteService<ListDeliveries>()("dashboard/
 		}),
 	)
 }
+
+const deliveryLists = (endpoint: string) =>
+	deliveryFilters.map(({ status }) => ListDeliveries.entry({ endpoint, status }))
 
 class ReadDelivery extends Query.Service<ReadDelivery>()("dashboard/ReadDelivery", {
 	args: { endpoint: Schema.String, delivery: Schema.String },
@@ -321,6 +361,7 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedMoreEndpoints: {},
 	ClickedEarlierDeliveries: {},
 	ClickedRefreshDeliveries: {},
+	ChoseDeliveryFilter: { status: DeliveryFilter },
 	ClickedRetryEndpoints: {},
 	RefreshEndpoint: {},
 	ClickedRetryDeliveries: {},
@@ -468,10 +509,7 @@ class UpdateDestination extends Command.Service<UpdateDestination>()(
 class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/SendWebhookTest", {
 	args: { endpoint: Schema.String },
 	success: WebhooksMessage,
-	invalidates: ({ endpoint }) => [
-		ReadWebhook.entry({ endpoint }),
-		ListDeliveries.entry({ endpoint }),
-	],
+	invalidates: ({ endpoint }) => [ReadWebhook.entry({ endpoint }), ...deliveryLists(endpoint)],
 }) {
 	static readonly layer = this.toLayer(({ endpoint }) =>
 		Effect.promise(async (signal) => {
@@ -494,7 +532,7 @@ class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/Send
 class RedeliverWebhook extends Command.Service<RedeliverWebhook>()("dashboard/RedeliverWebhook", {
 	args: { endpoint: Schema.String, delivery: Schema.String },
 	success: WebhooksMessage,
-	invalidates: ({ endpoint }) => [ListDeliveries.entry({ endpoint })],
+	invalidates: ({ endpoint }) => deliveryLists(endpoint),
 }) {
 	static readonly layer = this.toLayer(({ endpoint, delivery }) =>
 		Effect.promise(async (signal) => {
@@ -520,7 +558,7 @@ class ReloadWebhook extends Command.Service<ReloadWebhook>()("dashboard/ReloadWe
 			case "Endpoint":
 				return [
 					ReadWebhook.entry({ endpoint: props.endpoint }),
-					...(refreshHistory === true ? [ListDeliveries.entry({ endpoint: props.endpoint })] : []),
+					...(refreshHistory === true ? deliveryLists(props.endpoint) : []),
 				]
 			case "Delivery":
 				return [ReadDelivery.entry({ endpoint: props.endpoint, delivery: props.delivery })]
@@ -603,8 +641,9 @@ export const Webhooks = Html.component({
 			query: ListDeliveries,
 			args: ({ props, queries }) =>
 				props._tag === "Endpoint" && AsyncResult.isSuccess(queries.endpoint)
-					? { endpoint: props.endpoint }
+					? { endpoint: props.endpoint, status: props.status }
 					: undefined,
+			dropPrevious: true,
 			onChange: observed,
 		},
 		delivery: {
@@ -671,6 +710,15 @@ export const Webhooks = Html.component({
 			ClickedMoreEndpoints: ($) => $.loadMore("directory"),
 			ClickedEarlierDeliveries: ($) => $.loadMore("history"),
 			ClickedRefreshDeliveries: ($) => $.reset("history"),
+			ChoseDeliveryFilter: ($, { status }) =>
+				$.props._tag === "Endpoint"
+					? $.run(
+							Navigate.make({
+								href: hrefWith(endpointHref($.props.endpoint), { status }),
+								replace: true,
+							}),
+						)
+					: $.model,
 			ClickedRetryEndpoints: ($) =>
 				Option.getOrUndefined(AsyncResult.value($.queries.directory))?.more._tag === "Failed"
 					? $.loadMore("directory")
@@ -1049,6 +1097,10 @@ export const Webhooks = Html.component({
 				const editedUrl =
 					editingDestination === null ? null : parsePublicHttpsWebhookUrl(editingDestination.value)
 				const history = Option.getOrUndefined(AsyncResult.value(queries.history))
+				const noDeliveries =
+					props.status === undefined
+						? "No recent deliveries."
+						: "No recent deliveries with this status."
 				const historyError =
 					AsyncResult.isFailure(queries.history) || history?.more._tag === "Failed"
 				return h.div.attrs(sx(styles.root)).children(
@@ -1115,6 +1167,13 @@ export const Webhooks = Html.component({
 										}),
 								deletionError === null ? null : Callout(h, "error", [deletionError]),
 								h.p.children(`Status ${details.status}`),
+								details.turnedOff === null
+									? null
+									: Callout(h, "error", [
+											"Turned off ",
+											Timestamp(h, details.turnedOff.at),
+											`. ${details.turnedOff.why} Then open each failed or skipped delivery below to send it again. Events from the time the webhook is off are not kept.`,
+										]),
 								details.name === "" ? null : h.p.children(details.name),
 								destinationSaved
 									? h.p.attr("role", "status").children("Webhook destination saved.")
@@ -1270,6 +1329,20 @@ export const Webhooks = Html.component({
 										.on("click", WebhooksMessage.ClickedRefreshDeliveries())
 										.children("Refresh deliveries"),
 								),
+								h.div
+									.attrs({ role: "group", "aria-label": "Show deliveries", ...sx(styles.filters) })
+									.children(
+										deliveryFilters.map(({ status, label }) =>
+											Button(h, {
+												variant: status === props.status ? "default" : "outline",
+												size: "sm",
+											})
+												.disabled(rotationNeedsTab(rotation))
+												.attr("aria-pressed", status === props.status ? "true" : "false")
+												.on("click", WebhooksMessage.ChoseDeliveryFilter({ status }))
+												.children(label),
+										),
+									),
 								AsyncResult.isInitial(queries.history) ? Loading(h, "Loading deliveries…") : null,
 								historyError
 									? ReadError(
@@ -1282,12 +1355,12 @@ export const Webhooks = Html.component({
 									? null
 									: history.items.length === 0
 										? history.more._tag === "End" && !historyError
-											? h.p.children("No recent deliveries.")
+											? h.p.children(noDeliveries)
 											: null
 										: DataTable(h, {
 												rows: history.items,
 												rowKey: ({ id }) => id,
-												empty: "No recent deliveries.",
+												empty: noDeliveries,
 												columns: [
 													{
 														key: "event",

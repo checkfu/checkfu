@@ -1,6 +1,7 @@
 import { Route } from "effect/ui"
 import { Schema } from "effect"
 
+export const WebhookDeliveryStatus = Schema.Literals(["pending", "succeeded", "failed", "skipped"])
 const optionalText = Schema.optional(Schema.String)
 const optionalTextKey = Schema.optionalKey(Schema.String)
 const artifactSetupSearch = {
@@ -207,7 +208,10 @@ export const DashboardRoute = Route.union({
 	Members: Route.make("/members"),
 	Traces: Route.make("/traces"),
 	Webhooks: Route.make("/webhooks"),
-	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),
+	Webhook: Route.make("/webhooks/:endpoint", {
+		params: { endpoint: Schema.String },
+		search: { status: Schema.optionalKey(WebhookDeliveryStatus) },
+	}),
 	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {
 		params: { endpoint: Schema.String, delivery: Schema.String },
 	}),
