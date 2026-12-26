@@ -111,15 +111,19 @@ it.skipIf(!required && !chrome)(
 								await send("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...key })
 								await send("Input.dispatchKeyEvent", { type: "keyUp", ...key })
 							}
+							// The editor loads after "Edit workflow", and a click before that is lost.
 							const open = (step: string) =>
 								until(
 									() =>
 										evaluate<boolean>(`(() => {
-											const button = document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]');
-											button?.click();
-											return button !== null;
+											const editing = [...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "Save workflow")
+											const card = document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]')
+											if (!editing || card === null) return false
+											if (card.getAttribute("aria-pressed") === "true") return true
+											card.click()
+											return false
 										})()`),
-									`the step ${step} on the map`,
+									`the step ${step} open`,
 								)
 							const shown = (id: string) =>
 								evaluate<string | null>(
@@ -258,11 +262,12 @@ it.skipIf(!required && !chrome)(
 							expect(restored).not.toHaveProperty("environment_id")
 
 							// Without its task the step is a list again, which has no form for it: a refusal opens the map.
-							const emptied = async (id: string, field: string, step?: string) => {
+							const emptied = async (id: string, field: string) => {
 								await send("Page.navigate", { url: `${origin}/automations/${id}` })
 								await click("Edit workflow")
-								if (step !== undefined) {
-									await open(step)
+								// The one-step graph has no map: its message is the only field.
+								if (field !== "workflow-prompt") {
+									await open("agent")
 								}
 								await fill(`#${field}`, " ")
 								const erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }
@@ -280,7 +285,7 @@ it.skipIf(!required && !chrome)(
 								await click("Cancel")
 								await click("Discard changes")
 							}
-							await emptied(listed.id, "workflow-agent-prompt", "agent")
+							await emptied(listed.id, "workflow-agent-prompt")
 							await emptied(lone.id, "workflow-prompt")
 						}),
 					)
