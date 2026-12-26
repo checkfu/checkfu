@@ -1301,6 +1301,9 @@ export const PublishAgentBody = Schema.Struct({
 /** Decoded request body type for publishing an agent's draft. */
 export type PublishAgentBody = typeof PublishAgentBody.Type
 
+const ENVIRONMENT_SECRETS =
+	"Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead."
+
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
 	name: EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
@@ -1316,7 +1319,7 @@ export const CreateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
-			description: "Environment configuration. Omitted networking uses the default policy.",
+			description: `Environment configuration. Omitted networking uses the default policy. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -1347,8 +1350,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigUpdateInput.annotate({
-			description:
-				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+			description: `The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -8729,7 +8731,7 @@ const Environments = HttpApiGroup.make("environments")
 			.annotate(OpenApi.Summary, "Create an environment")
 			.annotate(
 				OpenApi.Description,
-				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size.",
+				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "environments",
@@ -12336,7 +12338,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact")
 			.annotate(
 				OpenApi.Description,
-				`Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -12451,7 +12453,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact version")
 			.annotate(
 				OpenApi.Description,
-				`Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts.versions",
@@ -14838,7 +14840,7 @@ const Audit = HttpApiGroup.make("audit")
 			.annotate(OpenApi.Summary, "List audit records")
 			.annotate(
 				OpenApi.Description,
-				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "audit",
