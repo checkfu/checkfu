@@ -16,10 +16,10 @@ import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import { runMachineCommand } from "../../src/Workspace/MachineCommand.ts"
 import { SETUP_DRIVER, runSetup } from "../../src/Workspace/MachineSetup.ts"
 import {
-	MOUNT_PART_BYTES,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
 } from "../../src/Workspace/MountMaterializer.ts"
+import { MOUNT_PART_BYTES } from "../../src/Workspace/MountPlacement.ts"
 import { cloneCommand } from "../../src/Workspace/Repositories.ts"
 import type { RepositoryMount } from "../../src/Workspace/WorkspaceShapes.ts"
 import {

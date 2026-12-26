@@ -426,15 +426,30 @@ const assertSafeRelativePath = (label: string, relativePath: string): void => {
 	}
 }
 
-/** The folders and files of memory that `materializeSandboxMounts` leaves out for their names. */
-export const memoryLeftOut = ({ memoryStores = [] }: SandboxMountPlanInput): Array<string> =>
-	memoryStores.flatMap(({ name, files }) =>
-		fitsPosixPathSegments(name)
-			? files
-					.filter(({ relativePath }) => !fitsMemoryFolder(relativePath))
-					.map(({ relativePath }) => `${MEMORY_MOUNT_ROOT}/${name}/${relativePath}`)
-			: [`${MEMORY_MOUNT_ROOT}/${name}`],
-	)
+type NamedFiles = ReadonlyArray<{ readonly relativePath: string }>
+
+const filesLeftOut = (root: string, files: NamedFiles, fits = fitsPosixPathSegments) =>
+	files.flatMap(({ relativePath }) => (fits(relativePath) ? [] : [`${root}/${relativePath}`]))
+
+const folderLeftOut = (
+	root: string,
+	{ name, files }: { readonly name: string; readonly files: NamedFiles },
+	fits = fitsPosixPathSegments,
+) =>
+	fitsPosixPathSegments(name) ? filesLeftOut(`${root}/${name}`, files, fits) : [`${root}/${name}`]
+
+/** The folders and files that `materializeSandboxMounts` leaves out for their names. */
+export const mountsLeftOut = ({
+	skills = [],
+	uploads = [],
+	artifacts = [],
+	memoryStores = [],
+}: SandboxMountPlanInput): Array<string> => [
+	...filesLeftOut(FILE_MOUNT_ROOT, uploads),
+	...artifacts.flatMap((artifact) => folderLeftOut(ARTIFACT_MOUNT_ROOT, artifact)),
+	...skills.flatMap(({ name, files = [] }) => filesLeftOut(`${SKILL_MOUNT_ROOT}/${name}`, files)),
+	...memoryStores.flatMap((store) => folderLeftOut(MEMORY_MOUNT_ROOT, store, fitsMemoryFolder)),
+]
 
 /** The files of named mounts, by their path below the root that the mounts share. */
 const named = (
@@ -975,14 +990,14 @@ export const withNotSavedMemory = (
 ): WorkspaceToolResult =>
 	withNote(result, "Not saved to memory; the store keeps what it had:", notSaved)
 
-/** A command's result with a note after its output naming the memory that commands cannot see. */
-export const withLeftOutMemory = (
+/** A command's result with a note after its output naming the mounted files that commands cannot see. */
+export const withLeftOutMounts = (
 	result: WorkspaceToolResult,
 	leftOut: ReadonlyArray<string>,
 ): WorkspaceToolResult =>
 	withNote(
 		result,
-		`Commands do not see this memory, because a file or folder name in it is longer than ${MAX_POSIX_SEGMENT_BYTES} bytes, or it lies more than ${MAX_MEMORY_SCAN_DEPTH} folders deep. It is still in the store, and the read and edit tools reach it:`,
+		`Commands do not see these paths, because a file or folder name in each is longer than ${MAX_POSIX_SEGMENT_BYTES} bytes, or it is memory more than ${MAX_MEMORY_SCAN_DEPTH} folders deep. The read tool still reaches them, and the edit tool those in memory:`,
 		namedUpTo(leftOut),
 	)
 

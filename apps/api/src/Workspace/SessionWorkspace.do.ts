@@ -144,7 +144,7 @@ import { MEMORY_UNREAD, makeMachineMounts } from "./MachineMounts.ts"
 import {
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
-	withLeftOutMemory,
+	withLeftOutMounts,
 	withNotSavedMemory,
 } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
@@ -1438,7 +1438,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					return machineMounts
 						.use(signal, async (unsaved, leftOut) =>
-							withLeftOutMemory(
+							withLeftOutMounts(
 								withNotSavedMemory(
 									await commandThenMemory(
 										run,

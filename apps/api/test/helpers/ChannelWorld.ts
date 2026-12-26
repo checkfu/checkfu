@@ -45,7 +45,7 @@ export const rowsOf = (body: unknown) => Schema.decodeUnknownSync(Listed)(body).
 type Methods = Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown>>>
 
 /** Hosts every object under its own name, each with storage of its own, as Durable Objects have. */
-const objectHost = Effect.gen(function* () {
+export const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
 	const own = yield* Effect.context()

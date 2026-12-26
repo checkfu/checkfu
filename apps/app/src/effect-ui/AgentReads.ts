@@ -1,91 +1,10 @@
 import { Command, Query } from "effect/ui"
 import type { JsonAgent } from "@checkfu/sdk/client"
-import type {
-	AgentTool,
-	AgentToolset as ApiAgentToolset,
-	CustomTool as ApiCustomTool,
-} from "@checkfu/sdk/Schemas"
+import type { AgentTool } from "@checkfu/sdk/Schemas"
 import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
-const ConnectorPermissionConfig = {
-	enabled: Schema.optionalKey(Schema.Boolean),
-	permission_policy: Schema.optionalKey(
-		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask", "allow_read_only"]) }),
-	),
-}
-const ToolConfigs = Schema.optionalKey(
-	Schema.Array(Schema.Struct({ name: Schema.String, ...ConnectorPermissionConfig })),
-)
-export const McpToolset = Schema.Struct({
-	type: Schema.Literal("mcp_toolset"),
-	mcp_server_name: Schema.String,
-	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
-	configs: ToolConfigs,
-})
-
-const isAgentToolset = (value: unknown): value is ApiAgentToolset =>
-	typeof value === "object" && value !== null && "type" in value && value.type === "agent_toolset"
-// Read by kind with the SDK's type, so a built-in tool or a setting the form has no editor for
-// is kept as saved instead of dropped.
-export const AgentToolset = Schema.declare(isAgentToolset)
-const isCustomTool = (value: unknown): value is ApiCustomTool =>
-	typeof value === "object" && value !== null && "type" in value && value.type === "custom"
-export const CustomTool = Schema.declare(isCustomTool)
-export const OpenApiSelection = Schema.Struct({
-	response_schemas: Schema.optionalKey(Schema.Boolean),
-	path_item: Schema.optionalKey(Schema.Struct({ path: Schema.String, openapi: Schema.String })),
-	omit_query_parameters: Schema.optionalKey(Schema.Array(Schema.String)),
-	operations: Schema.optionalKey(Schema.Array(Schema.String)),
-	tags: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-export const OpenApiOperation = Schema.Struct({
-	name: Schema.String,
-	description: Schema.String,
-	method: Schema.Literals(["get", "put", "post", "delete", "options", "head", "patch"]),
-	path: Schema.String,
-	parameters: Schema.Array(
-		Schema.Struct({
-			name: Schema.String,
-			in: Schema.Literals(["path", "query", "header"]),
-			required: Schema.Boolean,
-			explode: Schema.Boolean,
-			style: Schema.Literals([
-				"simple",
-				"form",
-				"spaceDelimited",
-				"pipeDelimited",
-				"deepObject",
-				"json",
-			]),
-		}),
-	),
-	body: Schema.optionalKey(
-		Schema.Struct({ content_type: Schema.String, required: Schema.Boolean }),
-	),
-	input_schema: Schema.JsonObject,
-	output_schema: Schema.optionalKey(Schema.JsonObject),
-	effect: Schema.optionalKey(Schema.Literals(["read", "write", "destructive"])),
-})
-const OpenApiSource = {
-	include: Schema.optionalKey(OpenApiSelection),
-	base_url: Schema.optionalKey(Schema.String),
-}
-export const OpenApiToolset = Schema.Struct({
-	type: Schema.Literal("openapi_toolset"),
-	name: Schema.String,
-	base_url: Schema.String,
-	source: Schema.optionalKey(
-		Schema.Union([
-			Schema.Struct({ document_url: Schema.String, ...OpenApiSource }),
-			Schema.Struct({ document_sha256: Schema.String, ...OpenApiSource }),
-		]),
-	),
-	operations: Schema.Array(OpenApiOperation),
-	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
-	configs: ToolConfigs,
-})
 const isTool = (value: unknown): value is AgentTool =>
 	typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
 // The API validates an agent's tools and the SDK types them. Reading them by kind only keeps a

@@ -237,7 +237,7 @@ if (event.data.type === "vault_credential.reconnect_required" && typeof vaultId 
 }
 ```
 
-Reconnecting replaces the tokens on the existing Credential—its ID and the user's Sessions remain valid. On a channel with `connection_requests`, the failed tool call tells the Agent to send a fresh link automatically. Automation `http` steps report `http_credential_reconnect_required`. See [When a sign-in ends](/concepts/vaults#when-a-sign-in-ends).
+Reconnecting replaces the tokens on the existing Credential—its ID and the user's Sessions remain valid. On a channel with `connection_requests`, the failed tool call tells the Agent to send a fresh link automatically. Automation `http` steps report `http_credential_reconnect_required`, and `tool` steps report `tool_credential_reconnect_required`. See [When a sign-in ends](/concepts/vaults#when-a-sign-in-ends).
 
 ## Current limitations
 
