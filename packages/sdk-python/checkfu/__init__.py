@@ -762,7 +762,9 @@ class _Client:
                 raise ValueError("Invalid workspace or CHECKFU_WORKSPACE")
             headers["X-Checkfu-Workspace"] = workspace
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
-        self._http = self._transport(base_url=base, headers=headers, timeout=timeout, **changing)
+        # Each open event stream holds a connection. With a limit, enough of them would leave none to send with.
+        limits = httpx.Limits(max_connections=None, max_keepalive_connections=20)
+        self._http = self._transport(base_url=base, headers=headers, timeout=timeout, limits=limits, **changing)
         calls = {"stream": self._stream, "bytes": self._download}
         for route in _ROUTES:
             *groups, operation = route.name.split(".")
