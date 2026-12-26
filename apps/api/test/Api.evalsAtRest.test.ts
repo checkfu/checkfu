@@ -314,20 +314,26 @@ describe("Eval runs in a workspace that starts no work", () => {
 				expect.soft((yield* read(half, reader)).body).toMatchObject({
 					status: "running",
 					results: [
-						{ run_status: "completed", passed: null, grades: [] },
+						{
+							run_status: "completed",
+							passed: null,
+							waiting_reason:
+								"The case has not been graded yet. It is graded when the last case ends, or when the run is read with sessions:write.",
+							grades: [],
+						},
 						{ run_status: "running", passed: null, grades: [] },
 					],
 				})
 				expect.soft((yield* read(unsent, reader)).body).toMatchObject({
 					status: "running",
 					completed_at: null,
-					results: [{ run_status: "queued" }, { run_status: "queued" }],
+					results: ["fast", "slow"].map((case_id) => ({
+						case_id,
+						run_status: "queued",
+						waiting_reason:
+							"The case has not been sent yet. It is sent when the run is read with sessions:write.",
+					})),
 				})
-				for (const id of [half, unsent]) {
-					expect
-						.soft(JSON.stringify((yield* read(id, reader)).body))
-						.not.toContain("waiting_reason")
-				}
 				for (const path of [
 					`/v1/eval_sets/${set}/runs`,
 					`/v1/eval_runs/${unsent}/compare?with=${half}`,
