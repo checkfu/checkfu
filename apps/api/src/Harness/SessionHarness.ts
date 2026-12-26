@@ -1553,12 +1553,16 @@ export const SessionHarnessLive = boundedHarness(
 								},
 							}
 
-					const declaredTools = harnessTools(configured.tools)
-					const tools = repliesOnly ? undefined : encodeAgentTools(declaredTools)
-					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
 					// A subagent session runs its parent's agent, so its own turns would otherwise start subagents too.
 					const isSubagent =
 						resourceMetadataFields(sessionView.metadata).metadata[SUBAGENT_PARENT_KEY] !== undefined
+					const declaredTools = harnessTools(
+						isSubagent
+							? configured.tools.filter((tool) => tool.type !== "custom" || tool.url !== undefined)
+							: configured.tools,
+					)
+					const tools = repliesOnly ? undefined : encodeAgentTools(declaredTools)
+					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
 					const subagents =
 						harness !== "pi" || repliesOnly || version.subagents === null || isSubagent
 							? undefined
