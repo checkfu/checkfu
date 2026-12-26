@@ -595,7 +595,7 @@ export const makeWebhookDeliveryEngine = (
 			yield* bump(countKeyOf(bucket), -1)
 		})
 
-	/** An import before v0.0.7 could leave a queue held; its old deliveries must never send by themselves. */
+	/** A queue stored as held must never send by itself. */
 	const retainedQueueHeld = Effect.map(
 		storage.get(keys.retainedQueuePhase),
 		(phase) => phase === "held",
