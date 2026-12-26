@@ -1,6 +1,6 @@
 # Upgrade from 0.0.9 in this order
 
-If you have one server and one app that creates sessions, sends messages and reads events, these are your steps:
+If you have one server and one app that creates sessions, sends messages and reads events, these are your steps. If you have more, such as a Slack Channel or your own runner, add its steps from the list after them.
 
 - **Before the deploy:** decide what a turn may cost (step 2), check the settings (step 3), export again those that a deploy does not save (step 4), and see whether your agents run on a model named in step 9. There is no way back to 0.0.9, so try the upgrade on a separate stage first if you can (step 1).
 - **In the app, also before:** pass `allowUnknownEventTypes` (step 5), remove `harness` (step 6), and look for the requests in step 13. Steps 7 and 8 count if it filters by time or interrupts turns.
@@ -10,12 +10,12 @@ If you have one server and one app that creates sessions, sends messages and rea
 
 Read these too if you have:
 
-- Automations: steps 11, 20 and 21, and what step 13 says about `batch`.
-- Scripts that run `checkfu`: step 12.
-- A Slack Channel: step 14.
-- Agents that start background processes with `process_start`: step 15.
-- `CHECKFU_API_DOMAIN` set: steps 10 and 16.
-- A self-hosted runner: step 17, and what is said about runners at the deploy.
+- Automations: step 11 and what step 13 says about `batch`, before the deploy; steps 20 and 21 after it.
+- Scripts that run `checkfu`: step 12, before the deploy.
+- A Slack Channel: step 14, before the deploy.
+- Agents that start background processes with `process_start`: step 15, before the deploy.
+- `CHECKFU_API_DOMAIN` set: step 10 before the deploy, step 16 after it.
+- A self-hosted runner: step 17, after the deploy. Do not restart it before the new server answers.
 - Session tokens with an `actor`, or requests to `/runtime`: the points under "As soon as the new server answers".
 
 This page has what most apps meet. Everything under "Breaking changes" in these release notes holds for this upgrade too: look there for what else you use.
@@ -50,7 +50,7 @@ Before you deploy:
     - `memory_store.created`: also when an Agent gets its own memory store at its first session.
     - `automation_run.succeeded`: also after a workflow that ends with a `batch` step (note "A batch run ends as succeeded once its items are worked through").
 
-    Pause each Automation that must not follow these before you deploy, or create a budget with `action: "block"`. A paused Automation also stops its schedule and its polling, and answers a signed delivery with 409. You can still run it by hand.
+    Pause each Automation that must not follow these before you deploy, or create a budget with `action: "block"`. A paused Automation also stops its schedule and its polling, and answers a signed delivery with 409.
 
     An Automation no longer starts from the end of a turn that its own workflow's message or its session's subagent caused (`session.status_idled`, `session.status_terminated`), and the runs that a workflow starts in other Automations count in its chain of three.
 12. Before you upgrade the command in a script, search "Breaking changes" for `checkfu`: some flags are gone, `checkfu apply .` reads more files, and some commands now exit with an error. Among them are the commands that wait for a run, such as `checkfu runs create`, when the run fails, and `checkfu automations test` and `checkfu automations test-tools` when they find a fault.
@@ -68,13 +68,13 @@ Before you deploy:
     - `POST /v1/sessions/{session_id}/compact` answers 409 when it arrives just as a turn starts. Send it again when the session is idle.
     - These change without an error: the type of a raw file upload, the `retry_status` of a dropped message, the tags of the `command_rejected` metric, and images sent inside messages, which are deleted with their session. See their notes.
 14. Look at your Slack Channels. After the upgrade a Slack Channel answers when its bot is mentioned in a room, where 0.0.9 ignores the mention. Each answer is a turn that can cost money. To keep the old behavior, remove `app_mention` from the event subscriptions of the Slack app. To let only some people start a turn, set `senders` on the Channel; 0.0.9 accepts that too, and it also holds for direct messages at once (note "Post a scheduled report as a Slack thread people can answer").
-15. Look for background processes that must run for more than 6 hours, such as a server that an agent started. 0.0.9 lets them run without a limit; after the upgrade they end at the latest once their machine has had no other work for 6 hours. The deploy itself does not stop a running machine on Cloudflare. Stopping a self-hosted runner to upgrade it does, and Cloudflare can stop a machine at any time, so be ready to start such a process again. 0.0.9 refuses the setting that gives them longer. So as soon as the new server answers, set `config.machine.max_awake_seconds` on the environment, at most 86400 (24 hours), and send each such session a message within 6 hours: it takes the setting with its next turn. Move what must run for more than a day out of the session.
+15. Look for background processes that must run for more than 6 hours, such as a server that an agent started. 0.0.9 lets them run without a limit; after the upgrade they end at the latest once their machine has had no other work for 6 hours. The deploy itself does not stop a running machine on Cloudflare. Stopping a self-hosted runner to upgrade it does, and Cloudflare can stop a machine at any time, so be ready to start such a process again. 0.0.9 refuses the setting that gives them longer. So as soon as the new server answers, set `config.machine.max_awake_seconds` on the environment, at most 86400 (24 hours), and send each such session a message within 6 hours: it takes the setting with its next turn. Move what must run for longer out of the session.
 
 Then deploy the server with the `checkfu` command of this release. Upgrade no app and no other installed `checkfu` command before the server, and do not keep an upgraded one on a server of 0.0.9. An app on an upgraded SDK sends a request again when its answer is lost, and 0.0.9 can then start a second paid run, agent message or eval run, store a second budget or add a second channel.
 
 If a runner starts from the same installed `checkfu`, do not restart it between installing the new command and the new server's first answer.
 
-In the first minutes, and for up to 24 hours where a session, channel or environment stays busy, a request can answer 503 with "The service is updating to a new release". Send it again some minutes later. A channel is added only once when you repeat the request with the same `Idempotency-Key`; the new Dashboard does so when you press the button again with the same values.
+In the first minutes, and for up to 24 hours where a session, channel or environment stays busy, a request can answer 503 with "The service is updating to a new release". Send it again some minutes later. A channel is added only once when you repeat the request with the same `Idempotency-Key`.
 
 As soon as the new server answers, and not before:
 
