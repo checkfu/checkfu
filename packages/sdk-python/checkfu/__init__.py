@@ -339,6 +339,21 @@ def _buffer(data, wanted):
         raise TypeError(f"{wanted}, not {type(data).__name__}") from None
 
 
+# An error's status already says what happened, so its body gets little time.
+_ERROR_BODY_SECONDS = 2
+
+
+def _hurry(response):
+    timeout = response.request.extensions.setdefault("timeout", {})
+    timeout["read"] = min(timeout.get("read") or _ERROR_BODY_SECONDS, _ERROR_BODY_SECONDS)
+
+
+def _without_body(response):
+    """An error whose body did not arrive."""
+    headers = {name: value for name, value in response.headers.items() if name != "content-encoding"}
+    return httpx.Response(response.status_code, headers=headers, content=b"", request=response.request)
+
+
 def _check_stream(response):
     _check(response)
     media = response.headers.get("content-type", "").partition(";")[0].strip()
@@ -710,11 +725,23 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
     def close(self) -> None:
         self._http.close()
 
+    def _read(self, response):
+        if response.is_success:
+            response.read()
+            return response
+        _hurry(response)
+        try:
+            response.read()
+        except httpx.TransportError:
+            return _without_body(response)
+        return response
+
     def _send(self, request, repeatable=True):
         unknown = False
         for attempt in count():
             try:
-                outcome = self._http.request(**request)
+                with self._http.stream(**request) as response:
+                    outcome = self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             unknown = unknown or _uncertain(outcome)
@@ -787,7 +814,8 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                 self._send(part).stream = None
             return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
         except BaseException:
-            file.seek(start)
+            with suppress(OSError, ValueError):
+                file.seek(start)
             raise
 
     def _download(self, *args, **kwargs):
@@ -808,8 +836,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                             if follower.ended:
                                 return
                     else:
-                        response.read()
-                        outcome = response
+                        outcome = self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             time.sleep(follower.wait(outcome))
@@ -830,11 +857,23 @@ class AsyncCheckfu(
     async def aclose(self) -> None:
         await self._http.aclose()
 
+    async def _read(self, response):
+        if response.is_success:
+            await response.aread()
+            return response
+        _hurry(response)
+        try:
+            await response.aread()
+        except httpx.TransportError:
+            return _without_body(response)
+        return response
+
     async def _send(self, request, repeatable=True):
         unknown = False
         for attempt in count():
             try:
-                outcome = await self._http.request(**request)
+                async with self._http.stream(**request) as response:
+                    outcome = await self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             unknown = unknown or _uncertain(outcome)
@@ -900,7 +939,8 @@ class AsyncCheckfu(
                 (await self._send(part)).stream = None
             return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
         except BaseException:
-            file.seek(start)
+            with suppress(OSError, ValueError):
+                file.seek(start)
             raise
 
     async def _download(self, *args, **kwargs):
@@ -922,8 +962,7 @@ class AsyncCheckfu(
                             if follower.ended:
                                 return
                     else:
-                        await response.aread()
-                        outcome = response
+                        outcome = await self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             await asyncio.sleep(follower.wait(outcome))
