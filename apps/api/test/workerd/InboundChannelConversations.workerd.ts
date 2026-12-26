@@ -395,7 +395,9 @@ it(
 			})
 			expect(asking.status).toBe(200)
 			await deliver("Refund 13 too", other)
-			await expect.poll(() => turns("end_turn"), { timeout: 60_000 }).toBe(3)
+			await expect
+				.poll(chat, { timeout: 60_000 })
+				.toEqual(["Teams reply", "Refund 12 is done.", "Teams reply"])
 			await runWorkflow("Tell the person: Refund 13 is done.")
 			await expect.poll(() => turns("requires_action"), { timeout: 60_000 }).toBe(1)
 			const waiting = (await api.listAllEvents(told)).findLast(
