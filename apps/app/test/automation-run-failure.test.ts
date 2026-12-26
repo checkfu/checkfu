@@ -59,6 +59,20 @@ const register: JsonAutomation["nodes"] = {
 		then: { out: null, error: null },
 	},
 }
+const childFailed: Partial<JsonAutomationRun> = {
+	status: "failed",
+	session_id: null,
+	error: { type: "workflow_child_failed", message: "Child run failed at step register." },
+	steps: [
+		{
+			node: "delegate",
+			type: "run",
+			exit: "error",
+			error: { type: "workflow_child_failed", message: "Child run failed at step register." },
+			child_run_id: "arun_auto_new_orders_12",
+		},
+	],
+}
 const problem = (container: HTMLElement) =>
 	Array.from(container.querySelectorAll('[role="alert"]')).find(
 		({ textContent }) => textContent?.includes("tool outcomes") === false,
@@ -193,4 +207,19 @@ it("does not ask why when the first turn completed", async () => {
 	const { page, asked } = await openRun(firstTurn("completed"))
 	expect(problem(page.container)).toBeUndefined()
 	expect(asked).not.toContain(`/v1/sessions/${SESSION}/runs`)
+})
+
+it("links a failed child run from the problem and from its step", async () => {
+	const { page } = await openRun(childFailed)
+	const childLinks = () =>
+		Array.from(page.container.querySelectorAll("a")).filter(
+			({ textContent }) => textContent === "Open child run",
+		)
+	await waitFor(() => expect(childLinks()).toHaveLength(2), { timeout: 10_000 })
+	const links = childLinks()
+	expect(links.map((link) => link.getAttribute("href"))).toEqual([
+		"/automations/auto_new_orders/runs/12",
+		"/automations/auto_new_orders/runs/12",
+	])
+	expect(links.filter((link) => problem(page.container)?.contains(link))).toHaveLength(1)
 })

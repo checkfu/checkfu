@@ -18,6 +18,7 @@ import {
 	workspaceRunHistoryOrigin,
 	automationRunStepAnchor,
 	readAutomationRunNumber,
+	childRunPath,
 } from "../automation-run-path.ts"
 import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
@@ -532,6 +533,7 @@ export const AutomationRun = Html.component({
 			const firstTurnError = valueOf(h.queries.firstTurnError) ?? null
 			const cause = run?.error ?? firstTurnError
 			const failedStep = run?.status === "failed" ? run.steps?.at(-1) : undefined
+			const childRun = childRunPath(failedStep?.child_run_id)
 			const credential =
 				failedStep?.error === undefined || !refusedByServer.has(failedStep.error.type)
 					? undefined
@@ -715,6 +717,7 @@ export const AutomationRun = Html.component({
 									: Callout(h, "error", [
 											h.p.children(run.error.message),
 											showFailedStep(),
+											childRun === undefined ? null : link(childRun, "Open child run"),
 											run.recoverable_step === undefined
 												? null
 												: RunRecovery(h, {
