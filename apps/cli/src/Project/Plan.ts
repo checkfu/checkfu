@@ -1,6 +1,8 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
 import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import * as Cache from "effect/Cache"
 import * as Effect from "effect/Effect"
+import * as Struct from "effect/Struct"
 import type { CheckfuClient } from "../Client.ts"
 import { channelDependents, detailedChannelPlan, planChannels } from "./Channels.ts"
 import {
@@ -14,6 +16,8 @@ import {
 	fingerprint,
 	invalidAutomationSkill,
 	keptSettings,
+	savedFields,
+	unnamedCredential,
 	listLiveAutomations,
 	makeAutomationAgentPinResolver,
 	readRemote,
@@ -57,6 +61,28 @@ interface PlannedResource {
 }
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
+
+/** The hash of an Agent without regard to its credential, for a file that names none. */
+const openHashOf = (remote: Resource): string =>
+	hashOf(
+		remote.type === "agent"
+			? { ...remote, model: { ...remote.model, provider_credential_id: null } }
+			: remote,
+	)
+
+/** The hash the lock file keeps for a resource that matches its file. */
+export const lockHashOf = (remote: Resource, desired: Definition): string =>
+	unnamedCredential(remote, desired.body) === undefined ? hashOf(remote) : openHashOf(remote)
+
+/** Whether a resource is still as the last apply left it. */
+const isAsApplied = (remote: Resource, hash: string, desired?: Definition): boolean =>
+	hashOf(remote) === hash ||
+	openHashOf(remote) === hash ||
+	// The Agent had no credential then, and its file does not name the one it has now.
+	(remote.type === "agent" &&
+		desired !== undefined &&
+		unnamedCredential(remote, desired.body) !== undefined &&
+		hashOf({ ...remote, model: Struct.omit(remote.model, ["provider_credential_id"]) }) === hash)
 
 const agentPin = (definition: Definition | undefined): AgentPin | undefined => {
 	const agent = definition?.kind === "automation" ? definition.body.agent : undefined
@@ -145,6 +171,15 @@ export const planProject = (
 		const applied = new Map<string, AppliedReference>()
 		const blockedFiles = new Map<string, string | undefined>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
+		const credentialLabels = yield* Cache.make({
+			capacity: project.resources.length,
+			lookup: (id: string) =>
+				api.provider_credentials.get({ params: { credential_id: id } }).pipe(
+					Effect.map(({ display_name }) => `${JSON.stringify(display_name)} (${id})`),
+					// The name is only for the reader; a key without the right to read it still applies.
+					Effect.orElseSucceed(() => id),
+				),
+		})
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
 			const { key: file, definition } = source
@@ -229,7 +264,7 @@ export const planProject = (
 								reason: `${fixed.join(", ")} can only be set when a budget is created. Put the new budget in another file and remove this one with --prune.`,
 								fields,
 							}
-						: hashOf(current) !== entry.hash && !options.force
+						: !isAsApplied(current, entry.hash, desired) && !options.force
 							? {
 									file,
 									action: "blocked",
@@ -255,6 +290,16 @@ export const planProject = (
 						...row,
 						reason: `The file leaves out ${kept.map((field) => `config.${field}`).join(", ")}, so the saved values stay. Set config.networking to replace the whole config.`,
 					}
+				}
+			}
+			const credential =
+				current !== null && (row.action === "unchanged" || row.action === "update")
+					? unnamedCredential(current, desired.body)
+					: undefined
+			if (credential !== undefined) {
+				row = {
+					...row,
+					reason: `The file does not set model.provider_credential_id. The Agent uses the saved credential ${yield* Cache.get(credentialLabels, credential)}.`,
 				}
 			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
@@ -356,7 +401,7 @@ export const planProject = (
 						},
 						remote,
 					})
-				} else if (hashOf(remote) !== entry.hash && !options.force) {
+				} else if (!isAsApplied(remote, entry.hash) && !options.force) {
 					removed.push({
 						row: {
 							file,
@@ -573,9 +618,7 @@ export const detailedPlan = (plan: ProjectPlan) => [
 			return { ...row, configuration, ...(recovery === undefined ? {} : { recovery }) }
 		}
 		if (row.fields !== undefined && current !== null) {
-			const before = new Map<string, unknown>(
-				Object.entries(configurationFields(current.type, remoteBody(current).body)),
-			)
+			const before = new Map<string, unknown>(Object.entries(savedFields(current, desired.body)))
 			const after = new Map<string, unknown>(
 				Object.entries(configurationFields(desired.kind, desired.body)),
 			)
