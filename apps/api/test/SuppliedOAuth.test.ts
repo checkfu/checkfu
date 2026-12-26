@@ -171,7 +171,7 @@ describe("OAuth tokens supplied through the vault API", () => {
 		)
 		const refused = await failing.credentials.resolve(credential, server)
 		expect(refused).toEqual({
-			refused: `The OAuth tokens of credential ${credential} no longer work. Update the credential with new tokens through the API.`,
+			refused: `Credential ${credential} needs to be reconnected: its sign-in no longer works. Replace its tokens, then try again.`,
 			kind: "authentication",
 			reconnect: true,
 		})
