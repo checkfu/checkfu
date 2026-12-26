@@ -16341,7 +16341,14 @@
 			},
 			"POST /v1/inbound_channels": {
 				"operationId": "inbound_channels.create",
-				"parameters": [],
+				"parameters": [
+					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
@@ -34152,6 +34159,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
+				},
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
 				},
 				{
 					"name": "identity-id",

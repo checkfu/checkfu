@@ -205,6 +205,8 @@ export type ChannelCreateRefusal =
 	| "unsupported_channel"
 	| "registration_unavailable"
 type CreateChannelResult = BoundChannel | ChannelCreateRefusal | null
+/** What a create with an Idempotency-Key answers when the key already made or lost its channel. */
+type KeyedCreate = ChannelRecord | "reused_key" | "deleted"
 /** What finishing a pending channel takes from update, with its signing secret opened. */
 type ChannelPatch = Omit<UpdateInboundChannel, "signing_secret"> & {
 	readonly signing_secret?: string
@@ -231,14 +233,16 @@ interface Service {
 		resourceNonce?: string,
 		replySigningSecret?: string,
 		connectOrigin?: string,
-	) => Effect.Effect<CreateChannelResult>
+		request?: string,
+	) => Effect.Effect<CreateChannelResult | KeyedCreate>
 	/** Creates a channel without its credential; it waits for update to finish it. */
 	readonly createPending: (
 		id: string,
 		input: PendingInput,
 		workspace: WorkspaceId,
 		connectOrigin?: string,
-	) => Effect.Effect<ChannelRecord | null>
+		request?: string,
+	) => Effect.Effect<KeyedCreate | null>
 	readonly receiveResource: (
 		id: string,
 		url: string,
@@ -632,6 +636,8 @@ const REVOKED = "revoked"
 const ERASED = "erased"
 const ERASE_BATCH = 128
 const SETUP = "setup"
+/** The request that made the channel, when it came with an Idempotency-Key. */
+const REQUEST = "request"
 const PENDING = "pending"
 const RESOURCE_PENDING = "resource-pending"
 const RESOURCE_RENEWAL = "resource-renewal"
@@ -1089,7 +1095,18 @@ const decodeSessionStatusIdlePayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(SessionStatusIdlePayloadSchema),
 )
 
+/** The list of a workspace's channels, which another object of the same class keeps. */
+class ChannelDirectory extends Context.Service<
+	ChannelDirectory,
+	{
+		/** False once the workspace is being deleted, when nothing may be made in it. */
+		readonly enroll: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+		readonly withdraw: (id: string, workspace: WorkspaceId, revoked: boolean) => Effect.Effect<void>
+	}
+>()("@checkfu/api/Incoming/ChannelDirectory") {}
+
 const channelObject = Effect.gen(function* () {
+	const directory = yield* ChannelDirectory
 	const tenants = yield* TenantClient
 	const sessionRunner = yield* SessionRunner
 	const sessionClient = yield* SessionClient
@@ -1318,6 +1335,7 @@ const channelObject = Effect.gen(function* () {
 		})
 
 	return {
+		directory,
 		tenants,
 		sessionRunner,
 		readPublishedTurnReply,
@@ -1346,6 +1364,7 @@ const channelObject = Effect.gen(function* () {
 	Effect.map((services) =>
 		Effect.gen(function* () {
 			const {
+				directory,
 				tenants,
 				sessionRunner,
 				readPublishedTurnReply,
@@ -1380,6 +1399,7 @@ const channelObject = Effect.gen(function* () {
 					),
 			}
 			const hold = Semaphore.makeUnsafe(1)
+			const creating = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
 
 			// IDs sort by time, so the oldest events are the first keys: each write sweeps a few of them.
@@ -5498,6 +5518,66 @@ const channelObject = Effect.gen(function* () {
 				}
 			})
 
+			/** The channel as it stands, in setup or bound, or null when this workspace has none here. */
+			const current = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+			): Effect.fn.Return<ChannelRecord | null> {
+				const owned = yield* binding
+				if (owned === undefined) {
+					const pending = yield* storage.get<PendingChannel>(SETUP)
+					return pending?.workspaceId === workspace
+						? { ...pending.channel, credential: null }
+						: null
+				}
+				if (owned.workspaceId !== workspace) {
+					return null
+				}
+				const channel = { ...owned.channel, credential: owned.credential }
+				const resource = owned.resource
+				const now = yield* Clock.currentTimeMillis
+				return resource !== undefined &&
+					((resource.phase === "pending" && now >= resource.deadline) ||
+						(resource.receipt !== undefined && now >= Date.parse(resource.receipt.expiresAt)))
+					? { ...channel, resource_state: "uncertain" as const }
+					: channel
+			})
+
+			/**
+			 * Creates once per request: a repeat is answered before the vendor is asked or told anything. The
+			 * workspace's list changes under the same lock, so a refused request cannot take a live channel off it.
+			 */
+			const createOnce = <A extends ChannelRecord | string | null, E, R>(
+				id: string,
+				request: string,
+				workspace: WorkspaceId,
+				made: Effect.Effect<A, E, R>,
+			) =>
+				creating.withPermits(1)(
+					Effect.gen(function* () {
+						const earlier = yield* storage.get<string>(REQUEST)
+						if (earlier !== undefined && earlier !== request) {
+							return "reused_key" as const
+						}
+						const channel = yield* current(workspace)
+						if (channel !== null) {
+							return channel
+						}
+						if ((yield* storage.get(REVOKED)) !== undefined) {
+							return "deleted" as const
+						}
+						if (!(yield* directory.enroll(id, workspace))) {
+							return null
+						}
+						yield* storage.put(REQUEST, request)
+						const created = yield* made
+						if (created === null || typeof created === "string") {
+							yield* storage.delete(REQUEST)
+							yield* directory.withdraw(id, workspace, false)
+						}
+						return created
+					}),
+				)
+
 			/**
 			 * Erases everything the object holds, first asking the vendor to stop delivering, as revoking does. What stays
 			 * is the workspace's ID, which refuses a creation or a write still under way. Safe to repeat.
@@ -5635,41 +5715,30 @@ const channelObject = Effect.gen(function* () {
 							),
 						),
 					),
+				createOnce: (request: string, workspace: WorkspaceId, args: Parameters<typeof create>) =>
+					reportDefects(Effect.orDie(createOnce(args[0], request, workspace, create(...args)))),
+				createPendingOnce: (
+					request: string,
+					workspace: WorkspaceId,
+					args: Parameters<typeof createPending>,
+				) =>
+					reportDefects(
+						Effect.orDie(createOnce(args[0], request, workspace, createPending(...args))),
+					),
 				receiveResource: (url: string, bytes: string) =>
 					reportDefects(Effect.orDie(receiveResource(url, bytes))),
 				get: (workspace: WorkspaceId, listing = false) =>
 					reportDefects(
 						Effect.orDie(
 							Effect.gen(function* () {
-								const owned = yield* binding
-								if (owned === undefined) {
-									const pending = yield* storage.get<PendingChannel>(SETUP)
-									if (
-										listing &&
-										pending === undefined &&
-										(yield* storage.get(REVOKED)) === workspace
-									) {
-										return "revoked" as const
-									}
-									return pending?.workspaceId === workspace
-										? { ...pending.channel, credential: null }
-										: null
-								}
-								if (owned.workspaceId !== workspace) {
-									return null
-								}
-								const channel = { ...owned.channel, credential: owned.credential }
-								const resource = owned.resource
-								const now = yield* Clock.currentTimeMillis
-								if (
-									resource !== undefined &&
-									((resource.phase === "pending" && now >= resource.deadline) ||
-										(resource.receipt !== undefined &&
-											now >= Date.parse(resource.receipt.expiresAt)))
-								) {
-									return { ...channel, resource_state: "uncertain" as const }
-								}
-								return channel
+								const channel = yield* current(workspace)
+								return channel === null &&
+									listing &&
+									(yield* binding) === undefined &&
+									(yield* storage.get(SETUP)) === undefined &&
+									(yield* storage.get(REVOKED)) === workspace
+									? ("revoked" as const)
+									: channel
 							}),
 						),
 					),
@@ -5832,66 +5901,77 @@ export const InboundChannelsLive = Layer.effect(
 		)
 		const formOrigin =
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
+		const directory = ChannelDirectory.of({
+			// An object still on the release before this one answers nothing, and has enrolled the channel.
+			enroll: (id, workspace) =>
+				Effect.map(
+					Effect.suspend(() => call(directoryOf(workspace), "enroll", id)),
+					(enrolled) => enrolled !== false,
+				),
+			withdraw: (id, workspace, revoked) =>
+				Effect.suspend(() => call(directoryOf(workspace), "withdraw", id, revoked)),
+		})
 		const call = placedObjectCalls<Effect.Success<Effect.Success<typeof channelObject>>>(
-			yield* host.declare("InboundChannels", yield* channelObject),
+			yield* host.declare(
+				"InboundChannels",
+				yield* channelObject.pipe(Effect.provideService(ChannelDirectory, directory)),
+			),
 		)
 		const get = (id: string, workspace: WorkspaceId) =>
 			Effect.map(call(id, "get", workspace), (channel) => (channel === "revoked" ? null : channel))
-		// An object still on the release before this one answers nothing, and has enrolled the channel.
-		const enroll = (id: string, workspace: WorkspaceId) =>
-			call(directoryOf(workspace), "enroll", id)
-		const withdraw = (id: string, workspace: WorkspaceId, revoked: boolean) =>
-			call(directoryOf(workspace), "withdraw", id, revoked)
+		const { withdraw } = directory
+		/** Keeps the channel on its workspace's list from before it is made, unless it is refused. */
+		const enrolled = Effect.fnUntraced(function* <A extends ChannelRecord | string | null>(
+			id: string,
+			workspace: WorkspaceId,
+			made: Effect.Effect<A>,
+		) {
+			if (!(yield* directory.enroll(id, workspace))) {
+				return null
+			}
+			const created = yield* made
+			if (created === null || typeof created === "string") {
+				yield* withdraw(id, workspace, false)
+			}
+			return created
+		})
 		return {
 			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
-			create: Effect.fnUntraced(
-				function* (
+			create: (
+				id,
+				input,
+				secret,
+				workspace,
+				verificationToken,
+				resourceNonce,
+				replySigningSecret,
+				connectOrigin,
+				request,
+			) => {
+				const args = [
 					id,
-					input,
+					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
 					secret,
 					workspace,
 					verificationToken,
+					formOrigin,
 					resourceNonce,
 					replySigningSecret,
-					connectOrigin,
-				) {
-					if ((yield* enroll(id, workspace)) === false) {
-						return null
-					}
-					const created = yield* call(
-						id,
-						"create",
-						id,
-						connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
-						secret,
-						workspace,
-						verificationToken,
-						formOrigin,
-						resourceNonce,
-						replySigningSecret,
-					)
-					if (created === null || typeof created === "string") {
-						yield* withdraw(id, workspace, false)
-					}
-					return created
-				},
-			),
-			createPending: Effect.fnUntraced(function* (id, input, workspace, connectOrigin) {
-				if ((yield* enroll(id, workspace)) === false) {
-					return null
-				}
-				const created = yield* call(
-					id,
-					"createPending",
+				] as const
+				return request === undefined
+					? enrolled(id, workspace, call(id, "create", ...args))
+					: call(id, "createOnce", request, workspace, [...args])
+			},
+			createPending: (id, input, workspace, connectOrigin, request) => {
+				const args = [
 					id,
 					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
 					workspace,
-				)
-				if (created === null) {
-					yield* withdraw(id, workspace, false)
-				}
-				return created
-			}),
+				] as const
+				return request === undefined
+					? enrolled(id, workspace, call(id, "createPending", ...args))
+					: call(id, "createPendingOnce", request, workspace, [...args])
+			},
 			list: Effect.fnUntraced(function* (workspace, after, limit) {
 				const ids = yield* call(directoryOf(workspace), "enrolled", after, limit + 1)
 				const page = ids.slice(0, limit)

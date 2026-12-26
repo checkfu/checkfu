@@ -9527,6 +9527,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -9654,6 +9662,11 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithDescription(
 				"The non-secret guided channel definition when type is custom. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
 			FlagOptional,
 		),
 	},

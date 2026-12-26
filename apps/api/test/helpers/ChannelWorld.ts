@@ -47,6 +47,8 @@ const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
 	const own = yield* Effect.context()
+	/** Runs before an object's method does, as a call that is slow to arrive. */
+	const calls = { before: (_method: string): Effect.Effect<void> => Effect.void }
 	const objects = new Map<
 		string,
 		{
@@ -91,7 +93,7 @@ const objectHost = Effect.gen(function* () {
 							get:
 								(_target, method: string) =>
 								(...args: ReadonlyArray<unknown>) =>
-									Effect.flatMap(open(name), (methods) => {
+									Effect.flatMap(Effect.andThen(calls.before(method), open(name)), (methods) => {
 										const call = methods[method]
 										return call === undefined
 											? Effect.die(
@@ -111,6 +113,7 @@ const objectHost = Effect.gen(function* () {
 	})
 	return {
 		layer,
+		calls,
 		fire: Effect.suspend(() =>
 			Effect.forEach([...objects.values()], ({ fire }) => fire, { discard: true }),
 		),
@@ -164,6 +167,7 @@ export const inWorld = async (
 			path: string,
 			payload?: unknown,
 			workspace?: string,
+			key?: string,
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
 	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
@@ -283,7 +287,7 @@ export const inWorld = async (
 					checks,
 					attachments,
 					platform,
-					call: (method, path, payload, workspace) =>
+					call: (method, path, payload, workspace, key) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {
 								method,
@@ -292,6 +296,7 @@ export const inWorld = async (
 								headers: {
 									...AUTH_HEADERS,
 									...(workspace === undefined ? {} : { [WORKSPACE_HEADER]: workspace }),
+									...(key === undefined ? {} : { "idempotency-key": key }),
 								},
 							})
 							const answer: unknown = yield* Effect.promise(() => response.json())
