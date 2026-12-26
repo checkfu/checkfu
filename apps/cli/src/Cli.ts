@@ -295,6 +295,12 @@ const initHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined 
 		? `A project needs no init. Write a file such as agents/reviewer.yaml and run ${COMMAND} apply, or write the workspace into files with ${COMMAND} export project. See https://docs.checkfu.com/guides/agents-as-code`
 		: undefined
 
+/** How a plan is printed, for `checkfu plan`. */
+const planHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
+	only?._tag === "UnknownSubcommand" && only.subcommand === "plan" && only.parent?.length === 1
+		? `Did you mean ${COMMAND} apply --dry-run?`
+		: undefined
+
 /** Where Skills are, for `checkfu skills`. */
 const skillsHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
 	only?._tag === "UnknownSubcommand" &&
@@ -391,6 +397,7 @@ export const runCli = (
 						const given = args ?? (yield* (yield* Stdio.Stdio).args)
 						const hint =
 							initHint(error.errors) ??
+							planHint(error.errors) ??
 							skillsHint(error.errors) ??
 							nestedGroupHint(error.errors) ??
 							groupHint(error.errors) ??
