@@ -697,4 +697,12 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
 		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
 	},
+	{
+		reason:
+			"The same rule in other words: provider credentials, OAuth clients and inbound integrations still hold at most 16 pairs. A session's metadata, which a fork or replay may take past 16, crosses these calls as JSON text, stored as it came. The session's own object decodes it when a turn starts, and a fork made by this release has an object of this release.",
+		changes: [
+			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue), is Schema.Record(Schema.String, MetadataValue).check(Metadat...",
+			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue).check( Metada..., is MetadataPairs.check(Schema.isMaxProperties(MAX_METADATA_P...",
+		],
+	},
 ]

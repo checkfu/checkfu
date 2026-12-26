@@ -1,4 +1,4 @@
-import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
+import { hasPublicHost } from "@checkfu/sdk/WebhookUrl"
 import * as Schema from "effect/Schema"
 import { BROWSER_TOOL_NAMES } from "./BrowserTools.ts"
 import { BUILTIN_TOOL_NAMES, BuiltinToolName, Prewarm } from "./BuiltinTools.ts"
@@ -176,7 +176,6 @@ const CustomToolUrl = Schema.String.check(
 				parsed.username === "" &&
 				parsed.password === "" &&
 				parsed.hash === "" &&
-				!isLocalOrPrivateHost(parsed.hostname) &&
 				!url.includes("#")) ||
 			"A custom tool's url is a public HTTPS address without a fragment."
 		)
@@ -199,7 +198,7 @@ const MAX_OPENAPI_DESCRIPTION_LENGTH = 1024
 const MAX_OPENAPI_PATH_LENGTH = 2048
 const MAX_OPENAPI_PARAMETERS = 64
 
-const publicHttpsUrl = (refusal: string) =>
+const httpsUrl = (refusal: string) =>
 	Schema.String.check(
 		Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
 		Schema.makeFilter((url) => {
@@ -211,7 +210,6 @@ const publicHttpsUrl = (refusal: string) =>
 					parsed.password === "" &&
 					parsed.search === "" &&
 					parsed.hash === "" &&
-					!isLocalOrPrivateHost(parsed.hostname) &&
 					!url.includes("?") &&
 					!url.includes("#")) ||
 				refusal
@@ -219,12 +217,18 @@ const publicHttpsUrl = (refusal: string) =>
 		}),
 	)
 
-export const OpenApiBaseUrl = publicHttpsUrl(
-	"A base_url uses a public HTTPS address with only a server and optional path.",
-).annotate({
+const BASE_URL_REFUSAL =
+	"A base_url uses a public HTTPS address with only a server and optional path."
+
+const StoredBaseUrl = httpsUrl(BASE_URL_REFUSAL).annotate({
 	description:
 		"The public HTTPS origin and path where the API is served. All calls use this origin and stay under this path.",
 })
+
+/** The address a request may be sent to. A stored toolset is read whatever its host, and refused when it is called. */
+export const OpenApiBaseUrl = StoredBaseUrl.check(
+	Schema.makeFilter((url) => hasPublicHost(url) || BASE_URL_REFUSAL),
+)
 
 const OpenApiOperationName = Schema.String.check(
 	Schema.isMaxLength(MAX_OPENAPI_OPERATION_NAME_LENGTH),
@@ -301,11 +305,11 @@ const OpenApiDocumentSha256 = Schema.String.check(
 
 const OpenApiSourceFields = {
 	include: Schema.optionalKey(OpenApiSelection),
-	base_url: Schema.optionalKey(OpenApiBaseUrl),
+	base_url: Schema.optionalKey(StoredBaseUrl),
 }
 
 const OpenApiSource = Schema.Union([
-	Schema.Struct({ document_url: OpenApiBaseUrl, ...OpenApiSourceFields }),
+	Schema.Struct({ document_url: StoredBaseUrl, ...OpenApiSourceFields }),
 	Schema.Struct({ document_sha256: OpenApiDocumentSha256, ...OpenApiSourceFields }),
 ]).annotate({
 	description:
@@ -315,7 +319,7 @@ const OpenApiSource = Schema.Union([
 const OpenApiToolset = Schema.Struct({
 	type: Schema.Literal("openapi_toolset"),
 	name: McpServerName,
-	base_url: OpenApiBaseUrl,
+	base_url: StoredBaseUrl,
 	source: Schema.optionalKey(OpenApiSource),
 	send_caller_token: Schema.optionalKey(Schema.Boolean),
 	operations: Schema.Array(OpenApiOperation).check(

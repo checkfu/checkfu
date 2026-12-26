@@ -51,7 +51,11 @@ type Call = (
 	path: string,
 	payload?: unknown,
 	headers?: Readonly<Record<string, string>>,
-) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
+) => Effect.Effect<{
+	readonly status: number
+	readonly body: unknown
+	readonly repeat: string | null
+}>
 
 const tenantsOf = (admission: "readable" | "unreadable") =>
 	Layer.effect(
@@ -92,7 +96,11 @@ const inWorld = async (
 							...(payload === undefined ? {} : { body: payload }),
 							headers: { ...headers },
 						})
-						return { status: res.status, body: yield* Effect.promise(() => res.json()) }
+						return {
+							status: res.status,
+							body: yield* Effect.promise(() => res.json()),
+							repeat: res.headers.get("x-should-retry"),
+						}
 					}),
 				)
 			}).pipe(Effect.provide(tenantsOf(admission)), Effect.scoped, Effect.provide(base.layer)),
@@ -190,7 +198,15 @@ it(
 				expect((yield* pause(call, alpha, "incident")).status).toBe(200)
 
 				for (const [path, payload] of paused.starts()) {
-					expect(yield* paused.post(path, payload), path).toMatchObject(PAUSED)
+					expect(yield* paused.post(path, payload), path).toMatchObject({
+						status: 409,
+						body: {
+							error: {
+								code: "workspace_paused",
+								message: `Workspace ${alpha} is paused and is not starting new work. To resume it, send {"admission":{"new_work":"allowed"}} to POST /v1/workspaces/${alpha} with the root key.`,
+							},
+						},
+					})
 				}
 				const session = `/v1/sessions/${paused.sessionId}`
 				const decisions = [{ input: "Paid.", question: { type: "yes_no", ask: "Was it paid?" } }]
@@ -591,6 +607,8 @@ it.each([
 						const before = yield* sessionIds(call, headers)
 						const refused = yield* ask(key)
 						expect(refused.status).toBe(state === "paused" ? 409 : 429)
+						// A client repeats a 429 by itself. Without a key that opens another session.
+						expect(refused.repeat).toBe(state === "full" && key === undefined ? "false" : null)
 						const [opened, ...others] = (yield* sessionIds(call, headers)).filter(
 							(id) => !before.includes(id),
 						)

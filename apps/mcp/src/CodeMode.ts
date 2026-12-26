@@ -92,8 +92,11 @@ export const inputs = {
 	}),
 	delegate_task: Schema.Struct({
 		// Tool arguments are kept by clients and model providers, so no tool takes a repository token.
-		...Struct.pick(CodingTaskInput.fields, ["agent", "repository", "task"]),
-		// The field's own text on how a limit is counted is longer than the other arguments together.
+		...Struct.pick(CodingTaskInput.fields, ["agent", "task"]),
+		// The API checks the address. Its own texts for these two fields are longer than the other arguments together.
+		repository: Schema.String.annotate({
+			description: "Repository URL, https://github.com/<owner>/<repository>",
+		}),
 		budget_micro_usd: MicroUsd.annotate({
 			description: "The most to spend on models, in millionths of a US dollar",
 		}).check(Schema.isGreaterThan(0)),

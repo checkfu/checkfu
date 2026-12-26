@@ -274,6 +274,18 @@ describe("Code Mode MCP", () => {
 		expect(await bodyFields("agents_archiveAgent", "agents_archiveAgent")).toBeUndefined()
 	})
 
+	it("says what each query parameter means when an endpoint is searched by name, and not in a list", async () => {
+		const queryFields = async (query: string) => {
+			const { result } = await callServedTool("search", { query, limit: 25 })
+			const { endpoints } = result.structuredContent as {
+				endpoints: Array<{ name: string; queryFields?: string }>
+			}
+			return endpoints.find((endpoint) => endpoint.name === "usage_listUsage")?.queryFields
+		}
+		expect(await queryFields("usage_listUsage")).toMatch(/^from: Inclusive start/mu)
+		expect(await queryFields("list workspace usage")).toBeUndefined()
+	})
+
 	it("finds endpoints under a prefix that names a resource or leaves out /v1", async () => {
 		const names = async (path_prefix: string) => {
 			const { result } = await callServedTool("search", { path_prefix, limit: 25 })
@@ -436,6 +448,18 @@ describe("Code Mode MCP", () => {
 			)
 		}
 		expect(await remove("/v1/runs/srun_1")).toContain("Find the right path with search.")
+	})
+
+	it("names the methods a path does take when it is called with another", async () => {
+		const path = "/v1/sessions/sess_1/workspace/files"
+		const { result, calls } = await callServedTool("execute_write", {
+			endpoints: [{ method: "PUT", path }],
+			calls: [{ method: "PUT", path }],
+		})
+		expect(calls).toEqual([])
+		const text = errorText(result)
+		expect(text).toContain(`MCP has no endpoint PUT ${path}. This path takes GET (`)
+		expect(text).toContain("POST (Write a file into a session's workspace)")
 	})
 
 	it("refuses a query parameter the endpoint does not take, before any call is sent", async () => {

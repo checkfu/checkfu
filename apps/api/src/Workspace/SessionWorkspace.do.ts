@@ -1,5 +1,6 @@
 import { READ_ONLY_WORKSPACE_TOOLS, toolResultFilePath } from "@checkfu/pi/workspace"
 import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protocol"
+import { hasPublicHost } from "@checkfu/sdk/WebhookUrl"
 import { isToolResultFileName } from "./ToolResultFileName.ts"
 import {
 	MAX_WAKING_PROCESSES,
@@ -73,6 +74,8 @@ import {
 	codingArtifacts,
 	githubApiBaseUrl,
 	githubBaseUrl,
+	keepClone,
+	outputOf,
 	repositoryEnvironment,
 	REPOSITORY_TOKEN_MISSING,
 	repositoryTokenGate,
@@ -1348,11 +1351,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										signal,
 									)
 								: withoutToken
-									? machine.command(
-											["test", "-e", `${repository.mount_path}/.git`],
-											{ cwd: "/", seconds: 30, internal: true },
-											signal,
-										)
+									? keepClone(machine, repository, signal)
 									: cloneRepository(machine, repository, signal, {
 											depth: cloneDepthOf(repository.depth),
 										})
@@ -1374,11 +1373,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						if (cloned.isError) {
 							unavailable.push({
 								resource_id: repository.id,
-								message: withoutToken
-									? REPOSITORY_TOKEN_MISSING
-									: isAllowedHost(allowedHosts(), GITHUB_HOST)
-										? cloned.content.map((part) => (part.type === "text" ? part.text : "")).join("")
-										: notAllowed(GITHUB_HOST),
+								message: isAllowedHost(allowedHosts(), GITHUB_HOST)
+									? outputOf(cloned)
+									: notAllowed(GITHUB_HOST),
 							})
 						}
 					}
@@ -1771,7 +1768,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						const { browserCommand } = await import("./CdpBrowser.ts")
 						const argv = browserCommand(config.browser.url, call.arguments)
 						if (!argv) {
-							return failed("Supply an HTTP or HTTPS page URL and a JavaScript expression.")
+							return failed(
+								hasPublicHost(config.browser.url)
+									? "Supply an HTTP or HTTPS page URL and a JavaScript expression."
+									: "The environment's browser needs a public wss address.",
+							)
 						}
 						return machine.command(argv, { cwd: WORKING_DIRECTORY, seconds: 30 }, signal)
 					}

@@ -5297,64 +5297,53 @@ const channelObject = Effect.gen(function* () {
 			return {
 				enroll: (id: string) =>
 					reportDefects(
-						Effect.orDie(
-							storage.transaction(
-								Effect.gen(function* () {
-									if ((yield* storage.get(CLOSED)) !== undefined) {
-										return false
-									}
-									yield* storage.put(enrolledKey(id), true)
-									return true
-								}),
-							),
+						storage.transaction(
+							Effect.gen(function* () {
+								if ((yield* storage.get(CLOSED)) !== undefined) {
+									return false
+								}
+								yield* storage.put(enrolledKey(id), true)
+								return true
+							}),
 						),
 					),
 				withdraw: (id: string, revoked = false) =>
 					reportDefects(
-						Effect.orDie(
-							storage.transaction(
-								Effect.gen(function* () {
-									yield* storage.delete(enrolledKey(id))
-									if (revoked) {
-										yield* storage.put(retiredKey(id), true)
-									}
-								}),
-							),
+						storage.transaction(
+							Effect.gen(function* () {
+								yield* storage.delete(enrolledKey(id))
+								if (revoked) {
+									yield* storage.put(retiredKey(id), true)
+								}
+							}),
 						),
 					),
 				close: (limit: number) =>
 					reportDefects(
-						Effect.orDie(
-							storage.transaction(
-								Effect.gen(function* () {
-									yield* storage.put(CLOSED, true)
-									const live = yield* storage.list({ prefix: ENROLLED, limit })
-									const revoked = yield* storage.list({ prefix: RETIRED, limit })
-									return [
-										...[...live.keys()].map((key) => key.slice(ENROLLED.length)),
-										...[...revoked.keys()].map((key) => key.slice(RETIRED.length)),
-									].slice(0, limit)
-								}),
-							),
+						storage.transaction(
+							Effect.gen(function* () {
+								yield* storage.put(CLOSED, true)
+								const live = yield* storage.list({ prefix: ENROLLED, limit })
+								const revoked = yield* storage.list({ prefix: RETIRED, limit })
+								return [
+									...[...live.keys()].map((key) => key.slice(ENROLLED.length)),
+									...[...revoked.keys()].map((key) => key.slice(RETIRED.length)),
+								].slice(0, limit)
+							}),
 						),
 					),
 				drop: (id: string) =>
-					reportDefects(
-						Effect.orDie(Effect.asVoid(storage.delete([enrolledKey(id), retiredKey(id)]))),
-					),
-				erase: (workspace: WorkspaceId) =>
-					reportDefects(Effect.orDie(hold.withPermits(1)(erase(workspace)))),
+					reportDefects(Effect.asVoid(storage.delete([enrolledKey(id), retiredKey(id)]))),
+				erase: (workspace: WorkspaceId) => reportDefects(hold.withPermits(1)(erase(workspace))),
 				enrolled: (after: string | undefined, limit: number) =>
 					reportDefects(
-						Effect.orDie(
-							Effect.map(
-								storage.list<true>({
-									prefix: ENROLLED,
-									...(after === undefined ? {} : { startAfter: enrolledKey(after) }),
-									limit,
-								}),
-								(listed) => [...listed.keys()].map((key) => key.slice(ENROLLED.length)),
-							),
+						Effect.map(
+							storage.list<true>({
+								prefix: ENROLLED,
+								...(after === undefined ? {} : { startAfter: enrolledKey(after) }),
+								limit,
+							}),
+							(listed) => [...listed.keys()].map((key) => key.slice(ENROLLED.length)),
 						),
 					),
 				create: (
@@ -5368,193 +5357,166 @@ const channelObject = Effect.gen(function* () {
 					replySigningSecret: string | undefined,
 				) =>
 					reportDefects(
-						Effect.orDie(
-							create(
-								id,
-								input,
-								secret,
-								workspace,
-								verificationToken,
-								formOrigin,
-								resourceNonce,
-								replySigningSecret,
-							),
+						create(
+							id,
+							input,
+							secret,
+							workspace,
+							verificationToken,
+							formOrigin,
+							resourceNonce,
+							replySigningSecret,
 						),
 					),
 				createOnce: (request: string, workspace: WorkspaceId, args: Parameters<typeof create>) =>
-					reportDefects(Effect.orDie(createOnce(args[0], request, workspace, create(...args)))),
+					reportDefects(createOnce(args[0], request, workspace, create(...args))),
 				createPendingOnce: (
 					request: string,
 					workspace: WorkspaceId,
 					args: Parameters<typeof createPending>,
-				) =>
-					reportDefects(
-						Effect.orDie(createOnce(args[0], request, workspace, createPending(...args))),
-					),
-				receiveResource: (url: string, bytes: string) =>
-					reportDefects(Effect.orDie(receiveResource(url, bytes))),
+				) => reportDefects(createOnce(args[0], request, workspace, createPending(...args))),
+				receiveResource: (url: string, bytes: string) => reportDefects(receiveResource(url, bytes)),
 				get: (workspace: WorkspaceId, listing = false) =>
 					reportDefects(
-						Effect.orDie(
-							Effect.gen(function* () {
-								const channel = yield* current(workspace)
-								return channel === null &&
-									listing &&
-									(yield* binding) === undefined &&
-									(yield* storage.get(SETUP)) === undefined &&
-									(yield* storage.get(REVOKED)) === workspace
-									? ("revoked" as const)
-									: channel
-							}),
-						),
+						Effect.gen(function* () {
+							const channel = yield* current(workspace)
+							return channel === null &&
+								listing &&
+								(yield* binding) === undefined &&
+								(yield* storage.get(SETUP)) === undefined &&
+								(yield* storage.get(REVOKED)) === workspace
+								? ("revoked" as const)
+								: channel
+						}),
 					),
 				revoke: (workspace: WorkspaceId) =>
 					reportDefects(
-						Effect.orDie(
-							Effect.gen(function* () {
-								const revoked = yield* hold.withPermits(1)(
-									storage.transaction(
-										Effect.gen(function* () {
-											const owned = yield* binding
-											if (owned === undefined) {
-												const pending = yield* storage.get<PendingChannel>(SETUP)
-												if (pending?.workspaceId === workspace) {
-													yield* storage.delete(SETUP)
-													yield* storage.put(REVOKED, workspace)
-													return true
-												}
-												return (yield* storage.get(REVOKED)) === workspace
+						Effect.gen(function* () {
+							const revoked = yield* hold.withPermits(1)(
+								storage.transaction(
+									Effect.gen(function* () {
+										const owned = yield* binding
+										if (owned === undefined) {
+											const pending = yield* storage.get<PendingChannel>(SETUP)
+											if (pending?.workspaceId === workspace) {
+												yield* storage.delete(SETUP)
+												yield* storage.put(REVOKED, workspace)
+												return true
 											}
-											if (owned.workspaceId !== workspace) {
-												return false
+											return (yield* storage.get(REVOKED)) === workspace
+										}
+										if (owned.workspaceId !== workspace) {
+											return false
+										}
+										yield* storage.put(REVOKED, workspace)
+										yield* storage.delete(BINDING)
+										for (const prefix of [IDENTITY, PAIRING_OFFER, PAIRING_TRIES, WEBHOOK_EVENT]) {
+											const linked = yield* storage.list({ prefix })
+											for (const key of linked.keys()) {
+												yield* storage.delete(key)
 											}
-											yield* storage.put(REVOKED, workspace)
-											yield* storage.delete(BINDING)
-											for (const prefix of [
-												IDENTITY,
-												PAIRING_OFFER,
-												PAIRING_TRIES,
-												WEBHOOK_EVENT,
-											]) {
-												const linked = yield* storage.list({ prefix })
-												for (const key of linked.keys()) {
-													yield* storage.delete(key)
-												}
-											}
-											if (owned.resource?.receipt !== undefined) {
-												yield* queueResourceCleanup(
-													owned,
-													owned.channel,
-													owned.resource,
-													owned.resource.receipt,
-												)
-											}
-											return owned
-										}),
-									),
-								)
-								if (typeof revoked === "boolean") {
-									return revoked
-								}
-								yield* unregisterWebhook(revoked)
-								return true
-							}),
-						),
+										}
+										if (owned.resource?.receipt !== undefined) {
+											yield* queueResourceCleanup(
+												owned,
+												owned.channel,
+												owned.resource,
+												owned.resource.receipt,
+											)
+										}
+										return owned
+									}),
+								),
+							)
+							if (typeof revoked === "boolean") {
+								return revoked
+							}
+							yield* unregisterWebhook(revoked)
+							return true
+						}),
 					),
 				events: (workspace: WorkspaceId, before: string | undefined, limit: number) =>
-					reportDefects(Effect.orDie(events(workspace, before, limit))),
+					reportDefects(events(workspace, before, limit)),
 				replyCredential: (workspace: WorkspaceId) =>
 					reportDefects(
-						Effect.orDie(
-							Effect.map(binding, (owned) =>
-								owned === undefined || owned.workspaceId !== workspace ? null : owned.credential,
-							),
+						Effect.map(binding, (owned) =>
+							owned === undefined || owned.workspaceId !== workspace ? null : owned.credential,
 						),
 					),
 				openTest: (workspace: WorkspaceId) =>
 					reportDefects(
-						Effect.orDie(
-							Effect.gen(function* () {
-								const owned = yield* ownedBy(workspace)
-								if (owned === null || owned === "pending") {
-									return owned
-								}
-								const session = yield* sessionFor(
-									owned,
-									{ thread: yield* randomId(random, "test") },
-									{
-										title: `Test of channel ${owned.channel.id}`,
-										metadata: { inbound_channel_id: owned.channel.id, channel_test: "true" },
-									},
-								)
-								return session === null || session === "retry" || session === "agent_archived"
-									? "unavailable"
-									: session
-							}),
-						),
+						Effect.gen(function* () {
+							const owned = yield* ownedBy(workspace)
+							if (owned === null || owned === "pending") {
+								return owned
+							}
+							const session = yield* sessionFor(
+								owned,
+								{ thread: yield* randomId(random, "test") },
+								{
+									title: `Test of channel ${owned.channel.id}`,
+									metadata: { inbound_channel_id: owned.channel.id, channel_test: "true" },
+								},
+							)
+							return session === null || session === "retry" || session === "agent_archived"
+								? "unavailable"
+								: session
+						}),
 					),
 				createPending: (id: string, input: PendingInput, workspace: WorkspaceId) =>
-					reportDefects(Effect.orDie(createPending(id, input, workspace))),
+					reportDefects(createPending(id, input, workspace)),
 				update: (workspace: WorkspaceId, patch: ChannelPatch) =>
-					reportDefects(Effect.orDie(hold.withPermits(1)(update(workspace, patch)))),
-				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
-				customVerificationHeaders: () => reportDefects(Effect.orDie(customVerificationHeaders)),
+					reportDefects(hold.withPermits(1)(update(workspace, patch))),
+				challenge: (query: string) => reportDefects(challenge(query)),
+				customVerificationHeaders: () => reportDefects(customVerificationHeaders),
 				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
-					reportDefects(Effect.orDie(receive(headers, bytes))),
+					reportDefects(receive(headers, bytes)),
 				conversations: (
 					workspace: WorkspaceId,
 					after: string | undefined,
 					limit: number,
 					sender: string | undefined,
-				) => reportDefects(Effect.orDie(conversations(workspace, after, limit, sender))),
+				) => reportDefects(conversations(workspace, after, limit, sender)),
 				createIdentity: (
 					workspace: WorkspaceId,
 					sender: string,
 					vaultIds: ReadonlyArray<VaultId>,
-				) => reportDefects(Effect.orDie(createIdentity(workspace, sender, vaultIds))),
+				) => reportDefects(createIdentity(workspace, sender, vaultIds)),
 				createPairingCode: (
 					workspace: WorkspaceId,
 					vaultIds: ReadonlyArray<VaultId>,
 					createdBy: string,
 					expiresInSeconds: number | undefined,
-				) =>
-					reportDefects(
-						Effect.orDie(createPairingCode(workspace, vaultIds, createdBy, expiresInSeconds)),
-					),
+				) => reportDefects(createPairingCode(workspace, vaultIds, createdBy, expiresInSeconds)),
 				identities: (workspace: WorkspaceId, after: string | undefined, limit: number) =>
-					reportDefects(Effect.orDie(identities(workspace, after, limit))),
+					reportDefects(identities(workspace, after, limit)),
 				identity: (workspace: WorkspaceId, identityId: string) =>
-					reportDefects(Effect.orDie(identity(workspace, identityId))),
+					reportDefects(identity(workspace, identityId)),
 				deleteIdentity: (workspace: WorkspaceId, identityId: string) =>
-					reportDefects(Effect.orDie(deleteIdentity(workspace, identityId))),
+					reportDefects(deleteIdentity(workspace, identityId)),
 				send: (
 					workspace: WorkspaceId,
 					conversationId: string,
 					text: string,
 					agentId: string | null,
 					takeFor: SessionId | null,
-				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId, takeFor))),
+				) => reportDefects(send(workspace, conversationId, text, agentId, takeFor)),
 				apiOrigin: (workspace: WorkspaceId) =>
 					reportDefects(
-						Effect.orDie(
-							Effect.map(binding, (owned) =>
-								owned?.workspaceId === workspace ? (owned.apiOrigin ?? null) : null,
-							),
+						Effect.map(binding, (owned) =>
+							owned?.workspaceId === workspace ? (owned.apiOrigin ?? null) : null,
 						),
 					),
 				connectOrigin: (workspace: WorkspaceId, conversationId: string) =>
 					reportDefects(
-						Effect.orDie(
-							Effect.gen(function* () {
-								const owned = yield* binding
-								const kind = (yield* storage.get<Conversation>(conversationKey(conversationId)))
-									?.kind
-								// A link for one person's account is never handed to a room.
-								return owned?.workspaceId !== workspace || kind === "shared"
-									? null
-									: (owned.connectOrigin ?? null)
-							}),
-						),
+						Effect.gen(function* () {
+							const owned = yield* binding
+							const kind = (yield* storage.get<Conversation>(conversationKey(conversationId)))?.kind
+							// A link for one person's account is never handed to a room.
+							return owned?.workspaceId !== workspace || kind === "shared"
+								? null
+								: (owned.connectOrigin ?? null)
+						}),
 					),
 			}
 		}),

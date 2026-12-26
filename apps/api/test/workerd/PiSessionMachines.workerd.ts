@@ -4279,4 +4279,57 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			expect(crossSessionReply).toContain("MEMORY-FROM-BASH-22")
 		},
 	)
+
+	it(
+		"keeps unsaved memory text aside when a new Agent version mounts the store read-only",
+		{ timeout: 240_000, tags: ["acceptance"] },
+		async () => {
+			const store = await createResource<{ readonly id: string }>("/v1/memory_stores", {
+				name: "Aside notes",
+			})
+			const seeded = await apiJson(`/v1/memory_stores/${store.id}/memories`, {
+				method: "POST",
+				body: { path: "/seed.md", content: "SEED-31\n" },
+			})
+			expect(seeded.status).toBe(201)
+			const mounted = (access: "read_write" | "read_only") => ({
+				memory_stores: [{ type: "memory_store", memory_store_id: store.id, access }],
+			})
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Aside agent",
+				model: TEST_MODEL,
+				...mounted("read_write"),
+			})
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			// A byte that is not UTF-8 keeps both files from being saved.
+			const commands = [
+				String.raw`cd /mnt/memory/aside-notes && printf 'EDITED-32\377' > seed.md && printf 'NEW-33\377' > new.md`,
+				"cat /mnt/memory/aside-notes/* && cat -v /mnt/unsaved-memory/aside-notes/*",
+			]
+			fakeOpenAI.setHandler(({ lastUserText, toolOutputs }) =>
+				toolOutputs.length === 0
+					? {
+							kind: "tool_call",
+							name: "bash",
+							arguments: { command: commands[lastUserText === "Write." ? 0 : 1] ?? "" },
+						}
+					: { kind: "reply", text: toolOutputs.join("\n") },
+			)
+			expect(await replyAfterTurn(session.id, "Write.", 1)).toContain("Not saved to memory")
+			for (const [path, body] of [
+				[`/v1/agents/${agent.id}`, mounted("read_only")],
+				[`/v1/sessions/${session.id}`, { agent_version: 2 }],
+			] as const) {
+				expect((await apiJson(path, { method: "POST", body })).status).toBe(200)
+			}
+
+			const reply = await replyAfterTurn(session.id, "Read.", 2)
+			expect(reply).toContain("SEED-31\nNEW-33M-^?EDITED-32M-^?")
+			expect(reply).toContain("The folder with them is now /mnt/unsaved-memory/aside-notes")
+			expect(await storedMemories(store.id)).toEqual({ "/seed.md": "SEED-31\n" })
+		},
+	)
 })

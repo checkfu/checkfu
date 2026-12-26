@@ -7775,7 +7775,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "74ebdae8b24f2ade6e0b41f185686cd279e6caf672835b90da9ea5de8b1822b2"
+						"schemaHash": "35496abfaa6318b376e20641f239ae17923c6b25b6fd5c45efa41a2fa3832bc0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -23464,7 +23464,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "3f3abe321db892de2d894367aa2a6c1eea228a8d0f8ef3e56bd160332b243fb4"
+				"schemaHash": "a11696a6f4e38f939604577a6ee04551f7c6f519e645326c30b9672546900f31"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23553,7 +23553,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "fad74a76351775673358591a8837a5710de03fb95dae5e0145bc2b9359eae19b"
+				"schemaHash": "7e4ca5bbdc2aa37d62e58e084343e9799c1c2ec01f0765fe51c0a24f2c04871c"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -23975,7 +23975,7 @@
 			"user.interrupt": {
 				"fields": ["actor", "created_at", "id", "processed_at", "seq", "type"],
 				"required": ["created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "81f233ae76843e07fc65471803f952eeaa767fcdb387b4ac4303109267cece0d"
+				"schemaHash": "94caf6c222e60089a6f39d7c61e98d7ed98f366ae3ea674d3fad56f551766d4f"
 			},
 			"user.message": {
 				"fields": [
@@ -23990,7 +23990,7 @@
 					"type"
 				],
 				"required": ["content", "created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "665e9a23bda2bef3f3dc452aa4330231f1e7ed7adc961a1a943d02b6bafdef74"
+				"schemaHash": "71cfde6ffeb119eccdcb444ebc6ae9651dd2eee0cb6e8ee1aeaf455325b7b23f"
 			},
 			"user.message_cancelled": {
 				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
@@ -24028,7 +24028,7 @@
 					"type"
 				],
 				"required": ["created_at", "id", "processed_at", "result", "seq", "tool_use_id", "type"],
-				"schemaHash": "e5ab6dc0845cf68ee29b5c8d82a01cdf499d69e01b5cb47fd58162cd4a6e1e4f"
+				"schemaHash": "075303123b34d74c5a275761fa1c21785cefff04e01bbe8c7798ce47ad23d5e8"
 			}
 		},
 		"sessionEventPreviews": {
@@ -38646,7 +38646,7 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "e7c3b7085950be116b39402b2068057df3ae9199f5c56a6a6ff6ac86ea74a92c"
+				"schemaHash": "78e2a4843c0fc67cf7d9fa9ba29f2d451c4baae70921dbd510a16ce46b7fa719"
 			},
 			"execute_read": {
 				"readOnly": true,

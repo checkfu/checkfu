@@ -799,6 +799,142 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		}
 	})
 
+	it("reports a branch as its run when it goes on after an approval, waits again and ends", async () => {
+		const clockMs = 1_700_003_100_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_branch_asks_twice")
+		const ask = (message: string, approved: string) => ({
+			type: "approve" as const,
+			message,
+			timeout: 3600,
+			then: { approved, declined: null, timed_out: null },
+		})
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Asks twice", {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: {
+						asks: { type: "inline", start: "first" },
+						other: { type: "inline", start: "other" },
+					},
+					then: { out: "joined", error: null },
+				},
+				first: ask("First?", "second"),
+				second: ask("Second?", "asked"),
+				asked: { type: "end", result: "asked" },
+				other: { type: "end", result: "other" },
+				joined: { type: "end", result: "joined" },
+			},
+		})
+		const heard: Array<{ readonly event_type: string; readonly resource_id: string }> = []
+		const webhooks: WebhookEvents["Service"] = {
+			publish: ({ event_type, resource_id }) =>
+				Effect.sync(() => {
+					heard.push({ event_type, resource_id })
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const parent = cluster.getRunEntry(run_id).controller.store
+					const waiting = (node: string) =>
+						parseRunPosition(parent.getDetails().position_json).branch_ids?.find((id) => {
+							const branch = cluster.getRunEntry(id).controller.store
+							return (
+								branch.getRun()?.status === "waiting" &&
+								parseRunPosition(branch.getDetails().position_json).active_wait?.node === node
+							)
+						})
+					for (const node of ["first", "second"]) {
+						yield* waitUntil(() => waiting(node) !== undefined, `the approval ${node}`)
+						expect(
+							yield* executor.resolveWait({
+								run_id: waiting(node) ?? "",
+								wait_id: node,
+								payload: { resolution: "approved" },
+							}),
+						).toEqual({ resolved: true })
+					}
+					yield* waitUntil(
+						() => heard.some(({ event_type }) => event_type === "automation_run.succeeded"),
+						"the run to end",
+					)
+					expect(heard.filter(({ event_type }) => event_type !== "automation_run.started")).toEqual(
+						[
+							{ event_type: "automation_run.waiting", resource_id: run_id },
+							{ event_type: "automation_run.waiting", resource_id: run_id },
+							{ event_type: "automation_run.succeeded", resource_id: run_id },
+						],
+					)
+				}),
+			{ webhooks },
+		)
+	})
+
+	it("keeps the result of every child run that a list step waited for", async () => {
+		const clockMs = 1_700_003_200_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const childId = AutomationId.make("auto_listed_child")
+		const parentId = AutomationId.make("auto_listing_parent")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "ask",
+			nodes: {
+				ask: {
+					type: "approve",
+					message: "Go on?",
+					timeout: 3600,
+					then: { approved: "done", declined: null, timed_out: null },
+				},
+				done: { type: "end", result: "approved" },
+			},
+		})
+		registerAutomation(cluster.getAutomationStore(parentId), parentId, "Parent", {
+			start: "each",
+			nodes: {
+				each: {
+					type: "each",
+					items: "{{trigger.body}}",
+					do: { type: "run", automation_id: childId, timeout: 3600 },
+					then: { out: null, error: null },
+				},
+			},
+		})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, parentId, '["one","two"]')
+					const parent = cluster.getRunEntry(run_id).controller.store
+					const childRuns = [1, 2].map((n) => automationRunId(childId, n))
+					for (const child of childRuns) {
+						const store = cluster.getRunEntry(child).controller.store
+						yield* waitUntil(() => store.getRun()?.status === "waiting", "the child to ask")
+						yield* executor.resolveWait({
+							run_id: child,
+							wait_id: "ask",
+							payload: { resolution: "approved" },
+						})
+					}
+					yield* waitUntil(() => parent.getRun()?.status === "completed", "the list step to end")
+					expect(parseRunProgress(parent.getDetails().progress_json).steps).toMatchObject([
+						{
+							node: "each",
+							output: childRuns.map((child) => ({
+								run_id: child,
+								status: "succeeded",
+								result: "approved",
+							})),
+						},
+					])
+				}),
+		)
+	})
+
 	it.each([
 		["tells its parent", false],
 		["is cut before it tells its parent", true],

@@ -276,6 +276,29 @@ describe("web tools over the bindings", () => {
 		expect(served).not.toHaveBeenCalled()
 	})
 
+	it("sends nothing to a private or local address, listed in allowed_hosts or reached by a redirect", async () => {
+		const served = vi.fn(
+			async () =>
+				new Response(null, { status: 302, headers: { location: "https://wiki.localdomain/" } }),
+		)
+		vi.stubGlobal("fetch", served)
+		const hosts = ["wiki.localdomain", "wiki.localdomain.", "10.0.0.8", "localhost"]
+		for (const networking of [undefined, limited([...hosts, "docs.example.com"])]) {
+			const web = await tools(networking)
+			for (const host of hosts) {
+				for (const read of [web.fetch, web.extract]) {
+					const refused = await read(`https://${host}/`)
+					expect(refused, host).toMatchObject({ isError: true })
+					expect(textOf(refused), host).toContain("private or local address")
+				}
+			}
+			expect(served).not.toHaveBeenCalled()
+			expect(await web.fetch("https://docs.example.com/moved")).toMatchObject({ isError: true })
+			expect(served).toHaveBeenCalledTimes(1)
+			served.mockClear()
+		}
+	})
+
 	it("renders a static page with no browser network and rechecks every redirect", async () => {
 		const png =
 			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
