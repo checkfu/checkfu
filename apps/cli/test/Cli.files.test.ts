@@ -612,7 +612,7 @@ describe("CLI files", () => {
 						const refused = yield* run("files", "upload", source, "--filename", named)
 						expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
 						expect(refused.errorMessage).toContain(
-							`--filename "${named}" is not a usable file name: one name of at most 255 characters, without /, \\ or control characters, not . or ..`,
+							`--filename "${named}" is not a usable file name: one name, without /, \\ or control characters, not . or ..`,
 						)
 					}
 

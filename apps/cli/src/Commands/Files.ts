@@ -1,6 +1,5 @@
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
 import {
-	MAX_FILE_NAME_LENGTH,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_MULTIPART_FILE_BYTES,
 	MAX_PART_UPLOAD_FILE_BYTES,
@@ -24,7 +23,7 @@ import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hoo
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
 
-const USABLE_FILE_NAME = String.raw`one name of at most ${MAX_FILE_NAME_LENGTH} characters, without /, \ or control characters, not . or ..`
+const USABLE_FILE_NAME = String.raw`one name, without /, \ or control characters, not . or ..`
 
 const uploadCommand = Command.make(
 	"upload",
