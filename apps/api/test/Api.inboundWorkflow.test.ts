@@ -6723,6 +6723,8 @@ const pendingSlackFixture =
 			/** The next message a session takes loses its receipt, and the channel tries again after the time to send it. */
 			readonly loseNextReceipt: () => { readonly lost: () => boolean }
 			readonly turnActor: (session: string, turn: number) => Effect.Effect<string | null>
+			/** Writes a session's settled runs to the workspace's run index. */
+			readonly flushRuns: (session: string) => Effect.Effect<void>
 			readonly posts: ReadonlyArray<{
 				readonly space: string
 				readonly thread: string | null
@@ -6933,6 +6935,7 @@ const pendingSlackFixture =
 					return { lost: () => receipt === "lost" }
 				},
 				turnActor: (session, turn) => sessions.forSession(session).getTurnActor(turn),
+				flushRuns: (session) => Effect.asVoid(sessions.forSession(session).flushTenantOutbox()),
 				sendFromTurn: (session, { prompt, actor, text, conversation, takeReplies }) =>
 					Effect.gen(function* () {
 						const done = Promise.withResolvers<SentChannelMessage>()
@@ -7783,6 +7786,27 @@ it(
 				[undefined, "Send Private report"],
 				["UHUMAN", "It is me"],
 			])
+
+			// A sender's ID can be longer than an actor a request may name; the session's reads show it whole.
+			const long = `U${"A".repeat(219)}`
+			yield* ask(privately("1750000000.000006", "A long name", long))
+			const runs = yield* api("GET", `/v1/sessions/${inPrivate.session}/runs`)
+			expect(runs.status).toBe(200)
+			const { data } = yield* json<{ data: ReadonlyArray<{ id: string; actor: string | null }> }>(
+				runs,
+			)
+			const run = data.find(({ actor }) => actor === long)
+			expect(run).toBeDefined()
+			const single = yield* api("GET", `/v1/sessions/${inPrivate.session}/runs/${run?.id}`)
+			expect(yield* json(single)).toMatchObject({ actor: long })
+			yield* slack.flushRuns(inPrivate.session)
+			const people = yield* api("GET", "/v1/people")
+			expect(people.status).toBe(200)
+			const listedPeople = yield* json<{ data: ReadonlyArray<{ actor: string; runs: number }> }>(
+				people,
+			)
+			expect(listedPeople.data).toContainEqual(expect.objectContaining({ actor: long, runs: 1 }))
+			expect(yield* heard(inPrivate.session)).toContainEqual([long, "A long name"])
 
 			const senders = { type: "listed", ids: ["UHUMAN", "UCOLLEAGUE"] }
 			expect((yield* api("POST", `/v1/inbound_channels/${created.id}`, { senders })).status).toBe(
