@@ -14,11 +14,11 @@ To limit this:
 - Set `run_budget_micro_usd` on the Automation to limit what one run may spend on models.
 - Create a workspace or Agent budget with `action: "block"` to limit the total. Without one, nothing limits the total.
 
-Files uploaded through the API and memory stores created through the API start Automations as before, and nothing starts for events from before the upgrade. During the upgrade, some of these events can start no Automation.
+Files uploaded through the API, files that an agent saves with its artifact tool, and memory stores created through the API start Automations as before, and nothing starts for events from before the upgrade. During the upgrade, some of these events can start no Automation.
 
 An Automation does not start from its own work. This now also covers a file that is saved in answer to a workflow's message in another session, and the files of a subagent. A chain of Automations still ends after three runs. An output that is saved again starts nothing, and nothing starts while the workspace is paused.
 
-Breaking: an active Automation on `file.created` now also starts for each file that a session or a channel saves, and one on `memory_store.created` for the memory store an Agent gets at its first session. Each run can cost money. Before you upgrade, pause the Automations that must not follow them, or create a budget with `action: "block"`.
+Breaking: an active Automation on `file.created` now also starts for each output file that is kept from a turn and for each attachment that a channel saves, and one on `memory_store.created` for the memory store an Agent gets at its first session. Each run can cost money. Before you upgrade, look at the active Automations with `file.created` or `memory_store.created` in `platform_triggers`: pause each one that must not follow these, or create a budget with `action: "block"`.
 
 Breaking: An Automation on `session.status_idled` or `session.status_terminated` no longer starts when a subagent of its own session becomes idle or ends. Before, such an Automation could start itself this way. Other Automations still start, and `trigger.body.automation_id` then names the Automation the subagent worked for.
 
