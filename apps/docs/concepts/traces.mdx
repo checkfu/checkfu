@@ -40,7 +40,7 @@ checkfu otel-exporters test --exporter-id "$EXPORTER_ID"
 checkfu otel-exporters retrieve --exporter-id "$EXPORTER_ID"
 ```
 
-Test spans are sent once. Automatic delivery retries connection failures, timeouts, HTTP 408, 429 and 5xx responses for up to six attempts. Retries keep the same trace and span IDs. A successful HTTP response means the collector accepted the request. Check the collector for any spans it dropped.
+Test spans are sent once. Automatic delivery retries connection failures, timeouts, HTTP 408, 429 and 5xx responses for up to eight attempts, about two minutes in all. A trace that no attempt delivers is not sent again. While a trace waits for its next attempt, the erasure of its Session waits too. Retries keep the same trace and span IDs. A successful HTTP response means the collector accepted the request. Check the collector for any spans it dropped.
 
 To change credentials or the destination, delete the exporter and register a new one. Pending retries for the old ID stop. A request already in flight can still complete.
 
