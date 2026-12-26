@@ -288,7 +288,7 @@ export const Evals = HtmlComponent.component({
 										heading: "Name",
 										cell: (row) =>
 											routeLink(h, setPath(row.id), link(setPath(row.id)))
-												.attrs(sx(ui.underlined, ui.medium))
+												.attrs(sx(ui.underlined, ui.medium, ui.cellText))
 												.children(row.name),
 									},
 									{ key: "cases", heading: "Cases", cell: (row) => String(row.case_count) },
@@ -404,7 +404,7 @@ export const Evals = HtmlComponent.component({
 										heading: "Agent",
 										cell: (row) =>
 											routeLink(h, runPath(props.id, row.id), link(runPath(props.id, row.id)))
-												.attrs(sx(ui.underlined, ui.medium))
+												.attrs(sx(ui.underlined, ui.medium, ui.cellText))
 												.children(label(row.id)),
 									},
 									{

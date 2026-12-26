@@ -255,7 +255,7 @@ export const Runs = Html.component({
 												agent_id: row.agent_id,
 											})
 											return routeLink(h, href, show)
-												.attrs(sx(ui.underlined))
+												.attrs(sx(ui.underlined, ui.cellText))
 												.attr("aria-label", `Filter to agent ${agentName(row.agent_id)}`)
 												.children(`${agentName(row.agent_id)} v${row.agent_version}`)
 										},

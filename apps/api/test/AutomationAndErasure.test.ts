@@ -611,12 +611,13 @@ describe("AutomationDO and AutomationRunDO", () => {
 			text: string,
 			listed_price?: { readonly input: number; readonly output: number },
 			output_schema?: Schema.JsonObject,
+			status = 200,
 		) =>
 			Effect.runPromiseExit(
 				makeAutomationModelService({
 					dispatch: () =>
 						Effect.succeed({
-							status: 200,
+							status,
 							text,
 							...(listed_price === undefined ? {} : { listed_price }),
 						}),
@@ -642,13 +643,29 @@ describe("AutomationDO and AutomationRunDO", () => {
 				}),
 				listed_price,
 			)
-		const usage = { prompt_tokens: 10, completion_tokens: 4, cost: 0.002, is_byok: false }
-		const billed = { input_tokens: 10, output_tokens: 4, cost_micro_usd: 2000 }
-		const valid = { finish_reason: "stop", message: { content: "ok" } }
 		const refusal = (result: Awaited<ReturnType<typeof dispatch>>) =>
 			Exit.isFailure(result)
 				? Option.getOrUndefined(Cause.findErrorOption(result.cause))
 				: undefined
+		for (const [status, says] of [
+			[400, "Check the model, prompt and output schema of the step."],
+			[401, "Check the credential."],
+			[402, "Check the credit or billing of the provider account."],
+			[403, "Check the credential."],
+			[404, "Check the model of the step."],
+			[422, "Check the model, prompt and output schema of the step."],
+			[429, "Try again later."],
+			[503, "Try again later. If it keeps failing, check the credential of this step."],
+		] as const) {
+			const refused = refusal(await dispatch("sk-secret", undefined, undefined, status))
+			expect(refused?.error_type).toBe("workflow_model_unavailable")
+			expect(refused?.message).toContain(`(HTTP ${status})`)
+			expect(refused?.message).toContain(says)
+			expect(refused?.message).not.toContain("sk-secret")
+		}
+		const usage = { prompt_tokens: 10, completion_tokens: 4, cost: 0.002, is_byok: false }
+		const billed = { input_tokens: 10, output_tokens: 4, cost_micro_usd: 2000 }
+		const valid = { finish_reason: "stop", message: { content: "ok" } }
 		for (const choices of [
 			[{ finish_reason: "stop", message: { content: "" } }],
 			[{ finish_reason: "stop", message: {} }],

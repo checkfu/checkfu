@@ -89,9 +89,13 @@ import {
 	withoutRunContents,
 	withoutStepContents,
 	nodeVisitKey,
+	withOpeningError,
 } from "../Workflow/AutomationRunRecords.ts"
 import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	AUTOMATION_AT_CAPACITY,
+	AutomationRunExecutor,
+} from "../Workflow/AutomationRunExecutorService.ts"
 import { runStanding, savedAnswer, waitRefusal } from "../Workflow/WaitRefusal.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -849,7 +853,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const branchDetails = yield* branchStub.getDetails()
 				const branchProgress = parseRunProgress(branchDetails.progress_json)
 				if (current.id === branchId) {
-					return { steps: branchProgress.steps, endingAbove: current.endingAbove }
+					return {
+						steps: withOpeningError(
+							branchProgress.steps,
+							parseRunOutcome(branchMeta.outputsJson)?.error,
+						),
+						endingAbove: current.endingAbove,
+					}
 				}
 				const state = { meta: branchMeta, details: branchDetails }
 				const endingAbove = current.endingAbove ?? (isEnding(state) ? state : undefined)
@@ -2090,10 +2100,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* rejectWorkspacePaused(params.workspaceId)
 			}
 			if (result.status === "at_capacity") {
-				return yield* rateLimited(
-					"This automation has too many unfinished runs.",
-					result.retry_at_ms,
-				)
+				return yield* rateLimited(AUTOMATION_AT_CAPACITY, result.retry_at_ms)
 			}
 			if (result.status === "starting") {
 				return yield* rateLimited("Another request is still starting this run.", result.retry_at_ms)
