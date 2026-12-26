@@ -9,9 +9,7 @@ import SdkResources from "/snippets/generated/sdk-resources.mdx"
 npm install @checkfu/sdk
 ```
 
-Requires Node.js `22.0.0` or later, Cloudflare Workers, or modern browsers. The default entry (`@checkfu/sdk`) has zero runtime dependencies. Install `effect` only if you import `@checkfu/sdk/effect`.
-
-`npm install @checkfu/sdk effect` picks the version of `effect` that the SDK needs. In a project that already has another version, npm refuses to install the SDK. `npm view @checkfu/sdk peerDependencies` prints the version to use.
+Requires Node.js `22.0.0` or later, Cloudflare Workers, or modern browsers. The default entry (`@checkfu/sdk`) has zero runtime dependencies. Install `effect` only if you import `@checkfu/sdk/effect`: `npm install @checkfu/sdk effect`. `npm view @checkfu/sdk peerDependencies` prints the versions it works with.
 
 Before running either example in Node.js, copy the API URL and key from the `config.json` path printed by `checkfu deploy`. Choose a model available on your deployment with `checkfu models list`. The examples read `CHECKFU_MODEL_ID` and pass it to `agents.create`.
 
