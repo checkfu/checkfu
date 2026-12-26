@@ -218,7 +218,10 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 				turn: Schema.Int,
 				spent_micro_usd: Schema.Int,
 				unpriced_requests: Schema.Int,
+				unpriced_micro_usd: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 			}),
+			/** The most the request was expected to cost, when the deletion cut it. Null when that is not known. */
+			cut_micro_usd: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 		}),
 	),
 })
@@ -237,6 +240,27 @@ export interface SettledModelRequest {
 export interface SessionRunBudgetReport {
 	readonly runId: string
 	readonly report: RunBudgetReport
+}
+
+/** The report kept for a session whose rows are erased, with the request the deletion cut when its cost never came. */
+export const keptRunBudgetReport = ({
+	runBudget,
+	costMicroUsd,
+}: SessionUsageSettlementOutboxPayload): SessionRunBudgetReport | undefined => {
+	if (runBudget?.cut_micro_usd === undefined || costMicroUsd !== null) {
+		return runBudget
+	}
+	const { runId, report, cut_micro_usd } = runBudget
+	const unpriced = report.unpriced_micro_usd ?? null
+	return {
+		runId,
+		report: {
+			...report,
+			unpriced_requests: report.unpriced_requests + 1,
+			unpriced_micro_usd:
+				cut_micro_usd === null || unpriced === null ? null : unpriced + cut_micro_usd,
+		},
+	}
 }
 
 /** Decoded `usage_settlement` outbox payload type. */
@@ -1398,7 +1422,7 @@ export const makeSessionStore = (
 		const turn = isContextChangeRequest(requestId) ? null : requestTurn
 		const row = sqlOne(
 			sql,
-			`SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, json_extract(NULLIF(d.system_context_json, ''), '$.parent_turn') AS parent_turn, m.session_id, (${TURN_OPENER_SQL}) AS opener, COALESCE(SUM(r.cost_micro_usd), 0) AS spent, COALESCE(SUM(r.priced = 0), 0) AS unpriced FROM session_meta m JOIN session_details d ON d.id = 1 LEFT JOIN session_model_requests r ON ${turn === null ? `NOT ${MADE_BY_ITS_TURN}` : `r.turn = ? AND ${MADE_BY_ITS_TURN}`} WHERE m.id = 1 GROUP BY m.id`,
+			`SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, json_extract(NULLIF(d.system_context_json, ''), '$.parent_turn') AS parent_turn, m.session_id, (${TURN_OPENER_SQL}) AS opener, COALESCE(SUM(r.cost_micro_usd), 0) AS spent, COALESCE(SUM(r.priced = 0), 0) AS unpriced, COALESCE(SUM(CASE WHEN r.priced = 0 THEN r.reserved_micro_usd END), 0) AS unpriced_spend, COALESCE(SUM(r.priced = 0 AND r.reserved_micro_usd = 0), 0) AS unbounded FROM session_meta m JOIN session_details d ON d.id = 1 LEFT JOIN session_model_requests r ON ${turn === null ? `NOT ${MADE_BY_ITS_TURN}` : `r.turn = ? AND ${MADE_BY_ITS_TURN}`} WHERE m.id = 1 GROUP BY m.id`,
 			requestTurn,
 			...(turn === null ? [] : [turn]),
 		)
@@ -1416,6 +1440,8 @@ export const makeSessionStore = (
 						),
 						spent_micro_usd: rowNumber(row, "spent"),
 						unpriced_requests: rowNumber(row, "unpriced"),
+						unpriced_micro_usd:
+							rowNumber(row, "unbounded") > 0 ? null : rowNumber(row, "unpriced_spend"),
 					},
 				}
 	}
@@ -3780,24 +3806,21 @@ FROM session_meta WHERE id=1`,
 				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS)
 			}
 		}
-		const unsettled = new Set(cut.map((row) => rowString(row, "request_id")))
 		const queued = sqlAll(
 			sql,
-			"SELECT o.seq, r.request_id, r.turn FROM tenant_outbox o JOIN session_model_requests r ON r.request_id = json_extract(o.payload_json, '$.requestId') WHERE o.kind = 'usage_settlement'",
+			"SELECT o.seq, r.request_id, r.turn, r.status = 'started' AS cut, NULLIF(r.reserved_micro_usd, 0) AS most FROM tenant_outbox o JOIN session_model_requests r ON r.request_id = json_extract(o.payload_json, '$.requestId') WHERE o.kind = 'usage_settlement'",
 		)
 		for (const row of queued) {
 			const requestId = rowString(row, "request_id")
 			const held = getRunBudgetReport(requestId, rowNumber(row, "turn"))
 			if (held !== null) {
-				const { report } = held
 				sql.exec(
 					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget', json(?)) WHERE seq = ?",
 					JSON.stringify({
-						runId: held.runId,
-						report: {
-							...report,
-							unpriced_requests: report.unpriced_requests + (unsettled.has(requestId) ? 1 : 0),
-						},
+						...held,
+						...(rowNumber(row, "cut") === 0
+							? {}
+							: { cut_micro_usd: rowNullableNumber(row, "most") }),
 					}),
 					rowNumber(row, "seq"),
 				)
@@ -3850,9 +3873,8 @@ FROM session_meta WHERE id=1`,
 			if (input.priced && payer !== null) {
 				// Every total of this turn holds the call.
 				sql.exec(
-					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget.report.spent_micro_usd', json_extract(payload_json, '$.runBudget.report.spent_micro_usd') + ?, '$.runBudget.report.unpriced_requests', json_extract(payload_json, '$.runBudget.report.unpriced_requests') - (seq = ?)) WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.runBudget.report.payer_id') = ?",
+					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget.report.spent_micro_usd', json_extract(payload_json, '$.runBudget.report.spent_micro_usd') + ?) WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.runBudget.report.payer_id') = ?",
 					input.cost_micro_usd,
-					seq,
 					payer,
 				)
 			}
@@ -5141,9 +5163,7 @@ FROM session_meta WHERE id=1`,
 			runtimeStore.beginModelRequest({
 				...input,
 				turn,
-				...(runLimit === undefined || input.max_cost_micro_usd === undefined
-					? {}
-					: { reserved_micro_usd: input.max_cost_micro_usd }),
+				reserved_micro_usd: input.max_cost_micro_usd ?? 0,
 			})
 			return allowed
 		})

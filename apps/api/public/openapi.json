@@ -59220,7 +59220,20 @@
 								"type": "integer",
 								"minimum": 0,
 								"maximum": 9007199254740991,
-								"description": "Requests with no known price, whose cost `spent_micro_usd` leaves out."
+								"description": "Requests whose cost never became known. `spent_micro_usd` leaves them out, and `unpriced_micro_usd` counts them."
+							},
+							"unpriced_micro_usd": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "The most the unpriced requests were expected to cost, in micro-USD. It counts toward the budget together with `spent_micro_usd`: once both reach the limit, further requests are refused with `budget_reached`. Null when it is not known for one of them; further requests are then refused with `budget_unavailable`."
 							}
 						},
 						"required": ["limit_micro_usd", "spent_micro_usd", "unpriced_requests"],

@@ -99,6 +99,7 @@ import {
 	decodeEvalSettlementOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
+	keptRunBudgetReport,
 	makeSessionStore,
 	sessionSpilloverPrefix,
 } from "./SessionStore.ts"
@@ -1647,7 +1648,7 @@ export const makeSessionObjectController = (
 			const request = store().getModelRequest(payload.requestId)
 			const held =
 				request === null
-					? payload.runBudget
+					? keptRunBudgetReport(payload)
 					: store().getRunBudgetReport(request.request_id, request.turn)
 			if (held !== undefined && held !== null && options.automations !== undefined) {
 				await runEffect(

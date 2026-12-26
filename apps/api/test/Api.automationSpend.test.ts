@@ -255,7 +255,11 @@ it.each([
 							expect(read.status).toBe(200)
 							return read.body.budget
 						})
-						const spentOnce = { spent_micro_usd: 2500, unpriced_requests: 0 }
+						const spentOnce = {
+							spent_micro_usd: 2500,
+							unpriced_requests: 0,
+							unpriced_micro_usd: 0,
+						}
 						expect(yield* budgetOf(parent.body.id, 1)).toEqual({
 							limit_micro_usd: 2500,
 							...spentOnce,
@@ -1056,6 +1060,7 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 					limit_micro_usd: 1000,
 					spent_micro_usd: 1000,
 					unpriced_requests: 0,
+					unpriced_micro_usd: 0,
 				})
 				expect(turns).toBe(3)
 				expect(
@@ -1138,6 +1143,7 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 				yield* started(1)
 				const read = call<RunBody>("GET", `/v1/automation_runs/${runId}`)
 				const spent = Effect.map(read, ({ budget }) => budget?.["spent_micro_usd"])
+				const UNKNOWN = { most: 200 }
 				// The step is the run's last, so the run is over while its Session works.
 				expect((yield* read).status).toBe("started")
 				const { data } = yield* call<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
@@ -1150,7 +1156,12 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 						expect(answer.is_error, answer.text).toBe(false)
 						return SessionId.make(answer.subagent_session_id ?? parent)
 					})
-				const begin = (session_id: SessionId, turn: number, request_id: string) =>
+				const begin = (
+					session_id: SessionId,
+					turn: number,
+					request_id: string,
+					max_cost_micro_usd = 0,
+				) =>
 					runner.beginModelUsage({
 						session_id,
 						workspace_id: DEFAULT_WORKSPACE_ID,
@@ -1158,15 +1169,19 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 						turn,
 						provider: "openai",
 						model: "gpt-4o-mini",
+						max_cost_micro_usd,
 					})
 				const spend = (
 					session_id: SessionId,
 					turn: number,
 					request_id: string,
-					cost_micro_usd: number,
+					cost: number | typeof UNKNOWN,
 				) =>
 					Effect.gen(function* () {
-						expect((yield* begin(session_id, turn, request_id)).allowed).toBe(true)
+						const known = typeof cost === "number"
+						expect(
+							yield* begin(session_id, turn, request_id, known ? cost : cost.most),
+						).toMatchObject({ allowed: true })
 						yield* runner.settleModelUsage({
 							session_id,
 							workspace_id: DEFAULT_WORKSPACE_ID,
@@ -1177,8 +1192,8 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 							input_tokens: 0,
 							output_tokens: 0,
 							total_tokens: 0,
-							cost_micro_usd,
-							priced: true,
+							cost_micro_usd: known ? cost : 0,
+							priced: known,
 							budget_run_id: runId,
 						})
 					})
@@ -1196,20 +1211,26 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 
 				const first = yield* subagent(1, 0, { op: "start", task: "Research" })
 				yield* started(2)
-				yield* spend(first, 1, "task", 600)
+				yield* spend(first, 1, "task", 400)
+				yield* spend(first, 1, "stopped halfway", UNKNOWN)
 				waiting[1]!()
 				yield* idle(first)
 				const send = (path: string) => call("POST", `/v1/sessions/${path}/runs`, { prompt: "More" })
 				yield* send(first)
 				yield* started(3)
 				yield* spend(first, 2, "a person's", 5000)
-				expect(yield* spent).toBe(600)
+				expect((yield* read).budget).toEqual({
+					limit_micro_usd: 1000,
+					spent_micro_usd: 400,
+					unpriced_requests: 1,
+					unpriced_micro_usd: 200,
+				})
 				waiting[2]!()
 				yield* idle(first)
 				yield* subagent(1, 1, { op: "message", subagent_id: first, text: "Again" })
 				yield* started(4)
 				yield* spend(first, 3, "second message", 500)
-				expect(yield* spent).toBe(1100)
+				expect(yield* spent).toBe(900)
 				const refused = { allowed: false, reason: "budget_reached" }
 				expect(yield* begin(first, 3, "over")).toEqual(refused)
 				expect(yield* begin(parent, 1, "over too")).toEqual(refused)
@@ -1221,7 +1242,7 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 				const second = yield* subagent(2, 0, { op: "start", task: "Look again" })
 				yield* started(6)
 				yield* spend(second, 1, "of later work", 700)
-				expect(yield* spent).toBe(1100)
+				expect(yield* spent).toBe(900)
 			}).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
@@ -1238,6 +1259,42 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 		await world.closeAll()
 	}
 }, 60_000)
+
+it("counts a request of unknown cost at its most toward each budget above it, and stops at one without a maximum", async () => {
+	const runs = makeAutomationClientMemory(() => 0, { autoFireAlarms: false })
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const run = runs.service.forRun("arun_1")
+				yield* run.initRun({
+					runId: "arun_1",
+					automationId: "auto_1",
+					tenantId: DEFAULT_WORKSPACE_ID,
+					triggerJson: '{"parent_budget_run_id":"arun_above"}',
+					graphJson: '{"run_budget_micro_usd":1000}',
+				})
+				const report = (payer_id: string, unpriced_micro_usd?: number | null) =>
+					run.reportBudgetSpend({
+						payer_id,
+						spent_micro_usd: 100,
+						unpriced_requests: 1,
+						...(unpriced_micro_usd === undefined ? {} : { unpriced_micro_usd }),
+					})
+				expect(yield* report("first", 300)).toMatchObject({ standing: "within" })
+				// An object on older code cannot say the most.
+				expect(yield* report("older")).toMatchObject({
+					standing: "budget_unavailable",
+					above: {
+						report: { spent_micro_usd: 200, unpriced_requests: 2, unpriced_micro_usd: null },
+					},
+				})
+				expect(yield* report("older", 300)).toMatchObject({ standing: "budget_unavailable" })
+			}),
+		)
+	} finally {
+		runs.close()
+	}
+})
 
 it.each([
 	["every turn while the run goes on", false, 1100],
@@ -1462,6 +1519,7 @@ it("holds a compact to the run's budget only while the run goes on, and names th
 					limit_micro_usd: 100,
 					spent_micro_usd: 145,
 					unpriced_requests: 0,
+					unpriced_micro_usd: 0,
 				})
 				expect(session.store.getRunBudgetReport("req_1", 1)?.report).toMatchObject({
 					turn: 1,

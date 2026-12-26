@@ -1135,7 +1135,7 @@ describe("Durable session deletion", () => {
 	const SUMMARY = `${CONTEXT_CHANGE_REQUEST_PREFIX}cut`
 	it.each([
 		{ cost: "its price", arrives: true, status: "settled", priced: true },
-		{ cost: "no price", arrives: true, status: "settled", priced: false },
+		{ cost: "no price", arrives: true, status: "settled", priced: false, most: 70 },
 		{ cost: "nothing sent", arrives: true, status: "failed", priced: true },
 		{ cost: "no answer", arrives: false, status: "settled", priced: false },
 		{
@@ -1154,7 +1154,7 @@ describe("Durable session deletion", () => {
 		},
 	] as const)(
 		"records a model call that was running when its session was deleted: $cost",
-		async ({ arrives, status, priced, cut = "req_cut", openFor = 0 }) => {
+		async ({ arrives, status, priced, cut = "req_cut", openFor = 0, most = 0 }) => {
 			let clockMs = 1_700_400_000_000
 			const tenantMem = makeTenantClientMemory(() => clockMs)
 			const reports: Array<readonly [string, unknown]> = []
@@ -1211,9 +1211,9 @@ describe("Durable session deletion", () => {
 						})
 						session.store.patchDetails({ system_context_json: '{"budget_run_id":"wrun_payer"}' })
 						const request =
-							"INSERT INTO session_model_requests (request_id,turn,provider,model,status,cost_micro_usd,started_at) VALUES (?,1,'openai','gpt-4o-mini',?,?,?)"
-						sql.exec(request, "req_done", "settled", 100, clockMs)
-						sql.exec(request, cut, "started", 0, clockMs - openFor)
+							"INSERT INTO session_model_requests (request_id,turn,provider,model,status,cost_micro_usd,started_at,reserved_micro_usd) VALUES (?,1,'openai','gpt-4o-mini',?,?,?,?)"
+						sql.exec(request, "req_done", "settled", 100, clockMs, 0)
+						sql.exec(request, cut, "started", 0, clockMs - openFor, most)
 
 						yield* session.beginDeletion({ workspaceId: WORKSPACE_ID })
 						expect(session.store.getSnapshot()).toBeNull()
@@ -1258,6 +1258,7 @@ describe("Durable session deletion", () => {
 												turn: cut === SUMMARY ? 2 : 1,
 												spent_micro_usd: (cut === SUMMARY ? 0 : 100) + (priced ? 42 : 0),
 												unpriced_requests: priced ? 0 : 1,
+												unpriced_micro_usd: priced ? 0 : most === 0 ? null : most,
 											},
 										],
 									],

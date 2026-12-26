@@ -4538,8 +4538,15 @@ export const AutomationRunResource = Schema.Struct({
 					"What counts toward the run's budget so far, in micro-USD: its model and decide steps, the Sessions its agent and batch steps started, their subagents, and the runs it started. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended.",
 			}),
 			unpriced_requests: NonNegativeInt.annotate({
-				description: "Requests with no known price, whose cost `spent_micro_usd` leaves out.",
+				description:
+					"Requests whose cost never became known. `spent_micro_usd` leaves them out, and `unpriced_micro_usd` counts them.",
 			}),
+			unpriced_micro_usd: Schema.NullOr(NonNegativeInt)
+				.annotate({
+					description:
+						"The most the unpriced requests were expected to cost, in micro-USD. It counts toward the budget together with `spent_micro_usd`: once both reach the limit, further requests are refused with `budget_reached`. Null when it is not known for one of them; further requests are then refused with `budget_unavailable`.",
+				})
+				.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 		}).annotate({
 			description:
 				"The run's budget and its spend, when reading one run of an Automation with a run_budget_micro_usd.",

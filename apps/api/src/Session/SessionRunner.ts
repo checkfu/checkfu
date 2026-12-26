@@ -3427,7 +3427,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.max_cost_micro_usd === undefined
 					? {}
 					: { max_cost_micro_usd: input.max_cost_micro_usd }),
-				workspace_budget: run === "within" ? "guarded" : budget,
+				workspace_budget: budget,
 				unpriced_acks: snapshot.unpricedAcks ?? 0,
 			}
 			const own = yield* admitUnderLimits(sessions, stub, (checked) =>
@@ -3443,7 +3443,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (!own.allowed) {
 				return own.reason === "turn_ended" ? own : yield* refuse(own.reason)
 			}
-			return held?.capped === true ? { ...own, capped: true as const } : own
+			return held?.capped === true || run === "within" ? { ...own, capped: true as const } : own
 		})
 
 	const settleModelUsage: SessionRunnerService["settleModelUsage"] = (input) =>
