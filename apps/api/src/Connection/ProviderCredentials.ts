@@ -54,7 +54,7 @@ export interface ListedTokenPrice {
 }
 
 /** What a workflow model step gets back: the status, and the answer's text when it is a 200. */
-interface WorkflowModelReply {
+export interface WorkflowModelReply {
 	readonly status: number
 	readonly text: string
 	readonly outcome_unconfirmed?: true
