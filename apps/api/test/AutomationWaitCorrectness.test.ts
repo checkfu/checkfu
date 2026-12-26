@@ -3185,7 +3185,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						runId = (yield* startByHand(executor, automationId, '{"list":["one","two"]}')).run_id
 						const { controller } = cluster.getRunEntry(runId)
 						for (let ring = 0; ring < 50 && !cancelled; ring += 1) {
-							if (pieces) {
+							if (pieces && sent.length === 0) {
 								clockMs += 2000
 								void controller.fireAlarm(clockMs)
 							}

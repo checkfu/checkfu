@@ -79,7 +79,7 @@ export const retainInWorkerContext = (effect: Effect.Effect<void>): Effect.Effec
 /** Runs `work` to its end also when the caller is interrupted. The caller then ends at once, without waiting for it. */
 export const outliveInterrupt = <A>(work: Effect.Effect<A>): Effect.Effect<A> =>
 	Effect.gen(function* () {
-		const fiber = yield* Effect.forkDetach(work)
+		const fiber = yield* Effect.forkDetach(work, { startImmediately: true })
 		yield* retainInWorkerContext(Fiber.await(fiber).pipe(Effect.asVoid))
 		return yield* Fiber.join(fiber)
 	})
