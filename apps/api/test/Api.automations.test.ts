@@ -1173,7 +1173,7 @@ it("reports the Automation revision selected at each firing", { timeout: 30_000 
 				start: "done",
 				nodes: { done: { type: "end", result: "Revised result" } },
 			})
-			expect(edited.status).toBe(200)
+			expect(edited.status, JSON.stringify(edited.body)).toBe(200)
 			const after = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
 			expect(after.status).toBe(201)
 			const updated = yield* readSettledRun(
