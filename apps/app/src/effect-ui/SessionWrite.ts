@@ -1,4 +1,5 @@
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
+import { NO_ANSWER } from "../dashboard-fetch.ts"
 import { sessionPanels } from "../session-panel-api.ts"
 import { answerFailure, sendFailure } from "../session-errors.ts"
 import { answerEvent } from "../tool-answers.ts"
@@ -48,7 +49,10 @@ export const writeSession = async (
 					? sendFailure(error)
 					: error
 		return WriteOutcome.Refused({
-			error: errorMessage(problem),
+			error:
+				error instanceof ApiError && error.type === null && error.status >= 500
+					? NO_ANSWER
+					: errorMessage(problem),
 			signedOut: isSignedOut(error),
 			settled: action._tag === "Answer" && error instanceof ApiError && error.status === 409,
 		})
