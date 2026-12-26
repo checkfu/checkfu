@@ -161,7 +161,9 @@ const fieldMessage = (
 			const tag =
 				issue._tag === "AnyOf" && issue.issues.length === 0 ? discriminator(issue.ast) : undefined
 			if (tag !== undefined) {
-				const advice = issue.ast.annotations?.["otherKind"]
+				const [form, ...otherForms] = objectForms(issue.ast)
+				const { annotations } = otherForms.length === 0 && form !== undefined ? form : issue.ast
+				const advice = annotations?.["otherKind"]
 				return at(
 					`Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.${typeof advice === "string" ? ` ${advice}` : ""}`,
 					path,
