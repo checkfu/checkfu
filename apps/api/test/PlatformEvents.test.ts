@@ -514,7 +514,8 @@ it.for(WEBHOOK_EVENT_TYPES.filter(isCaused))(
 
 /**
  * These fail with their event. Its client has to repeat the creation of a File, an Artifact or a version and a fork
- * that has a key, and the credential's object asks again for a new sign-in.
+ * that has a key, the credential's object asks again for a new sign-in, and the webhook's object says again that
+ * it turned off, as WebhookDisabledEvent.test.ts shows.
  */
 const FAILS_UNANNOUNCED = new Set([
 	"file.created",
@@ -522,6 +523,7 @@ const FAILS_UNANNOUNCED = new Set([
 	"artifact.version_added",
 	"session.forked",
 	"vault_credential.reconnect_required",
+	"webhook.disabled",
 ])
 
 it.for(
