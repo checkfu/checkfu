@@ -268,10 +268,10 @@ const result = await runWithLocalTools(client, {
 	prompt: "Where is order 1042?",
 	tools: [lookupOrder],
 })
-if (result.stopReason === "end_turn") {
+if (result.stopReason === "end_turn" && !result.interrupted) {
 	console.log(result.text, result.toolRuns)
 } else {
-	console.error("No answer:", result.stopReason)
+	console.error("No answer:", result.interrupted ? "interrupted" : result.stopReason)
 }
 ```
 
