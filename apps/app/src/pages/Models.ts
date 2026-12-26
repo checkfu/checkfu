@@ -13,6 +13,7 @@ import { errorMessage } from "../api.ts"
 import { refuseOtherKey } from "../other-key.ts"
 import { AgentCredentials, ListModels, ModelRetirement } from "../effect-ui/AgentData.ts"
 import { listOf } from "../effect-ui/query-result.ts"
+import { mayAdminister, ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import {
 	Credential,
@@ -26,6 +27,12 @@ import {
 const CredentialForm = Component.lazy("ProviderCredentialForm", () =>
 	import("./ProviderCredentialForm.ts").then(
 		({ ProviderCredentialForm }) => ProviderCredentialForm,
+	),
+)
+
+const KeyReplacement = Component.lazy("ProviderKeyReplacement", () =>
+	import("./ProviderKeyReplacement.ts").then(
+		({ ProviderKeyReplacement }) => ProviderKeyReplacement,
 	),
 )
 
@@ -82,6 +89,9 @@ const Message = UiSchema.TaggedEnum({
 	ConfirmedRevoke: {},
 	Revoked: {},
 	RevokeFailed: { message: Schema.String },
+	RequestedReplace: { credential: Credential },
+	CanceledReplace: {},
+	ReplacedKey: {},
 })
 
 const REVOKE_FAILED = "Could not revoke the credential."
@@ -118,6 +128,7 @@ class Refresh extends Command.Service<Refresh>()("dashboard/RefreshProviderCrede
 
 const Title = Html.ref("ProviderCredentials.title", "h2")
 const RevokeTrigger = Html.ref("ProviderCredentials.revokeTrigger", "button")
+const ReplaceTrigger = Html.ref("ProviderCredentials.replaceTrigger", "button")
 const Cancel = Html.ref("ProviderCredentials.cancel", "button")
 const silent = () => Component.noop
 
@@ -128,25 +139,35 @@ export const ProviderCredentialsPanel = Html.component({
 		revoking: Schema.Boolean,
 		target: Schema.NullOr(Credential),
 		revokeProblem: Schema.NullOr(Schema.String),
+		replacing: Schema.NullOr(Credential),
+		replaced: Schema.NullOr(Schema.String),
 	}),
 	message: Message,
 	restore: false,
-	queries: { credentials: { query: ListCredentials, args: () => ({}) } },
+	queries: {
+		credentials: { query: ListCredentials, args: () => ({}) },
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
+	},
 })
 	.make({
 		init: () => ({
 			revoking: false,
 			target: null,
 			revokeProblem: null,
+			replacing: null,
+			replaced: null,
 		}),
 		update: {
 			ClickedRefresh: ($) => $.run(Refresh.make()),
 			RequestedRevoke: ($, { credential }) =>
 				$.model.revoking
 					? $.model
-					: $.evolve({ target: credential, revokeProblem: null }).run(
-							HtmlCommand.focus(Cancel, silent),
-						),
+					: $.evolve({
+							target: credential,
+							revokeProblem: null,
+							replacing: null,
+							replaced: null,
+						}).run(HtmlCommand.focus(Cancel, silent)),
 			CanceledRevoke: ($) => {
 				const { target, revoking } = $.model
 				if (target === null || revoking) {
@@ -172,13 +193,35 @@ export const ProviderCredentialsPanel = Html.component({
 			},
 			Revoked: ($) =>
 				$.evolve({ target: null, revoking: false }).run(HtmlCommand.focus(Title, silent)),
+			RequestedReplace: ($, { credential }) =>
+				$.model.revoking
+					? $.model
+					: $.evolve({ replacing: credential, replaced: null, target: null, revokeProblem: null }),
+			CanceledReplace: ($) => {
+				const { replacing } = $.model
+				return replacing === null
+					? $.model
+					: $.evolve({ replacing: null }).run(
+							HtmlCommand.focus(ReplaceTrigger.at(replacing.id), silent),
+						)
+			},
+			ReplacedKey: ($) => {
+				const { replacing } = $.model
+				return replacing === null
+					? $.model
+					: $.evolve({ replacing: null, replaced: replacing.display_name }).run(
+							Refresh.make(),
+							HtmlCommand.focus(Title, silent),
+						)
+			},
 			RevokeFailed: ($, { message }) =>
 				$.evolve({ revoking: false, revokeProblem: message }).run(
 					HtmlCommand.focus(Cancel, silent),
 				),
 		},
 		view: (h, model) => {
-			const { target, revoking, revokeProblem } = model
+			const { target, revoking, revokeProblem, replacing, replaced } = model
+			const mayReplace = mayAdminister(h.queries.role)
 			const credentials = listOf(h.queries.credentials, (rows) => rows)
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
 			const labelForCredential = credentialLabels(credentials ?? [])
@@ -229,9 +272,36 @@ export const ProviderCredentialsPanel = Html.component({
 										.attrs(sx(ui.label, ui.breakAnywhere))
 										.children(labelForCredential(credential)),
 								),
-								trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
+								h.div.attrs(sx(styles.actions)).children(
+									mayReplace
+										? Button(h, { variant: "ghost", size: "sm" })
+												.ref(ReplaceTrigger.at(credential.id))
+												.attr("aria-label", `Replace key of ${labelForCredential(credential)}`)
+												.disabled(revoking)
+												.on("click", Message.RequestedReplace({ credential }))
+												.children("Replace key")
+										: null,
+									trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
+								),
 							)
 					}),
+					replaced === null
+						? null
+						: h.p.attr("role", "status").children(`The key of ${replaced} was replaced.`),
+					replacing === null
+						? null
+						: KeyReplacement(h, {
+								key: replacing.id,
+								props: { credential: replacing },
+								onEmit: {
+									Replaced: () => Message.ReplacedKey(),
+									Canceled: () => Message.CanceledReplace(),
+								},
+								fallback: (result) =>
+									result._tag === "Failure"
+										? Callout(h, "error", ["Could not load the form. Reload the page."])
+										: PendingBlock(h, "Loading the form", 1),
+							}),
 					target === null
 						? null
 						: Callout(h, "info", [
@@ -277,7 +347,7 @@ export const ProviderCredentialsPanel = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ListCredentials.layer, Revoke.layer, Refresh.layer]))
+	.pipe(Component.provide([ListCredentials.layer, ReadRole.layer, Revoke.layer, Refresh.layer]))
 
 /** The keys a workspace runs models with, and the models its agents run on when they name none of their own. */
 export const Models = Html.component({
