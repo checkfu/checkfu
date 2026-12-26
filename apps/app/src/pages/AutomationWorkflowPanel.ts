@@ -49,6 +49,7 @@ const styles = stylex.create({
 })
 
 const EditTrigger = Html.ref("AutomationWorkflowPanel.editTrigger", "button")
+const DraftTrigger = Html.ref("AutomationWorkflowPanel.draftTrigger", "button")
 
 const Message = UiSchema.TaggedEnum({
 	Edit: {},
@@ -97,7 +98,7 @@ export const AutomationWorkflowPanel = Html.component({
 	update: {
 		Edit: ($) => $.evolve({ editing: true }).emit(Events.Editing({ active: true })),
 		OpenDraft: ($) => $.evolve({ draft: true }),
-		CloseDraft: ($) => $.evolve({ draft: false }),
+		CloseDraft: ($) => $.evolve({ draft: false }).run(focusWhenLost(DraftTrigger)),
 		PublishedDraft: ($) => $.emit(Events.Saved()),
 		Closed: ($) =>
 			$.evolve({ editing: false })
@@ -145,7 +146,9 @@ export const AutomationWorkflowPanel = Html.component({
 					props.archived || model.draft
 						? null
 						: button("Edit workflow", Message.Edit()).ref(EditTrigger),
-					props.archived || model.draft ? null : button("Draft workflow", Message.OpenDraft()),
+					props.archived || model.draft
+						? null
+						: button("Draft workflow", Message.OpenDraft()).ref(DraftTrigger),
 				),
 			model.draft
 				? DraftPanel(h, {
