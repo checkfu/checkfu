@@ -526,7 +526,7 @@
 			"additionalProperties": {
 				"$ref": "#/$defs/AutomationNode"
 			},
-			"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+			"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 		},
 		"connections": {
 			"$ref": "#/$defs/AutomationConnections"
@@ -581,7 +581,7 @@
 				"additionalProperties": false
 			},
 			"maxItems": 17,
-			"description": "Platform events that start this automation. Send an empty list to clear them."
+			"description": "Platform events that start this automation. The run reads the ID of what changed at {{trigger.body.resource.id}}. file.created starts one run for each file. session.outputs_recorded starts one for each turn that saved files: it reads up to 50 of them, each with id and path, at {{trigger.body.files}} and their number at {{trigger.body.file_count}}. Send an empty list to clear them."
 		},
 		"polling": {
 			"anyOf": [

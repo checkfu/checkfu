@@ -688,6 +688,7 @@ describe("checkfu run", () => {
 				expect(stopped.exitCode).toBe(1)
 				expect(stopped.stdout).toBe("")
 				expect(stopped.stderr).toContain("ended stopped (budget_reached)")
+				expect(stopped.stderr).toContain("--type session.status_idle --order desc --limit 1.")
 			}),
 		),
 	)

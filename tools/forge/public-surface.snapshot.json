@@ -3341,9 +3341,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["type"],
+						"fields": ["role", "type"],
 						"requiredFields": ["type"],
-						"schemaHash": "3c6b5d315247123824156413661cbe49f3a5bbbd83b6c8334522eacd4ce65157"
+						"schemaHash": "6f194d8d6906d822d06bcc18996b982420375b6e30428fe8998ab9b79f94ea21"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18537,6 +18537,12 @@
 				"operationId": "sessions.compact",
 				"parameters": [
 					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					},
+					{
 						"in": "path",
 						"name": "session_id",
 						"required": true,
@@ -23440,7 +23446,7 @@
 			"SessionMachine": {
 				"fields": ["reason", "runner_seen_at", "sleeps_at", "state"],
 				"required": ["reason", "runner_seen_at", "sleeps_at", "state"],
-				"schemaHash": "14f8b7200eeca5982c933eaa53e879e67a905493309032d70c8f639b265a203f"
+				"schemaHash": "65711ba308f3a5de1832eaa32bc37fae9a1b117feabcc68bb02f3dc2b02c7a07"
 			},
 			"SessionRunDiffResource": {
 				"fields": [
@@ -35809,6 +35815,12 @@
 			"command": "checkfu sessions compact",
 			"args": [],
 			"flags": [
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
+				},
 				{
 					"name": "instructions",
 					"aliases": [],

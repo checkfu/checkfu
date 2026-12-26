@@ -41,7 +41,7 @@ _KEY = r"[a-zA-Z_]\w*"
 _NAME = rf'"{_KEY}"'
 _PATH = rf"\n  at (?:{_KEY}|\[[0-9]+\])(?:\.{_KEY}|\[[0-9]+\])*"
 _VALIDATION = re.compile(
-    r"(?:Model ID must not be blank\.|Expected (?:(?!, got )[\w ,.'\"|()-])+)"
+    r"(?:Model ID must not be blank\.|Expected (?:(?!, got )[\w ,.'\"|()-]|(?<=T\d\d):00:00Z)+)"
     rf"(?:{_PATH})?"
     rf"|Unknown query parameter {_KEY}; did you mean {_KEY}\?"
     rf"|(?:Missing field {_NAME}\."

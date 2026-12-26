@@ -35,6 +35,7 @@ import {
 	verifyArtifactOwnershipInWorkerd,
 	verifyStoreFileAndPurgeInWorkerd,
 } from "./ArtifactStagingMeasurement.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const mountReadChunkBytes = 256 * 1024
 const smallFileBytes = 32 * 1024
@@ -401,7 +402,7 @@ const measureMountReads = ([mode, size, files]: (typeof mountReadCases)[number],
 
 export class ArtifactMountTestWorker extends Cloudflare.Worker<
 	ArtifactMountTestWorker,
-	Record<never, never>
+	WorkerFixture
 >()("ArtifactMountTestWorker") {}
 
 export default ArtifactMountTestWorker.make(
@@ -466,7 +467,7 @@ export default ArtifactMountTestWorker.make(
 				)
 				const samples = yield* measureMountReads(measurement, reader)
 				return HttpServerResponse.jsonUnsafe(samples)
-			}),
+			}).pipe(Effect.orDie),
 		}
 	}).pipe(Effect.provide(Cloudflare.R2.ReadWriteBucketBinding)),
 )

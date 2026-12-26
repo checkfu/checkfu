@@ -397,6 +397,9 @@ const requireWithin = (scope: string, limits: CallerLimits) =>
 		? Effect.void
 		: missingScope(scope, limits)
 
+/** The role of the workspace member behind the caller's credential, as this request read it. */
+export const callerRole = Effect.map(CallerScopes, ({ role }) => role)
+
 /** Whether the caller's key has a scope that only part of an answer needs. */
 export const callerMay = (scope: string) =>
 	Effect.map(CallerScopes, ({ scopes }) => scopes === null || scopes.includes(scope))

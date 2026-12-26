@@ -33,7 +33,7 @@ import * as References from "effect/References"
 import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
-import { AuthenticationLive } from "./ApiKeyAuth.ts"
+import { AuthenticationLive, callerRole } from "./ApiKeyAuth.ts"
 import { ActivityLive } from "./ActivityHandlers.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { CustodyLive } from "./CustodyHandlers.ts"
@@ -126,7 +126,12 @@ const CallerKeysHandlersLive = HttpApiBuilder.group(CheckfuApi, "caller_keys", (
 
 const AuthLive = HttpApiBuilder.group(CheckfuApi, "auth", (handlers) =>
 	handlers
-		.handle("verify", () => Effect.succeed({ type: "authentication_verified" as const }))
+		.handle("verify", () =>
+			Effect.map(callerRole, (role) => ({
+				type: "authentication_verified" as const,
+				...(role === undefined ? {} : { role }),
+			})),
+		)
 		.handle("capabilities", () => capabilities),
 )
 

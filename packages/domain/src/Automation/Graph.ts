@@ -833,7 +833,7 @@ const templateProblems = (
 	const parts = parseTemplate(template, allowLiteral)
 	if (parts === null) {
 		return [
-			`${label}: use {{trigger.…}}, {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.`,
+			`${label}: use {{trigger.…}} (the item of an each, batch or transform step is {{trigger.item}}), {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.`,
 		]
 	}
 	return parts.flatMap((part) => {

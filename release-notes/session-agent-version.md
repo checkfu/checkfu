@@ -15,6 +15,6 @@
 
 The SDK of release 0.0.9 or older refuses event types it does not know when it reads a session's stream, unless you pass `allowUnknownEventTypes: true`. Update the SDK before you move sessions that it follows.
 
-After a rollback, the previous release shows the move event as an unreadable event (`session.error`) and keeps working. This was read in its code, not tested.
+After a rollback, the previous release shows the move event as an unreadable event (`session.error`). A session that ran a turn on this release runs no more turns on 0.0.9.
 
 Config changes: none.

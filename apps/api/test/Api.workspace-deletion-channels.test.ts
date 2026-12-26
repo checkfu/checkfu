@@ -178,6 +178,28 @@ it.each(["vaults", "records"] as const)(
 )
 
 it(
+	"erases the channels of a workspace v0.0.9 deleted, when its delete is sent again",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { call, host } = world
+				const gone = yield* openWorkspace(world, "Gone")
+				const channel = yield* usedChannel(world, gone, "UOLD")
+				const { directory } = yield* TenantClient
+				yield* directory.beginWorkspaceErasure(gone.workspace, false)
+				yield* directory.completeWorkspaceErasure(gone.workspace)
+
+				expect((yield* call("DELETE", `/v1/workspaces/${gone.workspace}`)).status).toBe(200)
+				const left = yield* host.held(channel.id)
+				expect(left).not.toContain(channel.user)
+				expect(left).not.toContain(channel.secret)
+				expect(yield* host.held(`directory:${gone.workspace}`)).not.toContain(channel.id)
+			}),
+		),
+)
+
+it(
 	"stores nothing of a channel whose creation is under way when its workspace is deleted",
 	{ timeout: 90_000 },
 	() =>

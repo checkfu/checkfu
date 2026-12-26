@@ -382,7 +382,11 @@ export type TenantObjectShape = {
 		id: string,
 		allowDefault?: boolean,
 	) => Effect.Effect<TenantWorkspaceMutationResult>
-	readonly completeWorkspaceErasure: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
+	/** The deletion of v0.0.9 sends the id alone, after it erased less. */
+	readonly completeWorkspaceErasure: (
+		id: string,
+		done?: { readonly recordsErased: boolean },
+	) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly listWorkspaces: (options?: {
 		readonly include_archived?: boolean
 		readonly name_contains?: string

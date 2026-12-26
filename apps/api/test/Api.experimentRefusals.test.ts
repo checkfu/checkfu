@@ -63,6 +63,9 @@ it("says what stands in the way of a change to an experiment", { timeout: 30_000
 							: `${answer.status} ${answer.body.error?.message ?? ""}`
 					})
 
+				expect((yield* plan).body.error?.message).toBe(
+					'Save the change to try as a draft first: update the agent with target "draft".',
+				)
 				yield* draft("Second")
 				expect((yield* plan).status).toBe(200)
 				expect((yield* plan).body.error?.message).toBe(
@@ -78,6 +81,9 @@ it("says what stands in the way of a change to an experiment", { timeout: 30_000
 					"The agent already has a running experiment. Promote or discard it first.",
 				)
 				expect(yield* change("undo")).toBe("409 Only a promoted experiment can be undone.")
+				expect((yield* call("POST", path, { name: "Fourth" })).body.error?.message).toBe(
+					"The agent has a running experiment. Promote or discard it first.",
+				)
 
 				const { body: environment } = yield* call("POST", "/v1/environments", { name: "Env" })
 				const sessions = yield* SessionClient

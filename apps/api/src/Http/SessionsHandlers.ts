@@ -832,6 +832,11 @@ const noWaitingMessage = (sessionId: string, inputId: string) =>
 	`No message ${inputId} waits in session ${sessionId}; it may have joined a turn.`
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
+const UNREAD_MACHINE: MachineStatus = {
+	services: [],
+	machine: { state: "unreadable" },
+	working: true,
+}
 
 const queueFields = <const Reason extends string>(
 	queue: { readonly reason: Reason; readonly position?: number } | null,
@@ -2193,9 +2198,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					.workspaceProcess(id, { turn: session.turn }, call)
 					.pipe(
 						Effect.catchTag("HarnessCallFailed", () =>
-							reject(503, "The session's machine could not be reached. Try again."),
+							reject(
+								503,
+								call.type === "start"
+									? `The answer to this start was lost, so the process may be running. List the session's processes with GET /v1/sessions/${id}/processes before you start it again.`
+									: "The session's machine could not be reached. Try again.",
+							),
 						),
 					)
+				if (answer.type === "paused") {
+					return yield* rejectWorkspacePaused(session.workspace_id)
+				}
+				if (answer.type === "unavailable") {
+					return yield* reject(
+						503,
+						`${call.type === "start" ? "The process did not start: the session's machine could not be started." : "The session's machine could not be reached."} ${answer.reason}`,
+					)
+				}
 				if (answer.type === "refused") {
 					return yield* reject(409, answer.message)
 				}
@@ -2632,7 +2651,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
-		const changeContext = (sessionId: SessionId, change: ContextChange) =>
+		const changeContext = (
+			sessionId: SessionId,
+			change: ContextChange,
+			idempotency?: { readonly key_hash: string; readonly fingerprint: string },
+		) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
 				if (change._tag === "Compact" && (yield* tenants.workspacePaused(workspaceId))) {
@@ -2642,6 +2665,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					session_id: sessionId,
 					workspace_id: workspaceId,
 					change,
+					...(idempotency === undefined ? {} : { idempotency }),
 				})
 				switch (result.status) {
 					case "changed":
@@ -2668,6 +2692,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					case "unavailable":
 						return yield* reject(503, "The session's context could not be reached. Try again.")
+					case "conflict":
+						return yield* reusedKey
 					case "spend_refused":
 						return yield* rejectSummarySpend(sessionId, result.by)
 				}
@@ -4007,11 +4033,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const view = yield* retrieve(params.session_id)
 					const read = Option.getOrUndefined(workspaces)?.machineStatus
-					const status =
+					const { services, machine, working } =
 						view.turn === 0 || read === undefined
 							? NO_MACHINE
-							: yield* read(params.session_id).pipe(Effect.orElseSucceed(() => null))
-					const { services, machine } = status ?? NO_MACHINE
+							: yield* read(params.session_id).pipe(Effect.orElseSucceed(() => UNREAD_MACHINE))
 					return {
 						...view,
 						...(services.length === 0 ? {} : { services }),
@@ -4019,7 +4044,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? {}
 							: {
 									machine:
-										machine.state === "asleep"
+										machine.state === "asleep" || machine.state === "unreadable"
 											? machine
 											: machine.state === "unknown"
 												? {
@@ -4036,7 +4061,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																: DateTime.makeUnsafe(machine.sleepsAt),
 													},
 								}),
-						settled: status !== null && !status.working && (yield* settledSession(view)),
+						settled: !working && (yield* settledSession(view)),
 					}
 				}).pipe(handled),
 			)
@@ -4176,10 +4201,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* sessionView(yield* existing(sessionId), agent)
 				}).pipe(handled),
 			)
-			.handle("compact", ({ params, payload }) =>
-				changeContext(params.session_id, {
-					_tag: "Compact",
-					...(payload.instructions === undefined ? {} : { instructions: payload.instructions }),
+			.handle("compact", ({ params, payload, headers }) =>
+				Effect.gen(function* () {
+					const key = headers["idempotency-key"]
+					return yield* changeContext(
+						params.session_id,
+						{
+							_tag: "Compact",
+							...(payload.instructions === undefined ? {} : { instructions: payload.instructions }),
+						},
+						key === undefined
+							? undefined
+							: {
+									key_hash: yield* sha256Json(digest, ["compact-key", params.session_id, key]),
+									fingerprint: yield* canonicalJsonDigest(digest, payload),
+								},
+					)
 				}).pipe(handled),
 			)
 			.handle("resetContext", ({ params, payload }) =>

@@ -1,4 +1,4 @@
-import { isBranchSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
+import { isRunSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
 import type { ReusedBranch, ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import { AutomationId } from "@checkfu/domain/Automation"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -521,8 +521,9 @@ export const makeRunResume = ({
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
 			const isInlineBranch = trigger.is_inline_branch === true || runId.startsWith("wfbranch_")
-			// its fork was cut before it gave the branch its inputs, and does so when it is taken up
-			if (isInlineBranch && !isBranchSetUp(position)) {
+			// Its start was cut before the run had its details, as v0.0.9 stores them on their own. A
+			// fork gives its branch them when it is taken up; any other run ends by its strikes.
+			if (!isRunSetUp(position)) {
 				return undefined
 			}
 			const marked = position.in_flight

@@ -710,6 +710,20 @@ describe("checkfu export (KIR-876)", () => {
 					expect(missing.stderr).toContain(
 						"memory_stores[0].memory_store_id must reference an existing memory_store file inside the project (../memory_stores/missing.yaml)",
 					)
+
+					yield* fs.writeFileString(
+						path.join(root, "agents/other.yaml"),
+						stringify({ type: "agent", name: "Other", model: "gpt-4o-mini" }),
+					)
+					yield* fs.writeFileString(
+						path.join(root, "agents/keeper.yaml"),
+						stringify({ name: "Keeper", model: "gpt-4o-mini", ...mounts("./other.yaml") }),
+					)
+					const wrongKind = yield* apply("checkfu-lock.json", "--dry-run")
+					expect(wrongKind.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(wrongKind.stderr).toContain(
+						"./agents/keeper.yaml: memory_stores[0].memory_store_id must name a file of type memory_store, but ./agents/other.yaml is of type agent.",
+					)
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))

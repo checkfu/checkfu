@@ -38,6 +38,7 @@ import type {
 	AutomationDetailsRecord,
 	AutomationDraftRecord,
 	AutomationVersionRecord,
+	RunDetailsPatch,
 } from "./AutomationRuntimeStore.ts"
 import {
 	makeAutomationRunRuntimeStore,
@@ -842,6 +843,21 @@ export interface AutomationRunMeta {
 	readonly finishedAt: number | null
 }
 
+export interface AutomationRunInit {
+	readonly runId: string
+	readonly automationId: string
+	readonly tenantId: string
+	readonly triggerJson: string
+	readonly graphJson: string
+	/** Stored together with a new run. */
+	readonly details?: RunDetailsPatch
+}
+
+export interface InitializedAutomationRun extends AutomationRunMeta {
+	/** Set when the object took the details; one of v0.0.9 does not know them. */
+	readonly detailsStored?: true
+}
+
 /** What is left to tell others once a run has ended, kept until all of them have heard. */
 export const AutomationRunSettlement = Schema.Struct({
 	public_status: Schema.Literals(["started", "succeeded", "skipped", "failed", "cancelled"]),
@@ -994,36 +1010,36 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			"SELECT 1 FROM run_details WHERE cancel_requested = 1 AND NOT EXISTS (SELECT 1 FROM run_meta)",
 		) !== undefined
 
-	const initRun = (input: {
-		readonly runId: string
-		readonly automationId: string
-		readonly tenantId: string
-		readonly triggerJson: string
-		readonly graphJson: string
-	}): AutomationRunMeta => {
+	const initRun = (input: AutomationRunInit): InitializedAutomationRun => {
+		const { details } = input
 		const existing = getRun()
 		if (existing !== null) {
-			return existing
+			return details === undefined ? existing : { ...existing, detailsStored: true }
 		}
 		if (isErased()) {
 			throw new Error(`Automation run ${input.runId} is erased`)
 		}
 		const ts = now()
-		sql.exec(
-			"INSERT INTO run_meta (id, run_id, automation_id, tenant_id, status, trigger_json, graph_json, outputs_json, error, strike_timestamps_json, created_at, updated_at, finished_at) VALUES (1, ?, ?, ?, 'running', ?, ?, '{}', NULL, '[]', ?, ?, NULL)",
-			input.runId,
-			input.automationId,
-			input.tenantId,
-			input.triggerJson,
-			input.graphJson,
-			ts,
-			ts,
-		)
+		sql.transaction(() => {
+			if (details !== undefined) {
+				patchDetails(details)
+			}
+			sql.exec(
+				"INSERT INTO run_meta (id, run_id, automation_id, tenant_id, status, trigger_json, graph_json, outputs_json, error, strike_timestamps_json, created_at, updated_at, finished_at) VALUES (1, ?, ?, ?, 'running', ?, ?, '{}', NULL, '[]', ?, ?, NULL)",
+				input.runId,
+				input.automationId,
+				input.tenantId,
+				input.triggerJson,
+				input.graphJson,
+				ts,
+				ts,
+			)
+		})
 		const created = getRun()
 		if (created === null) {
 			throw new Error(`Failed to initialize AutomationRunDO ${input.runId}`)
 		}
-		return created
+		return details === undefined ? created : { ...created, detailsStored: true }
 	}
 
 	const getRun = (): AutomationRunMeta | null => {
