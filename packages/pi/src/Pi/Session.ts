@@ -70,11 +70,7 @@ import { PI_HARNESS_SETTINGS, capOutputTokens } from "./PiContextBudget.ts"
 import { actionsExtension, customToolsExtension } from "./PiActions.ts"
 import { ASK_USER_TOOL, withAskUser } from "../Protocol/AskUser.ts"
 import {
-	abortOperation,
 	abortPiDurableTurn,
-	exportPiContext,
-	changePiContext,
-	importPiContext,
 	isConversationIdle,
 	steerPiDurableTurn,
 	answerPiDurableCall,
@@ -83,6 +79,12 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "./PiDurableEngine.ts"
+import {
+	abortOperation,
+	exportPiContext,
+	changePiContext,
+	importPiContext,
+} from "./PiTurnHistory.ts"
 import type { PiDurableBackend } from "./PiDurableEngine.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
 import { firstToolExtension, notingFirstDelta, turnTimingLog } from "../Harness/TurnTiming.ts"
