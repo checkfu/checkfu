@@ -136,6 +136,37 @@ describe("EnvironmentWork queue", () => {
 		}),
 	)
 
+	it.effect("gives work a runner did not receive to the next one, and waits for that one", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* Effect.yieldNow
+			const [item] = yield* queue.lease("runner-a", 1, 0)
+			const next = yield* Effect.forkChild(queue.lease("runner-b", 1, "25 seconds"))
+			yield* Effect.yieldNow
+			yield* queue.heartbeat("runner-a", [], false, [item!.id])
+			expect(yield* Fiber.join(next)).toEqual([item])
+			yield* TestClock.adjust("20 seconds")
+			yield* queue.heartbeat("runner-b", [item!.id])
+			yield* TestClock.adjust("20 seconds")
+			expect(yield* queue.result("runner-a", item!.id, ok)).toMatchObject({ _tag: "late" })
+			yield* queue.result("runner-b", item!.id, ok)
+			expect(yield* Fiber.join(waiting)).toEqual({ _tag: "completed", result: ok })
+		}),
+	)
+
+	it.effect("says that no runner is there when work given back is not taken again", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* Effect.yieldNow
+			const [item] = yield* queue.lease("runner-a", 1, 0)
+			yield* queue.heartbeat("runner-a", [], false, [item!.id])
+			yield* TestClock.adjust("61 seconds")
+			expect(yield* Fiber.join(waiting)).toEqual({ _tag: "failed", message: NO_RUNNER })
+		}),
+	)
+
 	it.effect("loses work that reaches the lease a killed runner left waiting", () =>
 		Effect.gen(function* () {
 			const queue = yield* makeWorkQueue(undefined, counter())
