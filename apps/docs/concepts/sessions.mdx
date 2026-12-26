@@ -293,6 +293,15 @@ Runs that keep failing the same way are grouped into [failure issues](#failure-i
 
 Reading the same turn again gives the same trace and span ids. To place a turn inside your own trace, pass `traceparent` (a [W3C traceparent](https://www.w3.org/TR/trace-context/#traceparent-header) value) on `POST /v1/sessions/{session_id}/runs` or on the `user.message` that starts the turn. The turn's trace then uses your trace id, and its root span is a child of your span. A turn with no `traceparent` gets a trace id made from the Session and turn. A turn that does not exist answers `404`.
 
+### Build a command menu
+
+When someone types `/`, call `client.sessions.listCommands(session.id)` or `GET /v1/sessions/{session_id}/commands`. Each entry in `commands` has a `name`, a `description` and a `kind`. Use the kind to decide what a selection does.
+
+- For a `builtin`, send a POST request to its `route` on the same API. The two actions are [`compact` and `reset_context`](#compact-or-reset-the-context).
+- For a `skill`, send a message such as “Use the skill review to check this change.” Your client handles the slash. Checkfu treats `/review` as ordinary text.
+
+The menu includes the skills mounted by the Session and its pinned Agent version. On older deployments, check for `session_commands` in `GET /v1/capabilities` before offering the menu.
+
 ### Compact or reset the context
 
 A Session can go on longer than its model's context window. When the context nears the window, Checkfu summarizes the older part by itself, during the running turn, and keeps the newest part word for word. The summary counts in that turn's cost. It does not contain the images of the older part. The `session.status_idle` event that ends the turn then has `context.compacted` set to `true`, and its `context.used_tokens` says how full the context is ([event reference](/reference/events)). What must never be lost belongs in a file or in [memory](/concepts/memory-stores).
