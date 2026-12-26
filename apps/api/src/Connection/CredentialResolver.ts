@@ -11,11 +11,9 @@ interface CredentialLease {
 	readonly rejected?: () => void
 }
 
-export type CredentialRefusal = McpRefusal & { readonly reconnect?: true }
+export type CredentialResolution = CredentialLease | McpRefusal
 
-export type CredentialResolution = CredentialLease | CredentialRefusal
-
-export const credentialRefused = (refused: string, reconnect = false): CredentialRefusal => ({
+export const credentialRefused = (refused: string, reconnect = false): McpRefusal => ({
 	refused,
 	kind: "authentication",
 	...(reconnect ? { reconnect: true as const } : {}),

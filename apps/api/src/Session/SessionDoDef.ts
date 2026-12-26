@@ -219,6 +219,7 @@ interface RunnerSendUserInterruptInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly event_id?: string
+	readonly expected_turn?: number
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserInterrupt`. */

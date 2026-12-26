@@ -86,6 +86,13 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 			freed = Deferred.makeUnsafe<void>()
 		}
 
+		/** Tries again while Checkfu cannot be reached. A heartbeat ends the work once nobody waits for it. */
+		const persist = <A>(call: Effect.Effect<A, CliFailure>) =>
+			Effect.retry(call, {
+				while: (error) => error.exitCode === RETRY_EXIT_CODE,
+				schedule: Schedule.spaced(options.retryAfter),
+			})
+
 		const answer = (item: RunnerWorkItem, ran: Ran) =>
 			Effect.gen(function* () {
 				const stderrBytes = tail(ran.stderr)
@@ -101,7 +108,7 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 				if (ran.stdout.byteLength + stderrBytes.byteLength <= INLINE_WORK_BYTES) {
 					return { exit_code: ran.exitCode, stdout: text.decode(ran.stdout), stderr }
 				}
-				const stdout_file = yield* work.output(item.id, ran.stdout)
+				const stdout_file = yield* persist(work.output(item.id, ran.stdout))
 				return { exit_code: ran.exitCode, stdout_file, stderr }
 			})
 
@@ -109,7 +116,7 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 			item.stdin_base64 !== null
 				? Effect.fromResult(Base64.decode(item.stdin_base64))
 				: item.stdin_file !== null
-					? work.input(item.id)
+					? persist(work.input(item.id))
 					: Effect.undefined
 
 		const perform = (item: RunnerWorkItem): Effect.Effect<RunnerWorkResult> =>
@@ -139,12 +146,11 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 
 		const report = (item: RunnerWorkItem, result: RunnerWorkResult) =>
 			Effect.suspend(() => work.report(item.id, result)).pipe(
-				Effect.retry({
-					while: (error) => error.exitCode === RETRY_EXIT_CODE,
-					times: 2,
-					schedule: Schedule.exponential(options.retryAfter),
+				Effect.timeoutOrElse({
+					duration: REPORT_TIMEOUT,
+					orElse: () => Effect.fail(networkFailure("Request timed out.")),
 				}),
-				Effect.timeout(REPORT_TIMEOUT),
+				persist,
 				Effect.catch((error) => log(`Could not report work ${item.id}: ${error.message}`)),
 			)
 
@@ -156,11 +162,22 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 				: log(`Could not ${WORK[item.op]} of session ${item.session_id}: ${failure}`)
 		}
 
-		const handle = (item: RunnerWorkItem) =>
-			Effect.flatMap(perform(item), (result) =>
-				Effect.andThen(tell(item, result), report(item, result)),
-			).pipe(
-				Effect.onInterrupt(() => (stopping ? report(item, { error: STOPPED }) : Effect.void)),
+		const handle = (item: RunnerWorkItem) => {
+			let outcome: RunnerWorkResult = { error: STOPPED }
+			return Effect.flatMap(perform(item), (result) => {
+				outcome = result
+				return Effect.andThen(tell(item, result), report(item, result))
+			}).pipe(
+				Effect.onInterrupt(() =>
+					stopping
+						? report(item, outcome).pipe(
+								Effect.timeoutOrElse({
+									duration: REPORT_TIMEOUT,
+									orElse: () => log(`Could not report work ${item.id} before the stop.`),
+								}),
+							)
+						: Effect.void,
+				),
 				Effect.ensuring(
 					Effect.sync(() => {
 						running.delete(item.id)
@@ -169,6 +186,7 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 					}),
 				),
 			)
+		}
 
 		const leaseLoop = Effect.gen(function* () {
 			const initial = Duration.toMillis(options.retryAfter)

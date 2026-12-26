@@ -1,8 +1,7 @@
-import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
+import { ARTIFACT_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
 import { REPOSITORY_COMMIT, isRepositoryBranch } from "@checkfu/sdk/Repository"
 import type { RepositoryCheckout } from "@checkfu/sdk/Schemas"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
-import type { JsonSession } from "@checkfu/sdk/client"
 
 type CheckoutKind = "default" | RepositoryCheckout["type"]
 
@@ -68,18 +67,6 @@ export const checkoutOf = (kind: CheckoutKind, text: string): CheckoutDraft => {
 	}
 }
 
-/** The branch, commit or pull request number a checkout names, as its form field holds it. */
-export const checkoutText = (checkout: RepositoryCheckout): string => {
-	switch (checkout.type) {
-		case "branch":
-			return checkout.name
-		case "commit":
-			return checkout.sha
-		case "pull_request":
-			return String(checkout.number)
-	}
-}
-
 export const checkoutError = (draft: ResourceDraft): string | undefined => {
 	if (draft.type !== "github_repository") {
 		return undefined
@@ -101,23 +88,6 @@ export const RESOURCE_LABELS: Readonly<Record<ResourceType, string>> = {
 	skill: "Skill",
 	file: "File",
 }
-
-export const emptyDraft = (type: Exclude<ResourceType, "file">): ResourceDraft =>
-	type === "github_repository"
-		? {
-				type,
-				url: "",
-				token: "",
-				checkout: "",
-				checkoutKind: "default",
-				mountPath: "",
-				access: "read_write",
-			}
-		: type === "memory_store"
-			? { type, memoryStoreId: "", access: "read_write", instructions: "" }
-			: type === "artifact"
-				? { type, artifactId: "", version: "", mountPath: "" }
-				: { type, artifactId: "", version: "" }
 
 export const namesResource = (draft: ResourceDraft): boolean =>
 	(draft.type === "github_repository"
@@ -210,55 +180,5 @@ export const resourceIdentity = (draft: ResourceDraft) => {
 	return {
 		...identity,
 		...(authorization_token === undefined ? {} : { requires_token: true as const }),
-	}
-}
-
-export type SessionResourceItem = JsonSession["resources"][number]
-
-const relativeMount = (path: string, root: string) => {
-	const prefix = root + "/"
-	if (!path.startsWith(prefix)) {
-		throw new Error("Invalid Session resource mount path.")
-	}
-	return path.slice(prefix.length)
-}
-
-export const reusableResources = (resources: ReadonlyArray<SessionResourceItem>) =>
-	resources.filter((resource) => resource.type !== "file" || resource.file_status !== "deleted")
-
-export const sessionResourceInput = (resource: SessionResourceItem): ResourceBody => {
-	switch (resource.type) {
-		case "github_repository":
-			return {
-				type: resource.type,
-				url: resource.url,
-				checkout: resource.checkout,
-				access: resource.access,
-				mount_path: resource.mount_path,
-			}
-		case "memory_store":
-			return {
-				type: resource.type,
-				memory_store_id: resource.memory_store_id,
-				access: resource.access,
-				instructions: resource.instructions,
-			}
-		case "artifact":
-			return {
-				type: resource.type,
-				artifact_id: resource.artifact_id,
-				...(resource.access === undefined
-					? { version: resource.version }
-					: { access: resource.access }),
-				mount_path: relativeMount(resource.mount_path, ARTIFACT_MOUNT_ROOT),
-			}
-		case "skill":
-			return { type: resource.type, artifact_id: resource.artifact_id, version: resource.version }
-		case "file":
-			return {
-				type: resource.type,
-				file_id: resource.file_id,
-				mount_path: relativeMount(resource.mount_path, FILE_MOUNT_ROOT),
-			}
 	}
 }

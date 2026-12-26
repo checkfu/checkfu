@@ -791,7 +791,9 @@ const makeCodeMode = (
 							method,
 							path: normalizedPath,
 							...(call.query === undefined ? {} : { query: call.query }),
-							...(call.body === undefined ? {} : { body: call.body }),
+							...(call.body === undefined || operation.body === undefined
+								? {}
+								: { body: call.body }),
 							...(call.idempotency_key === undefined
 								? {}
 								: { idempotencyKey: call.idempotency_key }),
