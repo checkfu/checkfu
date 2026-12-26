@@ -238,6 +238,22 @@ const field = (container: HTMLElement, label: string): HTMLInputElement => {
 	return found as HTMLInputElement
 }
 
+const agentFixture = {
+	type: "agent",
+	id: "agent_1",
+	name: "Reporter",
+	model: { id: "model" },
+	system: null,
+	description: null,
+	mcp_servers: [],
+	skills: [],
+	subagents: null,
+	tools: [],
+	created_at: automation.created_at,
+	updated_at: automation.updated_at,
+	archived_at: null,
+}
+
 const editor = async ({
 	initial = automation,
 	lagOnConflict = false,
@@ -340,19 +356,8 @@ const editor = async ({
 			const requested = new URL(request.path, "https://app.test").searchParams.get("version")
 			return {
 				body: {
-					type: "agent",
-					id: "agent_1",
+					...agentFixture,
 					version: requested === null ? latestAgentVersion : Number(requested),
-					name: "Reporter",
-					model: { id: "model" },
-					system: null,
-					description: null,
-					mcp_servers: [],
-					skills: [],
-					subagents: null,
-					tools: [],
-					created_at: automation.created_at,
-					updated_at: automation.updated_at,
 					archived_at: agentArchived ? automation.created_at : null,
 				},
 			}
@@ -1815,6 +1820,49 @@ it("renames a fired one-time Automation without resending its schedule", async (
 		await waitFor(() => expect(button(page.container, "Save").disabled).toBe(false))
 		await submit(page.container.querySelector("form"))
 		await waitFor(() => expect(page.writes()).toEqual([{ name: "Renamed", revision: 1 }]))
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("asks before a link drops an unsaved edit, and not when nothing is unsaved", async () => {
+	let saved: JsonAutomation = automation
+	stubApi(({ path, method, body }) => {
+		if (path === "/auth/session") {
+			return scopeFixture
+		}
+		if (path.startsWith("/v1/agents/agent_1")) {
+			return { body: { ...agentFixture, version: 2 } }
+		}
+		if (path !== endpoint) {
+			return { body: emptyPage }
+		}
+		if (method !== "GET") {
+			const { name } = body as { readonly name: string }
+			saved = { ...saved, name, revision: 2 }
+		}
+		return { body: saved }
+	})
+	const page = await mountInventory("/automations/auto_1")
+	try {
+		const follow = (path: string) =>
+			page.container.querySelector<HTMLElement>(`nav[aria-label="Main"] a[href="${path}"]`)?.click()
+		const edit = async () => {
+			await click(await page.findByRole("button", { name: "Edit" }, { timeout: 10_000 }))
+			return page.findByLabelText<HTMLInputElement>("Name", undefined, { timeout: 10_000 })
+		}
+		await type(await edit(), "Evening report")
+		follow("/agents")
+		await click(await page.findByRole("button", { name: "Keep editing" }, { timeout: 10_000 }))
+		await waitFor(() => expect(page.queryByText("Leave without saving?")).toBeNull())
+		expect(page.location().url).toBe("/automations/auto_1")
+		expect(page.getByLabelText("Name")).toHaveProperty("value", "Evening report")
+
+		await click(page.getByRole("button", { name: "Save" }))
+		await page.findByRole("heading", { level: 1, name: "Evening report" })
+		await edit()
+		follow("/agents")
+		await page.findByRole("heading", { level: 1, name: "Agents" }, { timeout: 10_000 })
 	} finally {
 		await page.unmount()
 	}
