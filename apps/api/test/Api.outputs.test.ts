@@ -811,7 +811,7 @@ describe("A session's outputs", () => {
 					status: "saved",
 					files: [saved(session.id, 2, "fine.txt", "x", "text/plain")],
 					skipped: [
-						{ path: "bad?0", reason: "This path is not allowed." },
+						{ path: "bad?0", reason: expect.stringContaining("Rename it to save it.") },
 						{ path: "n".repeat(300), reason: "Its name is too long for a file." },
 					],
 				})
@@ -1042,7 +1042,7 @@ describe("A session's outputs", () => {
 					yield* replyAndSave(session.id, ["Change it."], 3)
 					const third = yield* outputs(session.id)
 					expect(third.skipped).toEqual([
-						{ path: "invalid?.txt", reason: "This path is not allowed." },
+						{ path: "invalid?.txt", reason: expect.stringContaining("Rename it to save it.") },
 					])
 					expect(third.files.map((file) => file.origin)).toEqual([
 						{ type: "session", session_id: session.id, turn: 3, path: "a.txt" },

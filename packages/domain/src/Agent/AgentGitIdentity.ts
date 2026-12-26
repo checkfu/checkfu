@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema"
 export { AgentGitIdentity } from "@checkfu/sdk/Schemas"
 
 /** Stored for an agent without its own identity: its sessions commit as Checkfu. */
-export const NO_AGENT_GIT_IDENTITY = ""
+const NO_AGENT_GIT_IDENTITY = ""
 
 const identityJson = Schema.fromJsonString(AgentGitIdentity)
 const encodeIdentity = Schema.encodeSync(identityJson)

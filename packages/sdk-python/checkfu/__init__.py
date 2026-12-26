@@ -354,9 +354,9 @@ _ERROR_BODY_SECONDS = 2
 _BODY_LOST = "checkfu.body_lost"
 
 
-def _hurry(response, seconds):
+def _hurry(response):
     timeout = response.request.extensions.setdefault("timeout", {})
-    timeout["read"] = min(timeout.get("read") or seconds, seconds)
+    timeout["read"] = min(timeout.get("read") or _ERROR_BODY_SECONDS, _ERROR_BODY_SECONDS)
 
 
 def _without_body(response):
@@ -404,10 +404,21 @@ class _Events:
             self.data.append(line[5:].removeprefix(" "))
 
 
-# The server sends a comment every 15 seconds, so a longer silence is a lost connection.
+# The server answers at once and sends a comment every 15 seconds, so a longer silence is a lost connection.
 _STREAM_SILENCE_SECONDS = 60
-_MAX_RECONNECTS = 5
+# A stream that never opened has a wrong address more often than a bad network.
+_MAX_RECONNECTS_BEFORE_OPEN = 5
+# The waits add up to about a minute.
+_MAX_RECONNECTS_ONCE_OPEN = 11
 _HEALTHY_SECONDS = 5
+
+
+def _stream_timeout(http):
+    """The client's timeout, with the limit on silence. It holds for opening a stream as well."""
+    given = http.timeout.as_dict()
+    for name in ("connect", "read", "write"):
+        given[name] = min(given[name] or _STREAM_SILENCE_SECONDS, _STREAM_SILENCE_SECONDS)
+    return httpx.Timeout(**given)
 
 
 class _Follower:
@@ -417,12 +428,15 @@ class _Follower:
     `session.archived` is, and so is an answer of 204.
     """
 
-    def __init__(self, *args, params=None, **kwargs):
-        self._request = _request(*args, **kwargs)
+    def __init__(self, route, *ids, params=None, max_reconnect_attempts=None, **kwargs):
+        self._request = _request(route, *ids, **kwargs)
+        self._session_id = ids[0]
+        self._max_reconnects = max_reconnect_attempts
         self._params = httpx.QueryParams(_query(params))
         after = self._params.get("after", "")
         self._seq = int(after) if after.isdecimal() else None
         self._failures = 0
+        self.has_opened = False
         self.ended = False
 
     def open(self):
@@ -454,14 +468,23 @@ class _Follower:
             if outcome is None:
                 return 0
         wait = _retry_wait(self._failures, outcome)
-        if wait is None or self._failures == _MAX_RECONNECTS:
+        limit = self._max_reconnects
+        if limit is None:
+            limit = _MAX_RECONNECTS_ONCE_OPEN if self.has_opened else _MAX_RECONNECTS_BEFORE_OPEN
+        if wait is not None and self._failures < limit:
+            self._failures += 1
+            return wait
+        try:
             if isinstance(outcome, httpx.Response):
                 _check(outcome)
             if outcome is None:
                 raise httpx.RemoteProtocolError("The event stream kept closing without new events")
             raise _named(outcome)
-        self._failures += 1
-        return wait
+        except (APIError, httpx.TransportError) as error:
+            if wait is not None and self.has_opened and self._seq is not None:
+                call = f"client.sessions.events.stream({self._session_id!r}, params={{'after': {self._seq}}})"
+                error.add_note(f"To go on after the last event, call {call}.")
+            raise
 
 
 @dataclass(frozen=True)
@@ -744,7 +767,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         if response.is_success:
             response.read()
             return response
-        _hurry(response, _ERROR_BODY_SECONDS)
+        _hurry(response)
         try:
             response.read()
         except httpx.TransportError:
@@ -840,12 +863,12 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         while True:
             outcome = None
             try:
-                with self._http.stream(**follower.open()) as response:
+                with self._http.stream(**follower.open(), timeout=_stream_timeout(self._http)) as response:
                     if response.status_code == 204:
                         return
                     if response.is_success:
                         _check_stream(response)
-                        _hurry(response, _STREAM_SILENCE_SECONDS)
+                        follower.has_opened = True
                         for chunk in response.iter_bytes():
                             yield from follower.feed(chunk)
                             if follower.ended:
@@ -876,7 +899,7 @@ class AsyncCheckfu(
         if response.is_success:
             await response.aread()
             return response
-        _hurry(response, _ERROR_BODY_SECONDS)
+        _hurry(response)
         try:
             await response.aread()
         except httpx.TransportError:
@@ -965,12 +988,12 @@ class AsyncCheckfu(
         while True:
             outcome = None
             try:
-                async with self._http.stream(**follower.open()) as response:
+                async with self._http.stream(**follower.open(), timeout=_stream_timeout(self._http)) as response:
                     if response.status_code == 204:
                         return
                     if response.is_success:
                         _check_stream(response)
-                        _hurry(response, _STREAM_SILENCE_SECONDS)
+                        follower.has_opened = True
                         async for chunk in response.aiter_bytes():
                             for event in follower.feed(chunk):
                                 yield event

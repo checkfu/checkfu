@@ -1,10 +1,6 @@
 import * as Schema from "effect/Schema"
 import { ArtifactId } from "./Artifact.id.ts"
 
-export const MAX_MADE_FROM_TEXT_LENGTH = 64
-
-export const MadeFromText = Schema.String.check(Schema.isMaxLength(MAX_MADE_FROM_TEXT_LENGTH))
-
 export interface MadeFrom {
 	readonly artifact_id: ArtifactId
 	readonly version: number

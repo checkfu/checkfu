@@ -42,7 +42,12 @@ it("keeps both decided visits disabled through a slow reload, a failed reload an
 			return held.promise
 		}
 		if (reads === 3) {
-			return Promise.resolve(Response.json({ message: "Unavailable" }, { status: 503 }))
+			return Promise.resolve(
+				Response.json(
+					{ message: "Unavailable" },
+					{ status: 503, headers: { "x-should-retry": "false" } },
+				),
+			)
 		}
 		return Promise.resolve(inbox(reads >= 5 ? 2 : 1))
 	})
@@ -159,6 +164,13 @@ it("allows a refused visit to be retried while the list reloads", async () => {
 		const approve = await page.findByRole("button", { name: /Approve .*Inventory/u })
 		fireEvent.click(approve)
 		await page.findByText("Refused")
+		expect(
+			page
+				.getByRole("link", { name: /^View .*Orders · Run #1 · Inventory$/u })
+				.getAttribute("href"),
+		).toBe("/automations/automation1/runs/1")
+		page.getByText("Refresh").click()
+		await waitFor(() => expect(page.queryByText("Refused")).toBeNull())
 		fireEvent.click(page.getByRole("button", { name: /Approve .*Inventory/u }))
 		await waitFor(() => expect(submits).toBe(2))
 		held.resolve(inbox())
@@ -168,4 +180,15 @@ it("allows a refused visit to be retried while the list reloads", async () => {
 	} finally {
 		await page.unmount()
 	}
+})
+
+it("says where an Agent's tool requests wait, which this page does not list", async () => {
+	vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ data: [], next_page: null })))
+	const page = await mountView("/automations/approvals", (container) =>
+		BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+	)
+	await page.findByText("No pending approvals.")
+	const link = page.getByRole("link", { name: "Sessions waiting on you" })
+	expect(link.getAttribute("href")).toBe("/sessions?status=waiting")
+	await page.unmount()
 })

@@ -87,15 +87,30 @@ export const sessionsWaitCommand = Command.make(
 						}),
 					),
 			})
-			// A dropped message has no run, so the last run is not the one waited for unless a turn started since.
+			// A message that was dropped or taken back has no run, so the last run is not the one waited for unless a
+			// turn started, or ended, since.
 			const [latest] = (yield* client.api.sessions
 				.listEvents({
 					params: { session_id: sessionId },
-					query: { types: ["session.status_running", "session.error"], order: "desc", limit: 1 },
+					query: {
+						types: [
+							"session.status_running",
+							"session.status_idle",
+							"session.error",
+							"user.message_cancelled",
+						],
+						order: "desc",
+						limit: 1,
+					},
 				})
 				.pipe(Effect.mapError(formatClientError))).data
 			if (latest?.type === "session.error" && latest.error.type === ERROR_CODES.admissionTimeout) {
 				return yield* failure(latest.error.message)
+			}
+			if (latest?.type === "user.message_cancelled") {
+				return yield* failure(
+					`The last message of session ${sessionId} was taken back before its run started, so there is no run.`,
+				)
 			}
 			const runs = yield* client.api.sessions
 				.listRuns({ params: { session_id: sessionId }, query: { limit: 1, order: "desc" } })
@@ -114,7 +129,7 @@ export const sessionsWaitCommand = Command.make(
 		{
 			command: `${COMMAND} sessions wait --session-id sess_123 --timeout 1800`,
 			description:
-				"Exit 0 when the last run completed, 3 when it waits for an answer, 7 at the timeout, 1 when its last message was dropped from the queue, and otherwise as a failed run does",
+				"Exit 0 when the last run completed, 3 when it waits for an answer, 7 at the timeout, 1 when its last message was taken back or dropped from the queue, and otherwise as a failed run does",
 		},
 	]),
 )

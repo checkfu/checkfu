@@ -1,6 +1,6 @@
 import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
-import { ScheduleSeed } from "./AutomationData.ts"
+import { ScheduleSeed } from "./AutomationDraftData.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
 const Id = Schema.Struct({ id: Schema.String })

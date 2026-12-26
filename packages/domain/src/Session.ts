@@ -17,12 +17,7 @@ export type {
 	TurnInterrupted,
 	TurnPaused,
 } from "./Session/Harness.external.ts"
-export {
-	decodeInitialMessageImages,
-	decodeInitialMessages,
-	encodeInitialMessages,
-	initialMessagesBytes,
-} from "./Session/InitialMessages.ts"
+export { encodeInitialMessages, initialMessagesBytes } from "./Session/InitialMessages.ts"
 export { decodeMachineCredentials, encodeMachineCredentials } from "./Session/MachineCredentials.ts"
 export type { MachineCredential } from "./Session/MachineCredentials.ts"
 export { OutputsSaver, OutputsUnsaved } from "./Session/OutputsSaver.external.ts"
@@ -80,36 +75,22 @@ export {
 	MAX_TOOL_RESULT_TEXT_LENGTH,
 	MessageImage,
 	MessageImages,
-	MessageLineText,
 	MessageText,
-	ModelSpendLimitChange,
-	ModelSpendStopReason,
 	ModelUsage,
 	PositiveInt,
 	ResourceId,
 	RefusedAgentUpdate,
-	SessionPreviewState,
 	SessionViewSnapshot,
 	TextBlock,
 	ToolResultContent,
-	TurnId,
 	UserMessageBlocks,
 	UserMessageContent,
 	addModelUsage,
-	decodeToolResult,
 	decodeToolUseIds,
-	emptySessionPreview,
-	encodeToolResult,
 	encodeToolUseIds,
-	isMessageLength,
-	isToolResultJson,
 	messageContent,
 	segmentKey,
-	sessionModelSpendLimitFields,
 	sessionModelSpendLimitOf,
-	toolResultImages,
-	toolResultText,
-	turnKey,
 } from "./Session/SessionTypes.ts"
 export type { ToolCall, ToolEvent } from "./Session/SessionTypes.ts"
 export { toolConfirmationId } from "./Session/ToolConfirmation.id.ts"

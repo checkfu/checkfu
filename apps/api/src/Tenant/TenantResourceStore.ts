@@ -13,7 +13,7 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
-import { addAfterRow, nextRowCursor } from "./TenantPages.ts"
+import { addAfterRow, nextRowCursor, readPage, rowCursor } from "./TenantPages.ts"
 
 // ─── Shared Pagination & Helpers ─────────────────────────────────────────────
 
@@ -1396,15 +1396,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows = sqlAll(
-			sql,
-			`SELECT rowid AS _rowid, * FROM environments_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
-			...params,
-			limit + 1,
+		const { rows, has_more } = readPage(
+			sql.exec(
+				`SELECT rowid AS _rowid, * FROM environments_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+				...params,
+				limit + 1,
+			),
+			limit,
 		)
+		const last = rows.at(-1)
 		return {
-			data: rows.slice(0, limit).map(decodeEnvironmentRow),
-			next_cursor: nextRowCursor(rows, limit, "_rowid"),
+			data: rows.map(decodeEnvironmentRow),
+			next_cursor: has_more && last !== undefined ? rowCursor(last, "_rowid") : null,
 		}
 	}
 
@@ -1750,15 +1753,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows = sqlAll(
-			sql,
-			`SELECT rowid AS _rowid, * FROM agents_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
-			...params,
-			limit + 1,
+		const { rows, has_more } = readPage(
+			sql.exec(
+				`SELECT rowid AS _rowid, * FROM agents_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+				...params,
+				limit + 1,
+			),
+			limit,
 		)
+		const last = rows.at(-1)
 		return {
-			data: rows.slice(0, limit).map(decodeAgentRow),
-			next_cursor: nextRowCursor(rows, limit, "_rowid"),
+			data: rows.map(decodeAgentRow),
+			next_cursor: has_more && last !== undefined ? rowCursor(last, "_rowid") : null,
 		}
 	}
 
@@ -1777,18 +1783,18 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			params.push(options.after_version)
 		}
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows = sqlAll(
-			sql,
-			`SELECT * FROM agent_versions_v2 WHERE ${conditions.join(" AND ")} ORDER BY version ${dir} LIMIT ?`,
-			...params,
-			limit + 1,
+		const { rows, has_more } = readPage(
+			sql.exec(
+				`SELECT * FROM agent_versions_v2 WHERE ${conditions.join(" AND ")} ORDER BY version ${dir} LIMIT ?`,
+				...params,
+				limit + 1,
+			),
+			limit,
 		)
-		const hasMore = rows.length > limit
-		const slice = hasMore ? rows.slice(0, limit) : rows
-		const last = slice.at(-1)
+		const last = rows.at(-1)
 		return {
-			data: slice.map(decodeAgentVersionRow),
-			next_cursor: hasMore && last !== undefined ? String(rowNumber(last, "version")) : null,
+			data: rows.map(decodeAgentVersionRow),
+			next_cursor: has_more && last !== undefined ? String(rowNumber(last, "version")) : null,
 		}
 	}
 
@@ -2714,38 +2720,19 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					input.automation_id,
 				)
 			}
-			for (const agentId of agentIds) {
-				sql.exec(
-					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'agent', ?)",
-					input.automation_id,
-					agentId,
-				)
-			}
-			for (const envId of envIds) {
-				sql.exec(
-					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'environment', ?)",
-					input.automation_id,
-					envId,
-				)
-			}
-			for (const [kind, ids] of [
-				["agent_version", input.agent_versions ?? []],
-				["artifact", input.artifact_ids ?? []],
-			] as const) {
-				for (const id of ids) {
-					sql.exec(
-						"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, ?, ?)",
-						input.automation_id,
-						kind,
-						id,
-					)
-				}
-			}
-			for (const { id, read_only } of input.memory_stores ?? []) {
+			for (const [kind, id] of [
+				...agentIds.map((id) => ["agent", id] as const),
+				...envIds.map((id) => ["environment", id] as const),
+				...(input.agent_versions ?? []).map((id) => ["agent_version", id] as const),
+				...(input.artifact_ids ?? []).map((id) => ["artifact", id] as const),
+				...(input.memory_stores ?? []).map(
+					({ id, read_only }) => [read_only ? "memory_store_read" : "memory_store", id] as const,
+				),
+			]) {
 				sql.exec(
 					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, ?, ?)",
 					input.automation_id,
-					read_only ? "memory_store_read" : "memory_store",
+					kind,
 					id,
 				)
 			}

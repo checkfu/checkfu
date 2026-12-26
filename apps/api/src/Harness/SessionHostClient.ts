@@ -200,6 +200,10 @@ export const ConnectionExecutorLive = Layer.effect(
 				connectionCall(Effect.suspend(() => harness.oauthSummary(vaultId, credentialId))).pipe(
 					Effect.withSpan("Connection.oauthSummary"),
 				),
+			oauthStatus: (vaultId, credentialId) =>
+				connectionCall(
+					Effect.suspend(() => harness.mcpAuthorizationStatus(vaultId, credentialId)),
+				).pipe(Effect.withSpan("Connection.oauthStatus")),
 			erase: (vaultId, credentialId) =>
 				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(
 					Effect.withSpan("Connection.erase"),

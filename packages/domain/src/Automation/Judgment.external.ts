@@ -28,6 +28,7 @@ const JudgmentBatchAnswer = Schema.Struct({
 })
 type JudgmentBatchAnswer = typeof JudgmentBatchAnswer.Type
 
+/** Named by the published type of `makeEvalJudges`. @public */
 export interface JudgmentQuestionInput {
 	readonly automation_id?: AutomationId
 	readonly run?: number

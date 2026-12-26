@@ -787,7 +787,7 @@
 	"files.retrieve": ["GET", "/v1/files/{file_id}", "query", false, true],
 	"files.delete": ["DELETE", "/v1/files/{file_id}", "query", false, true],
 	"files.download": ["GET", "/v1/files/{file_id}/content", "bytes", false, true],
-	"files.create_upload": ["POST", "/v1/files/uploads", "body", false, false],
+	"files.create_upload": ["POST", "/v1/files/uploads", "body", false, true],
 	"files.retrieve_upload": ["GET", "/v1/files/{file_id}/upload", "query", false, true],
 	"files.complete_upload": ["POST", "/v1/files/{file_id}/complete", "body", false, true],
 	"vaults.create": ["POST", "/v1/vaults", "body", true, false],

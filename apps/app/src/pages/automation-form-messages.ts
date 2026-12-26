@@ -1,6 +1,7 @@
 import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
-import { Approvals, Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
+import { Approvals, Automation, CustomTools } from "../effect-ui/AutomationData.ts"
+import { Draft } from "../effect-ui/AutomationDraftData.ts"
 import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
 
 const Kind = Schema.Literals(["agent", "environment", "vault"])

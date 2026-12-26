@@ -15,7 +15,7 @@ import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
-import { errorOf, listOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
 
 const styles = stylex.create({ role: { minWidth: "8rem" } })
@@ -58,7 +58,7 @@ const Change = UiSchema.TaggedEnum({
 const State = UiSchema.TaggedEnum({
 	Idle: {},
 	Confirm: { change: Change },
-	Saving: {},
+	Saving: { done: Schema.String },
 	Failed: { message: Schema.String },
 })
 const Message = UiSchema.TaggedEnum({
@@ -101,14 +101,14 @@ const questionId = "member-change-question"
 export const Members = Html.component({
 	name: "Members",
 	props: Schema.Struct({}),
-	model: Schema.Struct({ state: State }),
+	model: Schema.Struct({ state: State, done: Schema.String }),
 	message: Message,
 	restore: false,
 	queries: { directory: { query: Directory, args: () => ({}) } },
 })
 	.make({
 		head: () => [Head.title("Members · Checkfu")],
-		init: () => ({ state: State.Idle() }),
+		init: () => ({ state: State.Idle(), done: "" }),
 		update: {
 			Choose: ($, { id, value }) =>
 				isRole(value)
@@ -117,14 +117,27 @@ export const Members = Html.component({
 			Remove: ($, { id }) => $.evolve({ state: State.Confirm({ change: Change.Remove({ id }) }) }),
 			Retry: ($) => $.run(Reload.make({})),
 			Cancel: ($) => $.evolve({ state: State.Idle() }),
-			Save: ($) =>
-				$.model.state._tag === "Confirm"
-					? $.evolve({ state: State.Saving() }).run(Save.make({ change: $.model.state.change }))
+			Save: ($) => {
+				if ($.model.state._tag !== "Confirm") {
+					return $.model
+				}
+				const { change } = $.model.state
+				const member =
+					valueOf($.queries.directory)?.find(({ id }) => id === change.id)?.identifier ??
+					"the member"
+				const done =
+					change._tag === "Remove"
+						? `Removed ${member}.`
+						: `${member} is now ${roleLabels[change.role]}.`
+				return $.evolve({ state: State.Saving({ done }), done: "" }).run(Save.make({ change }))
+			},
+			Saved: ($) =>
+				$.model.state._tag === "Saving"
+					? $.set({ state: State.Idle(), done: $.model.state.done })
 					: $.model,
-			Saved: ($) => $.evolve({ state: State.Idle() }),
 			Failed: ($, { message }) => $.evolve({ state: State.Failed({ message }) }),
 		},
-		view: (h, { state }) => {
+		view: (h, { state, done }) => {
 			const rows = listOf(h.queries.directory, (rows) => rows)
 			const error = errorOf(h.queries.directory)
 			const pending = state._tag === "Confirm" ? state.change : null
@@ -139,6 +152,9 @@ export const Members = Html.component({
 				error === undefined
 					? null
 					: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
+				h.p
+					.attrs({ role: "status", ...sx(done === "" ? ui.visuallyHidden : ui.hint) })
+					.children(done),
 				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
 				rows === undefined
 					? error === undefined

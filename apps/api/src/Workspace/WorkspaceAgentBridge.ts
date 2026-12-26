@@ -115,17 +115,27 @@ type DepCacheRestoreResult = typeof DepCacheRestoreResponseSchema.Type
 type DepCacheSaveResult = typeof DepCacheSaveResponseSchema.Type
 
 const decodeRefusal = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ code: Schema.String })),
+	Schema.fromJsonString(
+		Schema.Struct({ code: Schema.String, error: Schema.optionalKey(Schema.String) }),
+	),
 )
 
 /** The workspace agent answered a request with an error. */
 class WorkspaceAgentRefused extends Data.TaggedError("WorkspaceAgentRefused")<{
 	readonly message: string
 	readonly code: string
+	/** The agent's own words, without the call they answer. */
+	readonly reason: string
 }> {}
 
 const isWorkspaceAgentRefused = (error: unknown): error is WorkspaceAgentRefused =>
 	Predicate.isTagged(error, "WorkspaceAgentRefused")
+
+/** What is over a limit of the storage, when that is why the agent could not save the workspace. */
+export const tooLargeToSave = (error: unknown): string | undefined =>
+	isWorkspaceAgentRefused(error) && error.code === "too_large"
+		? error.reason.replace("syncer: workspace exceeds storage limits: ", "")
+		: undefined
 
 const UNUSABLE_ARCHIVE_CODES = new Set([
 	"archive_unusable",
@@ -234,6 +244,7 @@ export const makeWorkspaceAgentClient = (
 			throw new WorkspaceAgentRefused({
 				message: `workspace-agent ${method} ${path} failed (${res.status}): ${res.body}`,
 				code: refusal?.code ?? "",
+				reason: refusal?.error ?? "",
 			})
 		}
 		return res.body

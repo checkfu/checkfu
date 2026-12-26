@@ -12,6 +12,10 @@ interface Body {
 	readonly id: string
 	readonly status?: string
 	readonly text?: string
+	readonly data?: ReadonlyArray<{
+		readonly model: string
+		readonly usage: { readonly input_tokens: number } | null
+	}>
 }
 
 const withApi = async (
@@ -69,7 +73,17 @@ it("answers from a backup model under a session's spend limit, turn after turn, 
 				expect(yield* call("GET", `/v1/sessions/${session.id}/usage`)).toMatchObject({
 					requests_started: 8,
 					unpriced_requests: 0,
+					unreported_usage_requests: 0,
 				})
+				const { data } = yield* call("GET", `/v1/sessions/${session.id}/usage/requests`)
+				expect(data?.map(({ model, usage }) => [model, usage?.input_tokens])).toEqual(
+					[1, 2].flatMap(() => [
+						["gpt-4.1", 0],
+						["gpt-4.1", 0],
+						["gpt-4.1", 0],
+						["gpt-4.1-mini", 100],
+					]),
+				)
 			}),
 	))
 
@@ -122,7 +136,10 @@ it.each([504, 524])(
 					expect(yield* call("GET", `/v1/sessions/${session.id}/usage`)).toMatchObject({
 						requests_started: 1,
 						unpriced_requests: 1,
+						unreported_usage_requests: 1,
 					})
+					const { data } = yield* call("GET", `/v1/sessions/${session.id}/usage/requests`)
+					expect(data?.map(({ usage }) => usage)).toEqual([null])
 				}),
 		),
 )

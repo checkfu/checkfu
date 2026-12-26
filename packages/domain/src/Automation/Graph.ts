@@ -1361,7 +1361,9 @@ export const graphProblems = (
 	}
 	const { order, reached, cyclic } = graphOrder(graph)
 	if (cyclic) {
-		return ["A node cannot lead back to itself."]
+		return [
+			'A node cannot lead back to itself. To repeat steps, lead back from the exit that "repeat" names on an if or decide node.',
+		]
 	}
 	const unreachable = ids.filter((id) => !reached.has(id))
 	if (unreachable.length > 0) {

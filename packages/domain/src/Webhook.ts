@@ -1,4 +1,3 @@
-export { WebhookId } from "./Webhook/Webhook.id.ts"
 export {
 	WEBHOOK_MAX_ATTEMPTS,
 	queueDelivery,
@@ -18,7 +17,6 @@ export type {
 } from "./Webhook/WebhookEvents.external.ts"
 export {
 	SUSTAINED_FAILURE_DISABLE_WINDOW_MS,
-	WEBHOOK_SECRET_ROTATION_GRACE_MS,
 	WebhookEndpointState,
 	WebhookOutcomeKind,
 	decodeWebhookEventTypes,

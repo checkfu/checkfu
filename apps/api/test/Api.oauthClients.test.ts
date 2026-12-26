@@ -231,7 +231,14 @@ describe("OAuth clients", () => {
 			Effect.gen(function* () {
 				const refusals: ReadonlyArray<readonly [unknown, string]> = [
 					[{ service: "no-such-service", client_id: "c", client_secret: SECRET }, "not a catalog"],
-					[{ service: "stripe", client_id: "c", client_secret: SECRET }, "no OAuth sign-in"],
+					[
+						{ service: "stripe", client_id: "c", client_secret: SECRET },
+						"Stripe has no OAuth sign-in Checkfu can run.",
+					],
+					[
+						{ service: "zendesk", client_id: "c", client_secret: SECRET },
+						"Zendesk needs these settings for its OAuth sign-in: subdomain.",
+					],
 					[{ service: "github", client_id: "c" }, "needs the client_secret"],
 					[{ service: "firecrawl", client_id: "c", client_secret: SECRET }, "public client"],
 					[

@@ -222,6 +222,88 @@ describe("Session credentials", () => {
 		)
 	})
 
+	it("names the credentials that match, the one whose sign-in ended, and both ways out", async () => {
+		await world((call, { loseGrant, silent, unreachable }) =>
+			Effect.gen(function* () {
+				const url = "https://billing.example.com/v1"
+				const agent = yield* call("POST", "/v1/agents", {
+					name: "Billing",
+					model: "gpt-4o-mini",
+					tools: [{ type: "openapi_toolset", name: "billing", document: BILLING }],
+				})
+				const env = yield* environment(call)
+				const vault = yield* call("POST", "/v1/vaults", { display_name: "Alice" })
+				const signedIn = (display_name: string) =>
+					Effect.gen(function* () {
+						const made = yield* call("POST", `/v1/vaults/${vault.body.id}/credentials`, {
+							display_name,
+							auth: {
+								type: "api_oauth",
+								scope: { match: "prefix", targets: [url] },
+								access_token: TOKEN,
+							},
+						})
+						expect(made.status).toBe(201)
+						return made.body.id as string
+					})
+				const create = (as: Record<string, string> = {}) =>
+					call(
+						"POST",
+						"/v1/sessions",
+						{ agent: agent.body.id, environment_id: env.id, vault_ids: [vault.body.id] },
+						as,
+					)
+				const older = yield* signedIn("Billing, last year")
+				expect((yield* create()).status).toBe(201)
+				const newer = yield* signedIn("Billing")
+
+				const refusal = (as: Record<string, string> = {}) =>
+					Effect.map(create(as), (res) => {
+						expect(res.status).toBe(400)
+						expect(res.body.error.code).toBe("mcp_server_credentials_ambiguous")
+						const message: string = res.body.error.message
+						expect(message).toContain('openapi_toolset "billing": ')
+						expect(message).toContain("name one in mcp_server_credentials")
+						expect(message).toContain(older)
+						expect(message).toContain(newer)
+						expect(message).not.toContain(TOKEN)
+						return message
+					})
+				const both = yield* refusal()
+				expect(both).toContain(`${older} ("Billing, last year")`)
+				expect(both).toContain(`${newer} ("Billing")`)
+				expect(both).toContain("Archive the ones that are no longer used")
+
+				expect(loseGrant(older)).toBe(true)
+				const ended = yield* refusal()
+				expect(ended).toContain(`${older} ("Billing, last year", needs a new sign-in)`)
+				expect(ended).toContain(`${newer} ("Billing")`)
+				expect(ended).toContain("Archive the one that needs a new sign-in")
+
+				const key = yield* call("POST", "/v1/api_keys", {
+					name: "Opens sessions",
+					scopes: ["sessions:write"],
+				})
+				expect(key.status).toBe(201)
+				const narrow = yield* refusal({ authorization: `Bearer ${key.body.secret}` })
+				expect(narrow).not.toContain("last year")
+				expect(narrow).not.toContain("sign-in")
+
+				unreachable.add(vault.body.id)
+				expect(yield* refusal()).toBe(both)
+				unreachable.delete(vault.body.id)
+				silent.add(vault.body.id)
+				expect(yield* refusal()).toBe(both)
+				silent.delete(vault.body.id)
+
+				expect(
+					(yield* call("POST", `/v1/vaults/${vault.body.id}/credentials/${older}/archive`)).status,
+				).toBe(200)
+				expect((yield* create()).status).toBe(201)
+			}),
+		)
+	})
+
 	it("binds a session's own servers from its vaults at create and at an update, keeping a named credential while the URL stays", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

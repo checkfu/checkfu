@@ -27,7 +27,7 @@ export const runResult = ({
 	readonly first_turn?: { readonly status: FirstTurnStatus }
 }) => {
 	if (status === "started" && first_turn?.status === "requires_action") {
-		return ["Needs input", "yellow"] as const
+		return ["Waiting on you", "yellow"] as const
 	}
 	if (
 		status === "failed" &&

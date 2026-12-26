@@ -397,18 +397,21 @@ describe("Files in a session", () => {
 				expect(yield* list("unmounted")).toEqual([])
 				expect(ownersSeen()).toEqual([])
 				expect(yield* list("copies")).toEqual(
-					copies.map(({ mount_path }) => ({ path: mount_path, size: 4 })),
+					copies.map(({ mount_path }) => ({ path: mount_path, size: 4, identity: shared.id })),
 				)
 				expect(ownersSeen()).toEqual([shared.id])
 				expect(yield* list(null)).toEqual(
 					resources.map(({ file_id, mount_path }) => ({
 						path: mount_path,
 						size: file_id === shared.id ? 4 : 5,
+						identity: file_id,
 					})),
 				)
 				expect(ownersSeen()).toEqual([independent.id, shared.id].toSorted())
 				expect((yield* request(apiFetch, "DELETE", `/v1/files/${shared.id}`)).status).toBe(200)
-				expect(yield* list(null)).toEqual([{ path: other.mount_path, size: 5 }])
+				expect(yield* list(null)).toEqual([
+					{ path: other.mount_path, size: 5, identity: independent.id },
+				])
 				expect(ownersSeen()).toEqual([independent.id, shared.id].toSorted())
 				expect(
 					yield* access
@@ -445,7 +448,7 @@ describe("Files in a session", () => {
 				)
 				expect(
 					yield* access.artifactFiles(session.id, UPLOADS, "selected.txt").pipe(Effect.orDie),
-				).toEqual([{ path: "selected.txt", size: 3 }])
+				).toEqual([{ path: "selected.txt", size: 3, identity: selected.id }])
 				expect(checked).toEqual([selected.id])
 			}),
 		))
@@ -468,8 +471,8 @@ describe("Files in a session", () => {
 				]).pipe(Effect.orDie)
 				expect(yield* seen).toEqual([
 					[
-						{ path: "expiring.txt", size: 3 },
-						{ path: "kept.txt", size: 3 },
+						{ path: "expiring.txt", size: 3, identity: expiring.id },
+						{ path: "kept.txt", size: 3, identity: kept.id },
 					],
 					new TextEncoder().encode("one"),
 				])
@@ -485,7 +488,10 @@ describe("Files in a session", () => {
 						sleep: (duration) => clock.sleep(duration),
 					}),
 				)
-				expect(yield* afterExpiry).toEqual([[{ path: "kept.txt", size: 3 }], null])
+				expect(yield* afterExpiry).toEqual([
+					[{ path: "kept.txt", size: 3, identity: kept.id }],
+					null,
+				])
 			}),
 		))
 

@@ -564,7 +564,7 @@ it("documents the enforced Agent OpenAPI toolset limits", () => {
 	expect(declared("Selected OpenAPI document by URL")).toBe(MAX_SELECTED_OPENAPI_DOCUMENT_BYTES)
 	expect(declared("Compiled tools per Agent")).toBe(MAX_AGENT_TOOLS_TEXT_LENGTH)
 	const agentRequestBytes = requestSection?.match(
-		/^\| `POST \/v1\/agents`, `POST \/v1\/agents\/\{agent_id\}`\s*\| ([\d,]+)/mu,
+		/^\| `POST \/v1\/agents`, `POST \/v1\/agents\/\{agent_id\}`[^|]*\| ([\d,]+)/mu,
 	)?.[1]
 	expect(Number(agentRequestBytes?.replaceAll(",", ""))).toBe(MAX_AGENT_BODY_BYTES)
 })
