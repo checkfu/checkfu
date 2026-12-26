@@ -22,6 +22,7 @@ import {
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
 	hasWorkflowTemplateReference,
+	absentReferences,
 	automationScheduleProblem,
 	isWorkflowResource,
 	overrideAutomationSessionInputs,
@@ -30,6 +31,7 @@ import {
 	runProbabilities,
 	scheduleFromPublic,
 	sessionIdOfNextRun,
+	triggerContext,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
@@ -2397,10 +2399,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_version,
 				environment_id,
 			)
-			const definition: CreateAutomationBody = {
-				name,
-				agent,
-				environment_id,
+			const graph: AutomationGraph = {
 				start: BATCH_NODE,
 				nodes: {
 					[BATCH_NODE]: {
@@ -2410,6 +2409,25 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						then: { out: null, error: null },
 					},
 				},
+			}
+			const context = triggerContext({
+				trigger: "manual",
+				scheduled_at: null,
+				delivery: { source: "manual", body: JSON.stringify({ items }) },
+			})
+			const [absent] = absentReferences(graph, context, [{ node: BATCH_NODE, steps: [] }])
+			if (absent !== undefined) {
+				return yield* reject(
+					400,
+					`The prompt reads {{${absent.path}}}, which neither an item nor the request has. Correct the name, leave it out, or send the field as null.`,
+					{ code: ERROR_CODES.automationGraphUnusable },
+				)
+			}
+			const definition: CreateAutomationBody = {
+				name,
+				agent,
+				environment_id,
+				...graph,
 				...(run_budget_micro_usd === undefined ? {} : { run_budget_micro_usd }),
 			}
 			const definitionKey = yield* idempotentCommandId(digest, "batch-run", [
