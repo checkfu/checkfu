@@ -2,7 +2,12 @@ import { PlatformDriver } from "./Workflow/PlatformDispatch.ts"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { FileExpiredDriver } from "./Files/FileObjects.do.ts"
-import { PlatformEvents, ResourceEvents, fileDeletedEvent } from "./ResourceEvents.ts"
+import {
+	PlatformEvents,
+	RepeatsPlatformEvent,
+	ResourceEvents,
+	fileDeletedEvent,
+} from "./ResourceEvents.ts"
 import { McpEventRunner } from "./Incoming/McpEventRunner.ts"
 import {
 	AutomationPollDriver,
@@ -60,7 +65,7 @@ export const fileDrivers = (ready: Effect.Effect<Context.Context<ResourceEvents>
 				services,
 				ResourceEvents,
 			)(fileDeletedEvent(fileId, WorkspaceId.make(workspaceId), deletedAt)),
-		),
+		).pipe(Effect.provideService(RepeatsPlatformEvent, true)),
 	)
 
 export class SessionPlatformEvents extends Context.Service<

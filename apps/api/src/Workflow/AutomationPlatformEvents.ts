@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
+import { RepeatsPlatformEvent } from "../ResourceEvents.ts"
 import type { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import { SUBAGENT_PARENT_KEY, parentTurnOfSubagentMessage } from "../Session/SubagentIds.ts"
@@ -314,7 +315,11 @@ export const makePlatformEventDispatch = ({
 		})
 	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
 		sendPlatformEvent(event).pipe(
-			Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)),
+			Effect.catchDefect((defect) =>
+				Effect.flatMap(RepeatsPlatformEvent, (repeats) =>
+					repeats ? Effect.die(defect) : Effect.logError("dispatchPlatformEvent defect", defect),
+				),
+			),
 		)
 
 	return { dispatchPlatformPage, sendPlatformEvent, dispatchPlatformEvent }

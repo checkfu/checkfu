@@ -38,6 +38,14 @@ export const ProducingRun = Context.Reference<
 	Extract<ResourceOrigin, { readonly run_id: string }> | undefined
 >("@checkfu/api/ProducingRun", { defaultValue: () => undefined })
 
+/** Whether the caller sends an event again when handing it to Automations fails, so it must hear of that. */
+export const RepeatsPlatformEvent = Context.Reference<boolean>(
+	"@checkfu/api/RepeatsPlatformEvent",
+	{
+		defaultValue: () => false,
+	},
+)
+
 /** Hands an event to the Automations of its workspace. Objects get it before the run executor is built. */
 export class PlatformEvents extends Context.Service<
 	PlatformEvents,
