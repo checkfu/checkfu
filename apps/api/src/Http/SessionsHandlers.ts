@@ -4627,7 +4627,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						params.resource_id,
 					)
 					if (resource.type !== "file") {
-						return yield* reject(400, `Resource ${resource.id} is not a file.`)
+						return yield* reject(
+							400,
+							"Only files can be removed from a session that exists. For other repositories, another checkout or other resources, start a new session.",
+						)
 					}
 					if (session.status === "terminated") {
 						return yield* rejectEnded(session.id, session)
