@@ -187,13 +187,37 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
-	it.live("suggests the flag for an ID given on its own, and only for an ID", () =>
+	it.live("names a value given without its flag, and the flag it probably belongs to", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
-				const bare = yield* cli.run(["sessions", "retrieve", "sess_1"])
-				expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(bare.stderr).toContain("Did you mean --session-id sess_1?")
+				for (const [args, value, flag] of [
+					[["sessions", "retrieve", "sess_1"], "sess_1", "--session-id sess_1"],
+					[["sessions", "retrieve", "sess_1", "--format", "json"], "sess_1", "--session-id sess_1"],
+					[["--format=json", "sessions", "retrieve", "sess_1"], "sess_1", "--session-id sess_1"],
+					[["agents", "update", "agent_1", "--name", "x"], "agent_1", "--agent-id agent_1"],
+					[["sessions:runs", "retrieve", "sess_1", "run_1"], "sess_1", "--session-id sess_1"],
+					[
+						["sessions:runs", "retrieve", "--session-id", "sess_1", "run_1"],
+						"run_1",
+						"--run-id run_1",
+					],
+					[["agents", "retrieve", "My agent"], "My agent", '--agent-id "My agent"'],
+				] as const) {
+					const bare = yield* cli.run([...args])
+					expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(bare.stderr).toContain("Missing required flag")
+					expect(bare.stderr).toContain(
+						`${JSON.stringify(value)} has no flag before it. Did you mean ${flag}?`,
+					)
+				}
+				const secret = yield* cli.run(["vaults:credentials", "create", "a-secret-value"])
+				expect(secret.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(secret.stderr).toContain("A value has no flag before it. Did you mean --vault-id?")
+				expect(secret.stderr).not.toContain("a-secret-value")
+				const ownArgument = yield* cli.run(["mcp", "add", "./client.json"])
+				expect(ownArgument.stderr).toContain("Missing required flag: --dashboard")
+				expect(ownArgument.stderr).not.toContain("Did you mean")
 				for (const args of [
 					["sessions", "retrieve"],
 					["sessions", "retrieve", "--format", "json"],
