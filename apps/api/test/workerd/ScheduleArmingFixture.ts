@@ -46,6 +46,7 @@ import { AutomationRunDOLive } from "../../src/Workflow/AutomationRun.do.ts"
 import { AutomationRunExecutor } from "../../src/Workflow/AutomationRunExecutorService.ts"
 import { encodeAutomationScheduleJson } from "../../src/Workflow/AutomationRunRecords.ts"
 import type { AutomationRunExecutorService } from "../../src/Workflow/AutomationRunExecutorService.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 type AlarmCounterShape = {
 	readonly arm: (at: number, notify?: string) => Effect.Effect<{ readonly rejected: boolean }>
@@ -293,7 +294,7 @@ const services = Layer.mergeAll(
 
 export class ScheduleArmingFixture extends Cloudflare.Worker<
 	ScheduleArmingFixture,
-	Record<never, never>
+	WorkerFixture
 >()("ScheduleArmingFixture") {}
 
 export default ScheduleArmingFixture.make(

@@ -124,17 +124,26 @@ it.skipIf(!required && !chrome)(
 												)`),
 											"the safe preview command for the downloaded project",
 										)
-										await click("Start session")
-										await until(
-											() =>
-												evaluate<boolean>(`(() => {
+										const draftShows = (version: number, picked: string | null) =>
+											until(
+												() =>
+													evaluate<boolean>(`(() => {
 													const query = new URLSearchParams(location.search);
+													const agent = [...document.querySelectorAll('label')].find(label => label.textContent === 'Agent')?.control;
 													return location.pathname === "/sessions/new" && query.get("agent") === ${JSON.stringify(saved.id)} &&
-														query.get("agent_version") === ${JSON.stringify(String(saved.version))};
+														query.get("agent_version") === ${JSON.stringify(picked)} &&
+														agent?.selectedOptions[0]?.textContent.includes(${JSON.stringify(`v${version}`)}) === true;
 												})()`),
-											"the Session draft pinned to the same saved Agent",
-										)
+												`the Session draft with v${version} of the same saved Agent`,
+											)
+										await click("Start session")
+										await draftShows(saved.version, null)
 										expect(completedDownloads).toBe(1)
+										await send("Page.navigate", {
+											url: `${origin}/agents/${saved.id}?version=${created.version}`,
+										})
+										await click("Start session")
+										await draftShows(created.version, String(created.version))
 									} finally {
 										stop()
 									}

@@ -624,7 +624,7 @@ export const VaultDetail = Html.component({
 												.attrs(sx(styles.stack))
 												.children(
 													h.span
-														.attr("id", `vault-credential-${row.id}`)
+														.attrs({ id: `vault-credential-${row.id}`, ...sx(ui.cellText) })
 														.children(row.display_name ?? shortId(row.id)),
 													row.environmentVariable === undefined
 														? null

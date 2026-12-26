@@ -16,6 +16,7 @@ import {
 } from "../effect-ui/AgentVersionData.ts"
 import { agentsRollback } from "@checkfu/sdk/fetch"
 import { apiRequest, errorMessage } from "../api.ts"
+import { GetRunningExperiment } from "../effect-ui/AgentExperimentRead.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
@@ -127,6 +128,11 @@ export const AgentVersionHistory = Html.component({
 	queries: {
 		profiles: { query: ListProfiles, args: ({ props: { id } }) => ({ id }) },
 		versions: { query: ListVersions, args: ({ props: { id } }) => ({ id }) },
+		experiment: {
+			query: GetRunningExperiment,
+			args: ({ props: { id, archived }, queries }) =>
+				!archived && (valueOf(queries.versions)?.items[0]?.version ?? 0) > 1 ? { id } : undefined,
+		},
 	},
 })
 	.make({
@@ -183,6 +189,15 @@ export const AgentVersionHistory = Html.component({
 			const error =
 				errorOf(h.queries.versions) ?? (more?._tag === "Failed" ? more.error : undefined)
 			const head = page?.items[0]?.version
+			const experiment = valueOf(h.queries.experiment) ?? null
+			const nameOf = (version: number) =>
+				`Version ${version}${
+					version === experiment?.candidate
+						? " (in an experiment)"
+						: version === (experiment?.baseline ?? head)
+							? " (current)"
+							: ""
+				}`
 			const target = compare === selected ? undefined : compare
 			const choices =
 				page?.items.map(({ version }) => version).filter((version) => version !== selected) ?? []
@@ -244,9 +259,7 @@ export const AgentVersionHistory = Html.component({
 														h.option
 															.key(String(version))
 															.attr("value", String(version))
-															.children(
-																`Version ${version}${version === head ? " (current)" : ""}`,
-															),
+															.children(nameOf(version)),
 													),
 												),
 										],
@@ -311,7 +324,7 @@ export const AgentVersionHistory = Html.component({
 														fromId: "agent-version-history-toggle",
 													}),
 												)
-												.children(`Version ${version}${latest ? " (current)" : ""}`),
+												.children(nameOf(version)),
 											h.time
 												.attrs({
 													datetime: updated_at,
@@ -319,7 +332,7 @@ export const AgentVersionHistory = Html.component({
 													...sx(ui.caption),
 												})
 												.children(timeAgo(updated_at)),
-											latest || head === undefined || h.props.archived
+											latest || head === undefined || h.props.archived || experiment !== null
 												? null
 												: (state._tag === "Review" || state._tag === "Saving") &&
 													  state.to_version === version
@@ -363,6 +376,7 @@ export const AgentVersionHistory = Html.component({
 		Component.provide([
 			ListProfiles.layer,
 			ListVersions.layer,
+			GetRunningExperiment.layer,
 			RefreshVersions.layer,
 			Rollback.layer,
 		]),

@@ -337,7 +337,7 @@ const Sessions = Html.component({
 			props.agent === undefined
 		const startPath = hrefWith("/sessions/new", {
 			agent: agent?.archived === false ? props.agent : undefined,
-			agent_version: agent?.archived === false ? agent.version : undefined,
+			agent_version: agent?.archived === false ? props.agent_version : undefined,
 		})
 		const allSessions =
 			embedded === true && agentPath !== undefined

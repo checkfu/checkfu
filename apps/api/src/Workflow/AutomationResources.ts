@@ -78,7 +78,7 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 				position,
 			}) {
 				if (!(yield* canUse(workspace_id, request))) {
-					return yield* Effect.fail(workflowResourceUnavailable)
+					return yield* Effect.fail(workflowResourceUnavailable(request))
 				}
 				if (request.type === "file") {
 					return yield* files(workspace_id, automation_id, run_id, step, request)
@@ -113,7 +113,7 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 					return { exit: "out", output: { session_id } }
 				}
 				if (request.type !== "memory") {
-					return yield* Effect.fail(workflowResourceUnavailable)
+					return yield* Effect.fail(workflowResourceUnavailable(request))
 				}
 				yield* checkWorkflowMemory(request)
 				const tenant = tenants.forTenant(workspace_id)

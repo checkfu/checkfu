@@ -554,8 +554,10 @@ interface ReplyJob {
 	readonly attempts?: number
 	/** The inbound message that started the turn. */
 	readonly messageId?: string
-	/** The tool calls whose wait for approval the conversation was already told about. */
+	/** The tool calls the conversation was asked about, or is to be by one of `requests`. */
 	readonly asked?: ReadonlyArray<string>
+	/** The approval requests that are not sent yet, in order. */
+	readonly requests?: ReadonlyArray<ApprovalRequest>
 	/** The earlier reply of the conversation that is still being sent, which this one waits for. */
 	readonly behind?: string
 	/** When a press last let the turn go on, so its end is looked for quickly again. */
@@ -581,6 +583,22 @@ interface Admitted {
 	readonly wait: ReplyJob
 	readonly id: string
 	readonly sent: SentMessage
+}
+
+/** A message that asks a person to approve calls, until the vendor has taken it. */
+interface ApprovalRequest {
+	/** The one call its buttons answer, or every call a text names. */
+	readonly calls: ReadonlyArray<string>
+	/** The token of its buttons, the same in every try, so those of a try that did arrive work too. */
+	readonly token?: string
+	/** The vendor refused its buttons, so it goes as text. */
+	readonly text?: true
+	/** How many times the vendor has put it off. */
+	readonly attempts: number
+	/** When to send it next. */
+	readonly at: number
+	/** Set during the send, whose receipt can be lost. */
+	readonly sending?: true
 }
 
 /** Approve and Deny buttons sent for one tool call that waits on approval. */
@@ -692,6 +710,20 @@ const actionPrompt = (pending: ApprovalAsk) => {
 	})
 	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
+}
+/** The request with its two buttons; null where the vendor's limits do not hold them. */
+const approvalButtons = (
+	pending: ApprovalAsk,
+	token: string,
+	{ maxActions, maxId, maxText }: ChannelActionLimits,
+): ChannelActionMessage | null => {
+	const actions = [
+		{ id: `${APPROVE}:${token}`, label: "Approve", style: "primary" as const },
+		{ id: `${DENY}:${token}`, label: "Deny", style: "danger" as const },
+	]
+	return actions.length <= maxActions && actions.every(({ id }) => utf8Bytes(id) <= maxId)
+		? { text: truncateText(actionPrompt(pending), maxText), actions }
+		: null
 }
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
@@ -1389,8 +1421,13 @@ const channelObject = Effect.gen(function* () {
 				job: string,
 				reason: DeliveryFailure,
 				sender?: string,
+				waiting?: SessionId,
 			) {
-				yield* record(channel.id, "failed", thread, { reason, ...senderOf(sender) })
+				yield* record(channel.id, "failed", thread, {
+					reason,
+					...senderOf(sender),
+					...(waiting === undefined ? {} : { session_id: waiting }),
+				})
 				if (webhookEvents === undefined) {
 					return
 				}
@@ -2116,60 +2153,131 @@ const channelObject = Effect.gen(function* () {
 						)
 			})
 
-			// Approve and Deny buttons for one waiting call, or the text notice where they cannot go.
+			/** Stores what a press of the buttons of `token` answers. */
+			const keepPrompt = Effect.fnUntraced(function* (
+				job: ReplyJob,
+				toolUseId: string,
+				token: string,
+			) {
+				yield* storage.put(promptKey(token), {
+					session: job.session,
+					turn: job.turn,
+					toolUseId,
+					thread: job.thread,
+					receivedAt: job.receivedAt,
+					...(job.address === undefined ? {} : { address: job.address }),
+				} satisfies ApprovalPrompt)
+				yield* forget.schedule(promptKey(token), {
+					after: Duration.millis(REPLY_MS),
+					payload: promptKey(token),
+				})
+			})
+
+			/**
+			 * Asks in the chat for approval of the turn's waiting calls. A request the vendor puts off is sent again
+			 * like a reply, while a call it asks about still waits. Returns when the next one is due.
+			 */
 			const askInChat = Effect.fnUntraced(function* (
 				owned: Binding,
 				route: NonNullable<ReturnType<typeof replyRoute>>,
 				job: ReplyJob,
-				pending: ApprovalAsk,
-				limits: ChannelActionLimits,
 				key: string,
 			) {
-				const token = yield* randomId(random, PROMPT_TOKEN)
-				const actions = [
-					{ id: `${APPROVE}:${token}`, label: "Approve", style: "primary" as const },
-					{ id: `${DENY}:${token}`, label: "Deny", style: "danger" as const },
-				]
-				const callId = `${key}:approval:${pending.tool_use_id}`
-				const scope = ["approval", pending.tool_use_id]
-				const fits =
-					actions.length <= limits.maxActions &&
-					actions.every(({ id }) => utf8Bytes(id) <= limits.maxId)
-				if (fits) {
-					yield* storage.put(promptKey(token), {
-						session: job.session,
-						turn: job.turn,
-						toolUseId: pending.tool_use_id,
-						thread: job.thread,
-						receivedAt: job.receivedAt,
-						...(job.address === undefined ? {} : { address: job.address }),
-					} satisfies ApprovalPrompt)
-					yield* forget.schedule(promptKey(token), {
-						after: Duration.millis(REPLY_MS),
-						payload: promptKey(token),
-					})
-					const outcome = yield* sendButtons(
-						owned,
-						route,
-						job,
-						{ text: truncateText(actionPrompt(pending), limits.maxText), actions },
-						callId,
-						scope,
-					).pipe(Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)))
-					if (outcome.status !== "refused") {
-						return
-					}
-					yield* storage.delete(promptKey(token))
-				}
-				yield* sendPart(
-					owned,
-					route,
-					job,
-					approvalNotice([pending.tool_name], pending),
-					`${callId}:text`,
-					[...scope, "text"],
-					true,
+				const waiting = new Map(
+					(yield* pendingApprovals(job.session, job.turn)).map((call) => [call.tool_use_id, call]),
 				)
+				const limits = yield* buttonLimits(owned, route)
+				const known = job.asked ?? []
+				const fresh = [...waiting.keys()].filter((id) => !known.includes(id))
+				const told = limits === null ? fresh : fresh.slice(0, MAX_PROMPTS)
+				const asked = [...known, ...told].slice(-MAX_ASKED)
+				const groups = limits === null ? [told] : told.map((id) => [id])
+				let requests: ReadonlyArray<ApprovalRequest> = [
+					...(job.requests ?? []),
+					...groups.map((calls) => ({ calls, attempts: 0, at: 0 })),
+				].filter(({ calls }) => calls.some((id) => waiting.has(id)))
+				const keep = (next: typeof requests) =>
+					Effect.suspend(() => {
+						requests = next
+						return storage.put(key, { ...job, asked, requests } satisfies ReplyJob)
+					})
+				for (;;) {
+					const [request, ...others] = requests
+					const now = yield* Clock.currentTimeMillis
+					if (request === undefined || request.at > now) {
+						return request?.at
+					}
+					const [first = ""] = request.calls
+					const calls = request.calls.flatMap((id) => waiting.get(id) ?? [])
+					const report = (status: keyof typeof REPLY_FAILURES) =>
+						reportFailure(
+							owned,
+							job.thread,
+							`${key}:approval:${first}`,
+							REPLY_FAILURES[status],
+							undefined,
+							job.session,
+						)
+					if (request.sending) {
+						// The channel stopped during this send. It may have arrived, so it is not repeated.
+						yield* report("uncertain")
+						yield* keep(others)
+						continue
+					}
+					const [call] = calls
+					let token = request.token
+					if (limits !== null && call !== undefined && request.text !== true) {
+						token ??= yield* randomId(random, PROMPT_TOKEN)
+						if (request.token === undefined) {
+							yield* keepPrompt(job, call.tool_use_id, token)
+						}
+					}
+					const { token: _, ...plain } = request
+					const current = token === undefined ? plain : { ...plain, token }
+					yield* keep([{ ...current, sending: true }, ...others])
+					const callId = `${key}:approval:${first}:${request.attempts}`
+					const scope = ["approval", first]
+					const buttons =
+						token === undefined || call === undefined || limits === null
+							? null
+							: approvalButtons(call, token, limits)
+					const outcome: ChannelSendOutcome =
+						token === undefined
+							? yield* sendPart(
+									owned,
+									route,
+									job,
+									approvalNotice(
+										calls.map(({ tool_name }) => tool_name),
+										limits === null ? undefined : call,
+									),
+									`${callId}:text`,
+									limits === null ? scope : [...scope, "text"],
+									true,
+								)
+							: buttons === null
+								? { status: "refused" }
+								: yield* sendButtons(owned, route, job, buttons, callId, scope).pipe(
+										Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)),
+									)
+					if (token !== undefined && outcome.status === "refused") {
+						yield* storage.delete(promptKey(token))
+						yield* keep([{ calls: request.calls, text: true, attempts: 0, at: now }, ...others])
+						continue
+					}
+					if (outcome.status === "throttled" || outcome.status === "unavailable") {
+						const at =
+							(yield* Clock.currentTimeMillis) + replyWaitMs(request.attempts, outcome.retryAfterMs)
+						if (request.attempts < MAX_REPLY_ATTEMPTS && at < job.receivedAt + REPLY_MS) {
+							yield* keep([{ ...current, attempts: request.attempts + 1, at }, ...others])
+							return at
+						}
+					}
+					if (outcome.status !== "sent") {
+						yield* report(outcome.status)
+					}
+					yield* keep(others)
+				}
 			})
 
 			// Stores the wait for a turn's reply, unless the turn has one.
@@ -2304,36 +2412,10 @@ const channelObject = Effect.gen(function* () {
 				}
 				const turn = yield* readPublishedTurnReply(job.session, job.turn)
 				if (turn?.type === "requires_action") {
-					const asked = job.asked ?? []
-					const fresh = (yield* pendingApprovals(job.session, job.turn)).filter(
-						({ tool_use_id }) => !asked.includes(tool_use_id),
-					)
-					const limits = yield* buttonLimits(owned, route)
-					const told = limits === null ? fresh : fresh.slice(0, MAX_PROMPTS)
-					const [first] = told
-					if (first !== undefined) {
-						// Recorded before the POST, so a lost receipt never repeats the notice.
-						yield* storage.put(key, {
-							...job,
-							asked: [...asked, ...told.map(({ tool_use_id }) => tool_use_id)].slice(-MAX_ASKED),
-						} satisfies ReplyJob)
-					}
-					if (first !== undefined && limits !== null) {
-						for (const pending of told) {
-							yield* askInChat(owned, route, job, pending, limits, key)
-						}
-					} else if (first !== undefined) {
-						yield* sendPart(
-							owned,
-							route,
-							job,
-							approvalNotice(fresh.map(({ tool_name }) => tool_name)),
-							`${key}:approval:${first.tool_use_id}`,
-							["approval", first.tool_use_id],
-							true,
-						)
-					}
-					yield* reschedule(reply, key, key, later)
+					const due = yield* askInChat(owned, route, job, key)
+					const wait =
+						due === undefined ? undefined : Duration.millis(due - (yield* Clock.currentTimeMillis))
+					yield* reschedule(reply, key, key, wait === undefined ? later : Duration.min(later, wait))
 					return
 				}
 				if (turn !== undefined) {

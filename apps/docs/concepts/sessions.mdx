@@ -65,7 +65,7 @@ Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-st
 `GET /v1/sessions/{session_id}` answers two fields that a list leaves out:
 
 - `settled` is `true` when nothing more happens until someone acts: no turn runs or is about to start, no subagent Session runs, and no background process runs. A Session that waits for an approval is settled too. `checkfu sessions wait --session-id "$SESSION_ID"` returns at that point.
-- `machine`, once the Session has used one, says whether its machine is `asleep`, `awake` or `unknown`. For an awake one, `reason` is `command`, `background_process` or `idle_timer`, and `sleeps_at` is when it stops if no more work reaches it (null while a command runs). It is `unknown` when its self-hosted runner has not called for more than 45 seconds: `runner_seen_at` says when it last did, and `settled` does not wait for that machine. Start the runner again to reach it. Reading a Session does not wake its machine or keep it up.
+- `machine`, once the Session has used one, says whether its machine is `asleep`, `awake`, `unknown` or `unreadable`. For an awake one, `reason` is `command`, `background_process` or `idle_timer`, and `sleeps_at` is when it stops if no more work reaches it (null while a command runs). It is `unknown` when its self-hosted runner has not called for more than 45 seconds: `runner_seen_at` says when it last did, and `settled` does not wait for that machine. Start the runner again to reach it. It is `unreadable` when its state could not be read: read the Session again. An `asleep` machine starts again from its last save; when it was lost instead of stopped, changes after that save are gone, and the next command says so. Reading a Session does not wake its machine or keep it up.
 
 ### Steer with a waiting message
 
@@ -250,7 +250,7 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 - **A message from anyone ends the wait**: a `user.message` ends a turn that waits on `requires_action`, whoever sends it. The waiting calls never run, and a later answer to them is refused with `409`. If another person's message should not do that, have your app hold it back until the Session has left `requires_action`.
 - **Anyone may stop a turn**: a `user.interrupt` stops the running turn whoever it was started for, and its `actor` says who stopped it.
 - **Session tokens**: a [session token](#session-tokens) names its person when you mint it, so a browser does not send `actor`.
-- **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives the runs and model cost of the 100 people with the most runs, with `groups_truncated: true` when there are more. For everyone's cost, [add up the runs](/concepts/budgets#cost-per-person).
+- **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives the runs and model cost of the 100 people with the most runs, with `groups_truncated: true` when there are more. For everyone's cost, [add up the runs](/concepts/budgets#cost-per-person). A subagent's runs name no person.
 - **Tool servers**: the caller token sent to a tool server that asks for one carries the turn's `actor` ([caller tokens](/concepts/tools#tell-a-tool-server-who-is-calling)).
 
 ### Search a person's earlier Sessions

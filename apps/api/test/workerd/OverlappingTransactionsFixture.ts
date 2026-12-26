@@ -11,6 +11,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
 import { makeWebhookDeliveryEngine } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const delivery = (name: string) => ({
 	delivery_id: WebhookDeliveryId.make(`wdel_${name}`),
@@ -94,7 +95,7 @@ class OverlappingTransactionsObject extends Cloudflare.DurableObject<Overlapping
 
 export class OverlappingTransactionsWorker extends Cloudflare.Worker<
 	OverlappingTransactionsWorker,
-	Record<never, never>
+	WorkerFixture
 >()("OverlappingTransactionsWorker") {}
 
 export default OverlappingTransactionsWorker.make(

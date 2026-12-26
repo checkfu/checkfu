@@ -7287,6 +7287,26 @@ it("says on an Automation how its newest ended run did, an agent's turn included
 				expect(failed).toMatchObject({ id: second.body.id, run: 2, outcome: "failed" })
 				const run = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${second.body.id}`)
 				expect(run.body).toMatchObject({ status: "started", first_turn: { status: "failed" } })
+				expect(
+					yield* call(apiFetch, "POST", `/v1/automation_runs/${second.body.id}/recover`),
+				).toMatchObject({
+					status: 409,
+					body: { error: { message: expect.stringContaining("The turn failed in the session") } },
+				})
+				const session = second.body.session_id!
+				const turn = `srun_${session}_1`
+				expect(yield* call(apiFetch, "GET", `/v1/automation_runs/${turn}`)).toMatchObject({
+					status: 404,
+					body: {
+						error: {
+							message: `Automation run ${turn} not found. The ID names a run of a session: read it at GET /v1/sessions/${session}/runs/${turn}.`,
+						},
+					},
+				})
+				expect(yield* call(apiFetch, "GET", `/v1/sessions/${session}/runs/${turn}`)).toMatchObject({
+					status: 200,
+					body: { error: null, stop_reason: { type: "refusal" } },
+				})
 
 				const automation = (yield* AutomationClient).forAutomation(id)
 				yield* automation.recordRunEnd(first.body.id, "succeeded")
@@ -9507,6 +9527,9 @@ describe("Automations API", () => {
 					session_id: null,
 					error: { type: "agent_unavailable" },
 				})
+				expect(runs.body.data[0]?.steps).toMatchObject([
+					{ type: "agent", exit: "error", error: runs.body.data[0]?.error },
+				])
 				for (const path of [
 					`/v1/automation_runs/${queued.body.id}`,
 					`/v1/automations/${id}/runs/${queued.body.run}`,

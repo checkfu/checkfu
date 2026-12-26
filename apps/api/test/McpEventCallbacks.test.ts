@@ -284,7 +284,7 @@ it.effect(
 			expect(yield* callback()).toEqual(first)
 			expect((yield* autoStub.getDetails()).runs_count).toBe(1)
 			for (const [status, error] of [
-				["at_capacity", "This automation reached its firing limit."],
+				["at_capacity", "This automation has too many unfinished runs."],
 				["starting", "The run for this event is still starting."],
 			] as const) {
 				refusal = status

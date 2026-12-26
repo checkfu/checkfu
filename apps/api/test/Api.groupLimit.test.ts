@@ -28,7 +28,7 @@ it.live(
 			const tenant = (yield* TenantClient).forTenant(WORKSPACE)
 			const usage = yield* UsageStore
 			const at = yield* Clock.currentTimeMillis
-			const spend = (actor: string, cost_micro_usd: number) => {
+			const spend = (actor: string | null, cost_micro_usd: number) => {
 				const counts = { input_tokens: 10, output_tokens: 5, cost_micro_usd }
 				const owner = { workspace_id: WORKSPACE, agent_id: AGENT, actor }
 				return Effect.all([
@@ -102,11 +102,50 @@ it.live(
 				expect(yield* read(path), path).toMatchObject({ groups: undefined, truncated: undefined })
 			}
 			// The person left out is still found by name.
-			expect(yield* read(`/v1/runs?group_by=actor&actor=${person(100)}`)).toEqual({
-				status: 200,
-				groups: 1,
-				truncated: undefined,
-				last: person(100),
+			for (const path of ["/v1/runs", "/v1/usage"]) {
+				expect(yield* read(`${path}?group_by=actor&actor=${person(100)}`), path).toEqual({
+					status: 200,
+					groups: 1,
+					truncated: undefined,
+					last: person(100),
+				})
+			}
+
+			// Usage from before people were recorded names no person.
+			yield* spend(null, 5000)
+			const byPerson = yield* sendRequest(fetch, {
+				method: "GET",
+				path: "/v1/usage?group_by=actor",
+				headers: AUTH_HEADERS,
+			})
+			const grouped = (yield* Effect.promise(() => byPerson.json())) as {
+				readonly groups: ReadonlyArray<unknown>
+			}
+			expect(grouped.groups[0]).toMatchObject({ key: null, cost_micro_usd: 5000 })
+			const ofPerson = yield* sendRequest(fetch, {
+				method: "GET",
+				path: `/v1/usage?actor=${person(100)}`,
+				headers: AUTH_HEADERS,
+			})
+			expect(yield* Effect.promise(() => ofPerson.json())).toMatchObject({
+				totals: { requests: 1, cost_micro_usd: 1 },
+				machine: { duration_ms: 0 },
+				agent: { duration_ms: 0 },
+				storage: null,
+				data: [{ id: `mreq_${person(100)}` }],
+				next_page: null,
+			})
+			const byModel = yield* sendRequest(fetch, {
+				method: "GET",
+				path: `/v1/usage?actor=${person(100)}&group_by=model`,
+				headers: AUTH_HEADERS,
+			})
+			expect(byModel.status).toBe(400)
+			expect(yield* Effect.promise(() => byModel.json())).toMatchObject({
+				error: {
+					message:
+						"group_by=model cannot be used with actor: daily totals are not kept per person and model.",
+				},
 			})
 		}).pipe(
 			Effect.scoped,
