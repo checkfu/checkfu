@@ -169,6 +169,9 @@ it("explains a web page response and retries the Session list", async () => {
 		if (path === "/auth/session") {
 			return Response.json({})
 		}
+		if (path === "/v1/auth/verify") {
+			return Response.json({ type: "authentication_verified" })
+		}
 		attempts++
 		return attempts === 1
 			? new Response("<!doctype html><title>Secret login</title>", {

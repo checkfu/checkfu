@@ -31,6 +31,9 @@ const SignIn = Component.lazy("SignIn", () =>
 const WorkspaceSwitcher = Component.lazy("WorkspaceSwitcher", () =>
 	import("./WorkspaceSwitcher.ts").then((module) => module.WorkspaceSwitcher),
 )
+const RoleNote = Component.lazy("RoleNote", () =>
+	import("./RoleNote.ts").then((module) => module.RoleNote),
+)
 
 const ScreenPreloader = Component.lazy("ScreenPreloader", () =>
 	import("./ScreenPreloader.ts").then((module) => module.ScreenPreloader),
@@ -441,6 +444,7 @@ export const Dashboard = Html.component({
 								...sx(shellStyles.nav, navigationOpen && shellStyles.navOpen),
 							})
 							.children(
+								authorized || ready ? RoleNote(h, { key: "role-note", props: { visit } }) : null,
 								coreSidebarGroups.map(({ label, entries }) =>
 									h.div
 										.key(label)
