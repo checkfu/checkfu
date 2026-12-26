@@ -49,7 +49,8 @@ const (
 const defaultHashBufferSize = 32 * 1024
 
 // DefaultExcludedDirs returns a fresh copy of the directory names excluded from
-// repository scanning and syncing: dependency directories, which the dependency cache saves.
+// repository scanning and syncing: dependency directories, which the dependency cache saves. A file in
+// one that its Git repository tracks is saved like any other.
 // A .git directory is saved like any other, as ordinary files, links and directories.
 func DefaultExcludedDirs() []string {
 	return []string{
@@ -59,16 +60,6 @@ func DefaultExcludedDirs() []string {
 		".next",
 		"__pycache__",
 	}
-}
-
-// isExcluded reports whether the directory rel, slash-separated below the root, is one of the excluded
-// names. Below a .git directory none is: a branch "target/x" is the file .git/refs/heads/target/x.
-func isExcluded(excluded map[string]struct{}, rel string) bool {
-	if strings.HasPrefix(rel, ".git/") || strings.Contains(rel, "/.git/") {
-		return false
-	}
-	_, named := excluded[path.Base(rel)]
-	return named
 }
 
 // FileMode is the tree mode of a regular file with the given on-disk mode: its exact permissions.
@@ -157,7 +148,7 @@ func (idx *Index) SortedEntries() []IndexEntry {
 
 // Options configures a workspace scan.
 type Options struct {
-	// ExcludedDirs lists directory base names to skip completely.
+	// ExcludedDirs lists directory base names to skip, but for the files in them that Git tracks.
 	// When nil, DefaultExcludedDirs() is used. Pass an explicit empty slice
 	// ([]string{}) to disable all exclusions.
 	ExcludedDirs []string
@@ -220,12 +211,7 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 	if excludedList == nil {
 		excludedList = DefaultExcludedDirs()
 	}
-	excluded := make(map[string]struct{}, len(excludedList))
-	for _, name := range excludedList {
-		if name != "" {
-			excluded[name] = struct{}{}
-		}
-	}
+	excluded := newExclusion(root, excludedList)
 
 	var prevEntries map[string]IndexEntry
 	if prev != nil {
@@ -273,11 +259,15 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			return nil
 		}
 
-		if d.IsDir() {
-			if isExcluded(excluded, relSlash) {
+		if excluded.leavesOut(relSlash, d) {
+			if d.IsDir() {
 				skippedDirs++
 				return fs.SkipDir
 			}
+			return nil
+		}
+
+		if d.IsDir() {
 			info, err := d.Info()
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {

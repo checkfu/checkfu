@@ -627,19 +627,36 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 	}
 	defer root.Close()
 
-	// A package manager can take a half-restored folder for a whole one.
-	var created []string
+	// The topmost paths this archive put here. When it fails they go again: a package manager can take
+	// a half-restored folder for a whole one.
+	created := make(map[string]struct{})
 	defer func() {
 		if err != nil {
-			for _, dir := range created {
-				_ = root.RemoveAll(dir)
+			for rel := range created {
+				_ = root.RemoveAll(rel)
 			}
 		}
 	}()
+	isCreated := func(rel string) bool {
+		for ; rel != "."; rel = path.Dir(rel) {
+			if _, ok := created[rel]; ok {
+				return true
+			}
+		}
+		return false
+	}
+	// What was here before is from a commit, which can be newer than the archive, so it stays.
+	wasHere := func(rel string) bool {
+		if isCreated(rel) {
+			return false
+		}
+		_, err := root.Lstat(rel)
+		return err == nil
+	}
 	ensureDirs := func(relDir string, pendingSymlinks map[string]string) error {
 		first, err := ensureSafeDirsInRoot(root, relDir, pendingSymlinks)
 		if first != "" {
-			created = append(created, first)
+			created[first] = struct{}{}
 		}
 		return err
 	}
@@ -706,6 +723,9 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 			if err := ensureDirs(relPath, pendingSymlinks); err != nil {
 				return stats, err
 			}
+			if wasHere(relPath) {
+				continue
+			}
 			mode := fs.FileMode(hdr.Mode & 0o777)
 			if mode == 0 {
 				mode = 0o775
@@ -729,6 +749,10 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 				}
 			}
 
+			if wasHere(relPath) {
+				continue
+			}
+
 			// A later regular file replaces any earlier deferred symlink at the exact same path.
 			delete(pendingSymlinks, relPath)
 
@@ -746,7 +770,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 			}
 
 			// Stage into a fresh temp file inside root and atomically rename into place
-			// so existing read-only (0444) files and symlinks are safely replaced without
+			// so an earlier read-only (0444) entry for the same path is safely replaced without
 			// EACCES or symlink following.
 			tmpSeq++
 			tmpName := fmt.Sprintf(".checkfu-unpack-%s-%d.tmp", tmpPrefix, tmpSeq)
@@ -789,6 +813,9 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 				_ = root.Remove(tmpRel)
 				return stats, fmt.Errorf("depcache: install %q: %w", relPath, err)
 			}
+			if !isCreated(relPath) {
+				created[relPath] = struct{}{}
+			}
 			stats.FilesExtracted++
 			stats.BytesExtracted += written
 
@@ -798,6 +825,9 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 				if err := ensureDirs(parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
+			}
+			if wasHere(relPath) {
+				continue
 			}
 			// Fail fast on absolute, lexical, or forward-order chained escapes before reading further.
 			if err := validateSymlinkInRoot(root, pendingSymlinks, relPath, hdr.Linkname); err != nil {
@@ -815,6 +845,9 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 				if err := ensureDirs(parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
+			}
+			if wasHere(relPath) {
+				continue
 			}
 			linkRel, isRoot, err := sanitizeTarPath(hdr.Linkname)
 			if err != nil || isRoot {
@@ -844,6 +877,9 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 			}
 			if err := root.Link(linkRel, relPath); err != nil {
 				return stats, fmt.Errorf("depcache: create hardlink %q: %w", relPath, err)
+			}
+			if !isCreated(relPath) {
+				created[relPath] = struct{}{}
 			}
 			stats.FilesExtracted++
 
