@@ -1020,8 +1020,11 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				if (!recordsErased) {
 					return { ok: true as const, workspace: existing }
 				}
-				sql.exec("UPDATE workspaces SET records_erased = 1 WHERE id = ?", id)
-				return { ok: true as const, workspace: { ...existing, records_erased: true } }
+				sql.exec("UPDATE workspaces SET records_erased = 1, admission_reason = '' WHERE id = ?", id)
+				return {
+					ok: true as const,
+					workspace: { ...existing, admission_reason: "", records_erased: true },
+				}
 			}
 			if (existing.status !== "erasing") {
 				return { ok: false as const, error: "not_found" as const }
@@ -1032,7 +1035,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			sql.exec("DELETE FROM workspace_invites WHERE workspace_id=?", id)
 			sql.exec("DELETE FROM workspace_members WHERE workspace_id=?", id)
 			sql.exec(
-				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', records_erased = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', admission_reason = '', records_erased = ?, revision = ?, updated_at = ? WHERE id = ?",
 				recordsErased ? 1 : 0,
 				nextRevision,
 				ts,
@@ -1046,6 +1049,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					name: "",
 					description: "",
 					metadata_json: "{}",
+					admission_reason: "",
 					records_erased: recordsErased,
 					revision: nextRevision,
 					updated_at: ts,

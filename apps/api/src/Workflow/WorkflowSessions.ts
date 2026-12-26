@@ -1,3 +1,4 @@
+import { MAX_PENDING_CURSOR_SESSIONS } from "@checkfu/domain/Automation"
 import type {
 	AutomationSessionPosition,
 	WorkflowResourceRefused,
@@ -16,7 +17,6 @@ import { isRetryableRpcFailure } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
-const MAX_PENDING_CURSOR_SESSIONS = 64
 const CONCURRENT_SESSION_READS = 8
 
 const tooManyPending = refuseWorkflowResource(

@@ -381,6 +381,9 @@ it.runIf(python)(
 		}
 		let filesOf: ((sessionId: string) => Map<string, string>) | undefined
 		let link: Effect.Success<ReturnType<typeof makePiTestServer>>["makeSubagent"] | undefined
+		let slowSaves: (() => void) | undefined
+		let offline: string | undefined
+		const deletedWhileStopping: Array<string> = []
 		let early: Response | undefined
 		let runs = 0
 		await withTestApi(
@@ -428,6 +431,16 @@ with Checkfu() as client:
         delete_customer("c_1", [upload])
     sessions = client.pages(client.sessions.list, params={"include_archived": True})
     assert {item["id"] for item in sessions} == {session["id"], other}
+    client._http.post("/test/slow").raise_for_status()
+    late = client.sessions.create(body={"agent": agent["id"], "metadata": {"customer": "c_3"}})["id"]
+    client.sessions.runs.create(late, body={"prompt": "Report", "wait": True})
+    offline = client.sessions.create(body={"agent": agent["id"], "metadata": {"customer": "c_3"}})["id"]
+    client._http.post(f"/test/offline/{offline}").raise_for_status()
+    archive_and_wait.__defaults__ = (5,)
+    delete_customer("c_3", [])
+    assert client._http.post("/test/deleted-while-stopping").json() == [offline]
+    assert client.files.list(params={"session_id": late})["data"] == []
+    assert list(client.pages(client.sessions.list, params={"metadata": "customer=c_3", "include_archived": True})) == []
     files = {item["id"] for item in client.pages(client.files.list)}
     assert others_report in files and not files & {report, childs_report, upload}, files
 `,
@@ -440,6 +453,23 @@ with Checkfu() as client:
 				if (parent !== undefined && child !== undefined) {
 					await link?.(parent, child)
 					return new Response()
+				}
+				if (pathname === "/test/slow") {
+					slowSaves?.()
+					return new Response()
+				}
+				if (pathname.startsWith("/test/offline/")) {
+					offline = pathname.slice("/test/offline/".length)
+					return new Response()
+				}
+				if (pathname === "/test/deleted-while-stopping") {
+					return Response.json(deletedWhileStopping)
+				}
+				if (request.method === "DELETE" && pathname.startsWith("/v1/sessions/")) {
+					const read = await apiFetch(new Request(request.url, { headers: request.headers }))
+					if ((await read.text()).includes('"stopping":true')) {
+						deletedWhileStopping.push(pathname.slice("/v1/sessions/".length))
+					}
 				}
 				const [, id, call] = /^\/v1\/sessions\/([^/]+)\/(runs|outputs)$/u.exec(pathname) ?? []
 				if (id !== undefined && call === "runs") {
@@ -458,10 +488,16 @@ with Checkfu() as client:
 			},
 			Effect.tap(
 				makePiTestServer(async (model) => makeAssistantReply(model, null, "Done", 1, 1)),
-				({ makeSubagent, workspaceFiles }) =>
+				({ fileStore, makeSubagent, setBeforeDiscard, workspaceFiles }) =>
 					Effect.sync(() => {
 						filesOf = workspaceFiles
 						link = makeSubagent
+						setBeforeDiscard((id) =>
+							id === offline
+								? Promise.reject(new Error("No runner is polling."))
+								: Promise.resolve(),
+						)
+						slowSaves = () => fileStore.setBeforeStore(Effect.sleep("3 seconds"))
 					}),
 			),
 		)

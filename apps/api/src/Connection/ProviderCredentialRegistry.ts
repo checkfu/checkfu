@@ -88,6 +88,11 @@ export const ProviderCredentialCalls = {
 		args: Schema.Tuple([ProviderCredentialId, Schema.optionalKey(WorkspaceId)]),
 		result: Schema.Boolean,
 	},
+	/** Erases up to so many of a workspace's credentials, deleted ones too, and answers how many went. */
+	eraseProviderCredentials: {
+		args: Schema.Tuple([WorkspaceId, Schema.Int]),
+		result: Schema.Int,
+	},
 	dispatchJudgment: {
 		args: Schema.Tuple([ProviderCredentialId, Schema.String]),
 		result: Schema.Struct({ status: Schema.Int, text: Schema.String }),
@@ -132,6 +137,8 @@ export const reachRegistry = (
 		runtimeCall("listProviderModels", calls.listProviderModels(...args)),
 	deleteProviderCredential: (...args) =>
 		runtimeCall("deleteProviderCredential", calls.deleteProviderCredential(...args)),
+	eraseProviderCredentials: (...args) =>
+		runtimeCall("eraseProviderCredentials", calls.eraseProviderCredentials(...args)),
 	dispatchJudgment: (...args) => runtimeCall("dispatchJudgment", calls.dispatchJudgment(...args)),
 })
 

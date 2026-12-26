@@ -371,7 +371,8 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				ok: false,
 				error: {
 					error_type: "model_overloaded_error",
-					message: "Anthropic request failed: Overloaded",
+					message:
+						"Anthropic request failed: Overloaded. Wait a while, then send the message again.",
 					terminal: false,
 				},
 			})
@@ -500,7 +501,8 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				ok: false,
 				error: {
 					error_type: "model_overloaded_error",
-					message: "Anthropic request failed: Overloaded after message_stop",
+					message:
+						"Anthropic request failed: Overloaded after message_stop. Wait a while, then send the message again.",
 					terminal: false,
 				},
 			})

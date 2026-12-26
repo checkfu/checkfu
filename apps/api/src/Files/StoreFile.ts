@@ -99,7 +99,7 @@ export const makeCommitFile = Effect.gen(function* () {
 			),
 			Effect.onError(() => releaseReservation(workspaceId, id, reservation)),
 		)
-		if (created.status === "reservation_lapsed") {
+		if (created.status === "reservation_lapsed" || created.status === "session_deleted") {
 			return busy
 		}
 		if (created.status === "origin_incomplete") {

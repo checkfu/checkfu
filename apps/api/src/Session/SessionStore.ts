@@ -5279,11 +5279,11 @@ FROM session_meta WHERE id=1`,
 		})
 	}
 
+	/** Whether the session's ID is never used again. An undone fork's may be, by its retry. */
+	const isRetired = () => sqlOne(sql, "SELECT id FROM session_tombstone WHERE id = 1") !== undefined
+
 	const slot = (): SessionSlot => {
-		if (
-			sqlOne(sql, "SELECT id FROM session_tombstone WHERE id = 1") !== undefined ||
-			getDeletionMarker() !== null
-		) {
+		if (isRetired() || getDeletionMarker() !== null) {
 			return "deleted"
 		}
 		const snapshot = getSnapshot()
@@ -5415,6 +5415,7 @@ FROM session_meta WHERE id=1`,
 		clearDeletionMarker,
 		eraseSessionData,
 		beginDeletion,
+		isRetired,
 		latestTerminatedEvent,
 		eraseAll,
 	}

@@ -219,6 +219,18 @@ export const makeMcpEventIngress = (
 			}
 			return yield* retrieve(workspace, id)
 		})
+		/** Revokes a subscription and waits for the server. False when it may still hold a lease. */
+		const end = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {
+			const tenant = tenants.forTenant(workspace)
+			yield* tenant.revokeMcpEventSubscription(id)
+			yield* runner.endRevoked(workspace, id)
+			const ended = yield* tenant.getMcpEventSubscription(id)
+			return (
+				ended === null ||
+				ended.cleanup === "removed" ||
+				(ended.lease === null && ended.settle_by === 0)
+			)
+		})
 		const list = Effect.fnUntraced(function* (workspace: WorkspaceId, automationId?: string) {
 			const rows = yield* tenants.forTenant(workspace).listMcpEventSubscriptions({
 				workspace_id: workspace,
@@ -255,7 +267,7 @@ export const makeMcpEventIngress = (
 				? null
 				: yield* callbacks(id, headers, bytes)
 		})
-		return { create, retrieve, list, listProfiles, revoke, receive }
+		return { create, retrieve, list, listProfiles, revoke, end, receive }
 	})
 
 export const McpEventIngress = Context.Reference<Effect.Success<

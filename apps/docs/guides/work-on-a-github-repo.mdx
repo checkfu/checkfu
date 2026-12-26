@@ -154,4 +154,16 @@ The next `git` or `gh` request uses the new token immediately. Archiving the Ses
 
 ## When a clone fails
 
-A repository that cannot be cloned (a wrong URL, an expired token, a GitHub outage) does not stop the turn. The turn runs without that mount: the agent is told the mount is missing and why, and the Session's events carry a `session.error` with `type: "repository_unavailable"`, the clone's message, `resource_id` naming the mount, and `retry_status: { type: "retrying" }`. The next turn tries the clone again, so after you fix the token with the update above, send the next message.
+A repository that cannot be cloned (a wrong URL, an expired token, a GitHub outage) does not stop the turn. The turn runs without that mount: the agent is told the mount is missing and why, and the Session's events carry a `session.error` with `type: "repository_unavailable"`, the clone's message, `resource_id` naming the mount, and `retry_status: { type: "retrying" }`. The next turn tries the clone again.
+
+What to do depends on the message:
+
+- **It asks for a token, or GitHub refused the one it had**: set a token with the update above, then send the next message. For a Vault credential, the message names it: replace its token in the Vault.
+- **GitHub shows no such repository**: use a token that covers the repository. If the address is wrong, start a new Session.
+- **The branch, commit or pull request does not exist**: start a new Session with another `checkout`. A Session keeps its repositories and their checkouts. If you create the branch later, the next turn clones it.
+
+## Submodules and Git LFS
+
+Checkfu clones a repository without its submodules. The agent can bring them with `git submodule update --init`. Mount a private submodule's repository in the same Session with its own token, so that this clone gets it too.
+
+Files kept in Git LFS are cloned as pointers, because the sandbox image has no `git-lfs`. Do not let the agent commit new or changed LFS files: without `git-lfs`, git stores their content in the repository itself.

@@ -14,6 +14,17 @@ export const STANDARD_WEBHOOK_HEADERS = {
 
 const CHANNEL_DELIVERY_FAILED = "inbound_channel.delivery_failed"
 
+const SESSION_TURN_EVENTS = [
+	"session.status_run_started",
+	"session.status_idled",
+	"session.status_terminated",
+	"session.outputs_recorded",
+] as const
+type SessionTurnEvent = (typeof SESSION_TURN_EVENTS)[number]
+
+const isSessionTurnEvent = (type: string): type is SessionTurnEvent =>
+	SESSION_TURN_EVENTS.some((name) => name === type)
+
 const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(WEBHOOK_EVENT_TYPES)
 
 const isWebhookEventType = (value: string): value is WebhookEventType =>
@@ -76,6 +87,12 @@ const decodeEvent = (json: unknown): WebhookEvent | undefined => {
 	if (type === "workspace.checkpoint") {
 		const turn = data["turn"]
 		return isIndex(turn) ? { ...envelope, data: { type, id, turn } } : undefined
+	}
+	if (isSessionTurnEvent(type)) {
+		const turn = data["turn"]
+		return turn === undefined || isIndex(turn)
+			? { ...envelope, data: { type, id, ...(turn === undefined ? {} : { turn }) } }
+			: undefined
 	}
 	if (type === "workspace.restored") {
 		const commit_id = data["commit_id"]
@@ -227,6 +244,11 @@ export type WebhookJson =
 
 type EventDataWithFields =
 	| { readonly type: "workspace.checkpoint"; readonly turn: number }
+	| {
+			readonly type: SessionTurnEvent
+			/** The turn the event is about. Missing when the Session was archived, and from older servers. */
+			readonly turn?: number
+	  }
 	| {
 			/** An Agent, named by `id`, runs on or falls back to a model that retires in 30 or 7 days. */
 			readonly type: "model.retiring"
