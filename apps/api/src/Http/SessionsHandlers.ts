@@ -520,7 +520,7 @@ const scheduledTime = Effect.fnUntraced(function* (at: string, index: number) {
 	if (ms === null || ms <= now || ms > now + MAX_MESSAGE_SCHEDULE_AHEAD_MS) {
 		return yield* reject(
 			400,
-			`events[${index}].scheduled_for must be a time in the future, at most 30 days ahead.`,
+			`Expected a time in the future, at most 30 days ahead\n  at events[${index}].scheduled_for`,
 		)
 	}
 	return ms
