@@ -163,6 +163,8 @@ export const inWorld = async (
 			tokens: number
 			/** How many tool calls that a person must approve the agent makes in its next turn. */
 			asks: number
+			/** Whether the platform lets a sent message be changed. */
+			edits: boolean
 			/** The buttons of each approval request that was sent, whatever the platform answered. */
 			buttons: Array<ReadonlyArray<string>>
 			/** Runs once a session took a message, before the channel hears of it. */
@@ -216,6 +218,7 @@ export const inWorld = async (
 		toolLimit: false,
 		tokens: 1,
 		asks: 0,
+		edits: true,
 		buttons: [],
 		taken: Effect.void,
 	}
@@ -260,6 +263,9 @@ export const inWorld = async (
 									text: string,
 								) =>
 									Effect.sync(() => {
+										if (!platform.edits) {
+											return null
+										}
 										replies.push(text)
 										return { status: "sent" } as const
 									}),

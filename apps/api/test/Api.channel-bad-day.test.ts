@@ -59,6 +59,12 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 					workspace,
 				),
 			archiveAgent: call("POST", `/v1/agents/${target.agent_id}/archive`, undefined, workspace),
+			/** Everything the channel stores, as text. */
+			held: world.host.held(channel.id),
+			/** Starts to erase the workspace, and stops before this channel is erased with it. */
+			beginErasing: world.host
+				.release(channel.id, (methods) => ({ ...methods, erase: () => Effect.die("stopped") }))
+				.pipe(Effect.andThen(world.call("DELETE", `/v1/workspaces/${workspace}`))),
 			update: (payload: unknown) => call("POST", path, payload, workspace),
 			admission: (new_work: "paused" | "allowed") =>
 				call("POST", `/v1/workspaces/${workspace}`, { admission: { new_work } }),
@@ -475,6 +481,49 @@ it("asks about two waiting calls in order after an outage, once each", { timeout
 			expect((yield* log).toSorted()).toEqual(["received", "replied"])
 		}),
 	),
+)
+
+it(
+	"tells a chat nothing when a button of its open request is pressed in another chat",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.edits = false
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+				yield* approve(0, "UTWO")
+				yield* pass(1)
+				expect(world.replies).toHaveLength(1)
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
+			}),
+		),
+)
+
+it(
+	"tells a chat nothing when a button is pressed while the workspace is being erased",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, beginErasing, held, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.edits = false
+				yield* say("1")
+				yield* pass(1)
+				yield* approve(0)
+				expect(yield* held).toContain("press:")
+				yield* beginErasing
+				yield* pass(1)
+				expect(yield* held).not.toContain("press:")
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+			}),
+		),
 )
 
 it(
