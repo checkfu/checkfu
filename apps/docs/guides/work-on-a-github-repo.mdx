@@ -116,7 +116,7 @@ await client.automations.update(process.env.AUTOMATION_ID!, {
 })
 ```
 
-Scope matching is case-sensitive: write the owner and repository as in the resource's `url`. A trailing `.git` or `/` makes no difference. An inline `authorization_token` on a Session resource always takes precedence over a machine Credential, and only one machine Credential may cover a given host (avoid pairing this with an `environment_variable` Credential whose `allowed_hosts` includes `github.com`).
+Scope matching is case-sensitive: write the owner and repository as in the resource's `url`. In a `prefix` scope a trailing `.git` or `/` makes no difference, unless another Credential of the Session already matches the `url` as it is written. An `exact` scope needs the same spelling. An inline `authorization_token` on a Session resource always takes precedence over a machine Credential, and only one machine Credential may cover a given host (avoid pairing this with an `environment_variable` Credential whose `allowed_hosts` includes `github.com`).
 
 ## Rotate the token
 
