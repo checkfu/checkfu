@@ -26,6 +26,7 @@ export const RepositoryMount = Schema.Struct({
 	checkout: Schema.NullOr(RepositoryCheckout),
 	access: RepositoryAccess,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
+	token_not_copied: Schema.optionalKey(Schema.Literal(true)),
 	depth: Schema.optionalKey(RepositoryCloneDepth),
 	sparse_paths: Schema.optionalKey(RepositorySparsePaths),
 })

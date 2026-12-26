@@ -21152,9 +21152,7 @@
 												"properties": {
 													"actor": {
 														"type": "string",
-														"minLength": 1,
-														"maxLength": 200,
-														"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+														"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 													},
 													"runs": {
 														"type": "integer",
@@ -54118,9 +54116,7 @@
 						"anyOf": [
 							{
 								"type": "string",
-								"minLength": 1,
-								"maxLength": 200,
-								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+								"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 							},
 							{
 								"type": "null"
@@ -58814,8 +58810,9 @@
 					},
 					"url": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"access": {
 						"type": "string",
@@ -60107,10 +60104,9 @@
 					},
 					"repository": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
-						"minLength": 1,
-						"description": "HTTPS repository URL to clone"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"checkout": {
 						"anyOf": [
@@ -63388,8 +63384,9 @@
 					},
 					"url": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"authorization_token": {
 						"type": "string",
@@ -71719,9 +71716,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					}
 				},
 				"required": ["id", "seq", "type", "created_at", "processed_at"],
@@ -71960,9 +71955,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"traceparent": {
 						"type": "string",
@@ -72097,9 +72090,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"tool_use_id": {
 						"type": "string",

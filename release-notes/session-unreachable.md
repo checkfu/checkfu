@@ -4,4 +4,6 @@ Before each model request, a turn asks its session whether it may send it. When 
 
 If the session stays out of reach, the error type of the failed turn changes from `model_request_failed_error` to `harness_unavailable`, and the message says that the request was not sent.
 
+Breaking: a turn that fails because its session stays out of reach has the error type `harness_unavailable`, where it had `model_request_failed_error`. A webhook, script or filter that looks for the old type to find these failures has to look for both.
+
 Config changes: none.

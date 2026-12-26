@@ -8,6 +8,7 @@ import {
 	parseRunOutcome,
 	parseRunProgress,
 	parseRunPosition,
+	storedRun,
 } from "./AutomationRunRecords.ts"
 import {
 	outputErased,
@@ -355,12 +356,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			yield* announceOpenWait(
 				{
-					runId,
+					...storedRun(runId, meta, trigger),
 					rootRunId: trigger.root_run_id ?? runId,
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					automationId: AutomationId.make(meta.automationId),
-					createdAt: meta.createdAt,
-					trigger,
 				},
 				wait.wait_id,
 			)
@@ -832,14 +829,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? { type: "recovery_exhausted", message: INTERRUPTED_MESSAGE }
 					: outputUnread(unread_output)
 			yield* settleRunOutcome(
-				{
-					runId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					trigger,
-					createdAt: meta.createdAt,
-					isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
-				},
+				storedRun(runId, meta, trigger),
 				"failed",
 				"failed",
 				{ public_status: "failed", error },
@@ -989,14 +979,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return { cancelled: false }
 			}
 			const ended = yield* settleRunOutcome(
-				{
-					runId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					trigger,
-					createdAt: meta.createdAt,
-					isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
-				},
+				storedRun(runId, meta, trigger),
 				"cancelled",
 				"cancelled",
 				{ public_status: "cancelled" },

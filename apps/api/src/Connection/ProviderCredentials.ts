@@ -7,6 +7,7 @@ import type { CatalogInferenceRoute, CatalogProvider } from "@checkfu/pi/catalog
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
+import { hasPublicHost } from "@checkfu/sdk/WebhookUrl"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import {
 	DEFAULT_WORKSPACE_ID,
@@ -280,6 +281,15 @@ export const makeProviderCredentials = (
 		request: Request,
 		route: CatalogInferenceRoute,
 	): Promise<ProviderDispatch> => {
+		if (!hasPublicHost(request.url)) {
+			// A 403 would read as a refused key; this one is not sent, and sending it again changes nothing.
+			return {
+				response: new Response(
+					`The request was not sent: the base_url of the saved provider credential ${id} is not a public HTTPS address. Save a provider credential with a public base_url and choose it on the agent.`,
+					{ status: 400 },
+				),
+			}
+		}
 		const row = Option.getOrNull(
 			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
 		)
@@ -332,7 +342,7 @@ export const makeProviderCredentials = (
 			definition === null
 				? CATALOG_PROVIDERS.get(provider)?.modelList
 				: deriveStoredProvider(provider, definition)?.modelList
-		if (route === undefined) {
+		if (route === undefined || !hasPublicHost(route.url)) {
 			return null
 		}
 		const url = listUrl(route.url, definition)
@@ -660,7 +670,8 @@ export const makeProviderCredentials = (
 				provider === undefined ||
 				saved === undefined ||
 				route === undefined ||
-				sent === undefined
+				sent === undefined ||
+				!hasPublicHost(route.url)
 			) {
 				return { status: 403, text: "" }
 			}

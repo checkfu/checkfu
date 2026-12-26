@@ -57,6 +57,8 @@ export const objectHost = Effect.gen(function* () {
 			methods: Methods
 			readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 			readonly fire: Effect.Effect<void>
+			/** Fails every later use of the storage. */
+			readonly breakStorage: (failure: unknown) => void
 		}
 	>()
 	const layer = Layer.succeed(ObjectHost, {
@@ -68,6 +70,14 @@ export const objectHost = Effect.gen(function* () {
 						return existing.methods
 					}
 					const storage = makeMemoryObjectStorage()
+					let failure: unknown
+					for (const operation of ["get", "put", "delete", "list", "transaction"] as const) {
+						const use = storage[operation] as Methods[string]
+						Object.assign(storage, {
+							[operation]: (...args: ReadonlyArray<unknown>) =>
+								Effect.suspend(() => (failure === undefined ? use(...args) : Effect.fail(failure))),
+						})
+					}
 					const alarm = yield* Ref.make<number | null>(null)
 					const mutex = yield* Semaphore.make(1)
 					const { callbacks, fire } = storageCallbacks(storage, {
@@ -84,7 +94,14 @@ export const objectHost = Effect.gen(function* () {
 						Effect.provideService(RuntimeContext, runtime),
 						Effect.provideService(Scope.Scope, scope),
 					)) as Methods
-					objects.set(name, { methods, storage, fire })
+					objects.set(name, {
+						methods,
+						storage,
+						fire,
+						breakStorage: (by) => {
+							failure = by
+						},
+					})
 					return methods
 				})
 			return Effect.succeed({
@@ -138,6 +155,18 @@ export const objectHost = Effect.gen(function* () {
 				yield* Effect.forEach(rows, ([key, row]) => storage.put(key, { ...row, ...left }))
 			}),
 		names: () => [...objects.keys()],
+		/** What each method of one object answers with `args` once every use of its storage fails. */
+		answersWithoutStorage: (name: string, args: ReadonlyArray<unknown>, failure: unknown) =>
+			Effect.suspend(() => {
+				const object = objects.get(name)
+				if (object === undefined) {
+					return Effect.die(new Error(`No object ${name}`))
+				}
+				object.breakStorage(failure)
+				return Effect.forEach(Object.entries(object.methods), ([method, call]) =>
+					Effect.map(Effect.exit(call(...args)), (exit) => [method, exit] as const),
+				)
+			}),
 		/** Gives one object the methods of another release. */
 		release: (name: string, methodsOf: (methods: Methods) => Methods) =>
 			Effect.sync(() => {
@@ -203,7 +232,12 @@ export const inWorld = async (
 			payload?: unknown,
 			workspace?: string,
 			key?: string,
-		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
+		) => Effect.Effect<{
+			readonly status: number
+			readonly body: unknown
+			/** What the answer says about sending the request again. */
+			readonly repeat: string | null
+		}>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
 	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
 	/** The model keys and provider addresses that workspaces save. */
@@ -369,7 +403,11 @@ export const inWorld = async (
 								},
 							})
 							const answer: unknown = yield* Effect.promise(() => response.json())
-							return { status: response.status, body: answer }
+							return {
+								status: response.status,
+								body: answer,
+								repeat: response.headers.get("x-should-retry"),
+							}
 						}).pipe(Effect.scoped),
 					deliver: (path, secret, raw) => {
 						const timestamp = String(Math.floor(Date.now() / 1000))

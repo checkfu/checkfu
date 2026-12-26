@@ -34,7 +34,6 @@ const isArguments = Schema.is(Schema.JsonObject)
 const isAttemptTrace = Schema.is(Schema.Array(AutomationActionAttempt))
 
 const messages = {
-	code_input_too_large: "The script input exceeds its size limit.",
 	code_unavailable: "The workflow script sandbox is unavailable.",
 	code_timeout: "The workflow script timed out.",
 	code_failed: "The workflow script could not complete.",
@@ -182,8 +181,15 @@ export const AutomationCodeLive = WorkflowCode.toLayer(
 						request.large_outputs === true
 							? MAX_AUTOMATION_SCRIPT_INPUT_BYTES
 							: MAX_AUTOMATION_DECISION_INPUT_BYTES
-					if (utf8.encode(input).length > inputLimit) {
-						return yield* Effect.fail(refusal("code_input_too_large"))
+					const inputBytes = utf8.encode(input).length
+					if (inputBytes > inputLimit) {
+						return yield* Effect.fail(
+							WorkflowCodeRefused.make({
+								error_type: "code_input_too_large",
+								message: `The script's input is ${inputBytes} bytes; the most is ${inputLimit}. The delivery and the outputs of all earlier steps count together. Return less from an earlier step.`,
+								unrecoverable: false,
+							}),
+						)
 					}
 					const tools = Object.keys(request.tools ?? {})
 					const scope = yield* Scope.Scope

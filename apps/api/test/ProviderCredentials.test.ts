@@ -370,6 +370,39 @@ it("keeps the models a saved provider lists, capped, and reads them again with a
 	}
 })
 
+it("lists a provider saved with a private address and sends its key nowhere", async () => {
+	const db = makeCustodyDatabase()
+	const network = vi.fn<typeof fetch>(async () => Response.json({ choices: [] }))
+	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
+	const base_url = "https://llm.older.localdomain/v1"
+	const definition = {
+		source: "custom" as const,
+		base_url,
+		format: "openai-completions" as const,
+		...BEARER_KEY_ROUTE,
+	}
+	try {
+		store.create(first, "acme", "A", {}, Redacted.make(tokenA), null, undefined, definition)
+		expect(store.list(null, 50).data).toMatchObject([{ id: first, base_url }])
+		const refused = await store.dispatch(first, "acme", request(`${base_url}/chat/completions`))
+		// The harness neither repeats a 400 nor reads it as a refused key.
+		expect(refused.status).toBe(400)
+		expect(await refused.text()).toContain(
+			`the base_url of the saved provider credential ${first} is not a public HTTPS address`,
+		)
+		const body = JSON.stringify({ model: "m", messages: [{ role: "user", content: "Hi" }] })
+		expect(await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, first, body)).toMatchObject({
+			status: 403,
+		})
+		expect(await store.updateChecked(first, { secret: tokenB })).toMatchObject({
+			status: "updated",
+		})
+		expect(network).not.toHaveBeenCalled()
+	} finally {
+		db.close()
+	}
+})
+
 it("keeps provider lists out of the files that used to carry one", () => {
 	const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8")
 	const literals = (source: string, ids: ReadonlyArray<string>) =>

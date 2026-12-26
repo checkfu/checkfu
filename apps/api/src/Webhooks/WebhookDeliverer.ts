@@ -90,8 +90,6 @@ const randomJitterFraction = (
 		return (value / 65_535) * 0.2 - 0.1
 	})
 
-const call = <A, E, R>(effect: Effect.Effect<A, E, R>) => reportDefects(Effect.orDie(effect))
-
 const DELIVER_CALLBACK = "deliver"
 const DELIVER_JOB_ID = "deliver"
 
@@ -255,7 +253,7 @@ const webhookDelivererObject = Effect.map(
 
 			return {
 				enqueue: (webhookId: WebhookId, input: EnqueueWebhookDeliveryInput) =>
-					call(
+					reportDefects(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
 							const engine = yield* readyEngine(webhookId)
@@ -269,7 +267,7 @@ const webhookDelivererObject = Effect.map(
 						}),
 					),
 				listDeliveries: (webhookId: WebhookId, query: ListWebhookDeliveriesQuery) =>
-					call(
+					reportDefects(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
 							const engine = yield* readyEngine(webhookId)
@@ -277,7 +275,7 @@ const webhookDelivererObject = Effect.map(
 						}),
 					),
 				getDelivery: (webhookId: WebhookId, deliveryId: WebhookDeliveryId) =>
-					call(
+					reportDefects(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
 							const engine = yield* readyEngine(webhookId)
@@ -289,7 +287,7 @@ const webhookDelivererObject = Effect.map(
 					deliveryId: WebhookDeliveryId,
 					newDeliveryId: WebhookDeliveryId,
 				) =>
-					call(
+					reportDefects(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
 							const engine = yield* readyEngine(webhookId)
@@ -306,7 +304,7 @@ const webhookDelivererObject = Effect.map(
 						}),
 					),
 				purge: (webhookId: WebhookId) =>
-					call(
+					reportDefects(
 						Effect.gen(function* () {
 							const engine = yield* readyEngine(webhookId, () => Effect.void)
 							yield* storage.transaction(

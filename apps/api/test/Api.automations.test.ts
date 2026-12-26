@@ -4520,6 +4520,69 @@ it("renames, pauses and archives an automation stored with a batch step's versio
 		}),
 	))
 
+it("reads and renames an automation stored with a branch named by its full ref", () => {
+	const repository = (name: string) => ({
+		type: "github_repository",
+		url: "https://github.com/acme/api",
+		checkout: { type: "branch", name },
+	})
+	const byRef = (text: string) => text.replaceAll('"name":"main"', '"name":"refs/heads/main"')
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Older",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Go"),
+					resources: [repository("main")],
+					start: "work",
+					nodes: { work: { type: "agent", resources: [repository("main")] } },
+				})
+				expect(created.status).toBe(201)
+
+				const path = `/v1/automations/${created.body.id}`
+				const kept = {
+					resources: [repository("refs/heads/main")],
+					nodes: { work: { resources: [repository("refs/heads/main")] } },
+				}
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject(kept)
+				expect((yield* call(apiFetch, "GET", "/v1/automations")).body).toMatchObject({
+					data: [{ id: created.body.id }],
+				})
+				const renamed = yield* call<AutomationBody>(apiFetch, "POST", path, { name: "Newer" })
+				expect([renamed.status, renamed.body.name]).toEqual([200, "Newer"])
+				expect(renamed.body).toMatchObject(kept)
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			// An earlier release saved the full ref.
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => {
+					const automation = client.forAutomation(id)
+					return {
+						...automation,
+						create: (input) =>
+							automation.create({
+								...input,
+								definition: {
+									...input.definition,
+									graph_json: byRef(input.definition.graph_json),
+									session_inputs_json: byRef(input.definition.session_inputs_json),
+								},
+							}),
+					}
+				},
+			}),
+		},
+	)
+})
+
 it("refuses to archive or delete an agent or environment only a batch step names, until the automation is archived", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -9781,6 +9844,25 @@ describe("Automations API", () => {
 						],
 					})
 					expect(withToken.status).toBe(400)
+					const byRef = {
+						type: "github_repository",
+						url: "https://github.com/acme/reports",
+						checkout: { type: "branch", name: "refs/heads/main" },
+					}
+					for (const refused of [
+						{ resources: [byRef] },
+						{
+							start: "write",
+							nodes: { write: { type: "agent", resources: [byRef] } },
+						},
+					]) {
+						const answer = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+							...fields,
+							...refused,
+						})
+						expect(answer.status).toBe(400)
+						expect(answer.body.error.message).toContain("a branch name without refs/heads/")
+					}
 					expect(withToken.body.error.message).toContain("authorization_token")
 					expect(withToken.body.error.message).not.toContain("ghp_secret")
 					const missingStore = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
@@ -9794,7 +9876,7 @@ describe("Automations API", () => {
 					const repository = { type: "github_repository", url: "https://github.com/acme/reports" }
 					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 						...fields,
-						resources: [memory, repository],
+						resources: [memory, { ...repository, url: `${repository.url}.git` }],
 						vault_ids: [vault.body.id],
 						custom_tools: "wait",
 						approvals: "wait",
@@ -9833,7 +9915,7 @@ describe("Automations API", () => {
 						apiFetch,
 						"POST",
 						`/v1/automations/${automation}`,
-						{ resources: [repository], vault_ids: [] },
+						{ resources: [{ ...repository, url: `${repository.url}/` }], vault_ids: [] },
 					)
 					expect(updated.status).toBe(200)
 					expect(updated.body).toMatchObject({
