@@ -1314,6 +1314,94 @@ it(
 	},
 )
 
+it.each(["is there", "is archived"] as const)(
+	"resumes a failed run with the settings it started with, when their Environment %s",
+	(old) => {
+		let down = true
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Report on an article",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Write the original report."),
+						start: "check",
+						nodes: {
+							check: {
+								type: "http",
+								method: "GET",
+								url: "https://publisher.example.com/articles",
+								then: { out: "write", error: null },
+							},
+							write: { type: "agent", then: { done: null, needs_action: null, error: null } },
+						},
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const path = `/v1/automations/${created.body.id}`
+					const fired = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+					const source = `/v1/automation_runs/${fired.body.id}`
+					expect(
+						(yield* readSettledRun(call<RunBody>(apiFetch, "GET", source))).body,
+					).toMatchObject({ status: "failed", recoverable_step: { node: "check" } })
+					down = false
+					const later = yield* prerequisites(apiFetch)
+					const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+						display_name: "Later",
+					})
+					const edited = yield* call(apiFetch, "POST", path, {
+						agent: later.agentId,
+						environment_id: later.environmentId,
+						initial_events: message("Write the revised report."),
+						vault_ids: [vault.body.id],
+					})
+					expect(edited.status).toBe(200)
+					if (old === "is archived") {
+						const archive = `/v1/environments/${environmentId}/archive`
+						expect((yield* call(apiFetch, "POST", archive)).status).toBe(200)
+					}
+					const queued = yield* call<RunBody>(apiFetch, "POST", `${source}/recover`)
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					const resumed = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+					)
+					if (old === "is archived") {
+						expect(resumed.body).toMatchObject({
+							status: "failed",
+							steps: [
+								{ node: "check", exit: "out" },
+								{ node: "write", exit: "error" },
+							],
+							error: { type: "environment_unavailable" },
+						})
+						return
+					}
+					expect(resumed.body).toMatchObject({ status: "succeeded", automation_revision: 1 })
+					const session = `/v1/sessions/${resumed.body.steps?.at(-1)?.session_id}`
+					expect((yield* call(apiFetch, "GET", session)).body).toMatchObject({
+						agent: { id: agentId },
+						environment_id: environmentId,
+						vault_ids: [],
+					})
+					const events = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
+						apiFetch,
+						"GET",
+						`${session}/events`,
+					)
+					expect(events.body.data.filter((event) => event.type === "user.message")).toEqual([
+						expect.objectContaining({
+							content: [{ type: "text", text: "Write the original report." }],
+						}),
+					])
+				}),
+			undefined,
+			undefined,
+			async () => Response.json({}, { status: down ? 503 : 200 }),
+		)
+	},
+)
+
 it("says to rerun a failed run with no recoverable step, and that a run which did not fail has none", () =>
 	run(
 		(apiFetch) =>
