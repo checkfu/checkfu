@@ -224,7 +224,7 @@ const SessionRequest = Schema.Struct({
 		version: Schema.optionalKey(Schema.Finite),
 		overrides: Schema.optionalKey(SessionOverrideInput),
 	}),
-	environment_id: Schema.String,
+	environment_id: Schema.optionalKey(Schema.String),
 	title: Schema.NullOr(Schema.String),
 	model_spend_limit_micro_usd: Schema.optionalKey(
 		Schema.Int.check(
@@ -270,7 +270,6 @@ const Model = Schema.Struct({
 	createdAgentGone: Schema.Boolean,
 	createdEnvironment: Schema.NullOr(Choice),
 	creatingAgent: Schema.Boolean,
-	creatingEnvironment: Schema.Boolean,
 	inlineSetup: Schema.NullOr(Kind),
 	setupDrafts: Schema.Struct({ agent: SetupDraft, environment: SetupDraft }),
 	navigation: Schema.NullOr(Router.Attempt),
@@ -464,6 +463,8 @@ const resourcesOf = (model: Model, search: Search) =>
 			]
 const singleChoice = ({ items, more, waiting, failed }: typeof ListState.Type) =>
 	!more && !waiting && failed === null && items.length === 1 ? items[0]?.id : undefined
+const isEmpty = ({ items, loaded, more, failed }: typeof ListState.Type) =>
+	loaded && !more && failed === null && items.length === 0
 const startingAgent = (props: Props) =>
 	props.pin?.id ?? props.search.agent ?? singleChoice(props.agents)
 const agentIdOf = (model: Model, props: Props) => model.agent ?? startingAgent(props) ?? ""
@@ -613,6 +614,12 @@ const sessionState = (
 		!(model.attempt.refused && (noAgent || environment === undefined))
 			? model.attempt
 			: null
+	// Without an environment_id the API runs the session in the workspace's default environment, and makes it if needed.
+	// A repeated start stays without one, though the first may have made it.
+	const usesDefault =
+		environmentId === "" &&
+		(isEmpty(props.environments) || (retry !== null && retry.body.environment_id === undefined))
+	const environmentReady = environment !== undefined || (usesDefault && !props.environments.waiting)
 	const machine = workspaceMachine(workspace, credentials.items)
 	const credentialProblem = credentialsProblem(credentials)
 	const availableServers = new Set(findServers(agent).map(({ name }) => name))
@@ -633,7 +640,7 @@ const sessionState = (
 		unboundServers.length === 0 &&
 		!checkingCredentials &&
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
-	const ready = validAgent && environment !== undefined && mounts.valid && validCredentials
+	const ready = validAgent && environmentReady && mounts.valid && validCredentials
 	const resourceInputs =
 		resources.length > 0 && (ready || retry !== null)
 			? { resources: resources.map(resourceBody) }
@@ -651,7 +658,7 @@ const sessionState = (
 							: {}),
 						...(overrides === undefined ? {} : { overrides }),
 					},
-					environment_id: environmentId,
+					...(usesDefault ? {} : { environment_id: environmentId }),
 					title,
 					...(spendLimit === undefined || spendLimit === null
 						? {}
@@ -689,7 +696,7 @@ const sessionState = (
 				? "checking"
 				: "agent"
 		}
-		if (environment === undefined) {
+		if (!environmentReady) {
 			return props.environments.waiting || queries.environment.waiting ? "checking" : "environment"
 		}
 		if (!mounts.valid) {
@@ -710,6 +717,7 @@ const sessionState = (
 		credentials,
 		checkingCredentials,
 		environments,
+		usesDefault,
 		request,
 		agentPreview,
 		retry,
@@ -828,7 +836,6 @@ const SessionForm = Html.component({
 			createdAgentGone: false,
 			createdEnvironment: null,
 			creatingAgent: false,
-			creatingEnvironment: false,
 			inlineSetup: null,
 			setupDrafts: { agent: "clean", environment: "clean" },
 			navigation: null,
@@ -945,16 +952,11 @@ const SessionForm = Html.component({
 				$.evolve({
 					inlineSetup: null,
 					setupDrafts: { ...$.model.setupDrafts, [kind]: "clean" },
-					...(kind === "agent" ? { creatingAgent: false } : { creatingEnvironment: false }),
+					...(kind === "agent" ? { creatingAgent: false } : {}),
 				}).run(HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop)),
-			StartSetup: ($, { kind }) =>
-				kind === "agent"
-					? $.evolve({ creatingAgent: true })
-					: $.evolve({ creatingEnvironment: true }),
+			StartSetup: ($, { kind }) => (kind === "agent" ? $.evolve({ creatingAgent: true }) : $.model),
 			RefusedSetup: ($, { kind }) =>
-				kind === "agent"
-					? $.evolve({ creatingAgent: false })
-					: $.evolve({ creatingEnvironment: false }),
+				kind === "agent" ? $.evolve({ creatingAgent: false }) : $.model,
 			SetupSelected: ($, { kind, choice }) => {
 				const inline = $.model.inlineSetup === kind
 				const inlineSetup = inline ? null : $.model.inlineSetup
@@ -973,7 +975,6 @@ const SessionForm = Html.component({
 								inlineSetup,
 							})
 						: $.evolve({
-								creatingEnvironment: false,
 								setupDrafts: { ...$.model.setupDrafts, environment: "clean" },
 								createdEnvironment: choice,
 								environment: choice.id,
@@ -1148,7 +1149,7 @@ const SessionForm = Html.component({
 				}
 				return $.evolve({
 					agent: attempt.body.agent.id,
-					environment: attempt.body.environment_id,
+					environment: attempt.body.environment_id ?? "",
 					saving: true,
 					attempt,
 					error: null,
@@ -1192,7 +1193,13 @@ const SessionForm = Html.component({
 								retry: before.retry || status === 0 || status >= 500,
 								refused: before.refused || status === 409,
 							}
-				const next = $.evolve({ saving: false, error: message, errorCode: code, attempt })
+				const next = $.evolve({
+					saving: false,
+					error: message,
+					errorCode: code,
+					attempt,
+					environment: attempt?.retry === true ? $.model.environment : $.model.environment || null,
+				})
 				if (status !== 404 && status !== 409) {
 					return next
 				}
@@ -1280,22 +1287,7 @@ const SessionForm = Html.component({
 				model.creatingAgent ||
 				model.setupDrafts.agent !== "clean" ||
 				(id === "" && agents.length === 0 && props.agents.loaded && !props.agents.more)
-			const editingEnvironment =
-				model.creatingEnvironment || model.setupDrafts.environment !== "clean"
-			const needsEnvironment =
-				editingEnvironment ||
-				(environmentIdOf(model, props) === "" &&
-					environments.length === 0 &&
-					props.environments.loaded &&
-					!props.environments.more)
-			const requiredSetup = editingEnvironment
-				? "environment"
-				: needsAgent
-					? "agent"
-					: needsEnvironment && (!props.agents.waiting || id !== "")
-						? "environment"
-						: null
-			const setup = model.inlineSetup ?? (info.retry === null ? requiredSetup : null)
+			const setup = model.inlineSetup ?? (needsAgent && info.retry === null ? "agent" : null)
 			const agentError = errorOf(queries.agent) ?? errorOf(queries.owner)
 			const checkingAgent = checking && !ownerGone && agentError === undefined
 			const agentErrorMessage = ownerGone
@@ -1352,7 +1344,11 @@ const SessionForm = Html.component({
 						kind,
 						items,
 						value,
-						{ ...list, error: list.failed ?? undefined },
+						{
+							...list,
+							error: list.failed ?? undefined,
+							...(kind === "environment" && info.usesDefault ? { none: "Workspace default" } : {}),
+						},
 						{
 							select: (id) => Message.ChangedChoice({ kind, id }),
 							more: Message.MoreList({ kind }),
@@ -1374,6 +1370,9 @@ const SessionForm = Html.component({
 								},
 								onEmit: { ChangedRevision: Message.ChangedRevision },
 							})
+						: null,
+					kind === "environment" && info.usesDefault
+						? h.p.attrs(sx(ui.hint)).children("Runs in the workspace’s default environment.")
 						: null,
 					kind === "agent" && info.experiment !== null
 						? h.p
