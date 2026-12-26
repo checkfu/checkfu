@@ -2666,7 +2666,11 @@ export const EvalCaseResult = Schema.Struct({
 	}),
 	passed: Schema.NullOr(Schema.Boolean).annotate({
 		description:
-			"True when the run completed and every grader passed. Null while the run is queued or running.",
+			"True when the run completed and every grader passed. Null while the run is queued or running, or a grader is still to answer.",
+	}),
+	waiting_reason: Schema.optionalKey(Schema.String).annotate({
+		description:
+			"Why passed is still null: what kept a grader from answering when it was last asked, such as a refused key or a spent budget, or that the workspace is paused or archived. Left out otherwise.",
 	}),
 	grades: Schema.Array(EvalGrade),
 	text: Schema.NullOr(Schema.String).annotate({ description: "The agent's final reply." }),
@@ -5895,6 +5899,12 @@ const webhookDeliveryParams = {
 	delivery_id: WebhookDeliveryId.annotate({ description: "Webhook delivery ID" }),
 }
 const webhookDeliveryListQuery = {
+	status: Schema.optionalKey(
+		WebhookDeliveryStatus.annotate({
+			description:
+				"Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.",
+		}),
+	),
 	page: Schema.optionalKey(ResourceListCursor),
 	limit: Schema.optionalKey(ListLimitFromString),
 }
@@ -13207,12 +13217,12 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 				),
 			},
 			success: MemoryStoreSnapshot,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive a memory store")
 			.annotate(
 				OpenApi.Description,
-				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
@@ -13226,10 +13236,13 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.delete("delete", "/v1/memory_stores/:memory_store_id", {
 			params: memoryStoreParams,
 			success: Schema.Struct({ id: Schema.String, type: Schema.Literal("memory_store_deleted") }),
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete a memory store")
-			.annotate(OpenApi.Description, "Delete a memory store and make its memories unreachable")
+			.annotate(
+				OpenApi.Description,
+				"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
 				"x-forge-method-name": "delete",

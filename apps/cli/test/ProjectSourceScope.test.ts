@@ -111,3 +111,43 @@ it.effect("names a misspelled field and a file from another project", () =>
 		expect((yield* failure(outside)).message).toContain(`is outside the project at ${root}.`)
 	}).pipe(Effect.provide([filesystem, Path.layer]), Effect.scoped),
 )
+
+it.effect("finds what a first automation file lacks before anything is created", () =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const root = yield* fs.makeTempDirectoryScoped()
+		const file = path.join(root, "automations", "report.yaml")
+		for (const folder of ["agents", "automations", "environments"]) {
+			yield* fs.makeDirectory(path.join(root, folder))
+		}
+		yield* fs.writeFileString(path.join(root, "agents", "reporter.yaml"), source)
+		yield* fs.writeFileString(path.join(root, "environments", "cloud.yaml"), "name: Cloud\n")
+		const load = (...lines: ReadonlyArray<string>) =>
+			fs
+				.writeFileString(file, ["name: Report", ...lines, ""].join("\n"))
+				.pipe(
+					Effect.andThen(
+						loadProject(root, path.join(root, "checkfu-lock.json"), [file], new Map(), false),
+					),
+				)
+		const problem = (...lines: ReadonlyArray<string>) =>
+			load(...lines).pipe(
+				Effect.flip,
+				Effect.map(({ message }) => message),
+			)
+		const agent = "agent: ../agents/reporter.yaml"
+		const environment = "environment_id: ../environments/cloud.yaml"
+		const prompt =
+			"initial_events: [{type: user.message, content: [{type: text, text: Write it.}]}]"
+
+		expect(yield* problem("agent: agents/reporter.yaml", environment, prompt)).toContain(
+			"Did you mean ../agents/reporter.yaml?",
+		)
+		expect(yield* problem(agent, prompt)).toMatch(
+			/choose an Environment .*\n.*environment_id: \.\.\/environments\/cloud\.yaml\.$/u,
+		)
+		expect(yield* problem(agent, environment)).toContain("write a prompt")
+		yield* load(agent, environment, prompt)
+	}).pipe(Effect.provide([filesystem, Path.layer]), Effect.scoped),
+)

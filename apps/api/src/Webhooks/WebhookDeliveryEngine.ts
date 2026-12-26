@@ -78,9 +78,10 @@ export const WEBHOOK_RETRY_DELAYS_MS = [30_000, 120_000, 600_000, 3_600_000, 14_
 export const WEBHOOK_MAX_RETRY_AFTER_MS = 14_400_000
 export const WEBHOOK_DELIVERY_TIMEOUT_MS = 10_000
 export const WEBHOOK_MAX_STORED_DELIVERIES = 500
-/** Maximum number of failed (dead-letter) webhook deliveries retained separately from succeeded/skipped FIFO eviction. */
-export const WEBHOOK_MAX_STORED_FAILED_DELIVERIES = 500
 export const WEBHOOK_MAX_PENDING_DELIVERIES = 1000
+/** An outage can end every waiting delivery at once, as failed or as skipped. Each kind keeps them all, apart from the delivered ones. */
+const WEBHOOK_MAX_STORED_FAILED_DELIVERIES = WEBHOOK_MAX_PENDING_DELIVERIES
+const WEBHOOK_MAX_STORED_SKIPPED_DELIVERIES = WEBHOOK_MAX_PENDING_DELIVERIES
 export const WEBHOOK_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const WEBHOOK_MAX_ERROR_LENGTH = 512
 export const WEBHOOK_BATCH_PER_ALARM = 25
@@ -369,6 +370,7 @@ export const RetainedWebhookQueueRestored = Schema.Literal(true)
 const isRetainedQueueRestored = Schema.is(RetainedWebhookQueueRestored)
 
 const DELETE_CHUNK = 128
+const LIST_SCAN = 256
 
 const pad = (value: number) => String(value).padStart(16, "0")
 
@@ -376,52 +378,57 @@ const keys = {
 	retainedQueuePhase: `${WEBHOOK_DELIVERY_KEY_PREFIX}retained/phase`,
 	row: (id: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}d/${id}`,
 	dedupe: (key: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}k/${key}`,
-	pendingPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}p/`,
-	pending: (row: StoredRow) =>
-		`${WEBHOOK_DELIVERY_KEY_PREFIX}p/${pad(row.next_attempt_at ?? 0)}/${pad(row.created_at)}/${row.delivery_id}`,
-	pendingUntil: (at: number) => `${WEBHOOK_DELIVERY_KEY_PREFIX}p/${pad(at + 1)}`,
 	createdPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}c/`,
 	created: (row: Pick<StoredRow, "created_at" | "delivery_id">) =>
 		`${WEBHOOK_DELIVERY_KEY_PREFIX}c/${pad(row.created_at)}/${row.delivery_id}`,
-	terminalPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}x/`,
-	terminal: (row: StoredRow) =>
-		`${WEBHOOK_DELIVERY_KEY_PREFIX}x/${pad(row.created_at)}/${row.delivery_id}`,
-	terminalUntil: (at: number) => `${WEBHOOK_DELIVERY_KEY_PREFIX}x/${pad(at + 1)}`,
-	failedPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}f/`,
-	failed: (row: StoredRow) =>
-		`${WEBHOOK_DELIVERY_KEY_PREFIX}f/${pad(row.created_at)}/${row.delivery_id}`,
-	failedUntil: (at: number) => `${WEBHOOK_DELIVERY_KEY_PREFIX}f/${pad(at + 1)}`,
 	healthPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}h/`,
 	health: (outcome: StoredHealthOutcome) =>
 		`${WEBHOOK_DELIVERY_KEY_PREFIX}h/${pad(outcome.created_at)}/${outcome.outcome_id}`,
 	healthIndex: (outcomeId: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}hi/${outcomeId}`,
-	pendingCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/pending`,
-	terminalCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/terminal`,
-	failedCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/failed`,
 }
 
-type DeliveryBucket = "pending" | "failed" | "terminal"
+interface DeliveryBucket {
+	readonly prefix: string
+	readonly count: string
+	readonly timeOf: (row: StoredRow) => number
+}
+
+const bucket = (
+	prefix: string,
+	name: string,
+	timeOf: DeliveryBucket["timeOf"] = (row) => row.created_at,
+): DeliveryBucket => ({
+	prefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}${prefix}/`,
+	count: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/${name}`,
+	timeOf,
+})
+
+const PENDING = bucket("p", "pending", (row) => row.next_attempt_at ?? 0)
+const SUCCEEDED = bucket("x", "terminal")
+const FAILED = bucket("f", "failed")
+// Its own index, because a release that kept skipped deliveries with the succeeded ones never reads it.
+const SKIPPED = bucket("s", "skipped")
+const COMPLETED = [
+	{ in: SUCCEEDED, most: WEBHOOK_MAX_STORED_DELIVERIES },
+	{ in: FAILED, most: WEBHOOK_MAX_STORED_FAILED_DELIVERIES },
+	{ in: SKIPPED, most: WEBHOOK_MAX_STORED_SKIPPED_DELIVERIES },
+]
 
 const isPending = (row: StoredRow) => row.status === "pending"
 
-const bucketOf = (row: StoredRow): DeliveryBucket =>
-	row.status === "pending" ? "pending" : row.status === "failed" ? "failed" : "terminal"
+const BUCKETS = {
+	pending: PENDING,
+	succeeded: SUCCEEDED,
+	failed: FAILED,
+	skipped: SKIPPED,
+} satisfies Record<StoredRow["status"], DeliveryBucket>
 
-const indexKeyOf = (row: StoredRow): string => {
-	const bucket = bucketOf(row)
-	return bucket === "pending"
-		? keys.pending(row)
-		: bucket === "failed"
-			? keys.failed(row)
-			: keys.terminal(row)
-}
+const bucketOf = (row: StoredRow): DeliveryBucket => BUCKETS[row.status]
 
-const countKeyOf = (bucket: DeliveryBucket): string =>
-	bucket === "pending"
-		? keys.pendingCount
-		: bucket === "failed"
-			? keys.failedCount
-			: keys.terminalCount
+const keyIn = (held: DeliveryBucket, row: StoredRow): string =>
+	`${held.prefix}${pad(held.timeOf(row))}/${held === PENDING ? `${pad(row.created_at)}/` : ""}${row.delivery_id}`
+
+const keyUntil = (held: DeliveryBucket, at: number): string => `${held.prefix}${pad(at + 1)}`
 
 const malformed = (cause: unknown) => new WebhookDeliveryStoreError({ cause: String(cause) })
 
@@ -504,45 +511,29 @@ export const makeWebhookDeliveryEngine = (
 	const firstKey = (prefix: string) =>
 		Effect.map(storage.list<string>({ prefix, limit: 1 }), (entries) => [...entries.keys()][0])
 
-	const ensureTerminalPartitions = Effect.gen(function* () {
-		if ((yield* storage.get<number>(keys.failedCount)) !== undefined) {
+	/** Moves the deliveries that an earlier release indexed with the succeeded ones to the index of their status, once. */
+	const ensureBuckets = Effect.gen(function* () {
+		if ((yield* storage.get<number>(SKIPPED.count)) !== undefined) {
 			return
 		}
-		if ((yield* firstKey(keys.terminalPrefix)) === undefined) {
+		const indexed = yield* storage.list<string>({ prefix: SUCCEEDED.prefix })
+		if (indexed.size === 0) {
 			return
 		}
-		const terminalEntries = yield* storage.list<string>({ prefix: keys.terminalPrefix })
-		const existingFailed = yield* storage.list<string>({ prefix: keys.failedPrefix })
-		const seenFailed = new Set(existingFailed.keys())
-		const removeFromTerminal: Array<string> = []
-		let terminalTotal = 0
-		let failedTotal = seenFailed.size
-		for (const [key, id] of terminalEntries.entries()) {
+		const moved: Array<string> = []
+		for (const [key, id] of indexed) {
 			const row = yield* readRow(id)
-			if (row === undefined) {
-				removeFromTerminal.push(key)
-				continue
+			if (row !== undefined && bucketOf(row) !== SUCCEEDED && !isPending(row)) {
+				yield* storage.put(keyIn(bucketOf(row), row), id)
 			}
-			const bucket = bucketOf(row)
-			if (bucket === "failed") {
-				const failedKey = keys.failed(row)
-				if (!seenFailed.has(failedKey)) {
-					seenFailed.add(failedKey)
-					yield* storage.put(failedKey, row.delivery_id)
-					failedTotal += 1
-				}
-				removeFromTerminal.push(key)
-			} else if (bucket === "terminal") {
-				terminalTotal += 1
-			} else {
-				removeFromTerminal.push(key)
+			if (row === undefined || bucketOf(row) !== SUCCEEDED) {
+				moved.push(key)
 			}
 		}
-		if (removeFromTerminal.length > 0) {
-			yield* removeAll(removeFromTerminal)
+		yield* removeAll(moved)
+		for (const { in: held } of COMPLETED) {
+			yield* storage.put(held.count, (yield* storage.list({ prefix: held.prefix })).size)
 		}
-		yield* storage.put(keys.terminalCount, terminalTotal)
-		yield* storage.put(keys.failedCount, failedTotal)
 	})
 
 	const writeRow = (
@@ -553,22 +544,15 @@ export const makeWebhookDeliveryEngine = (
 			const next = yield* Effect.mapError(decodeRow(written), malformed)
 			const previousBucket = previous === undefined ? undefined : bucketOf(previous)
 			const nextBucket = bucketOf(next)
-			if (
-				nextBucket !== "pending" ||
-				(previousBucket !== undefined && previousBucket !== "pending")
-			) {
-				yield* ensureTerminalPartitions
-				if ((yield* storage.get<number>(keys.failedCount)) === undefined) {
-					yield* storage.put(keys.failedCount, 0)
-				}
-			}
+			yield* ensureBuckets
 			yield* storage.put(keys.row(next.delivery_id), next)
 			if (previous === undefined) {
 				yield* storage.put(keys.created(next), next.delivery_id)
 				yield* storage.put(keys.dedupe(next.dedupe_key), next.delivery_id)
 			}
-			const previousIndexKey = previous === undefined ? undefined : indexKeyOf(previous)
-			const nextIndexKey = indexKeyOf(next)
+			const previousIndexKey =
+				previous === undefined ? undefined : keyIn(bucketOf(previous), previous)
+			const nextIndexKey = keyIn(nextBucket, next)
 			if (previousIndexKey !== undefined && previousIndexKey !== nextIndexKey) {
 				yield* storage.delete(previousIndexKey)
 			}
@@ -577,22 +561,22 @@ export const makeWebhookDeliveryEngine = (
 			}
 			if (previousBucket !== nextBucket) {
 				if (previousBucket !== undefined) {
-					yield* bump(countKeyOf(previousBucket), -1)
+					yield* bump(previousBucket.count, -1)
 				}
-				yield* bump(countKeyOf(nextBucket), 1)
+				yield* bump(nextBucket.count, 1)
 			}
 		})
 
-	const deleteRow = (row: StoredRow) =>
+	/** Named by the index that holds the row: after a rollback, that can be another than its status says. */
+	const deleteRow = (held: DeliveryBucket, row: StoredRow) =>
 		Effect.gen(function* () {
-			const bucket = bucketOf(row)
 			yield* storage.delete([
 				keys.row(row.delivery_id),
 				keys.created(row),
 				keys.dedupe(row.dedupe_key),
-				indexKeyOf(row),
+				keyIn(held, row),
 			])
-			yield* bump(countKeyOf(bucket), -1)
+			yield* bump(held.count, -1)
 		})
 
 	/** A queue stored as held must never send by itself. */
@@ -606,10 +590,12 @@ export const makeWebhookDeliveryEngine = (
 			return null
 		}
 		const nextHealthAt = timeOf(yield* firstKey(keys.healthPrefix), keys.healthPrefix)
-		const nextDeliveryAt = timeOf(yield* firstKey(keys.pendingPrefix), keys.pendingPrefix)
-		const oldestTerminalAt = timeOf(yield* firstKey(keys.terminalPrefix), keys.terminalPrefix)
-		const oldestFailedAt = timeOf(yield* firstKey(keys.failedPrefix), keys.failedPrefix)
-		const oldestRetainedAt = minTimestamp(oldestTerminalAt, oldestFailedAt)
+		const nextDeliveryAt = timeOf(yield* firstKey(PENDING.prefix), PENDING.prefix)
+		const oldestRetainedAt = minTimestamp(
+			...(yield* Effect.forEach(COMPLETED, ({ in: { prefix } }) =>
+				Effect.map(firstKey(prefix), (key) => timeOf(key, prefix)),
+			)),
+		)
 		return minTimestamp(
 			nextHealthAt,
 			nextDeliveryAt,
@@ -617,49 +603,33 @@ export const makeWebhookDeliveryEngine = (
 		)
 	})
 
-	const pruneBucket = (
-		prefix: string,
-		until: (at: number) => string,
-		countKey: string,
-		maxStored: number,
-		nowMillis: number,
-	) =>
+	const pruneBucket = (held: DeliveryBucket, most: number, nowMillis: number) =>
 		Effect.gen(function* () {
+			const { prefix } = held
 			const expired = yield* storage.list<string>({
 				prefix,
-				end: until(nowMillis - WEBHOOK_RETENTION_MS),
+				end: keyUntil(held, nowMillis - WEBHOOK_RETENTION_MS),
 			})
 			for (const row of yield* rowsOf(expired.values())) {
-				yield* deleteRow(row)
+				yield* deleteRow(held, row)
 			}
-			const excess = (yield* count(countKey)) - maxStored
+			const excess = (yield* count(held.count)) - most
 			if (excess > 0) {
 				const oldest = yield* storage.list<string>({ prefix, limit: excess })
 				for (const row of yield* rowsOf(oldest.values())) {
-					yield* deleteRow(row)
+					yield* deleteRow(held, row)
 				}
 			}
 		})
 
 	const prune = (nowMillis: number) =>
 		storage.transaction(
-			Effect.gen(function* () {
-				yield* ensureTerminalPartitions
-				yield* pruneBucket(
-					keys.terminalPrefix,
-					keys.terminalUntil,
-					keys.terminalCount,
-					WEBHOOK_MAX_STORED_DELIVERIES,
-					nowMillis,
-				)
-				yield* pruneBucket(
-					keys.failedPrefix,
-					keys.failedUntil,
-					keys.failedCount,
-					WEBHOOK_MAX_STORED_FAILED_DELIVERIES,
-					nowMillis,
-				)
-			}),
+			Effect.andThen(
+				ensureBuckets,
+				Effect.forEach(COMPLETED, ({ in: held, most }) => pruneBucket(held, most, nowMillis), {
+					discard: true,
+				}),
+			),
 		)
 
 	const enqueue = (input: EnqueueWebhookDeliveryInput, nowMillis: number) =>
@@ -674,7 +644,7 @@ export const makeWebhookDeliveryEngine = (
 					cause: "A webhook delivery already uses this ID.",
 				})
 			}
-			if ((yield* count(keys.pendingCount)) >= WEBHOOK_MAX_PENDING_DELIVERIES) {
+			if ((yield* count(PENDING.count)) >= WEBHOOK_MAX_PENDING_DELIVERIES) {
 				return yield* new WebhookDeliveryStoreError({
 					cause: `Webhook ${webhookId} pending delivery queue is full (${WEBHOOK_MAX_PENDING_DELIVERIES}).`,
 				})
@@ -725,13 +695,25 @@ export const makeWebhookDeliveryEngine = (
 			}
 			const limit = Math.max(1, Math.min(100, query.limit ?? 50))
 			const cursor = query.page === undefined ? null : parseCursor(query.page)
-			const ids = yield* storage.list<string>({
-				prefix: keys.createdPrefix,
-				...(cursor === null ? {} : { end: keys.created(cursor) }),
-				reverse: true,
-				limit: limit + 1,
-			})
-			const rows = yield* rowsOf(ids.values())
+			// The rows decide, not an index: a filter by status finds a row wherever a release indexed it.
+			const size = query.status === undefined ? limit + 1 : LIST_SCAN
+			const rows: Array<StoredRow> = []
+			let end = cursor === null ? undefined : keys.created(cursor)
+			for (let more = true; more;) {
+				const ids: ReadonlyMap<string, string> = yield* storage.list<string>({
+					prefix: keys.createdPrefix,
+					...(end === undefined ? {} : { end }),
+					reverse: true,
+					limit: size,
+				})
+				for (const row of yield* rowsOf(ids.values())) {
+					if (query.status === undefined || row.status === query.status) {
+						rows.push(row)
+					}
+				}
+				end = [...ids.keys()].at(-1)
+				more = query.status !== undefined && rows.length <= limit && ids.size === size
+			}
 			const page = rows.slice(0, limit)
 			const last = page.at(-1)
 			return {
@@ -864,7 +846,7 @@ export const makeWebhookDeliveryEngine = (
 	const skipAllPending = (nowMillis: number, reason: string) =>
 		storage.transaction(
 			Effect.gen(function* () {
-				const pending = yield* storage.list<string>({ prefix: keys.pendingPrefix })
+				const pending = yield* storage.list<string>({ prefix: PENDING.prefix })
 				for (const row of yield* rowsOf(pending.values())) {
 					yield* skipRow(row, nowMillis, reason)
 				}
@@ -948,8 +930,8 @@ export const makeWebhookDeliveryEngine = (
 			}
 
 			const due = yield* storage.list<string>({
-				prefix: keys.pendingPrefix,
-				end: keys.pendingUntil(nowMillis),
+				prefix: PENDING.prefix,
+				end: keyUntil(PENDING, nowMillis),
 				limit: deps.batchSize ?? WEBHOOK_BATCH_PER_ALARM,
 			})
 			const dueRows = yield* rowsOf(due.values())

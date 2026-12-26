@@ -215,10 +215,11 @@ type Creation = {
 export const SCHEDULE_JOB = "automation_schedule_tick"
 export const POLL_JOB = "automation_poll_tick"
 const POLL_JOB_ID = "automation:poll-tick"
+const SCHEDULE_JOB_ID = "automation:schedule-tick"
 
 /** The alarm that fires the slot `scheduledAt`, which a retried job's due time no longer shows. */
 export const scheduleJob = (dueAt: number, scheduledAt: number) => ({
-	jobId: "automation:schedule-tick",
+	jobId: SCHEDULE_JOB_ID,
 	kind: SCHEDULE_JOB,
 	dueAt,
 	payload: { scheduledAt },
@@ -340,9 +341,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			return true
 		})
 	/** Arms what starts an active Automation, in the transaction of the change that needs it. */
-	const armAlarms = ({ schedule_json, polling_json }: AutomationDetailsRecord) => {
+	const armAlarms = (
+		{ schedule_json, polling_json }: AutomationDetailsRecord,
+		sameSchedule = false,
+	) => {
 		const nowMs = now()
-		const next = nextScheduledAt(schedule_json, nowMs)
+		// The armed alarm of a schedule that stays may be for a due run that has not started yet.
+		const armed =
+			sameSchedule &&
+			sqlOne(sql, "SELECT 1 FROM alarm_jobs WHERE job_id = ?", SCHEDULE_JOB_ID) !== undefined
+		const next = armed ? undefined : nextScheduledAt(schedule_json, nowMs)
 		if (next !== undefined) {
 			saveAlarmJob(sql, scheduleJob(next, next))
 		}
@@ -407,8 +415,8 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				scheduleCron: input.scheduleCron,
 			})
 			const before = runtimeStore.getDetails()
-			const rescheduled =
-				before.pause_reason === SCHEDULE_EXHAUSTED && fields.schedule_json !== before.schedule_json
+			const sameSchedule = fields.schedule_json === before.schedule_json
+			const rescheduled = before.pause_reason === SCHEDULE_EXHAUSTED && !sameSchedule
 			const details = runtimeStore.patchDetailsInTransaction({
 				...fields,
 				revision,
@@ -420,7 +428,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				runtimeStore.saveDraft(0, input.draft.next)
 			}
 			if (next.status === "active") {
-				armAlarms(details)
+				armAlarms(details, sameSchedule)
 			}
 			return { kind: "committed", config: next, details } as const
 		})
@@ -435,7 +443,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			const status = pause_reason === null ? "active" : "paused"
 			const details = runtimeStore.patchDetailsInTransaction({ pause_reason })
 			if (status === "active") {
-				armAlarms(details)
+				armAlarms(details, config.status === "active")
 			}
 			return { config: upsertConfig({ ...config, status }), details }
 		})

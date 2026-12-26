@@ -752,6 +752,56 @@ it("answers 409 to a redaction when other changes to the store come first each t
 	}
 })
 
+it("leaves a store archived and deletable when its history could not be erased", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const repos = yield* RepoClient
+				let failing = true
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(RepoClient, {
+						forLineage: (lineage) => {
+							const versions = repos.forLineage(lineage)
+							return {
+								...versions,
+								deleteRefsAndGc: (refs) =>
+									failing
+										? Effect.die(new Error("History offline"))
+										: versions.deleteRefsAndGc(refs),
+							}
+						},
+					}),
+				)
+				const call = (method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.map(
+								Effect.promise(() => response.json()),
+								(json) => ({ status: response.status, body: json as { readonly id: string } }),
+							),
+					)
+				const { id } = (yield* call("POST", "/v1/memory_stores", { name: "Notes" })).body
+				const path = `/v1/memory_stores/${id}`
+				expect((yield* call("DELETE", path)).status).toBe(500)
+				expect((yield* call("GET", path)).body).toMatchObject({ archived_at: expect.any(String) })
+				expect((yield* call("GET", "/v1/memory_stores")).body).toMatchObject({ data: [] })
+				failing = false
+				expect((yield* call("DELETE", path)).status).toBe(200)
+				expect((yield* call("GET", path)).status).toBe(404)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it.each(["before the store is marked", "after the store is gone"])(
 	"leaves no version of a write that lands %s",
 	async (when) => {
@@ -813,8 +863,8 @@ it.each(["before the store is marked", "after the store is gone"])(
 									const tenant = tenants.forTenant(workspace)
 									return {
 										...tenant,
-										deleteMemoryStoreV2: (store) =>
-											Effect.andThen(Effect.orDie(write), tenant.deleteMemoryStoreV2(store)),
+										archiveMemoryStoreV2: (input) =>
+											Effect.andThen(Effect.orDie(write), tenant.archiveMemoryStoreV2(input)),
 									}
 								},
 							}),

@@ -66,7 +66,15 @@ const read = await client.evalRuns.retrieve(run.id)
 
 A run whose set has a `rubric` grader with no usable key or saved credential for the decision model, or a `code` grader on a deployment without the script sandbox, is refused before any case starts.
 
-A run is `running` until every case's run has stopped, then `completed`. Each result has the case's `session_id`, its `run_status`, `passed`, one grade per grader with the `reason` a failed one gives, the reply `text`, `latency_ms`, `usage` and `cost_micro_usd`. A case whose run did not complete gets one grade of type `run`. So does a case that waited an hour for a running slot: its `run_status` is null, and it counts as failed. If the decision model or the script sandbox cannot answer, the run stays `running`: the case shows its reply, `passed` is null and `grades` is empty. It asks again by itself for up to an hour after the last case settles, and after that whenever you read the run. A question the model refuses, such as one with an unknown `model`, fails its grader. `summary` totals the run: `passed`, `failed`, `pass_rate` over settled cases, tokens, cost, and p50 and p90 latency.
+A run is `running` until every case's run has stopped, then `completed`. Each result has the case's `session_id`, its `run_status`, `passed`, one grade per grader with the `reason` a failed one gives, the reply `text`, `latency_ms`, `usage` and `cost_micro_usd`. A case whose run did not complete gets one grade of type `run`. So does a case that waited an hour for a running slot: its `run_status` is null, and it counts as failed. `summary` totals the run: `passed`, `failed`, `pass_rate` over settled cases, tokens, cost, and p50 and p90 latency.
+
+A case waits for its grade while the decision model or the script sandbox cannot answer, a blocking budget is spent, or the decision model's key is refused or missing. The run then stays `running`: the case shows its reply, `passed` is null, `grades` is empty and `waiting_reason` says why. The run asks again by itself for up to an hour after the last case settles, and after that whenever you read it with `sessions:write`. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.
+
+While the workspace is paused or archived, the run sends no case and asks no grader, also when you read it, and `waiting_reason` says so. After a pause it asks again by itself, usually within an hour; after an archive of more than an hour, it asks when you read it with `sessions:write`.
+
+To finish a waiting run, fix what `waiting_reason` names and read the run with `sessions:write`. For a refused key, give the saved credential a working key, or replace the deployment's `TYPESAFE_API_KEY`. To give the run up, delete its eval set, which deletes all of the set's runs.
+
+A question the model refuses, such as one with an unknown `model`, fails its grader. So does a saved credential that was deleted: name another in the grader and start a new run.
 
 `GET /v1/eval_sets/{id}/runs` (`checkfu eval-sets:runs list`) lists a set's runs newest first, each completed one with its `summary`.
 

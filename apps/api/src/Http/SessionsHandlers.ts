@@ -187,7 +187,7 @@ import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { UNCOMMITTED } from "../Workspace/WorkspaceShapes.ts"
 import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
-import { RepoClient } from "../Repo/RepoClient.ts"
+import { LineageBlobs, RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
 	listWorkspaceFiles,
@@ -2106,6 +2106,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const issues = yield* makeIssueHandlers
 		const mountFile = yield* makeMountSessionFile
 		const repos = yield* RepoClient
+		const lineageBlobs = yield* LineageBlobs
 		const runner = yield* SessionRunner
 
 		const eventBus = yield* SessionEventBus
@@ -2212,7 +2213,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				yield* existing(id)
 				const meta = yield* sessions.forSession(id).getMeta()
-				return { repo: repos.forLineage(meta.lineageId), refName: meta.refName }
+				return {
+					repo: repos.forLineage(meta.lineageId),
+					tenantId: meta.tenantId,
+					lineageId: meta.lineageId,
+					refName: meta.refName,
+				}
 			})
 
 		/** Changes one file once no run is going, and names the commit that saved the change. */
@@ -3652,12 +3658,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const resting =
 					row.results_json !== null
 						? null
-						: local === undefined && !(yield* callerMay("sessions:write"))
-							? "read_only"
-							: yield* workspaceRest(workspaceId)
+						: ((yield* workspaceRest(workspaceId)) ??
+							(local === undefined && !(yield* callerMay("sessions:write"))
+								? ("read_only" as const)
+								: null))
 				if (local !== undefined && resting !== null) {
 					return yield* Effect.die(new Error(`The workspace is ${resting}.`))
 				}
+				const restReason =
+					resting === "paused" || resting === "archived"
+						? `The workspace is ${resting}.`
+						: undefined
 				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
@@ -3721,6 +3732,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Unsent" },
 									costMicroUsd: null,
+									waitingReason:
+										resting === "read_only"
+											? "The case has not been sent yet. It is sent when the run is read with sessions:write."
+											: (restReason ?? "The workspace is paused."),
 								}),
 							}
 							if (stored === null && resting !== null) {
@@ -3763,12 +3778,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											answered,
 											(grades) => claim.keep(launch.case_id, { answered: grades }),
 										)
+							const waiting =
+								(judged?._tag === "Later" ? judged.reason : null) ?? launch.waiting_reason
 							const grading =
-								judged?._tag === "Graded"
-									? { grades: judged.grades }
-									: judged !== undefined && judged.grades.length > answered.length
-										? { answered: judged.grades }
-										: undefined
+								judged === undefined
+									? undefined
+									: judged._tag === "Graded"
+										? { grades: judged.grades }
+										: {
+												answered: judged.grades,
+												...(waiting === undefined ? {} : { waiting_reason: waiting }),
+											}
 							if (needsClaim && judged?._tag === "Graded") {
 								yield* claim.keep(launch.case_id, { grades: judged.grades })
 							}
@@ -3782,6 +3802,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Started", run, grades },
 									costMicroUsd: null,
+									waitingReason: settledRun(run)
+										? (restReason ??
+											waiting ??
+											(resting === "read_only"
+												? "The case has not been graded yet. It is graded when the last case ends, or when the run is read with sessions:write."
+												: undefined))
+										: undefined,
 								}),
 							}
 						}),
@@ -6205,7 +6232,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handleRaw("downloadWorkspaceFile", ({ params, query, request }) =>
 				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
-					downloadWorkspaceFile(saved, query, request),
+					downloadWorkspaceFile(saved, query, request, lineageBlobs),
 				).pipe(handled),
 			)
 			.handle("searchWorkspace", ({ params, query }) =>

@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -52,6 +53,7 @@ func newMockStorageProxy(t *testing.T) *mockStorageProxy {
 				return
 			}
 			w.Header().Set("Content-Type", "application/gzip")
+			w.Header().Set(archiveSizeHeader, strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 
 		case http.MethodPut:
@@ -168,6 +170,142 @@ func TestRestoreStartsColdWithoutASessionArchive(t *testing.T) {
 	defer emptyProxy.mu.Unlock()
 	if len(emptyProxy.gets) != 1 || emptyProxy.gets["/dep-cache/session"] != 1 {
 		t.Fatalf("restore read %v, want only the session archive", emptyProxy.gets)
+	}
+}
+
+func TestSaveStoresAnEmptyArchiveOnceNoDependencyDirIsLeft(t *testing.T) {
+	ctx := context.Background()
+	proxy := newMockStorageProxy(t)
+	client := NewWithConfig(Config{StorageBaseURL: proxy.server.URL})
+	ws := t.TempDir()
+	mustWriteFile(t, filepath.Join(ws, "node_modules/a/index.js"), "module.exports = 1;\n", 0o644)
+	if _, err := client.Save(ctx, SaveRequest{TargetDir: ws}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	// The folder is now a file of the workspace, which the workspace's own save holds.
+	if err := os.RemoveAll(filepath.Join(ws, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, filepath.Join(ws, "node_modules"), "a file\n", 0o644)
+	saved, err := client.Save(ctx, SaveRequest{TargetDir: ws})
+	if err != nil || !saved.Saved || saved.Directories == nil || len(saved.Directories) != 0 {
+		t.Fatalf("Save without dependency dirs = %+v, %v; want an empty archive stored", saved, err)
+	}
+
+	next := t.TempDir()
+	mustWriteFile(t, filepath.Join(next, "node_modules"), "a file\n", 0o644)
+	restored, err := client.Restore(ctx, RestoreRequest{TargetDir: next})
+	if err != nil || restored.FilesExtracted != 0 {
+		t.Fatalf("Restore = %+v, %v; want nothing extracted", restored, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(next, "node_modules")); err != nil || string(got) != "a file\n" {
+		t.Fatalf("node_modules = %q, %v; want the workspace's file", got, err)
+	}
+}
+
+func TestRestoreOfAnUnusableArchiveSaysSoAndLeavesNothingBehind(t *testing.T) {
+	ctx := context.Background()
+	big := strings.Repeat("x", 4096)
+	whole := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "app/node_modules/a/index.js"}, body: "1"},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "app/node_modules/b/index.js"}, body: big},
+	})
+	for name, tc := range map[string]struct {
+		archive []byte
+		file    string
+	}{
+		"over the unpack limit":       {archive: whole},
+		"cut short in storage":        {archive: whole[:len(whole)/2]},
+		"not an archive":              {archive: []byte("not gzip")},
+		"a folder that is now a file": {archive: whole, file: "app/node_modules/b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			proxy := newMockStorageProxy(t)
+			proxy.objects["/dep-cache/session"] = tc.archive
+			limit := int64(1 << 20)
+			if name == "over the unpack limit" {
+				limit = 100
+			}
+			client := NewWithConfig(Config{StorageBaseURL: proxy.server.URL, MaxUnpackBytes: limit})
+			ws := t.TempDir()
+			mustWriteFile(t, filepath.Join(ws, "app/kept.txt"), "kept", 0o644)
+			if tc.file != "" {
+				mustWriteFile(t, filepath.Join(ws, tc.file), "a file", 0o644)
+			}
+			_, err := client.Restore(ctx, RestoreRequest{TargetDir: ws})
+			if !errors.Is(err, ErrArchiveUnusable) {
+				t.Fatalf("Restore error = %v, want ErrArchiveUnusable", err)
+			}
+			if _, err := os.Stat(filepath.Join(ws, "app/kept.txt")); err != nil {
+				t.Fatalf("a file of the workspace is gone: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(ws, "app/node_modules/a")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a half-restored package is left behind: %v", err)
+			}
+		})
+	}
+}
+
+func TestRestoreTellsAFailedWriteFromAnUnusableArchive(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	proxy := newMockStorageProxy(t)
+	proxy.objects["/dep-cache/session"] = makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "app/node_modules/a/index.js"}, body: "1"},
+	})
+	ws := t.TempDir()
+	app := filepath.Join(ws, "app")
+	if err := os.Mkdir(app, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewWithConfig(Config{StorageBaseURL: proxy.server.URL}).Restore(context.Background(), RestoreRequest{TargetDir: ws})
+	if err == nil || errors.Is(err, ErrArchiveUnusable) || errors.Is(err, ErrUpstream) {
+		t.Fatalf("Restore error = %v, want a failed write", err)
+	}
+}
+
+func TestRestoreTellsAFailedDownloadFromAnUnusableArchive(t *testing.T) {
+	ctx := context.Background()
+	archive := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/a/index.js"}, body: "1"},
+	})
+	for name, handler := range map[string]http.HandlerFunc{
+		"storage answers 503": func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		},
+		"the connection breaks off": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", strconv.Itoa(len(archive)))
+			_, _ = w.Write(archive[:len(archive)/2])
+		},
+		"the connection breaks off without a length": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(archive[:len(archive)/2])
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		},
+		"a proxy ends a broken-off download as if it were complete": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(archiveSizeHeader, strconv.Itoa(len(archive)))
+			_, _ = w.Write(archive[:len(archive)/2])
+		},
+		"a proxy ends a broken-off download with its error": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(archiveSizeHeader, strconv.Itoa(len(archive)))
+			_, _ = w.Write(archive[:len(archive)/2])
+			_, _ = io.WriteString(w, "socket hang up")
+		},
+		"the storage does not say how large the archive is": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(archive[:len(archive)/2])
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+			client := NewWithConfig(Config{StorageBaseURL: server.URL})
+			_, err := client.Restore(ctx, RestoreRequest{TargetDir: t.TempDir()})
+			if !errors.Is(err, ErrUpstream) || errors.Is(err, ErrArchiveUnusable) {
+				t.Fatalf("Restore error = %v, want ErrUpstream", err)
+			}
+		})
 	}
 }
 

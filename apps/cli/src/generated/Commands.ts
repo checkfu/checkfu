@@ -10706,7 +10706,7 @@ const memoryStoresArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresArchiveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 	),
 )
 
@@ -10814,7 +10814,11 @@ const memoryStoresDeleteCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresDeleteCommandSpec, flags),
-).pipe(CommandWithDescription("Delete a memory store and make its memories unreachable"))
+).pipe(
+	CommandWithDescription(
+		"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
+	),
+)
 
 const memoryStoresListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores list",
@@ -17992,6 +17996,14 @@ const webhooksDeliveriesListCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -18018,6 +18030,12 @@ const webhooksDeliveriesListCommand = CommandMake(
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Webhook ID"),
+		),
+		status: FlagLiterals("status", ["pending", "succeeded", "failed", "skipped"]).pipe(
+			FlagWithDescription(
+				"Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.",
+			),
+			FlagOptional,
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque page token from the previous response's next_page."),

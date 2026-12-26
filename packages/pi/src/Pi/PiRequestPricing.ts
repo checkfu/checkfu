@@ -216,9 +216,11 @@ export const possibleRequestCost = (
 		totalTokens: input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	}
-	const shapes: ReadonlyArray<Usage> = [0, pricing.per_million_tokens.input].includes(
-		pricing.per_million_tokens.cache_write,
-	)
+	const { input: inputRate, cache_write } = pricing.per_million_tokens
+	// A list without a write price has the input price there, which an operator may also mean.
+	const pricesWrites =
+		cache_write !== 0 && (cache_write !== inputRate || pricing.source === OPERATOR_PRICE_SOURCE)
+	const shapes: ReadonlyArray<Usage> = !pricesWrites
 		? [uncached]
 		: [
 				uncached,

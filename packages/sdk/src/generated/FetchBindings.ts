@@ -3545,7 +3545,7 @@ export class MemoryStoresResource {
 		this.memories = new MemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it. */
 	archive(
 		memoryStoreId: PromiseOperationTypes["memoryStores.archive"]["path"]["memory_store_id"],
 		params?: PromiseOperationTypes["memoryStores.archive"]["query"],
@@ -3584,7 +3584,7 @@ export class MemoryStoresResource {
 		)
 	}
 
-	/** Delete a memory store and make its memories unreachable */
+	/** Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it. */
 	delete(
 		memoryStoreId: PromiseOperationTypes["memoryStores.delete"]["path"]["memory_store_id"],
 		options?: PromiseRequestOptions<never>,
@@ -5633,7 +5633,7 @@ export class WebhooksDeliveriesResource {
 				method: "GET",
 				path: "/v1/webhooks/{webhook_id}/deliveries",
 				safety: "idempotent",
-				query: ["page", "limit"],
+				query: ["status", "page", "limit"],
 			},
 			{ path: { webhook_id: webhookId }, query: params },
 			options,
@@ -9403,6 +9403,7 @@ export type JsonEvalCaseResult = {
 		| "failed"
 		| null
 	readonly passed: boolean | null
+	readonly waiting_reason?: string
 	readonly grades: ReadonlyArray<JsonEvalGrade>
 	readonly text: string | null
 	readonly latency_ms: number | null
@@ -19341,7 +19342,11 @@ export interface PromiseOperationTypes {
 	}
 	"webhooks.deliveries.list": {
 		readonly path: { readonly webhook_id: string }
-		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly query: {
+			readonly status?: "pending" | "succeeded" | "failed" | "skipped" | undefined
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+		}
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{

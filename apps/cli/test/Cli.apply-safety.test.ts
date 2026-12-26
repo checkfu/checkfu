@@ -2406,8 +2406,9 @@ it("blocks pruning a dependency used by an on-demand automation outside the proj
 				})
 				expect(cursors).toEqual([null, "1:fixture"])
 				expect(rejected.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(rejected.stderr).toContain(`./${reporter}: Automation dependencies in ${external}`)
-				expect(rejected.stderr).toContain(`./${cloud}: Automation dependencies in ${external}`)
+				expect(rejected.stderr).toContain(
+					`./${reporter}, ./${cloud}: Automation dependencies in ${external}`,
+				)
 
 				let listings = 0
 				const late = yield* apply([reporter], ["--yes", "--prune"], {
