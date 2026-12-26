@@ -314,6 +314,8 @@ const ways: ReadonlyArray<
 		string,
 		(call: Call, id: WorkspaceId) => Effect.Effect<void, never, WorkspaceDeletionServices>,
 		McpServer["answer"],
+		/** How many vaults the workspace still has when its vendors are asked. */
+		number,
 	]
 > = [
 	[
@@ -323,6 +325,7 @@ const ways: ReadonlyArray<
 				expect((yield* call("DELETE", `/v1/workspaces/${id}`)).status).toBe(200)
 			}),
 		Effect.never,
+		1,
 	],
 	[
 		"when every page runs twice",
@@ -336,6 +339,7 @@ const ways: ReadonlyArray<
 				}
 			}),
 		Effect.succeed({ removed: false }),
+		1,
 	],
 	[
 		"when a walk without these stores saved its last page",
@@ -353,13 +357,40 @@ const ways: ReadonlyArray<
 				}
 			}),
 		Effect.succeed({ removed: true }),
+		1,
+	],
+	[
+		"when v0.0.9 deleted it and the delete is sent again",
+		(call, id) =>
+			Effect.gen(function* () {
+				const { directory, forTenant } = yield* TenantClient
+				const tenant = forTenant(id)
+				yield* directory.beginWorkspaceErasure(id, false)
+				const vaults = yield* tenant.listVaults({
+					workspace_id: id,
+					include_archived: true,
+					order: "asc",
+				})
+				for (const vault of vaults.data) {
+					yield* tenant.deleteVault({ id: vault.id, workspace_id: id })
+				}
+				yield* directory.completeWorkspaceErasure(id)
+				expect(yield* directory.getWorkspace(id)).toMatchObject({
+					status: "erased",
+					records_erased: false,
+				})
+				expect((yield* call("DELETE", `/v1/workspaces/${id}`)).status).toBe(200)
+				expect(yield* directory.getWorkspace(id)).toMatchObject({ records_erased: true })
+			}),
+		Effect.succeed({ removed: true }),
+		0,
 	],
 ]
 
 it.each(ways)(
 	"erases what a deleted workspace kept in shared objects and nothing else, %s, whatever its vendors do",
 	{ timeout: 120_000 },
-	(_name, remove, answer) =>
+	(_name, remove, answer, vaults) =>
 		inWorld((call, world) =>
 			Effect.gen(function* () {
 				world.server.answer = answer
@@ -370,7 +401,13 @@ it.each(ways)(
 					const queued = yield* Effect.forEach([gone, kept], ({ webhook }) =>
 						Effect.orDie(deliveries.listDeliveries(webhook, {})),
 					)
+					const subscriptions = yield* Effect.forEach([gone, kept], ({ workspace }) =>
+						Effect.flatMap(TenantClient, ({ forTenant }) =>
+							forTenant(workspace).listMcpEventSubscriptions({ workspace_id: workspace }),
+						),
+					)
 					return {
+						subscriptions: subscriptions.flat(),
 						keys: world.keys.rows(),
 						clients: world.clients.rows(),
 						failures: world.clients.failures(),
@@ -387,7 +424,7 @@ it.each(ways)(
 					)
 				const before = yield* held
 				const keptBefore = of(before, kept)
-				expect(keptBefore).toHaveLength(27 + 1 + 1 + 2 + 1)
+				expect(keptBefore).toHaveLength(1 + 27 + 1 + 1 + 2 + 1)
 				expect(of(before, gone)).toHaveLength(keptBefore.length)
 
 				const paused = { new_work: "paused", reason: "late_payment" }
@@ -418,8 +455,8 @@ it.each(ways)(
 					),
 				).toEqual([])
 				expect(world.ended.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
-					{ id: "lease-of-Gone", vaults: 1 },
-					{ id: "registration-of-Gone", vaults: 1 },
+					{ id: "lease-of-Gone", vaults },
+					{ id: "registration-of-Gone", vaults },
 				])
 
 				expect((yield* call("DELETE", `/v1/workspaces/${gone.workspace}`)).status).toBe(200)

@@ -35,13 +35,11 @@ import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import {
+	WorkspaceDeletionStep,
 	firstWorkspaceDeletionStep,
 	runWorkspaceDeletionStep,
 } from "../src/Workspaces/WorkspaceDeletion.ts"
-import type {
-	WorkspaceDeletionServices,
-	WorkspaceDeletionStep,
-} from "../src/Workspaces/WorkspaceDeletion.ts"
+import type { WorkspaceDeletionServices } from "../src/Workspaces/WorkspaceDeletion.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -800,7 +798,9 @@ it.each(["refused", "committed", "unlisted"])(
 					owner.beginRecordErasure(workspace)
 					page = { ...page, phase: "records" }
 				}
-				for (let n = 0; n < 20 && page.phase !== "records"; n++) {
+				// This workspace needs one page of each phase.
+				const pages = WorkspaceDeletionStep.fields.phase.literals.length
+				for (let n = 0; n < pages && page.phase !== "records"; n++) {
 					const next = yield* runWorkspaceDeletionStep(page)
 					if (!next) {
 						throw new Error("workspace finished before records")
