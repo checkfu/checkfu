@@ -30,6 +30,7 @@ export const makeOAuthClientTestStore = (now: () => number = Date.now) => {
 		createOAuthClient: (...args) => Effect.sync(() => store.create(...args)),
 		updateOAuthClient: (...args) => Effect.sync(() => store.update(...args)),
 		deleteOAuthClient: (...args) => Effect.sync(() => store.remove(...args)),
+		eraseOAuthClients: (...args) => Effect.sync(() => store.eraseWorkspace(...args)),
 		oauthClientForService: (...args) => Effect.sync(() => store.forService(...args)),
 		recordConnectSignIn: (...args) => Effect.sync(() => store.recordSignIn(...args)),
 		beginConnectSignIn: (vaultId, attempt) => Effect.sync(() => signIns(vaultId).begin(attempt)),
@@ -38,6 +39,8 @@ export const makeOAuthClientTestStore = (now: () => number = Date.now) => {
 	return {
 		registry,
 		rows: () => Array.from(registryDb.db.sql.exec("SELECT * FROM oauth_clients_v1")),
+		failures: () =>
+			Array.from(registryDb.db.sql.exec("SELECT * FROM oauth_client_sign_in_failures_v1")),
 		close: () => {
 			for (const db of databases) {
 				db.close()

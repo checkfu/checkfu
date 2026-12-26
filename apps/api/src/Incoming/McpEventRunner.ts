@@ -40,6 +40,8 @@ export interface McpEventRunnerService {
 	readonly onConfigured: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
 	readonly onRevoked: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
 	readonly recoverSubscription: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
+	/** Asks the server to end a revoked subscription and waits for its answer. */
+	readonly endRevoked: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
 }
 
 export class McpEventRunner extends Context.Service<McpEventRunner, McpEventRunnerService>()(
@@ -348,6 +350,7 @@ const makeMcpEventRunner = Effect.gen(function* () {
 		onRevoked: (workspaceId, subscriptionId) =>
 			startNow(workspaceId, subscriptionId, runCleanup(workspaceId, subscriptionId)),
 		recoverSubscription,
+		endRevoked: runCleanup,
 	} satisfies McpEventRunnerService
 })
 

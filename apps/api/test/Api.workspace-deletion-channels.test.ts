@@ -165,7 +165,7 @@ it.each(["vaults", "records"] as const)(
 					step: 7,
 					walk: 2,
 				})
-				expect(page).toMatchObject({ phase: "runs", step: 8, walk: 3 })
+				expect(page).toMatchObject({ phase: "runs", step: 8, walk: 4 })
 				while (page !== null) {
 					page = yield* step(page)
 				}
