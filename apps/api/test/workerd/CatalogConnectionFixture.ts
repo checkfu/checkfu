@@ -65,8 +65,12 @@ export default SessionHostWorker.make(
 					Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 				listOAuthClients: (...args) =>
 					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).listOAuthClients(...args)),
+				getOAuthClient: (...args) =>
+					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).getOAuthClient(...args)),
 				createOAuthClient: (...args) =>
 					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).createOAuthClient(...args)),
+				updateOAuthClient: (...args) =>
+					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).updateOAuthClient(...args)),
 				oauthClientForService: (...args) =>
 					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).oauthClientForService(...args)),
 				beginConnectSignIn: (vaultId, attempt) =>

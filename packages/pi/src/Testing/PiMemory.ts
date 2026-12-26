@@ -7,17 +7,15 @@ import {
 	ROOT_CONVERSATION_ID,
 } from "@earendil-works/pi-durable"
 import type { Id, Storage } from "@earendil-works/pi-durable"
-import * as Effect from "effect/Effect"
-import * as Semaphore from "effect/Semaphore"
 import { compactionShortCircuitFor, withCompactionShortCircuit } from "../Pi/Compaction.ts"
 import { PI_HARNESS_SETTINGS, capOutputTokens } from "../Pi/PiContextBudget.ts"
-import { isConversationIdle } from "../Pi/PiDurableEngine.ts"
-import { abortOperation } from "../Pi/PiTurnHistory.ts"
 import type { PiDurableBackend } from "../Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../Pi/PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "../Pi/PiRequestRecovery.ts"
+import { makePiHarnessBackend } from "../Pi/Session.ts"
 import { withStreamLoopGuard } from "../Pi/RunValidation.ts"
 import { firstToolExtension, notingFirstDelta, turnTimingLog } from "../Harness/TurnTiming.ts"
+import { checkCatalogProviderCredentials } from "../Pi/PiCatalog.ts"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 
 export interface InMemoryPiDurableBackend extends PiDurableBackend {
@@ -175,14 +173,6 @@ export const createInMemoryPiDurableBackend = async (
 ): Promise<InMemoryPiDurableBackend> => {
 	const shared = object.storage ?? new InstrumentedMemoryStorage()
 	const storage = new ObjectStorage(shared)
-	const cancelledOps = {
-		has: (operationId: string) => storage.fence().has(operationId),
-		add: (operationId: string) => storage.fence().add(operationId),
-	}
-	const lock = Semaphore.makeUnsafe(1)
-	const withLock: PiDurableBackend["withLock"] = (effect) =>
-		lock.withPermit(Effect.uninterruptible(effect))
-
 	const timingValues = new Map<string, Schema.Json>()
 	const turnTiming = turnTimingLog({
 		get: (key) => timingValues.get(key),
@@ -208,87 +198,51 @@ export const createInMemoryPiDurableBackend = async (
 	await interruptPiRequestsOnOpen(pi, BACKGROUND_CONTEXT, "sess_memory")
 	pi.resume()
 
+	const backend = makePiHarnessBackend(
+		{
+			pi: () => Promise.resolve(pi),
+			root: ({ agent }) => pi.root(BACKGROUND_CONTEXT, { agent }),
+			submit: async (content, { operationId, ...options }) =>
+				(await pi.root(BACKGROUND_CONTEXT)).submit(
+					{ type: "input", content, requestId: operationId, ...options },
+					BACKGROUND_CONTEXT,
+				),
+			wait: async (operationId, { signal }) => {
+				const ctx =
+					signal === undefined ? BACKGROUND_CONTEXT : withAbortSignal(signal, BACKGROUND_CONTEXT)
+				const record = await storage.submissionByRequest(ROOT_CONVERSATION_ID, operationId, ctx)
+				const submission = record === undefined ? undefined : await pi.submission(record.id, ctx)
+				return submission === undefined
+					? { status: "unanswered", reason: "not_found" }
+					: await submission.wait(ctx)
+			},
+			signal: (taskId, token, key, value) =>
+				pi.signal(taskId, token, key, value, BACKGROUND_CONTEXT),
+		},
+		{
+			isCancelled: (operationId) => storage.fence().has(operationId),
+			markCancelled: (operationId) => {
+				storage.fence().add(operationId)
+			},
+		},
+		() => {
+			throw new Error("The Pi session object was reset")
+		},
+		() => Promise.resolve(true),
+		(provider) =>
+			hasApiKey(provider) ? { ok: true } : checkCatalogProviderCredentials(provider, { env: {} }),
+	)
 	return {
+		...backend,
 		storage: shared,
-		withLock,
 		hasApiKey,
-		reset: object.reset ?? Effect.die(new Error("The Pi session object was reset")),
 		turnTiming,
+		...(object.reset === undefined ? {} : { reset: object.reset }),
 		...(object.turnCalls === undefined ? {} : { turnCalls: object.turnCalls }),
 		...(object.publishMcp === undefined ? {} : { publishMcp: object.publishMcp }),
 		...(object.mcpToolOf === undefined ? {} : { mcpToolOf: object.mcpToolOf }),
 		...(object.mcpErrors === undefined ? {} : { mcpErrors: object.mcpErrors }),
 		...(object.model === undefined ? {} : { model: object.model }),
-		signal: (taskId, token, key, value) => pi.signal(taskId, token, key, value, BACKGROUND_CONTEXT),
-		isCancelled: (operationId) => cancelledOps.has(operationId),
-		enterWorkspace: () => Promise.resolve(true),
-		pi: () => Promise.resolve(pi),
-		ensureRoot: async (agent) => {
-			const existing = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-			if (existing === undefined) {
-				await pi.root(BACKGROUND_CONTEXT, { agent })
-			} else {
-				await existing.configure(agent, BACKGROUND_CONTEXT)
-			}
-		},
-		submit: async (input, operationId) => {
-			const conversation = await pi.root(BACKGROUND_CONTEXT)
-			await conversation.submit(
-				{
-					type: "input",
-					content: input,
-					whenBusy: "followUp",
-					onAbort: "keep",
-					requestId: operationId,
-				},
-				BACKGROUND_CONTEXT,
-			)
-		},
-		steer: async (input, operationId) => {
-			const conversation = await pi.root(BACKGROUND_CONTEXT)
-			try {
-				await conversation.submit(
-					{
-						type: "input",
-						content: input,
-						whenBusy: "steer",
-						whenIdle: "reject",
-						requestId: operationId,
-					},
-					BACKGROUND_CONTEXT,
-				)
-				return "steered"
-			} catch (error) {
-				if (isConversationIdle(error)) {
-					return "idle"
-				}
-				throw error
-			}
-		},
-		wait: async (operationId, signal) => {
-			const ctx =
-				signal === undefined ? BACKGROUND_CONTEXT : withAbortSignal(signal, BACKGROUND_CONTEXT)
-			const record = await storage.submissionByRequest(ROOT_CONVERSATION_ID, operationId, ctx)
-			if (record === undefined) {
-				return { status: "unanswered", reason: "not_found" }
-			}
-			const submission = await pi.submission(record.id, ctx)
-			if (submission === undefined) {
-				return { status: "unanswered", reason: "not_found" }
-			}
-			const settled = await submission.wait(ctx)
-			if (settled.status === "unanswered") {
-				return { status: "unanswered", reason: settled.reason }
-			}
-			return { status: "done" }
-		},
-		abort: (operationId) =>
-			Effect.uninterruptible(
-				Effect.suspend(() => {
-					cancelledOps.add(operationId)
-					return withLock(Effect.promise(() => abortOperation(pi, operationId)))
-				}),
-			),
 		close: () => pi.close(BACKGROUND_CONTEXT),
 		retire: () => {
 			storage.retire()

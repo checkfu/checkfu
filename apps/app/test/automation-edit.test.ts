@@ -1271,6 +1271,7 @@ it.each([
 		kind: "approval",
 		expires_at: "2026-01-06T12:00:00.000Z",
 		message: "Approve the request",
+		absent_references: ["trigger.body.amount"],
 	} as const
 	let accepted = false
 	let acceptedReads = 0
@@ -1304,6 +1305,7 @@ it.each([
 	const page = await openAutomation()
 	try {
 		await page.findByText(first.message)
+		expect(page.getByText("No value for trigger.body.amount")).toBeDefined()
 		expect(page.getByRole("button", { name: "Decline run #1" })).toBeDefined()
 		await click(
 			page.getByRole("button", {
@@ -1318,6 +1320,52 @@ it.each([
 			{ timeout: 3000 },
 		)
 		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("leads from a run that waits in its branches to the run's page, where they are answered", async () => {
+	const wait = {
+		node: "review",
+		kind: "approval",
+		message: "Ship?",
+		expires_at: "2026-01-06T12:00:00.000Z",
+	} as const
+	const row: JsonAutomationRun = {
+		id: "arun_auto_1_1",
+		type: "automation_run",
+		automation_id: automation.id,
+		run: 1,
+		status: "waiting",
+		steps: [],
+		branch_waits: [
+			{ ...wait, branch_id: "b1" },
+			{ ...wait, branch_id: "b2" },
+		],
+		trigger: { type: "manual" },
+		agent: automation.agent,
+		session_id: null,
+		error: null,
+		created_at: automation.created_at,
+	}
+	stubApi(({ path }) => {
+		const { pathname } = new URL(path, "https://app.test")
+		return {
+			body:
+				pathname === endpoint + "/runs"
+					? { data: [row], next_page: null }
+					: pathname === endpoint
+						? automation
+						: emptyPage,
+		}
+	})
+	const page = await openAutomation()
+	try {
+		const link = await page.findByRole("link", { name: "Waiting in 2 branches" })
+		expect(link.getAttribute("href")).toBe(
+			page.getByRole("link", { name: "#1" }).getAttribute("href"),
+		)
 	} finally {
 		await page.unmount()
 	}

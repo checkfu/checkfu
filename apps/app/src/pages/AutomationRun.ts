@@ -11,7 +11,7 @@ import { AsyncResult } from "effect/reactivity"
 import { automationZone, firingLabel } from "../automation-firing-label.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
-import { runResult, runSourceLabel } from "../automation-run-label.ts"
+import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
 import {
 	automationRunHistoryAnchor,
 	automationRunPath,
@@ -637,9 +637,11 @@ export const AutomationRun = Html.component({
 								]),
 						...waiting
 							.filter((wait) => !(recorded && sameVisit(answer.answer, wait)))
-							.map((wait) =>
-								h.div.children(
+							.map((wait) => {
+								const missing = missingValues(wait)
+								return h.div.children(
 									wait.message === null ? null : h.p.children(wait.message),
+									missing === null ? null : h.p.children(missing),
 									h.p
 										.attrs(sx(ui.controlHint))
 										.children(
@@ -649,8 +651,8 @@ export const AutomationRun = Html.component({
 									h.div
 										.attrs(sx(styles.status))
 										.children(decide(wait, "approved"), decide(wait, "declined")),
-								),
-							),
+								)
+							}),
 						submitting ? h.p.attr("role", "status").children("Recording decision…") : null,
 					)
 			}

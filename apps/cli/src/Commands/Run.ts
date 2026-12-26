@@ -23,6 +23,7 @@ import {
 	isApiErrorEnvelope,
 	isLostConnection,
 	isGatewayError,
+	isUnreadWrite,
 	networkFailure,
 	notFound,
 	unansweredMessage,
@@ -417,12 +418,14 @@ const executeRun = (
 				Effect.mapError((error) => {
 					const failure = failed(error)
 					const atGateway = isGatewayError(error)
-					if (!isNewSession || !(atGateway || isApiErrorEnvelope(error))) {
+					const unread = isUnreadWrite(error)
+					if (!isNewSession || !(atGateway || unread || isApiErrorEnvelope(error))) {
 						return failure
 					}
 					// Without the ID, running the command again would leave this session behind and open another.
 					const unsure =
 						atGateway ||
+						unread ||
 						(isApiErrorEnvelope(error) &&
 							(error.error.type === "internal_error" || error.error.type === "service_unavailable"))
 					const next = unsure

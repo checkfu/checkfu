@@ -23,6 +23,7 @@ import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Duration from "effect/Duration"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -857,7 +858,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						await runObject(cloud.remove(key))
 					}
 				}
-				let rebuilding: Promise<unknown> | undefined
+				/** When the running rebuild started. */
+				let rebuilding: string | undefined
 				const buildLayerFor =
 					(
 						environmentId: string,
@@ -972,6 +974,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				// While a restore or merge replaces the files, a file tool waits its turn in the machine, so
 				// that what it writes lands on the new files.
 				let replacingFiles = false
+				// A start is counted before the next one is admitted, whether an answer or a script asked for several at once.
+				let lastSubagentStart: Promise<unknown> = Promise.resolve()
 				const filesInMachine = () =>
 					replacingFiles ||
 					machine.engaged() ||
@@ -1870,12 +1874,23 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					if (call.name.startsWith("subagent_")) {
 						const { runSubagentTool } = await import("./SubagentTools.ts")
-						return runSubagentTool(
-							call.name,
-							call.arguments,
-							(body) => askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
-							(subagent) => subagentFiles(call.name, subagent, turn),
-						).catch((error: unknown) => failed(messageOf(error)))
+						const run = () =>
+							runSubagentTool(
+								call.name,
+								call.arguments,
+								(body) => {
+									// A call stopped while it waited its turn would still be sent.
+									signal.throwIfAborted()
+									return askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal })
+								},
+								(subagent) => subagentFiles(call.name, subagent, turn),
+							).catch((error: unknown) => failed(messageOf(error)))
+						if (call.name !== "subagent_start") {
+							return run()
+						}
+						const started = lastSubagentStart.then(run)
+						lastSubagentStart = started
+						return started
 					}
 					if (call.name === CONNECTION_REQUEST_TOOL.name) {
 						const { requestConnection } = await import("./ConnectionRequestTool.ts")
@@ -2653,19 +2668,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(() => fence.stopTask(token, taskId)),
 					machineStatus: () => Effect.promise(machineStatus),
 					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
-						Effect.promise(async () => {
+						Effect.promise(async (): Promise<EnvironmentBuild> => {
 							const plan = machineSetupOf(config)
 							if (sessionId !== `build-${id}` || config.type !== "cloud" || !hasSetup(plan)) {
 								throw new Error("Invalid environment build target.")
 							}
 							if (action === "rebuild") {
 								if (rebuilding !== undefined) {
-									throw new Error("An environment rebuild is in progress.")
+									return { state: "pending", started_at: rebuilding, finished_at: null }
 								}
 								storage.kv.put(ENVIRONMENT_CONFIG, { turn: 0, config, environment_id: id })
+								rebuilding = DateTime.formatIso(DateTime.nowUnsafe())
 								try {
-									rebuilding = buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
-									await rebuilding
+									await buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
 								} finally {
 									rebuilding = undefined
 									storage.kv.delete(ENVIRONMENT_CONFIG)

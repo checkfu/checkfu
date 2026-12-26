@@ -13,7 +13,7 @@ import { Schema } from "effect"
 import { firingLabel } from "../automation-firing-label.ts"
 import { RunHistoryFilter } from "../automation-run-filter.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
-import { runResult, runSourceLabel } from "../automation-run-label.ts"
+import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
 import { automationRunHistoryAnchor } from "../automation-run-path.ts"
 import { AutomationRunRow, RunPage } from "../effect-ui/AutomationReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -166,7 +166,7 @@ export const AutomationRunHistoryRows = Html.component({
 							}),
 				)
 			}
-			const waitingControls = ({ id, run, wait, status }: RunRow) => {
+			const waitingControls = ({ id, run, wait, branch_waits, status }: RunRow) => {
 				const decide = (resolution: typeof WaitResolution.Type, label: string) =>
 					Button(h, { size: "sm", variant: "outline" })
 						.attr("aria-label", `${label}${resolution === "cancelled" ? "" : " run"} #${run}`)
@@ -182,13 +182,22 @@ export const AutomationRunHistoryRows = Html.component({
 							}),
 						)
 						.children(label)
+				if (branch_waits !== undefined) {
+					const count = branch_waits.length
+					const href = links.run(run, filter, pageForRun(run))
+					return routeLink(h, href, Event.Link({ href }))
+						.attrs(sx(ui.underlined))
+						.children(count === 1 ? "Waiting in a branch" : `Waiting in ${count} branches`)
+				}
 				if (wait === undefined) {
 					return runIsInProgress(status) ? decide("cancelled", "Cancel run") : null
 				}
+				const missing = missingValues(wait)
 				return h.div
 					.attrs(sx(styles.stack))
 					.children(
 						h.span.children(wait.message ?? `Waiting until ${firingLabel(wait.expires_at, zone)}`),
+						missing === null ? null : h.span.children(missing),
 						h.div
 							.attrs(sx(styles.row))
 							.children(

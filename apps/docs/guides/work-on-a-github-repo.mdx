@@ -59,10 +59,16 @@ Commits carry the author `Checkfu <agent@checkfu.com>`. Set `git_identity: { nam
 
 `POST /v1/coding_tasks` starts a Session for one task on one repository and keeps track of its result. It takes the `agent`, the `repository` URL, the `task`, a `mode` and `budget_micro_usd`, which caps model requests; machine time is billed separately. Send an `Idempotency-Key` to find the same task again after a lost answer.
 
-- `mode: "patch"` mounts the repository read-only. Read the change from `GET /v1/coding_tasks/{session_id}/artifacts`: `kind=diff` is for `git apply`, `kind=patch` for `git am`. Uncommitted edits are left out.
+- `mode: "patch"` mounts the repository read-only. Read the change from `GET /v1/coding_tasks/{session_id}/artifacts`: `kind=diff` is for `git apply`, `kind=patch` for `git am`. Uncommitted edits are left out. A history with a merge has a diff but no patch.
 - `mode: "pr"` lets the agent push its branch and open a pull request with the credential you give it. The agent reports the address. A finished run does not promise a pull request, so check the address before you use it.
 
-`GET /v1/coding_tasks/{session_id}` tells a pause from a finished task. Subscribe to the `session.status_idled` and `session.status_terminated` [webhooks](/concepts/webhooks) instead of polling. After the task finishes, wait for the artifacts to leave `pending`.
+`GET /v1/coding_tasks/{session_id}` tells a pause from a finished task. Subscribe to the `session.status_idled` and `session.status_terminated` [webhooks](/concepts/webhooks) instead of polling.
+
+The change is saved after the run ends, and a `session.outputs_recorded` webhook says when. To poll instead: once `status` is `completed`, `failed` or `stopped`, poll until `artifacts` is no longer `pending`:
+
+- `pending`: not saved yet. Read again. This ends at most four minutes after the run.
+- `available`: the files are ready. A task that stopped at its budget or its limit of tool calls also saves what it had committed.
+- `none`: there is nothing to read. With `status: "completed"`, no commit was saved, and `summary` holds the agent's answer. A run that failed or that someone stopped does not save its commits.
 
 ## What the agent can access
 

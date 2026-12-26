@@ -41,6 +41,7 @@ import {
 	makeApiStatusError,
 	PaginationCursorCycleError,
 	isAPIStatusError,
+	isLostConnection,
 	mapRawClientError,
 } from "./Errors.ts"
 import type { BadRequestError, CheckfuSdkError } from "./Errors.ts"
@@ -62,6 +63,7 @@ import {
 import type { HeaderMap, HeadersLike, Logger, ReplayRequest, RetrySafety } from "./Transport.ts"
 import {
 	afterUncertainAttempt,
+	afterUnreadAnswer,
 	attemptMayBeDone,
 	invalidRequest,
 	timeoutMessage,
@@ -489,7 +491,10 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 								),
 							)
 						}
-						const mapped = mapRawClientError(error, lastResponse?.headers, callerKeyed)
+						const raw = mapRawClientError(error, lastResponse?.headers, callerKeyed)
+						const lost = HttpClientError.isHttpClientError(error) && isLostConnection(error.reason)
+						const mapped =
+							lost || lastResponse === undefined ? raw : afterUnreadAnswer(raw, sentMethod)
 						const response = unreadErrorResponse(error)
 						if (response === undefined) {
 							return Effect.fail(mapped)

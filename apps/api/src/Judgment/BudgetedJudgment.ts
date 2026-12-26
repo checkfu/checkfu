@@ -90,7 +90,13 @@ export const makeBudgetedJudgment =
 			ask: (args) =>
 				Effect.gen(function* () {
 					yield* admit
-					const answer = yield* judgment.ask(args)
+					const answer = yield* judgment
+						.ask(args)
+						.pipe(
+							Effect.tapError(({ usage }) =>
+								usage === undefined ? Effect.void : record(args.model, usage.input_tokens ?? 0),
+							),
+						)
 					yield* record(args.model, answer.input_tokens ?? 0)
 					return answer
 				}),
