@@ -64,8 +64,9 @@ it.skipIf(!required && !chrome)(
 									evaluate<void>(`document.querySelector('main button[type="submit"]').click()`)
 								const endSignIn = async () => {
 									await evaluate(`fetch("/auth/sign-out", { method: "POST" }).then(() => null)`)
+									// The page may already ask for a sign-in by itself, and then has no Send button.
 									await evaluate<void>(
-										`[...document.querySelectorAll('main button')].find(button => button.textContent.trim() === "Send").click()`,
+										`[...document.querySelectorAll('main button')].find(button => button.textContent.trim() === "Send")?.click()`,
 									)
 									await until(
 										() => evaluate<boolean>(`!!document.querySelector('main input[name="key"]')`),
