@@ -4,13 +4,13 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import type { ConversationCut } from "../src/Harness/TurnContract.ts"
 import { PI_HARNESS_SETTINGS } from "../src/Pi/PiContextBudget.ts"
+import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import {
 	InheritedContextLimit,
 	changePiContext,
 	exportPiContext,
 	importPiContext,
-	runPiDurableTurn,
-} from "../src/Pi/PiDurableEngine.ts"
+} from "../src/Pi/PiTurnHistory.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import type { InMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
