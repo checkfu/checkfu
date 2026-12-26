@@ -292,12 +292,50 @@ it("goes to the last row when the button below a list goes away", async () => {
 	}
 })
 
-it("moves the focus into a page that is opened from a link and does not place it itself", async () => {
-	stubApi(() => ({ body: { data: [], has_more: false } }))
-	const page = await mountRoute("/environments")
-	const link = await page.findByRole("link", { name: "New environment" }, { timeout: 15_000 })
-	link.focus()
-	await click(link)
-	await page.findByRole("heading", { level: 1, name: "New environment" }, { timeout: 15_000 })
-	await waitFor(() => expect(document.activeElement).toBe(page.getByRole("main")))
-})
+it.each([
+	{ late: "nothing", path: "/environments", link: "New environment" },
+	{ late: "the focus rule", path: "/environments", link: "New environment" },
+	{ late: "the page", path: "/vaults", link: "New vault" },
+])(
+	"moves the focus into a page that does not place it itself, when $late loads late",
+	async ({ late, path, link: name }) => {
+		stubApi(() => ({ body: { data: [], has_more: false } }))
+		const held = Promise.withResolvers<void>()
+		const file =
+			late === "nothing"
+				? null
+				: late === "the page"
+					? "../src/pages/CreateResource.ts"
+					: "../src/effect-ui/KeepFocus.ts"
+		if (file !== null) {
+			const loaded = await vi.importActual<object>(file)
+			vi.doMock(file, async () => {
+				await held.promise
+				return loaded
+			})
+		}
+		try {
+			const page = await mountRoute(path)
+			const link = await page.findByRole("link", { name }, { timeout: 15_000 })
+			if (late !== "the focus rule") {
+				await vi.dynamicImportSettled()
+			}
+			link.focus()
+			await click(link)
+			await waitFor(() => expect(link.isConnected).toBe(false))
+			await afterFrames()
+			if (late === "the page") {
+				expect(page.queryByRole("heading", { level: 1, name })).toBeNull()
+				expect(document.activeElement).toBe(page.getByRole("main"))
+			}
+			held.resolve()
+			await page.findByRole("heading", { level: 1, name }, { timeout: 15_000 })
+			await waitFor(() => expect(document.activeElement).toBe(page.getByRole("main")))
+		} finally {
+			held.resolve()
+			if (file !== null) {
+				vi.doUnmock(file)
+			}
+		}
+	},
+)
