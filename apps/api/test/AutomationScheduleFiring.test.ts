@@ -99,14 +99,30 @@ describe("the schedule alarm after a firing", () => {
 		})
 	})
 
-	it("keeps the next occurrence when the start fails or the workspace is paused", () => {
-		for (const result of ["failed", { status: "workspace_paused", deleting: false }] as const) {
-			expect(scheduleRearm({ started: result, scheduledAt: DUE, following, nowMs: DUE })).toEqual({
-				type: "arm",
-				dueAt: following,
-				scheduledAt: following,
-			})
+	it("tries a slot whose start failed again, ever later, until the next occurrence is due", () => {
+		const waits: Array<number> = []
+		let nowMs = DUE
+		while (nowMs < following) {
+			const rearm = scheduleRearm({ started: "failed", scheduledAt: DUE, following, nowMs })
+			if (rearm.type !== "arm") {
+				throw new Error(`The slot was given up: ${rearm.type}.`)
+			}
+			expect(rearm.scheduledAt).toBe(rearm.dueAt === following ? following : DUE)
+			waits.push((rearm.dueAt - nowMs) / 60_000)
+			nowMs = rearm.dueAt
 		}
+		expect(waits).toEqual([1, 1, 2, 4, 8, 15, 15, 14])
+	})
+
+	it("keeps the next occurrence when the workspace is paused", () => {
+		expect(
+			scheduleRearm({
+				started: { status: "workspace_paused", deleting: false },
+				scheduledAt: DUE,
+				following,
+				nowMs: DUE,
+			}),
+		).toEqual({ type: "arm", dueAt: following, scheduledAt: following })
 		expect(
 			scheduleRearm({ started: "failed", scheduledAt: DUE, following: null, nowMs: DUE }),
 		).toEqual({
