@@ -56,14 +56,18 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 						const name = key.toLowerCase()
 						if (
 							!/^(?:authorization|api-key|x-[a-z0-9-]{1,100})$/u.test(name) ||
-							/^(?:x-checkfu-|x-forwarded-|x-real-ip|x-http-method)/u.test(name) ||
-							Object.hasOwn(clean, name) ||
-							!/^[ -~]+$/u.test(value)
+							/^(?:x-checkfu-|x-forwarded-|x-real-ip|x-http-method)/u.test(name)
 						) {
 							return yield* reject(
 								400,
-								"Use distinct collector authentication headers with printable values.",
+								`The header "${key}" is not allowed. Use Authorization, Api-Key or a collector's own header that starts with X-. Headers that start with X-Checkfu-, X-Forwarded-, X-Real-IP or X-HTTP-Method are refused.`,
 							)
+						}
+						if (Object.hasOwn(clean, name)) {
+							return yield* reject(400, `The header "${key}" is given twice.`)
+						}
+						if (!/^[ -~]+$/u.test(value)) {
+							return yield* reject(400, `The value of the header "${key}" must be printable ASCII.`)
 						}
 						clean[name] = value
 					}
