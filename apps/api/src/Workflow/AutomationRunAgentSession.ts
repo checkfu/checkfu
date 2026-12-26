@@ -147,7 +147,7 @@ const runningLimitReached = (limit: number) => ({
 })
 
 /** A turn a step sent, and the Session and Agent version it runs in. */
-interface SentTurn {
+export interface SentTurn {
 	readonly session_id: SessionId
 	readonly turn: number
 	readonly agent: { readonly id: string; readonly version: number }
