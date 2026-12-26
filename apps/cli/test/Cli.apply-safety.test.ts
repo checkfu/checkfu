@@ -1031,7 +1031,7 @@ it("clears a definitive create rejection so an archived reference can be correct
 	))
 
 it.each(["fresh", "lost success", "unconfirmed"] as const)(
-	"handles an Automation create with an archived Memory Store (%s)",
+	"handles an Automation create with an archived Memory Store, or a lost answer (%s)",
 	(outcome) =>
 		Effect.runPromise(
 			testProject((project) =>
@@ -1107,7 +1107,6 @@ it.each(["fresh", "lost success", "unconfirmed"] as const)(
 						const before = (yield* readLock).pending_creates
 						expect(Object.values(before ?? {})).toEqual([expect.objectContaining({ key: sent[0] })])
 						if (outcome === "lost success") {
-							expect((yield* archiveStore).exitCode).toBe(0)
 							expect(rows(yield* applyReport(false))[0]?.action).toBe("create")
 							expect(yield* readLock).not.toHaveProperty("pending_creates")
 						} else {

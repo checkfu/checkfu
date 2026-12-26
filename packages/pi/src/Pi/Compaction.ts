@@ -27,6 +27,7 @@ import {
 	providerFailureStatus,
 } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
+import { withSummaryFailure } from "./SummaryFailure.ts"
 
 /** Maximum character length kept for a single transcript item during compaction. */
 const COMPACTION_MAX_ITEM_CHARS = 8000
@@ -531,7 +532,10 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 							error instanceof CompactionFatalMessageError ||
 							error instanceof CompactionChunkOverflowError
 						) {
-							shortCircuit.stash(model, error.assistantMessage)
+							shortCircuit.stash(
+								model,
+								withSummaryFailure(error.assistantMessage, model.contextWindow),
+							)
 							return undefined
 						}
 						throw error

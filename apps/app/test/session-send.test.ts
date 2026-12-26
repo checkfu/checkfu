@@ -1367,3 +1367,9 @@ describe("sending a message from a session's page", () => {
 		}
 	})
 })
+
+it("announces that a session waits for the person", async () => {
+	const { container } = await open(waitingOnACall)
+	const statuses = within(container).getAllByRole("status")
+	expect(statuses.map(({ textContent }) => textContent)).toContain("Waiting on you")
+})

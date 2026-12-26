@@ -1582,7 +1582,7 @@ const SessionForm = Html.component({
 												onEmit: { Changed: Message.ReplaceWorkspace },
 											})
 										: null,
-									h.div.attrs(sx(styles.actions)).children(
+									h.div.attrs({ "data-form-buttons": "", ...sx(styles.actions) }).children(
 										h.p
 											.attrs({
 												id: "session-start-hint",

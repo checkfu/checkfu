@@ -274,6 +274,10 @@ it(
 						foldInto("/notes.md"),
 					)
 					expect(automation.status).toBe(201)
+					expect(yield* call("DELETE", `/v1/memory_stores/${store.body.id}`)).toMatchObject({
+						status: 409,
+						body: { error: { automation_id: automation.body.id } },
+					})
 
 					// The budget stops the first run after its first chunk of twenty sessions commits.
 					const first = yield* runOnce(automation.body.id)

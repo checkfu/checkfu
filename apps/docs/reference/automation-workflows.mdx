@@ -50,7 +50,9 @@ Every operator but `exists` needs `to`: a comparison without it never holds.
 
 ### `agent`
 
-Opens a Session using workflow defaults or per-node overrides (`agent`, `environment_id`, `prompt`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, `approvals`). Without `then`, the node is terminal (`started`). With `then` (`done`, `needs_action`, `error`), the workflow waits for turn 1 and exposes up to 16,384 characters at `{{nodes.<id>.output.text}}`.
+Opens a Session using workflow defaults or per-node overrides (`agent`, `environment_id`, `prompt`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, `approvals`). Without `then`, the node is terminal (`started`). With `then` (`done`, `needs_action`, `error`), the workflow waits for the turn that reads its prompt and exposes up to 16,384 characters at `{{nodes.<id>.output.text}}`.
+
+You can write into the Session while the step waits. The step ends only its own work there: a timeout or a cancelled run interrupts the turn the step started, and leaves a turn that someone else started. If the step's message is [taken back](/reference/events#input-events) before the agent reads it, the step takes `error` with the type `workflow_agent_message_cancelled`.
 
 Add `criteria.checks` (and optional `criteria.source` for an Artifact file) to grade replies and loop revision prompts into the same Session up to `max_attempts` (default `3`), taking `not_met` if exhausted:
 

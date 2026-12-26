@@ -1770,6 +1770,16 @@ describe("YAML projects", () => {
 					expect(JSON.parse(activeStore.stdout)).toMatchObject({ archived_at: null })
 					const archivedVault = yield* cli.run(["vaults", "archive", "--vault-id", vault.id])
 					expect(archivedVault.exitCode, archivedVault.stderr).toBe(0)
+					expect(blocked.stderr).toContain(
+						"If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`.",
+					)
+					const archivedAutomation = yield* cli.run([
+						"automations",
+						"archive",
+						"--automation-id",
+						automation!.id!,
+					])
+					expect(archivedAutomation.exitCode, archivedAutomation.stderr).toBe(0)
 					const archivedStore = yield* cli.run([
 						"memory-stores",
 						"archive",
@@ -1783,6 +1793,11 @@ describe("YAML projects", () => {
 							expect.objectContaining({
 								file: "./memory_store.yaml",
 								id: store.id,
+								action: "forget",
+							}),
+							expect.objectContaining({
+								file: "./automation.yaml",
+								id: automation!.id!,
 								action: "forget",
 							}),
 						]),
@@ -2509,6 +2524,38 @@ describe("YAML projects", () => {
 						expect(JSON.parse(listed.stdout)).toMatchObject({ data: [{ config: expected }] })
 						expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
 					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("applies a service without a readiness timeout and restart once, and then finds no change", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "cloud.yaml")
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, file], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					const write = (services?: ReadonlyArray<Schema.JsonObject>) =>
+						fs.writeFileString(
+							file,
+							stringify({
+								type: "environment",
+								name: "Cloud",
+								config: { type: "cloud", ...(services === undefined ? {} : { services }) },
+							}),
+						)
+					yield* write()
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+					yield* write([{ name: "web", command: "serve", ready: { tcp_port: 8032 } }])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))

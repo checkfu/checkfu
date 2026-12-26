@@ -236,6 +236,33 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
 	})
 
+	it("keep every memory a command removed when its new file was not saved, and say so once", async () => {
+		using session = await sessionWithMemory("sess_memory_move_refused")
+		const move = (to: string) => async () => {
+			session.folder.delete(`${FOLDER}a.md`)
+			session.folder.set(`${FOLDER}${to}`, "a")
+		}
+		session.machine.commands.set("refused", async () => {
+			session.store.set("/c.md", "theirs")
+			await move("c.md")()
+		})
+		const said = JSON.stringify((await session.bash("refused")).content)
+		expect(said).toContain("notes/c.md")
+		expect(said).toContain("'notes/a.md'")
+		expect(Object.fromEntries(session.store)).toEqual({
+			"/a.md": "a",
+			"/b.md": "b",
+			"/c.md": "theirs",
+		})
+		session.machine.commands.set("repaired", move("d.md"))
+		expect(JSON.stringify((await session.bash("repaired")).content)).not.toContain("notes/")
+		expect(Object.fromEntries(session.store)).toEqual({
+			"/b.md": "b",
+			"/c.md": "theirs",
+			"/d.md": "a",
+		})
+	})
+
 	it("name a change that the end of a turn could not save in the next command's result", async () => {
 		using session = await sessionWithMemory("sess_memory_turn_end")
 		await session.bash("true")
