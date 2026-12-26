@@ -534,8 +534,10 @@ const renderConnectEvent = (
 			}
 			case "session.status_idle": {
 				const stopReason = event.stop_reason.type
-				if (!rawStructuredMode && stopReason !== "end_turn") {
-					yield* writeStderrLine(`[status: idle (${stopReason})]`)
+				if (!rawStructuredMode && (stopReason !== "end_turn" || event.interrupted)) {
+					yield* writeStderrLine(
+						`[status: idle (${event.interrupted ? "interrupted" : stopReason})]`,
+					)
 				}
 				break
 			}

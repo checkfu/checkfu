@@ -108,17 +108,17 @@ with Checkfu() as client:
     })
     session = client.sessions.create(body={"agent": agent["id"]})
     result = client.run_with_local_tools(session["id"], "Where is order 1042?", {"lookup_order": lookup_order})
-    if result.stop_reason == "end_turn":
+    if result.stop_reason == "end_turn" and not result.interrupted:
         print(result.text)
     else:
-        print("No answer:", result.stop_reason)
+        print("No answer:", "interrupted" if result.interrupted else result.stop_reason)
 ```
 
 A turn that failed or was refused raises nothing: `stop_reason` says how it ended, such as `retries_exhausted` or `refusal`.
 
 The result also has `tool_runs`, each call with its output. A function returns text or anything JSON can hold, and what it returns past 16,384 characters is cut. An exception it raises is sent to the agent as the call's error. On `AsyncCheckfu` a function may be `async`; `Checkfu` refuses one with a `TypeError`.
 
-When the turn waits for something no function answers, such as an approval, the call returns with the stop reason `requires_action` and the waiting calls in `pending_ids`. To go on from there, read the newest event's `seq`, answer the calls with `client.sessions.events.send`, then stream with that `after`: a stream from the start stops at the pause you have just answered. To ask a person during the turn, use one stream for all of it, as [below](#approvals). If your program stops while a function runs, that call stays unanswered.
+When the turn waits for something no function answers, such as an approval, the call returns with the stop reason `requires_action` and the waiting calls in `pending_ids`. To go on from there, read the newest event's `seq`, answer the calls with `client.sessions.events.send`, then stream with that `after`: a stream from the start stops at the pause you have just answered. To ask a person during the turn, use one stream for all of it, as [below](#approvals). If your program stops while a function runs, that call stays unanswered. When an interrupt ended the turn, `result.interrupted` is `True` and the stop reason is `end_turn`, as after a reply; a server up to 0.0.9 does not send this, and then it is `False`.
 
 If another client answers a call first, its answer counts and the turn goes on; the TypeScript SDK's `runWithLocalTools` throws there. A message that gets no turn, because it was taken back or waited an hour for a running slot, raises a `RuntimeError`. When an earlier turn ends with a refusal or at a spend limit, your message keeps waiting for the Session's next message: the call returns with that turn's `stop_reason` and an empty `text`. Do not send the prompt again: the Session still has it, and the next message starts it too.
 

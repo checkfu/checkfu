@@ -130,6 +130,7 @@ export interface LocalToolEvent {
 	readonly mcp_server_name?: string
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
+	readonly interrupted?: boolean
 	readonly error?: { readonly type: string; readonly message?: string }
 }
 
@@ -162,6 +163,7 @@ export interface StreamedSessionEvent {
 	readonly mcp_server_name?: unknown
 	readonly content?: unknown
 	readonly stop_reason?: unknown
+	readonly interrupted?: unknown
 	readonly error?: unknown
 }
 
@@ -203,6 +205,11 @@ export interface RunWithLocalToolsResult {
 		| "terminated"
 		| "archived"
 		| (string & {})
+	/**
+	 * True when an interrupt ended the turn. Its `stopReason` is `end_turn`, as after a reply. Left out
+	 * otherwise, and by a server that does not send it yet.
+	 */
+	readonly interrupted?: true
 	readonly toolRuns: ReadonlyArray<LocalToolRunRecord>
 	/** The calls the turn still waits for when `stopReason` is `requires_action`. */
 	readonly pendingIds: ReadonlyArray<string>
@@ -365,6 +372,7 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 						...(errorMessage === undefined ? {} : { message: errorMessage }),
 					},
 				}),
+		...(event.interrupted === true ? { interrupted: true as const } : {}),
 		...(stopType === undefined
 			? {}
 			: {
@@ -611,6 +619,7 @@ export const runWithLocalTools = async (
 			): RunWithLocalToolsResult => ({
 				text: assistantText,
 				stopReason,
+				...(event.interrupted === true ? { interrupted: true as const } : {}),
 				toolRuns,
 				pendingIds,
 				events: allEvents,

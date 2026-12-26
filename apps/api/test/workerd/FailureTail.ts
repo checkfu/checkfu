@@ -1,11 +1,14 @@
 export const FAILURE_TAIL_BYTES = 64 * 1024
 const TAIL_LINES = 500
 
-interface WorkerOutput {
+export interface WorkerOutput {
 	readonly stage: string
 	readonly logs: ReadonlyArray<string>
-	readonly running: boolean
+	running: boolean
 }
+
+// A test that fails prints the output of every stack it used: see FailureOutput.ts.
+export const stackOutputs = new Set<WorkerOutput>()
 
 const displayedTail = (logs: ReadonlyArray<string>) => {
 	let total = 1

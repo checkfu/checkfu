@@ -47,6 +47,8 @@ const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
 	const own = yield* Effect.context()
+	/** Runs before an object's method does, as a call that is slow to arrive. */
+	const calls = { before: (_method: string): Effect.Effect<void> => Effect.void }
 	const objects = new Map<
 		string,
 		{
@@ -91,7 +93,7 @@ const objectHost = Effect.gen(function* () {
 							get:
 								(_target, method: string) =>
 								(...args: ReadonlyArray<unknown>) =>
-									Effect.flatMap(open(name), (methods) => {
+									Effect.flatMap(Effect.andThen(calls.before(method), open(name)), (methods) => {
 										const call = methods[method]
 										return call === undefined
 											? Effect.die(
@@ -111,6 +113,7 @@ const objectHost = Effect.gen(function* () {
 	})
 	return {
 		layer,
+		calls,
 		fire: Effect.suspend(() =>
 			Effect.forEach([...objects.values()], ({ fire }) => fire, { discard: true }),
 		),
@@ -152,12 +155,20 @@ export const inWorld = async (
 			answers: (reply: string) => ChannelSendFailure | undefined
 			/** What the agent says in its next turn. */
 			says: () => string
+			/** Whether the model provider refuses the agent's calls. */
+			modelDown: boolean
+			/** Whether the limit of tool calls ends the agent's turns. */
+			toolLimit: boolean
+			/** How many tokens each answer of the model costs. */
+			tokens: number
 			/** How many tool calls that a person must approve the agent makes in its next turn. */
 			asks: number
 			/** What those calls are made with. */
 			input: Readonly<Record<string, string>>
 			/** Whether those calls are for the tool whose name its server filled with markup. */
 			markup: boolean
+			/** Whether the platform lets a sent message be changed. */
+			edits: boolean
 			/** The buttons of each approval request that was sent, whatever the platform answered. */
 			buttons: Array<ReadonlyArray<string>>
 			/** Runs once a session took a message, before the channel hears of it. */
@@ -168,6 +179,7 @@ export const inWorld = async (
 			path: string,
 			payload?: unknown,
 			workspace?: string,
+			key?: string,
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
 	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
@@ -176,7 +188,10 @@ export const inWorld = async (
 ) => {
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model, { messages }) => {
-			const answer = makeAssistantReply(model, null, platform.says(), 1, 1)
+			if (platform.modelDown) {
+				throw new Error("The model provider refused the key sk-secret.")
+			}
+			const answer = makeAssistantReply(model, null, platform.says(), 1, platform.tokens)
 			return platform.asks > 0 && messages.at(-1)?.role !== "toolResult"
 				? {
 						...answer,
@@ -198,17 +213,24 @@ export const inWorld = async (
 				name,
 				run: () => "published",
 			})),
+			metered: true,
+			toolLimitReached: () => platform.toolLimit,
 		},
 	)
+
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
 	const platform: World["platform"] = {
 		access: "active",
 		answers: () => undefined,
 		says: () => "ok",
+		modelDown: false,
+		toolLimit: false,
+		tokens: 1,
 		asks: 0,
 		input: {},
 		markup: false,
+		edits: true,
 		buttons: [],
 		taken: Effect.void,
 	}
@@ -253,6 +275,9 @@ export const inWorld = async (
 									text: string,
 								) =>
 									Effect.sync(() => {
+										if (!platform.edits) {
+											return null
+										}
 										replies.push(text)
 										return { status: "sent" } as const
 									}),
@@ -297,7 +322,7 @@ export const inWorld = async (
 					checks,
 					attachments,
 					platform,
-					call: (method, path, payload, workspace) =>
+					call: (method, path, payload, workspace, key) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {
 								method,
@@ -306,6 +331,7 @@ export const inWorld = async (
 								headers: {
 									...AUTH_HEADERS,
 									...(workspace === undefined ? {} : { [WORKSPACE_HEADER]: workspace }),
+									...(key === undefined ? {} : { "idempotency-key": key }),
 								},
 							})
 							const answer: unknown = yield* Effect.promise(() => response.json())

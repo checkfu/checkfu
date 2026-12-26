@@ -21,6 +21,11 @@ const leadingSystemMessageCount = (messages: ReadonlyArray<Message>): number => 
 	return count
 }
 
+const hasText = (message: Message): boolean =>
+	message.role === "system" &&
+	(message.content.length > 0 ||
+		Object.values(message.sections ?? {}).some((text) => text !== null && text.length > 0))
+
 /** Named system section key holding per-session dynamic context after the static prompt head. */
 export const DYNAMIC_SESSION_CONTEXT_SECTION = "session_context"
 
@@ -28,7 +33,8 @@ export const DYNAMIC_SESSION_CONTEXT_SECTION = "session_context"
  * Splits dynamic session context after the static leading system head while keeping
  * its position fixed across turns so multi-turn conversation prefixes stay append-only.
  * Stored as a named section so `pi-ai`'s system-message collapsing always appends it
- * strictly after static `content`, `<codemode>`, and `<instructions>` blocks.
+ * strictly after static `content`, `<codemode>`, and `<instructions>` blocks. A static head without text, of
+ * tools alone or of nothing, gets it as its content: providers treat only the first system message as the prompt.
  */
 export const injectDynamicSystemContext = (
 	messages: ReadonlyArray<Message>,
@@ -39,19 +45,19 @@ export const injectDynamicSystemContext = (
 		return messages
 	}
 	const insertAt = leadingSystemMessageCount(messages)
-	const dynamicMessage: Message =
-		insertAt === 0
-			? {
-					role: "system",
-					content: dynamicText,
-					timestamp,
-				}
-			: {
-					role: "system",
-					content: "",
-					sections: { [DYNAMIC_SESSION_CONTEXT_SECTION]: dynamicText },
-					timestamp,
-				}
+	const [first] = messages
+	if (first?.role !== "system") {
+		return [{ role: "system", content: dynamicText, timestamp }, ...messages]
+	}
+	if (!messages.slice(0, insertAt).some(hasText)) {
+		return [{ ...first, content: dynamicText }, ...messages.slice(1)]
+	}
+	const dynamicMessage: Message = {
+		role: "system",
+		content: "",
+		sections: { [DYNAMIC_SESSION_CONTEXT_SECTION]: dynamicText },
+		timestamp,
+	}
 	return [...messages.slice(0, insertAt), dynamicMessage, ...messages.slice(insertAt)]
 }
 

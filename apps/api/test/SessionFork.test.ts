@@ -15,7 +15,7 @@ import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionSnapshot } from "../src/Session/SessionStore.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { decodeSessionResourcesJson } from "../src/Session/SessionSnapshotCodec.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import {
 	MAX_EVENT_PAGE_LIMIT,
@@ -371,7 +371,9 @@ describe("Session fork spillover isolation, idempotency, pagination, and atomici
 								(yield* Effect.promise(() => import("../src/Tenant/TenantClient.ts"))).TenantClient,
 								spyTenantService,
 							),
-							SessionEventBusLive,
+							SessionEventBusRemoteLive.pipe(
+								Layer.provide(Layer.succeed(SessionClient, spySessionClient)),
+							),
 						]),
 					)
 					const services = yield* Layer.buildWithScope(layer, scope)

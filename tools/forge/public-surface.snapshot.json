@@ -6610,7 +6610,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "fa6dc4f72d275985150292b7521cab76ad20998d98167ebd2f53e4d921592cee"
+						"schemaHash": "224b36b9660a79d27ea7ba18ad9555d5124a1f08a8b6ae3db9d1bb8ca97cec24"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16341,7 +16341,14 @@
 			},
 			"POST /v1/inbound_channels": {
 				"operationId": "inbound_channels.create",
-				"parameters": [],
+				"parameters": [
+					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
@@ -30912,7 +30919,7 @@
 				{
 					"name": "file",
 					"aliases": [],
-					"required": true,
+					"required": false,
 					"type": "PATH"
 				},
 				{
@@ -34152,6 +34159,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
+				},
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
 				},
 				{
 					"name": "identity-id",

@@ -7174,20 +7174,25 @@ export const ChannelEvent = Schema.Struct({
 		}),
 	),
 	reason: Schema.optionalKey(
-		Schema.Literals([
-			"sender_not_admitted",
-			"not_covered",
-			"queue_full",
-			"reply_refused",
-			"reply_throttled",
-			"reply_unavailable",
-			"reply_unconfirmed",
-			"credential_unavailable",
-			"message_expired",
-			"message_too_long",
-			"session_unavailable",
-		]).annotate({
-			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
+		mayGrow(
+			Schema.Literals([
+				"sender_not_admitted",
+				"not_covered",
+				"queue_full",
+				"reply_refused",
+				"reply_throttled",
+				"reply_unavailable",
+				"reply_unconfirmed",
+				"credential_unavailable",
+				"message_expired",
+				"message_too_long",
+				"session_unavailable",
+				"agent_archived",
+				"workspace_paused",
+				"turn_failed",
+			]),
+		).annotate({
+			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters. \`turn_failed\` is a turn that failed, reached a limit or was stopped before it finished, by a restart or because its session was archived; its session is the event's \`session_id\`.`,
 		}),
 	),
 	conversation_id: Schema.optionalKey(ChannelConversationId),
@@ -7319,6 +7324,7 @@ const ChannelIdentityParams = Schema.Struct({
 const InboundChannels = HttpApiGroup.make("inbound_channels")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/inbound_channels", {
+			headers: IdempotencyHeaders,
 			payload: CreateInboundChannel,
 			success: InboundChannel.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
@@ -11772,7 +11778,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Compare thresholds for a workflow decision")
 			.annotate(
 				OpenApi.Description,
-				"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+				"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",

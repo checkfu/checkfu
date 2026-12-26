@@ -62,8 +62,9 @@ const history = [
 	{ ...stop, id: "evt_18", seq: 18, stop_reason: { type: "requires_action", event_ids: ["evt_17"] } },
 	{ ...stop, id: "evt_25", seq: 25, stop_reason: { type: "end_turn" } },
 	{ ...stop, turn: 5, id: "evt_30", seq: 30, stop_reason: { type: "interrupted" } },
+	{ ...stop, turn: 6, id: "evt_35", seq: 35, stop_reason: { type: "end_turn" }, interrupted: true },
 ]
-assert.deepEqual(history.map(normallyCompletedTurn), [undefined, 4, undefined])
+assert.deepEqual(history.map(normallyCompletedTurn), [undefined, 4, undefined, undefined])
 
 now += 14 * 24 * 60 * 60 * 1000 + 1_000
 assert.equal(await receive(...sign("evt_1", "session.status_idled")), 204)

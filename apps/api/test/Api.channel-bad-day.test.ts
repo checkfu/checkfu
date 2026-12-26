@@ -52,6 +52,20 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status, JSON.stringify(body)).toBeLessThan(300)
 					},
 				),
+			limitSpend: (default_model_spend_limit_micro_usd: number) =>
+				call(
+					"POST",
+					`/v1/agents/${target.agent_id}`,
+					{ version: 1, default_model_spend_limit_micro_usd },
+					workspace,
+				),
+			archiveAgent: call("POST", `/v1/agents/${target.agent_id}/archive`, undefined, workspace),
+			/** Everything the channel stores, as text. */
+			held: world.host.held(channel.id),
+			/** Starts to erase the workspace, and stops before this channel is erased with it. */
+			beginErasing: world.host
+				.release(channel.id, (methods) => ({ ...methods, erase: () => Effect.die("stopped") }))
+				.pipe(Effect.andThen(world.call("DELETE", `/v1/workspaces/${workspace}`))),
 			update: (payload: unknown) => call("POST", path, payload, workspace),
 			admission: (new_work: "paused" | "allowed") =>
 				call("POST", `/v1/workspaces/${workspace}`, { admission: { new_work } }),
@@ -117,8 +131,6 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
 				data.map(({ session_id }) => session_id),
 			),
-			/** Everything the channel stores, as text. */
-			held: world.host.held(channel.id),
 			deleteSession: Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
 				call("DELETE", `/v1/sessions/${data[0]?.session_id}`, undefined, workspace),
 			),
@@ -330,7 +342,7 @@ it("answers the next message once a paused workspace takes work again", { timeou
 			yield* pass(1)
 			expect(world.replies).toHaveLength(2)
 			expect((yield* log).toSorted()).toEqual([
-				"failed session_unavailable",
+				"failed workspace_paused",
 				"received",
 				"received",
 				"received",
@@ -514,6 +526,155 @@ it("asks about two waiting calls in order after an outage, once each", { timeout
 			expect((yield* log).toSorted()).toEqual(["received", "replied"])
 		}),
 	),
+)
+
+it(
+	"tells a chat nothing when a button of its open request is pressed in another chat",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.edits = false
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+				yield* approve(0, "UTWO")
+				yield* pass(1)
+				expect(world.replies).toHaveLength(1)
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual([approved, "ok"])
+			}),
+		),
+)
+
+it(
+	"tells a chat nothing when a button is pressed while the workspace is being erased",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, beginErasing, held, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.edits = false
+				yield* say("1")
+				yield* pass(1)
+				yield* approve(0)
+				expect(yield* held).toContain("press:")
+				yield* beginErasing
+				yield* pass(1)
+				expect(yield* held).not.toContain("press:")
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+			}),
+		),
+)
+
+it(
+	"logs a turn that failed as failed, and tells the person nothing of the cause",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.modelDown = true
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					"I stopped before I could finish that request. You can ask again.",
+				])
+				expect((yield* log).toSorted()).toEqual(["failed turn_failed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"logs a turn that its limit of tool calls ended as failed, though it has a text",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.toolLimit = true
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					expect.stringMatching(/^I stopped: this turn reached its limit/u),
+				])
+				expect((yield* log).toSorted()).toEqual(["failed turn_failed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"logs a whole answer as replied when its price is what reaches the spend limit",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, limitSpend, pass, log } = yield* openChannel(world)
+				yield* limitSpend(1)
+				world.platform.tokens = 10_000
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual(["ok"])
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
+			}),
+		),
+)
+
+it("names an archived agent as the reason a message is dropped", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, archiveAgent, pass, log } = yield* openChannel(world)
+			yield* archiveAgent
+			yield* say("1")
+			yield* pass(1)
+			expect(world.replies).toEqual([])
+			expect((yield* log).toSorted()).toEqual(["failed agent_archived", "received"])
+		}),
+	),
+)
+
+it.each([
+	{ reason: "reply_refused", answer: { status: "refused" } },
+	{ reason: "reply_unconfirmed", answer: { status: "uncertain" } },
+	{ reason: "reply_unconfirmed", answer: "stop" },
+	{ reason: "credential_unavailable", answer: "ended" },
+	{ reason: "message_expired", answer: "expired" },
+] as const)(
+	"names the session of an answer that did not arrive: $reason after $answer",
+	{ timeout: 90_000 },
+	({ reason, answer }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, skip, log, failedSessions, sessions } = yield* openChannel(world)
+				if (answer === "ended" || answer === "expired") {
+					world.platform.taken = Effect.sync(() => {
+						world.platform.access = answer === "ended" ? "ended" : "unavailable"
+					})
+				} else {
+					world.platform.answers = () => {
+						if (answer === "stop") {
+							throw new Error("The channel stopped here.")
+						}
+						return answer
+					}
+				}
+				yield* say("1")
+				yield* pass(1)
+				if (answer === "expired") {
+					yield* skip(25)
+					yield* pass(1)
+				}
+				expect((yield* log).toSorted()).toEqual([`failed ${reason}`, "received"])
+				const [session = "none"] = yield* sessions
+				expect(yield* failedSessions).toEqual([session])
+			}),
+		),
 )
 
 it(

@@ -83,6 +83,19 @@ export const keepFocus = (main: HTMLElement) => {
 			takesFocus(main)
 		}
 	}
+	const restoreSoon = () => {
+		if (waiting || document.activeElement !== document.body) {
+			return
+		}
+		waiting = true
+		// A page that places the focus itself does so within one frame.
+		view?.requestAnimationFrame(() => {
+			view.requestAnimationFrame(() => {
+				waiting = false
+				restore()
+			})
+		})
+	}
 	const observer = new MutationObserver((records) => {
 		if (held === null) {
 			return
@@ -96,15 +109,8 @@ export const keepFocus = (main: HTMLElement) => {
 		}
 		// A button that is off keeps its claim: the wait starts once it is on again, with what came of it.
 		const off = held.isConnected && held.closest(":disabled") !== null
-		if (!off && !waiting && document.activeElement === document.body) {
-			waiting = true
-			// A page that places the focus itself does so within one frame.
-			view?.requestAnimationFrame(() => {
-				view.requestAnimationFrame(() => {
-					waiting = false
-					restore()
-				})
-			})
+		if (!off) {
+			restoreSoon()
 		}
 	})
 	observer.observe(main, { childList: true, subtree: true, attributeFilter: ["disabled"] })
@@ -157,7 +163,13 @@ export const keepFocus = (main: HTMLElement) => {
 	)
 
 	return {
-		forget,
+		/** On a new page, `main` takes the focus that went away with the old one, unless the page places it. */
+		arrive: () => {
+			held = main
+			place = main
+			opened = null
+			restoreSoon()
+		},
 		stop: () => {
 			observer.disconnect()
 			listeners.abort()

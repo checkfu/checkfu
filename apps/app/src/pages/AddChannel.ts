@@ -10,7 +10,12 @@ import { Component, Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { agentChannelsPath } from "../agent-navigation.ts"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
-import { findOrCreateChannelVault, removeRefusedToken } from "../channel-vault.ts"
+import {
+	attemptKey,
+	findOrCreateChannelVault,
+	removeRefusedToken,
+	wasRefused,
+} from "../channel-vault.ts"
 import {
 	CHANNEL_VAULT_NAME,
 	channelForm,
@@ -68,6 +73,8 @@ const Page = Schema.Literals(["agents", "environments", "vaults"])
 const Secrets = Schema.Record(Schema.String, Schema.Redacted(Schema.String))
 const Values = Schema.Record(Schema.String, Schema.String)
 const Refusal = Schema.Struct({ field: Schema.NullOr(Schema.String), message: Schema.String })
+const UNSURE =
+	"The channel may have been added. Try again with the same values: that never adds a second one."
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
@@ -78,7 +85,7 @@ const Message = UiSchema.TaggedEnum({
 	CreateApp: {},
 	Existing: { value: Schema.Boolean },
 	Created: { agent: Schema.String, id: Schema.String },
-	Failed: Refusal.fields,
+	Failed: { ...Refusal.fields, unsure: Schema.Boolean },
 })
 
 const open = (rows: ReadonlyArray<WorkspaceItem> = []) =>
@@ -99,6 +106,7 @@ const channelVault = (rows: ReadonlyArray<WorkspaceItem> | undefined) =>
 
 class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAgentChannel", {
 	args: {
+		attempt: Schema.String,
 		source: Schema.String,
 		credential: Schema.String,
 		agent: Schema.String,
@@ -122,7 +130,11 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 			const hidden = [token, ...Object.values(secrets)]
 			const refused = (error: unknown, fallback: string | null) => {
 				const message = redact(errorMessage(error), hidden)
-				return Message.Failed({ field: refusalField(message, input.fields) ?? fallback, message })
+				return Message.Failed({
+					field: refusalField(message, input.fields) ?? fallback,
+					message,
+					unsure: false,
+				})
 			}
 			let vault = input.vault
 			try {
@@ -130,6 +142,12 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 			} catch (error) {
 				return refused(error, "vault")
 			}
+			const idempotencyKey = await attemptKey(input.attempt, {
+				...input,
+				vault,
+				token,
+				secrets,
+			})
 			let credential: string
 			try {
 				const stored = await apiRequest(vaultsCatalogCredentialsCreate, {
@@ -140,7 +158,7 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 						token,
 						...(Object.keys(input.settings).length === 0 ? {} : { settings: input.settings }),
 					},
-					idempotencyKey: newIdempotencyKey(),
+					idempotencyKey,
 					signal,
 				})
 				credential = stored.id
@@ -148,6 +166,7 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 				return Message.Failed({
 					field: TOKEN_FIELD,
 					message: redact(errorMessage(error), hidden),
+					unsure: !wasRefused(error),
 				})
 			}
 			const named = (key: string) => {
@@ -169,6 +188,7 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 						...named("verification_token"),
 						...(input.settingsInCreate ? { settings: input.settings } : {}),
 					},
+					idempotencyKey,
 					signal,
 				})
 				return Message.Created({ agent: input.agent, id: channel.id })
@@ -177,7 +197,8 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 					? refused(error, null)
 					: Message.Failed({
 							field: null,
-							message: `${redact(errorMessage(error), hidden)} The channel may have been added. Look at the agent's channels before you connect it again.`,
+							message: `${redact(errorMessage(error), hidden)} ${UNSURE}`,
+							unsure: true,
 						})
 			}
 		}),
@@ -188,21 +209,33 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 class CreatePendingChannel extends Command.Service<CreatePendingChannel>()(
 	"dashboard/CreatePendingChannel",
 	{
-		args: { source: Schema.String, agent: Schema.String, environment: Schema.String },
+		args: {
+			attempt: Schema.String,
+			source: Schema.String,
+			agent: Schema.String,
+			environment: Schema.String,
+		},
 		success: Message,
 	},
 ) {
-	static readonly layer = this.toLayer(({ source, agent, environment }) =>
+	static readonly layer = this.toLayer(({ attempt, source, agent, environment }) =>
 		Effect.promise(async (signal) => {
 			try {
 				const channel = await apiRequest(inboundChannelsCreate, {
 					body: { type: source, agent_id: agent, environment_id: environment },
+					idempotencyKey: await attemptKey(attempt, { source, agent, environment }),
 					signal,
 				})
 				return Message.Created({ agent, id: channel.id })
 			} catch (error) {
 				const message = errorMessage(error)
-				return Message.Failed({ field: refusalField(message, [ENVIRONMENT_FIELD]), message })
+				return wasRefused(error)
+					? Message.Failed({
+							field: refusalField(message, [ENVIRONMENT_FIELD]),
+							message,
+							unsure: false,
+						})
+					: Message.Failed({ field: null, message: `${message} ${UNSURE}`, unsure: true })
 			}
 		}),
 	)
@@ -223,6 +256,8 @@ export const AddChannel = Html.component({
 		vault: Schema.NullOr(Schema.String),
 		existing: Schema.Boolean,
 		busy: Schema.Boolean,
+		/** Kept while it is not known whether the last try added the channel. */
+		attempt: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Refusal),
 	}),
 	message: Message,
@@ -272,6 +307,7 @@ export const AddChannel = Html.component({
 			vault: null,
 			existing: false,
 			busy: false,
+			attempt: null,
 			error: null,
 		}),
 		update: {
@@ -302,8 +338,10 @@ export const AddChannel = Html.component({
 				}
 				const value = (field: ChannelField) => model.values[field.id]?.trim() ?? ""
 				const plain = form.fields.filter(({ secret }) => !secret)
-				return $.evolve({ busy: true, error: null }).run(
+				const attempt = model.attempt ?? newIdempotencyKey()
+				return $.evolve({ busy: true, attempt, error: null }).run(
 					CreateChannel.make({
+						attempt,
 						source: props.source,
 						credential: form.credential,
 						agent,
@@ -333,15 +371,21 @@ export const AddChannel = Html.component({
 				if (model.busy || props.source === undefined || agent === "" || environment === "") {
 					return model
 				}
-				return $.evolve({ busy: true, error: null }).run(
-					CreatePendingChannel.make({ source: props.source, agent, environment }),
+				const attempt = model.attempt ?? newIdempotencyKey()
+				return $.evolve({ busy: true, attempt, error: null }).run(
+					CreatePendingChannel.make({ attempt, source: props.source, agent, environment }),
 				)
 			},
 			Existing: ($, { value }) =>
 				$.model.busy ? $.model : $.evolve({ existing: value, error: null }),
 			Created: ($, { agent, id }) =>
 				$.run(Navigate.make({ href: agentChannelsPath(agent, { channel: id }) })),
-			Failed: ($, { field, message }) => $.evolve({ busy: false, error: { field, message } }),
+			Failed: ($, { field, message, unsure }) =>
+				$.evolve({
+					busy: false,
+					attempt: unsure ? $.model.attempt : null,
+					error: { field, message },
+				}),
 		},
 		view: (h, model) => {
 			const { back, backLabel, agent, source } = h.props

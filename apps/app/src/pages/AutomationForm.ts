@@ -484,7 +484,7 @@ export const AutomationForm = Html.component({
 				upcoming: null,
 				base: props.initial,
 				setup: null,
-				initialDraft: props.initial === null ? fingerprint(initial) : null,
+				initialDraft: fingerprint(initial),
 				navigation: null,
 				discardingDraft: false,
 				contextOpen: props.initial !== null || mounted !== undefined,

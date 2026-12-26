@@ -2,8 +2,10 @@ import { makeTestObjectState } from "../../../packages/pi/test/helpers/DurableOb
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as PiMcpModule from "@checkfu/pi/mcp"
 import type { PiHarnessSession } from "@checkfu/pi/pi"
+import { createProviderModels } from "@checkfu/pi/provider-runtime"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
+import type { TranscriptContext } from "@earendil-works/pi-ai"
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
 import type {
 	AgentChange,
@@ -316,9 +318,11 @@ const dummyNs = {
 	jurisdiction: () => dummyNs,
 }
 
-const scriptedModels = makeScriptedPiModels(async (model) =>
-	makeAssistantReply(model, null, "ok", 4, 2),
-)
+const sentContexts: Array<TranscriptContext> = []
+const scriptedModels = makeScriptedPiModels(async (model, context) => {
+	sentContexts.push(context)
+	return makeAssistantReply(model, null, "ok", 4, 2)
+})
 
 const cipherLayer = Layer.succeed(CustodyCipher, plaintextCustodyCipher)
 const TestPiSessionWorker = Cloudflare.Worker(
@@ -655,4 +659,142 @@ describe("Environment browser networking validation and SessionHarness plumbing"
 			await closeAll()
 		}
 	}, 30_000)
+})
+
+describe("The request of an agent without a prompt", () => {
+	const lookup = {
+		type: "custom",
+		name: "lookup_order",
+		description: "Looks an order up",
+		input_schema: { type: "object", properties: {} },
+	}
+
+	interface AgentSettings {
+		readonly system?: string
+		readonly replies_only?: boolean
+		readonly tools?: ReadonlyArray<typeof lookup | { readonly type: "agent_toolset" }>
+	}
+
+	const provider = createProviderModels({
+		env: { ANTHROPIC_API_KEY: "sk-ant-fixture", OPENAI_API_KEY: "sk-fixture" },
+	})
+
+	/** The body a provider would get. Nothing is sent. */
+	const bodyFor = async (providerId: string, modelId: string, context: TranscriptContext) => {
+		const model = provider.getModel(providerId, modelId)
+		if (model === undefined) {
+			throw new Error(`${providerId} has no ${modelId}.`)
+		}
+		const bodies: Array<string> = []
+		await provider.completeSimple(model, context, {
+			maxRetries: 0,
+			fetch: async (input, init) => {
+				bodies.push(await new Request(input, init).text())
+				return Response.json({ error: { message: "Not sent" } }, { status: 400 })
+			},
+		})
+		expect(bodies).toHaveLength(1)
+		return JSON.parse(bodies[0] ?? "") as {
+			readonly system?: ReadonlyArray<{ readonly text: string }>
+			readonly input?: ReadonlyArray<{ readonly role: string; readonly content: unknown }>
+		}
+	}
+
+	/** What the API hands to the session's object for the first message of a session of `agent`. */
+	const requestOf = async (agent: AgentSettings, withEnvironment: boolean) => {
+		const harness = makePiDurableTestLayer((model) =>
+			Promise.resolve(makeAssistantReply(model, null, "ok", 4, 2)),
+		)
+		try {
+			return await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const create = (path: string, body: unknown) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(fetch, {
+								method: "POST",
+								path,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							expect(res.status).toBeLessThan(300)
+							return (yield* Effect.promise(() => res.json())) as { readonly id: string }
+						})
+					const { id } = yield* create("/v1/agents", {
+						name: "Promptless",
+						model: "gpt-4o-mini",
+						...agent,
+					})
+					const environment = withEnvironment
+						? { environment_id: (yield* create("/v1/environments", { name: "Env" })).id }
+						: {}
+					const session = yield* create("/v1/sessions", { agent: id, ...environment })
+					yield* create(`/v1/sessions/${session.id}/events`, {
+						events: [
+							{ type: "system.message", content: [{ type: "text", text: "Answer in French" }] },
+						],
+					})
+					yield* sendAndSettle(fetch, session.id, ["Hello"], 1)
+					const [request] = harness.requests
+					if (request === undefined) {
+						throw new Error("The session must have run a turn")
+					}
+					return request
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	}
+
+	it.each([
+		["no tools of its own", {}, false, 1],
+		["a custom tool", { tools: [lookup] }, false, 1],
+		["an environment", { tools: [{ type: "agent_toolset" }] }, true, 1],
+		["replies only", { replies_only: true }, false, 0],
+		["a prompt", { system: "Be brief." }, false, 1],
+	] as const)(
+		"leads with the session's text, unless a prompt does: %s",
+		async (name, agent, withEnvironment, hasTools) => {
+			const request = await requestOf(agent, withEnvironment)
+			const object = await bootPiSession(`sess_leading_${name.replaceAll(" ", "_")}`)
+			try {
+				sentContexts.length = 0
+				expect((await Effect.runPromise(object.instance.runTurn(request))).ok).toBe(true)
+				expect(
+					await Effect.runPromise(
+						object.instance.changeContext({ _tag: "Reset", summary: "Start here." }),
+					),
+				).toBe("changed")
+				const next = { ...request, operationId: "turn:2", turn: request.turn + 1 }
+				expect((await Effect.runPromise(object.instance.runTurn(next))).ok).toBe(true)
+
+				expect(sentContexts).toHaveLength(2)
+				for (const context of sentContexts) {
+					const [leading, ...later] = context.messages
+					if (leading?.role !== "system") {
+						throw new Error("The request must start with a system message")
+					}
+					expect((leading.toolsAdded ?? []).length > 0).toBe(hasTools === 1)
+					const prompts = later.filter(({ role }) => role === "system")
+					if ("system" in agent) {
+						expect(JSON.stringify(leading.sections)).toContain("Be brief.")
+						expect(JSON.stringify(leading)).not.toContain("Answer in French")
+						expect(prompts).toHaveLength(1)
+						expect(JSON.stringify(prompts)).toContain("Answer in French")
+					} else {
+						expect(leading.content).toBe(request.systemContext)
+						expect(leading.content).toContain("Answer in French")
+						expect(prompts).toHaveLength(0)
+						const claude = await bodyFor("anthropic", "claude-opus-5-5", context)
+						expect(claude.system?.map(({ text }) => text)).toEqual([request.systemContext])
+						const gpt = await bodyFor("openai", "gpt-5.5", context)
+						expect(gpt.input?.[0]).toEqual({ role: "developer", content: request.systemContext })
+					}
+				}
+			} finally {
+				object.close()
+			}
+		},
+	)
 })

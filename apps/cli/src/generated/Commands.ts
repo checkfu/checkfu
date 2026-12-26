@@ -4062,7 +4062,7 @@ const automationsCalibrationCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
 	),
 )
 
@@ -9527,6 +9527,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -9654,6 +9662,11 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithDescription(
 				"The non-secret guided channel definition when type is custom. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
 			FlagOptional,
 		),
 	},

@@ -1188,7 +1188,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. */
 	calibration(
 		automationId: PromiseOperationTypes["automations.calibration"]["path"]["automation_id"],
 		node: PromiseOperationTypes["automations.calibration"]["path"]["node"],
@@ -3094,7 +3094,7 @@ export class InboundChannelsResource {
 	/** Bind an agent to an incoming channel */
 	create(
 		params: PromiseOperationTypes["inboundChannels.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["inboundChannels.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
@@ -3102,7 +3102,8 @@ export class InboundChannelsResource {
 				id: "inboundChannels.create",
 				method: "POST",
 				path: "/v1/inbound_channels",
-				safety: "pre-commit-only",
+				safety: "idempotency-key-gated",
+				key: "optional",
 			},
 			{ body: params },
 			options,
@@ -14773,6 +14774,9 @@ export interface PromiseOperationTypes {
 					| "message_expired"
 					| "message_too_long"
 					| "session_unavailable"
+					| "agent_archived"
+					| "workspace_paused"
+					| "turn_failed"
 				readonly conversation_id?: string
 				readonly sender?: string
 				readonly session_id?: string

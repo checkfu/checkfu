@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 
@@ -25,7 +25,7 @@ const archiving = (discardWorkspace: () => Effect.Effect<void>) => {
 		Layer.provide([
 			sessions.layer,
 			tenants.layer,
-			SessionEventBusLive,
+			SessionEventBusRemoteLive.pipe(Layer.provide(sessions.layer)),
 			Layer.succeed(Harness, {
 				...teardown,
 				runTurn: () => Effect.never,

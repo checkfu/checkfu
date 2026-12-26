@@ -8,6 +8,7 @@ import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { dashboardFetch } from "../dashboard-fetch.ts"
+import { refuseOtherKey } from "../other-key.ts"
 
 const Updated = Query.Tag("dashboard/SignIns")
 const Active = Schema.Struct({
@@ -54,6 +55,7 @@ const revoke = async (id: string, signal: AbortSignal) => {
 		method: "DELETE",
 		signal,
 	})
+	refuseOtherKey(response)
 	if (!response.ok && response.status !== 404) {
 		throw new Error("Could not end the sign-in. Try again.")
 	}

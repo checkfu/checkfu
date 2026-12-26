@@ -8,6 +8,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
+import { OTHER_KEY_STATUS } from "../../session-scope.ts"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import {
 	AgentCredentials,
@@ -116,7 +117,7 @@ const setupChoiceOf = (row: typeof SetupChoice.Type | typeof Agent.Type): typeof
 		: row
 
 const refused = (error: unknown) =>
-	error instanceof ApiError && [400, 403, 404, 422].includes(error.status)
+	error instanceof ApiError && [400, 403, 404, OTHER_KEY_STATUS, 422].includes(error.status)
 class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCreateChoice", {
 	args: {
 		kind: Kind,

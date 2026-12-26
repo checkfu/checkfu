@@ -1420,7 +1420,7 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 		}
 	})
 
-	it.each(["rejected", "ended", "absent"] as const)(
+	it.each(["rejected", "ended"] as const)(
 		"recovers a parked custom tool after %s observation",
 		async (mode) => {
 			let step = 0
@@ -1457,28 +1457,20 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 				const pi = await backend.pi()
 				const observe = pi.observeTaskGraph.bind(pi)
 				let detached = 0
-				if (mode === "absent") {
-					Object.defineProperty(pi, "observeTaskGraph", {
-						value: undefined,
-						configurable: true,
-						writable: true,
-					})
-				} else {
-					pi.observeTaskGraph = async (observer, context) => {
-						const obs = await observe({ advance: () => {}, end: () => {} }, context)
-						await Effect.runPromise(release.await)
-						if (mode === "rejected") {
+				pi.observeTaskGraph = async (observer, context) => {
+					const obs = await observe({ advance: () => {}, end: () => {} }, context)
+					await Effect.runPromise(release.await)
+					if (mode === "rejected") {
+						obs.detach()
+						throw new Error("attach failed")
+					}
+					observer.end({ kind: "ended" })
+					return {
+						value: obs.value,
+						detach() {
+							detached++
 							obs.detach()
-							throw new Error("attach failed")
-						}
-						observer.end({ kind: "ended" })
-						return {
-							value: obs.value,
-							detach() {
-								detached++
-								obs.detach()
-							},
-						}
+						},
 					}
 				}
 				const submit = vi.fn(backend.submit)
@@ -1627,7 +1619,7 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 		)
 		try {
 			const pi = await backend.pi()
-			Object.defineProperty(pi, "observeTaskGraph", { value: undefined, configurable: true })
+			pi.observeTaskGraph = () => Promise.reject(new Error("attach failed"))
 			const inspect = pi.inspect.bind(pi)
 			pi.inspect = async (context) => {
 				inspecting.openUnsafe()
@@ -1649,42 +1641,6 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 		} finally {
 			inspecting.openUnsafe()
 			resume.openUnsafe()
-			await backend.close()
-		}
-	})
-
-	it("falls back cleanly when a mock Harness omits observeTaskGraph", async () => {
-		const registry = createCheckfuRegistry()
-		const models = makeScriptedPiModels(async (model) => {
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 150)
-			})
-			return makeAssistantReply(model, null, "fallback reply", 8, 3)
-		})
-		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
-			model: (provider, modelId) => models.getModel(provider, modelId),
-		})
-
-		try {
-			const pi = await backend.pi()
-			Object.defineProperty(pi, "observeTaskGraph", { value: undefined, configurable: true })
-
-			const outcome = await Effect.runPromise(
-				runPiDurableTurn(backend, {
-					operationId: "op:fallback-no-observe",
-					unpublishedOperationIds: [],
-					turn: 1,
-					provider: "openai",
-					modelId: "gpt-4o-mini",
-					system: null,
-					text: "Fallback path",
-				}),
-			)
-			expect(outcome.ok).toBe(true)
-			if (outcome.ok === true) {
-				expect(outcome.reply.text).toBe("fallback reply")
-			}
-		} finally {
 			await backend.close()
 		}
 	})
@@ -1975,7 +1931,10 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 			signed,
 			run: (
 				turn: number,
-				own: Pick<Parameters<typeof session.runTurn>[0], "tools" | "mcp" | "builtins"> = {},
+				own: Pick<
+					Parameters<typeof session.runTurn>[0],
+					"tools" | "mcp" | "builtins" | "systemContext"
+				> = {},
 			) =>
 				Effect.runPromise(
 					session.runTurn({
@@ -2063,6 +2022,32 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 	) => ({
 		mcp: { servers: servers.map(({ binding }) => binding), networking: null },
 		tools: JSON.stringify([...servers.map(({ toolset }) => toolset), ...custom]),
+	})
+
+	it("leads with the section that names an MCP server, and puts the session's text after it", async () => {
+		const systems: Array<ReadonlyArray<unknown>> = []
+		const { fakeDo, run } = await turnSession("sess_mcp_leads", async (model, context) => {
+			systems.push(
+				context.messages.flatMap((message) =>
+					message.role === "system"
+						? [{ content: message.content, sections: message.sections }]
+						: [],
+				),
+			)
+			return makeAssistantReply(model, null, "ok", 4, 2)
+		})
+		try {
+			const docs = naming([server("docs", "always_allow")])
+			expect((await run(1, { ...docs, systemContext: "Answer in French" })).ok).toBe(true)
+			expect(systems).toEqual([
+				[
+					{ content: "", sections: { codemode: expect.stringContaining("- docs: MCP server") } },
+					{ content: "", sections: { session_context: "Answer in French" } },
+				],
+			])
+		} finally {
+			fakeDo.close()
+		}
 	})
 
 	it("runs each turn with the tools and servers that turn names", async () => {

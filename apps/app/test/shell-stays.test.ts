@@ -50,3 +50,56 @@ it("keeps the sidebar, Find and the workspace switcher drawn while the session i
 		vi.unstubAllGlobals()
 	}
 })
+
+it("tells a viewer that they can only read, and stops once their role allows more", async () => {
+	let role: string | undefined = "viewer"
+	stubApi(({ path }) =>
+		path === "/v1/auth/verify"
+			? { body: { type: "authentication_verified", ...(role === undefined ? {} : { role }) } }
+			: { body: { data: [], next_page: null, prev_page: null } },
+	)
+	try {
+		const page = await mountRoute("/agents")
+		await waitFor(() => expect(page.getByText("Viewer: read only")).toBeTruthy())
+		for (const next of ["member", undefined]) {
+			role = next
+			await page.navigate(next === undefined ? "/vaults" : "/environments")
+			await waitFor(() => expect(page.queryByText("Viewer: read only")).toBeNull())
+		}
+	} finally {
+		vi.unstubAllGlobals()
+	}
+})
+
+it.each([
+	[
+		"a web page",
+		() => new Response("<!doctype html>", { headers: { "content-type": "text/html" } }),
+	],
+	[
+		"an error",
+		() => Response.json({ error: { type: "api_error", message: "Try later." } }, { status: 500 }),
+	],
+])("leaves the page as it is when the question for the role gets %s", async (_name, answer) => {
+	let asked = 0
+	vi.stubGlobal("fetch", async (path: string) => {
+		if (path === "/v1/auth/verify") {
+			asked += 1
+			return answer()
+		}
+		return path === SESSION
+			? new Response(null, { status: 204 })
+			: Response.json({ data: [], next_page: null, prev_page: null })
+	})
+	try {
+		const page = await mountRoute("/agents")
+		await waitFor(() => expect(asked).toBeGreaterThan(0))
+		await page.findByRole("heading", { level: 1, name: "Agents" })
+		await settle()
+		expect(page.queryByText("Viewer: read only")).toBeNull()
+		expect(page.queryByRole("alert")).toBeNull()
+		expect(page.container.textContent).not.toMatch(/doctype|Try later|Unexpected token/u)
+	} finally {
+		vi.unstubAllGlobals()
+	}
+})

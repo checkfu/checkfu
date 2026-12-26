@@ -5,7 +5,7 @@ import {
 	openApiPreviewGraph,
 } from "../../api/test/helpers/OpenApiPreviewGraph.ts"
 import { readFile } from "node:fs/promises"
-import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { FAILURE_EXIT_CODE, RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
 import { OpenApiDocumentFetch } from "@checkfu/api/Http/OpenApiTools"
 import {
@@ -1331,7 +1331,11 @@ describe("YAML projects", () => {
 							step: { node: "update" },
 						}),
 					})
-					expect(result.exitCode, result.stderr).toBe(0)
+					expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+					const { error } = JSON.parse(result.stdout) as { error: { message: string } }
+					expect(result.stderr).toBe(
+						`Error: The test failed at step update: tool_arguments_invalid: ${error.message}\n`,
+					)
 					expect(JSON.parse(result.stdout)).toMatchObject({
 						verdict: "failed",
 						action: { node: "update", arguments: { path: { id: { number: 42 } } } },

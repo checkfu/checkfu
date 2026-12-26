@@ -276,9 +276,11 @@ export interface InboundChannelDeliveryFailedEvent extends Omit<KnownWebhookEven
 		/**
 		 * Why. For a reply: `reply_refused` (the vendor turned it down), `reply_throttled` or
 		 * `reply_unavailable` (the vendor kept putting it off), `reply_unconfirmed` (no answer came back,
-		 * so it may have arrived). For either direction: `credential_unavailable`. For a message from the
-		 * chat: `message_expired` (it could not be handed over in time), `message_too_long` (over
-		 * 16,384 characters), `session_unavailable`.
+		 * so it may have arrived). For a turn: `turn_failed` (it failed, reached a limit or was stopped
+		 * before it finished, by a restart or because its session was archived). For either direction:
+		 * `credential_unavailable`. For a message from the chat: `message_expired` (it could not be
+		 * handed over in time), `message_too_long` (over 16,384 characters), `session_unavailable`,
+		 * `agent_archived`, `workspace_paused`.
 		 */
 		readonly reason: string
 		/** The stored conversation the message belongs to, when there is one. */
