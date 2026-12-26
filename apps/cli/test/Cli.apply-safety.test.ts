@@ -124,6 +124,46 @@ const standardProject = ({ write }: Fixture) =>
 		yield* write(report, reportSource("Morning report"))
 	})
 
+it("says that a new Automation starts by itself, before and when it is created", () =>
+	Effect.runPromise(
+		testProject(({ apply, write }) =>
+			Effect.gen(function* () {
+				const event = "automations/on-failure.yaml"
+				const manual = "automations/manual.yaml"
+				const scheduled = reportSource("Morning report").replace("UTC", "America/New_York")
+				const unscheduled = (name: string) => reportSource(name).replace(/^schedule: .*\n/mu, "")
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(reporter, agentSource("Reporter"))
+				yield* write(report, scheduled)
+				yield* write(
+					event,
+					`${unscheduled("On failure")}platform_triggers: [{event: file.created}]\n`,
+				)
+				yield* write(manual, unscheduled("Manual"))
+				const reasons = (result: CliRunResult) =>
+					Object.fromEntries(
+						(JSON.parse(result.stdout) as ReadonlyArray<Row & { readonly reason?: string }>).map(
+							({ file, reason }) => [file, reason],
+						),
+					)
+				const files = [report, event, manual]
+
+				for (const flags of [["--dry-run"], ["--yes"]]) {
+					const said = reasons(yield* apply(files, flags))
+					expect(said[`./${report}`]).toMatch(
+						/^It is active at once: its next run is \d{4}-\d\d-\d\d 09:00 \(America\/New_York\)\./u,
+					)
+					expect(said[`./${report}`]).toContain("automations pause")
+					expect(said[`./${event}`]).toContain("it runs on file.created")
+					expect(said[`./${manual}`]).toBeUndefined()
+				}
+
+				yield* write(report, scheduled.replace("0 9", "0 10"))
+				expect(reasons(yield* apply(files))[`./${report}`]).toBeUndefined()
+			}),
+		),
+	))
+
 it(
 	"shows each deferred attachment by its project path before applying the Automation update",
 	() =>
