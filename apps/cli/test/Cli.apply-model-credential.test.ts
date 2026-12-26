@@ -94,7 +94,7 @@ const project = Effect.gen(function* () {
 				}),
 			),
 		)
-	return { cli, fs, path, root, run, row, save, agent, choose }
+	return { cli, fs, path, root, json, run, row, save, agent, choose }
 })
 
 const inProject = <E>(body: (fixture: Effect.Success<typeof project>) => Effect.Effect<void, E>) =>
@@ -328,6 +328,49 @@ it("compares the credential of an Automation's decide step as its file writes it
 				"unchanged",
 				"update",
 				"unchanged",
+			])
+		}),
+	))
+
+it("keeps the Agent whose Sessions a consolidate step of the workspace reads", () =>
+	inProject(({ cli, fs, path, root, row, save, json }) =>
+		Effect.gen(function* () {
+			const credential = yield* save("Notes", "openai")
+			const { id: agentId = "" } = yield* row(unnamed, "--yes")
+			const store = yield* json(["memory-stores", "create", "--name", "Notes"])
+			const automation = yield* json(["automations", "create"], {
+				name: "Fold",
+				start: "fold",
+				nodes: {
+					fold: {
+						type: "consolidate",
+						agent_id: agentId,
+						memory_store_id: store.id,
+						path: "/notes.md",
+						model: "openai/gpt-4o-mini",
+						provider_credential_id: credential,
+						then: { out: null, none: null, conflict: null, error: null },
+					},
+				},
+			})
+			yield* fs.remove(path.join(root, file))
+			const planned = yield* cli.run(
+				[
+					"apply",
+					root,
+					"--lock-file",
+					path.join(root, "checkfu-lock.json"),
+					"--prune",
+					"--dry-run",
+				],
+				{ fileSystem: ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer)) },
+			)
+			expect(JSON.parse(planned.stdout), planned.stderr).toEqual([
+				expect.objectContaining({
+					file,
+					action: "blocked",
+					reason: `Automation dependencies in ${automation.id} must be resolved before archiving.`,
+				}),
 			])
 		}),
 	))
