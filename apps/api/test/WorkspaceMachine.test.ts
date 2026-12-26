@@ -1498,7 +1498,9 @@ describe("workspace machine", () => {
 				return result.content.map((part) => (part.type === "text" ? part.text : "")).join("")
 			}
 			expect(await ran(machine, true)).toBe("built")
-			expect(await ran(machine)).toMatch(/^Note: .*dependency folders.*install.*\nbuilt$/su)
+			const told = await ran(machine)
+			expect(told).toMatch(/^Note: .*dependency folders.*install.*\nbuilt$/su)
+			expect(told.includes("stays on this machine only")).toBe(!replaced)
 			expect(await ran(machine)).toBe("built")
 			expect(state.opened).toHaveLength(1)
 			expect(events.filter(({ event }) => event === "workspace.machine.dependencies_lost")).toEqual(
@@ -1531,6 +1533,30 @@ describe("workspace machine", () => {
 			expect(await ran(again())).toBe("built")
 			await again().sleep()
 			expect(calls).toContain("/dep-cache/save")
+		},
+	)
+
+	it.each([
+		["cannot be unpacked", refusal(422, "archive_unusable"), true],
+		["may be good", refusal(500, "internal_error"), false],
+	])(
+		"after a restart, tells of folders lost at an earlier start only if they stay lost: the archive %s",
+		async (_, answer, stillLost) => {
+			let restored = answer
+			const client = agentThatRestores(() => restored)
+			const { machine, state, kept, again } = makeMachine(undefined, {
+				workspaceAgent: () => ({ client: () => client, refName: "refs/heads/main", depCache: {} }),
+			})
+			kept.set("machine-agent-commit", "c1")
+			state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+			const command = { cwd: "/workspace", seconds: 5 }
+			await machine.command(["bash", "-c", "make"], { ...command, internal: true }, undefined)
+			await again().sleep()
+			restored = { status: 200, body: JSON.stringify({ source: "session", restored: true }) }
+			const { content } = await again().command(["bash", "-c", "make"], command, undefined)
+			const text = content.map((part) => (part.type === "text" ? part.text : "")).join("")
+			expect(text.includes("dependency folders")).toBe(stillLost)
+			expect(text).not.toContain("stays on this machine only")
 		},
 	)
 

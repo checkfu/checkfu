@@ -313,7 +313,7 @@ const ARCHIVE_BASE = "machine-archive-base"
 const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
 /** The machine, by incarnation, whose image runs no workspace agent: it saves archives. */
 const AGENT_ABSENT = "machine-agent-absent"
-/** Set from a start that could not restore the dependency folders until the agent is told. */
+/** Why a start could not restore the dependency folders, until the agent is told or a later start restored them. */
 const DEPENDENCIES_LOST = "machine-dependencies-lost"
 /** Set while the workspace lacks dependency folders that its archive may still hold, so no save replaces it. */
 const DEPENDENCIES_KEPT = "machine-dependencies-kept"
@@ -406,6 +406,9 @@ const SAVE_FAILED_NOTICE =
 
 const DEPENDENCIES_LOST_NOTICE =
 	"Note: the dependency folders of this workspace, such as node_modules or .venv, were not restored completely. Delete the ones that are there and install the dependencies again. All other files were restored."
+
+const DEPENDENCIES_KEPT_NOTICE =
+	"What you install in them now stays on this machine only: the saved folders may still be good, so nothing replaces them, and the next machine tries to restore them again."
 
 const DISK_FULL_NOTICE =
 	"Note: the machine cannot write to /tmp, usually because its disk has no room left, and the workspace cannot be saved until it can. Delete files that are not needed, such as build output, caches or downloads."
@@ -663,7 +666,6 @@ export const makeWorkspaceMachine = (options: {
 					}
 				}
 				const agent = agentFor(sandbox)
-				options.store.delete(DEPENDENCIES_LOST)
 				// A workspace saved before the agent saved it starts from that save; the agent saves it next.
 				const fromAgent =
 					options.store.get<string>(AGENT_COMMIT) !== undefined && options.localAhead?.() !== true
@@ -684,7 +686,9 @@ export const makeWorkspaceMachine = (options: {
 								if (failed === undefined) {
 									throw error
 								}
-								options.store.put(DEPENDENCIES_LOST, true)
+								if (failed === "unusable" || options.store.get(DEPENDENCIES_LOST) === undefined) {
+									options.store.put(DEPENDENCIES_LOST, failed)
+								}
 								emit({
 									level: "warning",
 									event: "workspace.machine.dependencies_lost",
@@ -702,6 +706,12 @@ export const makeWorkspaceMachine = (options: {
 							options.store.put(DEPENDENCIES_KEPT, true)
 						} else {
 							options.store.delete(DEPENDENCIES_KEPT)
+							if (
+								archive === "restored" &&
+								options.store.get<string>(DEPENDENCIES_LOST) === "unknown"
+							) {
+								options.store.delete(DEPENDENCIES_LOST)
+							}
 						}
 					}
 					await handOver(sandbox, savedDirectories)
@@ -1289,11 +1299,15 @@ export const makeWorkspaceMachine = (options: {
 		return [setupNotice(setup.outcome)]
 	}
 	const takeDependenciesLostNotice = (): ReadonlyArray<string> => {
-		if (options.store.get<boolean>(DEPENDENCIES_LOST) !== true) {
+		if (options.store.get<string>(DEPENDENCIES_LOST) === undefined) {
 			return []
 		}
 		options.store.delete(DEPENDENCIES_LOST)
-		return [DEPENDENCIES_LOST_NOTICE]
+		return [
+			options.store.get<boolean>(DEPENDENCIES_KEPT) === true
+				? `${DEPENDENCIES_LOST_NOTICE} ${DEPENDENCIES_KEPT_NOTICE}`
+				: DEPENDENCIES_LOST_NOTICE,
+		]
 	}
 	const takeHistoryFailingNotice = (): ReadonlyArray<string> => {
 		const failures = agentCommitFailures()

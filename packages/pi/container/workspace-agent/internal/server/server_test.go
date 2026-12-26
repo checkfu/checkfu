@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -213,6 +214,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 				http.NotFound(w, r)
 				return
 			}
+			w.Header().Set("X-Checkfu-Archive-Size", strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 
 		case r.Method == http.MethodPost && r.URL.Path == "/repo/blobs/check":
@@ -286,6 +288,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 				http.NotFound(w, r)
 				return
 			}
+			w.Header().Set("X-Checkfu-Archive-Size", strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 
 		case r.Method == http.MethodPut && r.URL.Path == "/dep-cache/session":
@@ -460,6 +463,7 @@ func TestServerRejectsReverseSymlinkEscapeAndArchiveLimitsAndSkipsFIFO(t *testin
 				http.NotFound(w, r)
 				return
 			}
+			w.Header().Set("X-Checkfu-Archive-Size", strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 		case r.Method == http.MethodPut && r.URL.Path == "/dep-cache/session":
 			_, _ = io.ReadAll(r.Body)

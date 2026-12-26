@@ -24,6 +24,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -319,14 +320,19 @@ func (c *Client) Save(ctx context.Context, req SaveRequest) (*SaveResponse, erro
 	}, nil
 }
 
-// downloadReader keeps the error that ended a download, to tell it from an archive that is itself cut short.
+// archiveSizeHeader carries the stored size of the archive. A proxy can end a broken-off download as if
+// it were complete, so only an archive that arrived with this many bytes is judged by its content.
+const archiveSizeHeader = "X-Checkfu-Archive-Size"
+
 type downloadReader struct {
 	r   io.Reader
+	n   int64
 	err error
 }
 
 func (d *downloadReader) Read(p []byte) (int, error) {
 	n, err := d.r.Read(p)
+	d.n += int64(n)
 	if err != nil && err != io.EOF {
 		d.err = err
 	}
@@ -361,13 +367,15 @@ func (c *Client) fetchAndUnpack(ctx context.Context, targetURL *url.URL, targetD
 	body := &downloadReader{r: resp.Body}
 	stats, err := UnpackStreamWithOptions(ctx, body, targetDir, c.unpackOpts)
 	if err != nil {
-		if body.err != nil {
-			return stats, false, fmt.Errorf("%w: %w", ErrUpstream, err)
-		}
 		var pathErr *fs.PathError
 		var linkErr *os.LinkError
-		if ctx.Err() != nil || errors.As(err, &pathErr) || errors.As(err, &linkErr) {
+		if body.err == nil && (ctx.Err() != nil || errors.As(err, &pathErr) || errors.As(err, &linkErr)) {
 			return stats, false, err
+		}
+		_, _ = io.Copy(io.Discard, body)
+		stored, sizeErr := strconv.ParseInt(resp.Header.Get(archiveSizeHeader), 10, 64)
+		if body.err != nil || sizeErr != nil || body.n != stored {
+			return stats, false, fmt.Errorf("%w: received %d bytes of an archive of %q: %v", ErrUpstream, body.n, resp.Header.Get(archiveSizeHeader), err)
 		}
 		return stats, false, fmt.Errorf("%w: %w", ErrArchiveUnusable, err)
 	}

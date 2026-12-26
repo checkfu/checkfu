@@ -132,11 +132,14 @@ export interface WorkspaceStorageRepoPort {
 	) => Promise<CommitOutcome>
 }
 
-type WorkspaceStorageDepCacheBody = ReadableStream<Uint8Array> | Uint8Array
+interface WorkspaceStorageDepCacheArchive {
+	readonly size: number
+	readonly body: ReadableStream<Uint8Array> | Uint8Array
+}
 
 /** R2 object port for dependency-cache reads and strictly session-scoped archive writes. */
 export interface WorkspaceStorageDepCachePort {
-	readonly get: (key: string) => Promise<WorkspaceStorageDepCacheBody | null>
+	readonly get: (key: string) => Promise<WorkspaceStorageDepCacheArchive | null>
 	/** Stores a session's archive as it arrives. Answers its size, or null for one over `maxBytes`. */
 	readonly putSession: (
 		key: string,
@@ -202,10 +205,14 @@ const copyBytes = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => {
 	return copy
 }
 
-const depCacheResponse = (body: WorkspaceStorageDepCacheBody): Response =>
+const depCacheResponse = ({ size, body }: WorkspaceStorageDepCacheArchive): Response =>
 	new Response(ArrayBuffer.isView(body) ? copyBytes(body) : body, {
 		status: 200,
-		headers: { "content-type": "application/gzip", "cache-control": "no-store" },
+		headers: {
+			"content-type": "application/gzip",
+			"cache-control": "no-store",
+			"x-checkfu-archive-size": String(size),
+		},
 	})
 
 /**
@@ -251,11 +258,11 @@ export const makeWorkspaceStorageProxy = (options: {
 		if (pathname === "/dep-cache/session") {
 			const sessionKey = sessionDepCacheArchiveKey(scope.tenantId, scope.sessionId)
 			if (request.method === "GET") {
-				const body = await options.depCache.get(sessionKey)
-				if (body === null) {
+				const archive = await options.depCache.get(sessionKey)
+				if (archive === null) {
 					return jsonResponse({ error: "session dependency archive not found" }, 404)
 				}
-				return depCacheResponse(body)
+				return depCacheResponse(archive)
 			}
 			if (request.method === "PUT") {
 				const tooLarge = (): Response =>

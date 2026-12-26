@@ -53,6 +53,7 @@ func newMockStorageProxy(t *testing.T) *mockStorageProxy {
 				return
 			}
 			w.Header().Set("Content-Type", "application/gzip")
+			w.Header().Set(archiveSizeHeader, strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 
 		case http.MethodPut:
@@ -282,6 +283,18 @@ func TestRestoreTellsAFailedDownloadFromAnUnusableArchive(t *testing.T) {
 			_, _ = w.Write(archive[:len(archive)/2])
 			w.(http.Flusher).Flush()
 			panic(http.ErrAbortHandler)
+		},
+		"a proxy ends a broken-off download as if it were complete": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(archiveSizeHeader, strconv.Itoa(len(archive)))
+			_, _ = w.Write(archive[:len(archive)/2])
+		},
+		"a proxy ends a broken-off download with its error": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(archiveSizeHeader, strconv.Itoa(len(archive)))
+			_, _ = w.Write(archive[:len(archive)/2])
+			_, _ = io.WriteString(w, "socket hang up")
+		},
+		"the storage does not say how large the archive is": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(archive[:len(archive)/2])
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
