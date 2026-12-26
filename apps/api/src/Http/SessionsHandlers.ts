@@ -232,6 +232,7 @@ import {
 	present,
 	randomId,
 	reject,
+	RetryHint,
 	rejectArchived,
 	rejectConcurrencyLimited,
 	rejectEnded,
@@ -386,11 +387,16 @@ const rejectFirstTurn = (
 		repeatWith === undefined
 			? "Do not repeat this request: that makes a second session."
 			: `Or repeat this request with the same ${repeatWith}; without it, that makes a second session.`
-	return reject(
-		paused ? 409 : 429,
-		`Session ${sessionId} was created, but its first turn did not start: workspace ${workspaceId} ${reason}. When ${later}, send the message to POST /v1/sessions/${sessionId}/events. ${next}`,
-		{ code: paused ? ERROR_CODES.workspacePaused : ERROR_CODES.workspaceConcurrencyLimited },
-	)
+	return Effect.flatMap(RetryHint, (hint) => {
+		if (repeatWith === undefined) {
+			hint.retry = false
+		}
+		return reject(
+			paused ? 409 : 429,
+			`Session ${sessionId} was created, but its first turn did not start: workspace ${workspaceId} ${reason}. When ${later}, send the message to POST /v1/sessions/${sessionId}/events. ${next}`,
+			{ code: paused ? ERROR_CODES.workspacePaused : ERROR_CODES.workspaceConcurrencyLimited },
+		)
+	})
 }
 
 const sessionEventCommandId = (
