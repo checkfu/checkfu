@@ -2165,6 +2165,19 @@ const childAction = <R>(
 		Effect.flatMap(({ join }) => join),
 	)
 
+const MAX_NAMED_ITEMS = 10
+
+/** Names the items by number only: what they hold may be private. */
+const eachFailureMessage = (failed: ReadonlyArray<number>, count: number, reason: string) => {
+	const [first] = failed
+	if (failed.length === 1) {
+		return `Item ${first} of ${count}: ${reason}`
+	}
+	const more = failed.length - MAX_NAMED_ITEMS
+	const named = failed.slice(0, MAX_NAMED_ITEMS).join(", ")
+	return `${failed.length} of ${count} items failed: ${named}${more > 0 ? ` and ${more} more` : ""}. Item ${first}: ${reason}`
+}
+
 const runEach = <R>(
 	nodeId: string,
 	id: string,
@@ -2264,6 +2277,7 @@ const runEach = <R>(
 		const outputs: Array<Json> = []
 		const calls: Array<AutomationScriptCall> = []
 		const attempts: Array<AutomationActionAttempt> = []
+		const failed: Array<number> = []
 		let failure: WorkflowActionFailure | undefined
 		for (const [item_index, result] of results.entries()) {
 			const scriptCalls = Result.isFailure(result)
@@ -2276,6 +2290,7 @@ const runEach = <R>(
 			attempts.push(...(itemAttempts ?? []).map((attempt) => ({ ...attempt, item_index })))
 			if (Result.isFailure(result)) {
 				failure ??= result.failure
+				failed.push(item_index + 1)
 			} else {
 				outputs.push(result.success.output)
 			}
@@ -2294,7 +2309,11 @@ const runEach = <R>(
 				: {}),
 		}
 		if (failure !== undefined) {
-			return yield* Effect.fail({ ...failure, ...trace })
+			return yield* Effect.fail({
+				...failure,
+				...trace,
+				message: eachFailureMessage(failed, results.length, failure.message),
+			})
 		}
 		if (utf8.encode(JSON.stringify(outputs)).byteLength > MAX_AUTOMATION_EACH_OUTPUT_BYTES) {
 			return yield* Effect.fail({
