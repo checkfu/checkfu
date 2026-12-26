@@ -1,7 +1,6 @@
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import { vi } from "vitest"
-import { DELETED } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
 import { InboundChannels } from "../src/Incoming/InboundChannels.ts"
@@ -26,7 +25,6 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { memoryStoreListingRow } from "../src/Memory/MemoryStoreRecords.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
@@ -1648,14 +1646,10 @@ it(
 		await inWorld((call) =>
 			Effect.gen(function* () {
 				const gone = yield* populate(call, "Old")
-				// As the release before this one left it: the store marked and unlisted, its versions kept.
+				// As the release before this one left it: the store marked, its versions kept.
 				const tenant = (yield* TenantClient).forTenant(gone.workspace)
 				const old = yield* tenant.deleteMemoryStorePage(gone.workspace, null, 10)
 				expect(old.map(({ id }) => id)).toContain(gone.store)
-				yield* tenant.recordListingRows(
-					old.map((store) => memoryStoreListingRow(store, DELETED)),
-					[],
-				)
 				const versions = (yield* RepoClient).forLineage(gone.lineage)
 				expect(yield* versions.listRefs()).toHaveLength(1)
 				yield* eraseWorkspace(gone.workspace)

@@ -21,7 +21,6 @@ import type {
 	StoredAgentSkill,
 } from "@checkfu/domain/Agent"
 import { ArtifactId } from "@checkfu/domain/Artifact"
-import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { decodeAgentTools, decodeMcpServers } from "@checkfu/domain/Mcp"
 import type { AgentTool } from "@checkfu/domain/Mcp"
 import {
@@ -72,11 +71,7 @@ import {
 	maxToolCallsField,
 	modelFallbacksField,
 } from "../Tenant/TenantResourceHelpers.ts"
-import type {
-	TenantAgentRecord,
-	TenantAgentVersionRecord,
-	TenantListingUpsertRow,
-} from "../Tenant/TenantStore.ts"
+import type { TenantAgentRecord, TenantAgentVersionRecord } from "../Tenant/TenantStore.ts"
 import { settledVersion } from "../Session/UnpinnedVersion.ts"
 import {
 	declaredMcpServers,
@@ -212,38 +207,6 @@ const appendSkillHistory = (
 	}
 	return JSON.stringify([...entries, { version, skills: nextSkills }])
 }
-
-const agentListingRow = (
-	record: TenantAgentRecord,
-	status: typeof LISTED | typeof ARCHIVED,
-	created: boolean,
-): TenantListingUpsertRow => ({
-	kind: "agent",
-	id: record.id,
-	workspace_id: record.workspace_id,
-	created_at:
-		status === ARCHIVED
-			? (record.archived_at ?? record.updated_at)
-			: created
-				? record.created_at
-				: record.updated_at,
-	agent_id: null,
-	status,
-	resource_created_at: created ? record.created_at : null,
-	resource_name_search: status === LISTED ? listingSearchKey(record.name) : null,
-	resource_name_version: status === LISTED ? record.version : null,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
 
 /** An update less where it goes: the fields to change, and the version it expects. */
 type AgentUpdate = Omit<UpdateAgentBody, "target">
@@ -712,7 +675,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			if (updated.status !== "ok") {
 				return yield* reject(500, "Failed to update agent.")
 			}
-			yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
 			yield* publishEvent({
 				event_type: "agent.updated",
 				resource_id: id,
@@ -1228,7 +1190,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			yield* tenants.directory.registerAgentDirectory(created.agent.id, workspaceId)
 			if (created.status === "created") {
-				yield* tenant.recordListingRows([agentListingRow(created.agent, LISTED, true)], [])
 				yield* publishEvent({
 					event_type: "agent.created",
 					resource_id: created.agent.id,
@@ -1696,7 +1657,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive agent.")
 					}
-					yield* tenant.recordListingRows([agentListingRow(archived.agent, ARCHIVED, false)], [])
 					yield* publishEvent({
 						event_type: "agent.archived",
 						resource_id: id,

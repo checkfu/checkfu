@@ -1,13 +1,12 @@
 import type { FileId } from "@checkfu/domain/File"
 import type { SessionId } from "@checkfu/domain/Session"
-import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import { ResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
 import { FileStore } from "./FileStore.ts"
 import type { FileStoreError, StoredBytes } from "./FileStore.ts"
 
@@ -39,29 +38,6 @@ export type StoreFileOutcome =
 
 const busy: StoreFileOutcome = { _tag: "Busy" }
 const taken: StoreFileOutcome = { _tag: "Taken" }
-
-const fileCreatedListingRow = (record: TenantFileRecord): TenantListingUpsertRow => ({
-	kind: "file",
-	id: record.id,
-	workspace_id: record.workspace_id,
-	created_at: record.created_at,
-	agent_id: null,
-	status: LISTED,
-	resource_created_at: record.created_at,
-	resource_name_search: null,
-	resource_name_version: null,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: listingSearchKey(record.filename),
-	file_session_id: record.origin_session_id === "" ? null : record.origin_session_id,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
 
 export interface FileCommit {
 	readonly id: FileId
@@ -132,7 +108,6 @@ export const makeCommitFile = Effect.gen(function* () {
 		}
 		if (created.status === "created") {
 			if (!created.file.internal) {
-				yield* tenant.recordListingRows([fileCreatedListingRow(created.file)], [])
 				yield* publishEvent(
 					{
 						event_id: `evt_file_${id}_${created.file.created_at}`,
