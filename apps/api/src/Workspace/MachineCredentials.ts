@@ -136,10 +136,11 @@ export const withMachineCredentials =
 	async (request: Request): Promise<Response> => {
 		const bindings = options.reserved?.(request) === true ? [] : options.bindings()
 		const direct = bindings.filter((binding) => matchesBinding(binding, request.url))
-		const matching =
+		const respelled =
 			direct.length > 0
-				? direct
+				? []
 				: bindings.filter((binding) => matchesRepositoryBinding(binding, request.url))
+		const matching = respelled.length === 1 ? respelled : direct
 		const [only, ...others] = matching
 		const headers = new Headers(request.headers)
 		headers.delete(CREDENTIAL_HEADER)

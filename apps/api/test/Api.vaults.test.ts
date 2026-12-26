@@ -1119,6 +1119,12 @@ describe("Vaults", () => {
 			plain: TOKEN,
 			dotGit: undefined,
 		},
+		{
+			what: "two addresses with .git, sending none to the one without",
+			saved: ["/acme/api.git", "/acme/api.git/info"],
+			plain: null,
+			dotGit: undefined,
+		},
 	])("clones a repository with a credential for $what", async ({ saved, plain, dotGit }) => {
 		const { run, vaults } = world()
 		await run(({ call }) =>
@@ -1175,7 +1181,7 @@ describe("Vaults", () => {
 						({ status }) => [status, ...sent.splice(0)],
 					)
 				const mounted = session.resources[0]?.url ?? ""
-				expect(yield* cloneOf(mounted)).toEqual([200, `Bearer ${plain}`])
+				expect(yield* cloneOf(mounted)).toEqual([200, plain && `Bearer ${plain}`])
 				// Two saved prefixes that both cover the address as it is written stay a conflict.
 				expect(yield* cloneOf(`${mounted}.git`)).toEqual(
 					dotGit === undefined ? [403] : [200, `Bearer ${dotGit}`],

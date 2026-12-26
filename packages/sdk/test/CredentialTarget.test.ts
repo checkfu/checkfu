@@ -120,6 +120,8 @@ describe("matchesRepositoryBinding", () => {
 		["https://github.com/other/api.git/info/refs", "https://github.com/acme/api", false],
 		["https://github.com/acme/.git/config", "https://github.com/acme/", true],
 		["https://github.com/acme.git/api", "https://github.com/acme/api", false],
+		["https://github.com/acme/...git/evil/repo", "https://github.com/evil/repo", false],
+		["https://github.com/acme/a%70i.git/info/refs", "https://github.com/acme/a%70i", false],
 		["https://github.com/acme/api/docs.git", "https://github.com/acme/api/docs", false],
 		["https://github.com:8443/acme/api.git", "https://github.com:8443/acme/api", false],
 		["https://api.github.com/acme/api.git", "https://api.github.com/acme/api", false],

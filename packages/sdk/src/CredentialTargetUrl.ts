@@ -120,7 +120,7 @@ const withoutGitEnding = (input: string): string => {
 	if (url?.host !== "github.com") {
 		return input
 	}
-	url.pathname = url.pathname.replace(/^(\/[^/]+\/[^/]+)\.git(?=\/|$)/u, "$1")
+	url.pathname = url.pathname.replace(/^(\/[^/]+\/[^/%]*[\w-])\.git(?=\/|$)/u, "$1")
 	return url.href
 }
 
