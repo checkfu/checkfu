@@ -12,7 +12,6 @@ import { AgentVersionLookupTimeout } from "../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { createPiModels } from "../src/Pi/PiModels.ts"
 import {
-	EXPECTED_PROVIDER_FAILURE_MESSAGE,
 	EXPECTED_REFUSAL_TEXT,
 	AUTH_HEADERS,
 	checkfuWithHarness,
@@ -48,6 +47,9 @@ const makeRefusalLayer = (
 		Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
 	)
 }
+
+const REFUSED_SUMMARY_MESSAGE =
+	"The conversation is too long for the model's context window, and the summary of its older messages failed. The model refused to write it. To go on, switch this session to another model with POST /v1/sessions/{session_id}/runtime, or start the context over with POST /v1/sessions/{session_id}/reset-context, after which the model no longer knows the conversation so far."
 
 describe("Provider refusals and OpenAI Responses codec", () => {
 	it("keeps the session alive after a provider error", async () => {
@@ -1015,7 +1017,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				ok: false,
 				error: {
 					error_type: "model_request_failed_error",
-					message: EXPECTED_PROVIDER_FAILURE_MESSAGE,
+					message: REFUSED_SUMMARY_MESSAGE,
 					terminal: false,
 				},
 			})
@@ -1539,7 +1541,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 					}
 					expect(compactionCalls).toBe(1)
 					expect(listed.data.find((e) => e.type === "session.error")?.error?.message).toBe(
-						EXPECTED_PROVIDER_FAILURE_MESSAGE,
+						REFUSED_SUMMARY_MESSAGE,
 					)
 					expect(JSON.stringify(listed.data)).not.toContain(secretDetail)
 				}).pipe(Effect.scoped, Effect.provide(compactionHarness.layer)),

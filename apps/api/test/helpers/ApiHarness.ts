@@ -1940,7 +1940,6 @@ export const createIdleSession = (
 	})
 
 export const EXPECTED_REFUSAL_TEXT = "The model refused to complete the request."
-export const EXPECTED_PROVIDER_FAILURE_MESSAGE = "The model provider returned an error."
 
 export const providerError = (error: { readonly _tag: string }): TurnFailed => {
 	if (error._tag !== "TurnFailed") {
