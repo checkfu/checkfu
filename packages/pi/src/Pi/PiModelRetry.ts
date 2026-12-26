@@ -13,6 +13,7 @@ import {
 	providerRetryAfterMs,
 	withProviderFailure,
 } from "../Providers/ProviderFailures.ts"
+import { isLoopAbort } from "./RunValidation.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
 /** How often and how long a model request that failed before any output is tried again. */
@@ -110,6 +111,7 @@ export const modelRetryDelayMs = (
 		attempt > policy.maxRetries ||
 		!(
 			isProviderOutage(message) ||
+			(attempt <= 2 && isLoopAbort(message) && !isUnderSpendCap(message)) ||
 			isUnsent(message) ||
 			(firstSilence && isRepeatableSilence(message)) ||
 			isRetryableNotFound(message, attempt, answeredBefore)
