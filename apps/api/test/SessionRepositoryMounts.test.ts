@@ -11,6 +11,7 @@ import {
 	cloneNotes,
 	cloneRepository,
 	codingArtifacts,
+	keepClone,
 } from "../src/Workspace/Repositories.ts"
 
 const run = promisify(execFile)
@@ -219,7 +220,7 @@ it("checks out only the folders a sparse mount names, on every kind of checkout"
 	}
 })
 
-it("says what a clone lacks, until it is there", async () => {
+it("says what a clone lacked, the same in every turn and in a copy", async () => {
 	const root = await mkdtemp(join(tmpdir(), "lacks-"))
 	roots.push(root)
 	const git = (dir: string, ...args: Array<string>) =>
@@ -252,16 +253,29 @@ it("says what a clone lacks, until it is there", async () => {
 	const lacks = async () =>
 		cloneNotes(repository, await cloneRepository(machine, repository, undefined))
 	const said = [
-		"its submodules are not checked out: git submodule update --init brings them, a private one only when its repository is mounted here too",
-		"its files in Git LFS are only pointers, because git-lfs is not installed: install it before you commit such a file",
-		"it has no folder packages/wbe",
+		"cloned without its submodules: git submodule update --init brings them, a private one only when its repository is mounted here too",
+		"its Git LFS files were cloned as pointers, without git-lfs: do not commit a new or changed one",
+		"it had no folder packages/wbe when it was cloned",
 	]
 	expect(await lacks()).toEqual(said)
 	expect(await lacks()).toEqual(said)
-	await mkdir(join(root, "work/lib/.git"), { recursive: true })
 	await mkdir(join(root, "work/packages/wbe"))
 	await writeFile(join(root, "work/.gitattributes"), "")
-	expect(await lacks()).toEqual([])
+	expect(await lacks()).toEqual(said)
+	expect(cloneNotes(repository, await keepClone(machine, repository, undefined))).toEqual(said)
+	expect((await git(repository.mount_path, "status", "--porcelain")).stdout.trim()).toBe(
+		"M .gitattributes",
+	)
+	const whole = { ...repository, mount_path: join(root, "whole") }
+	await rm(join(source, ".gitattributes"))
+	await rm(join(source, ".gitmodules"))
+	await git(source, "commit", "-am", "plain")
+	expect(
+		cloneNotes(
+			{},
+			await cloneRepository(machine, { ...whole, sparse_paths: ["packages/api"] }, undefined),
+		),
+	).toEqual([])
 })
 
 it("still clones a repository that has no commit yet", async () => {

@@ -1,5 +1,5 @@
 # The agent knows what a repository's checkout lacks
 
-In every turn, the agent is told when a mounted repository has submodules that are not checked out, keeps files in Git LFS while `git-lfs` is not installed, or has no folder that `sparse_paths` names. The note goes away once the submodules, `git-lfs` or the folder are there.
+When Checkfu clones a repository, the agent is told if it was cloned without its submodules, if its Git LFS files are pointers because `git-lfs` is not installed, or if a folder in `sparse_paths` does not exist. A repository with none of these adds nothing to the agent's context. Clones that are already there are left as they are.
 
 Config changes: none

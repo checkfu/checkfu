@@ -626,7 +626,10 @@ describe("Session resources", () => {
 						environment_config: null,
 						machine_credentials: [],
 						repository_notes: [
-							{ resource_id: repository?.id ?? "", message: "it has no folder packages/wbe" },
+							{
+								resource_id: repository?.id ?? "",
+								message: "it had no folder packages/wbe when it was cloned",
+							},
 						],
 					})
 					yield* sendAndSettle(apiFetch, session.id, ["second"], 2)
@@ -637,7 +640,7 @@ describe("Session resources", () => {
 					expect(systems).toHaveLength(1)
 					expect(systems[0]).toContain("Be brief.")
 					expect(systems[0]).toContain(
-						"- /workspace/api: https://github.com/acme/api (commit 0123456789abcdef0123456789abcdef01234567; it has no folder packages/wbe)",
+						"- /workspace/api: https://github.com/acme/api (commit 0123456789abcdef0123456789abcdef01234567; it had no folder packages/wbe when it was cloned)",
 					)
 
 					const plain = yield* json<SessionBody>(
