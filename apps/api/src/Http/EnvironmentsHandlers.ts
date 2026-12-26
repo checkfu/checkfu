@@ -32,6 +32,7 @@ import { importDockerfile } from "../Workspace/DockerfileImport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { hasSetup, machineSetupOf } from "../Workspace/MachineSetup.ts"
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
 import {
@@ -176,16 +177,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					return
 				}
 				const suffix = yield* random.uuidV4()
-				yield* webhookEvents
-					.publish({
-						event_id: `evt_environment_${input.resource_id}_${suffix.slice(0, 8)}`,
-						event_type: input.event_type,
-						resource_type: "environment",
-						resource_id: input.resource_id,
-						workspace_id: input.workspace_id,
-						occurred_at: input.occurred_at,
-					})
-					.pipe(Effect.ignore)
+				yield* announceSaved(webhookEvents.publish)({
+					event_id: `evt_environment_${input.resource_id}_${suffix.slice(0, 8)}`,
+					event_type: input.event_type,
+					resource_type: "environment",
+					resource_id: input.resource_id,
+					workspace_id: input.workspace_id,
+					occurred_at: input.occurred_at,
+				})
 			})
 
 		return handlers

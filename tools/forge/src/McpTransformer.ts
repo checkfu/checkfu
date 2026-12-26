@@ -174,8 +174,8 @@ const typeText = (
 	return typeof type === "string" ? type : "unknown"
 }
 
-/** What each field at the top of a body means, one line for each field the API describes. */
-const fieldTexts = (body: Json | undefined, components: JsonRecord): string => {
+/** What each field at the top of a body or a query means, one line for each field the API describes. */
+const fieldTexts = (object: Json | undefined, components: JsonRecord): string => {
 	const resolve = (schema: Json | undefined): JsonRecord => {
 		const ref = isJsonRecord(schema) ? schema["$ref"] : undefined
 		return typeof ref === "string"
@@ -184,7 +184,7 @@ const fieldTexts = (body: Json | undefined, components: JsonRecord): string => {
 				? schema
 				: {}
 	}
-	return openFields(recordAt(resolve(body), "properties") ?? {}, components)
+	return openFields(recordAt(resolve(object), "properties") ?? {}, components)
 		.flatMap(([name, field]) => {
 			const own = isJsonRecord(field) ? field["description"] : undefined
 			const description = own ?? resolve(field)["description"]
@@ -393,6 +393,7 @@ const projectOperation = (
 	)
 
 	const { query, body } = properties
+	const queryFields = fieldTexts(query, components)
 	const bodyFields = fieldTexts(body, components)
 	return {
 		name: exposure.name,
@@ -402,6 +403,7 @@ const projectOperation = (
 		path: method.path,
 		readOnly,
 		...(query === undefined ? {} : { query: typeText(query, components) }),
+		...(queryFields === "" ? {} : { queryFields }),
 		...(body === undefined ? {} : { body: typeText(body, components) }),
 		...(bodyFields === "" ? {} : { bodyFields }),
 		...(idempotencyHeader === undefined
@@ -412,7 +414,7 @@ const projectOperation = (
 						: ("optional" as const),
 				}),
 		idempotent: operation.retrySafety === "idempotent" || operation.requiresIdempotencyKey,
-		destructive: !readOnly && exposure.destructive !== false,
+		...(readOnly || exposure.destructive === false ? {} : { destructive: true as const }),
 	}
 }
 

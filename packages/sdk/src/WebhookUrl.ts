@@ -82,6 +82,43 @@ export const isLocalOrPrivateHost = (hostname: string): boolean => {
 	return !lower.includes(".")
 }
 
+/** Whether an address names a public host. Asked of what a request sends and before each call; a stored address is read whatever its host. */
+export const hasPublicHost = (url: string): boolean =>
+	URL.canParse(url) && !isLocalOrPrivateHost(new URL(url).hostname)
+
+/** Whether an address is HTTPS with only a server and an optional path, whatever its host. */
+export const isHttpsServerAndPath = (url: string): boolean => {
+	const parsed = URL.parse(url)
+	return (
+		parsed !== null &&
+		parsed.protocol === "https:" &&
+		parsed.username === "" &&
+		parsed.password === "" &&
+		!url.includes("?") &&
+		!url.includes("#")
+	)
+}
+
+/** The canonical form of an HTTPS address without a login or fragment, whatever its host; null when it is none. */
+export const parseHttpsAddress = (raw: string): string | null => {
+	const trimmed = raw.trim()
+	if (trimmed.length < 8 || trimmed.length > 2048 || trimmed.includes("#")) {
+		return null
+	}
+	const parsed = URL.parse(trimmed)
+	if (
+		parsed === null ||
+		parsed.protocol !== "https:" ||
+		parsed.hostname.length === 0 ||
+		parsed.username.length > 0 ||
+		parsed.password.length > 0
+	) {
+		return null
+	}
+	const canonical = parsed.toString()
+	return canonical.length > 2048 ? null : canonical
+}
+
 /**
  * Validates and canonicalizes a webhook destination URL. Allows query parameters
  * while strictly refusing non-HTTPS schemes, embedded credentials, URL fragments,
@@ -89,36 +126,8 @@ export const isLocalOrPrivateHost = (hostname: string): boolean => {
  * private/loopback/link-local/CGNAT/multicast IP literals.
  */
 export const parsePublicHttpsWebhookUrl = (raw: string): string | null => {
-	const trimmed = raw.trim()
-	if (trimmed.length < 8 || trimmed.length > 2048) {
-		return null
-	}
-	if (trimmed.includes("#")) {
-		return null
-	}
-	let parsed: URL
-	try {
-		parsed = new URL(trimmed)
-	} catch {
-		return null
-	}
-	if (
-		parsed.protocol !== "https:" ||
-		parsed.hostname.length === 0 ||
-		parsed.username.length > 0 ||
-		parsed.password.length > 0 ||
-		parsed.hash.length > 0
-	) {
-		return null
-	}
-	if (isLocalOrPrivateHost(parsed.hostname)) {
-		return null
-	}
-	const canonical = parsed.toString()
-	if (canonical.length < 8 || canonical.length > 2048) {
-		return null
-	}
-	return canonical
+	const canonical = parseHttpsAddress(raw)
+	return canonical !== null && hasPublicHost(canonical) ? canonical : null
 }
 
 export const isPublicHttpsWebhookUrl = (raw: string): boolean =>

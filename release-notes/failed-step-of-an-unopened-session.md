@@ -4,6 +4,6 @@ When the last step of an automation is an agent step and its session cannot open
 
 A step's error text is stored up to 4,096 characters. A failed child run or parallel path with a long error takes the parent's `error` exit like any other.
 
-Breaking: `exit` of such an agent step is `"error"`, where it was `null`. The run's `status` and `error` are as before.
+Breaking: when an automation run ends on an agent step whose session cannot open, `exit` of that step is `"error"`, where it was `null`. Code that takes `null` for a step that still runs has to accept `"error"`. The run's `status` and `error` are as before.
 
 Config changes: none

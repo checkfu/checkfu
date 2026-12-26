@@ -1139,3 +1139,43 @@ it.each(["revoke", "eraseWorkspace"] as const)(
 			}),
 		),
 )
+
+it(
+	"says not to repeat a test of a channel that opened a session in a full workspace",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) => {
+			const thinking = Promise.withResolvers<void>()
+			return Effect.gen(function* () {
+				world.platform.thinks = thinking.promise
+				const { workspace, make, target } = yield* openWorkspace(world, "Full")
+				const channel = channelIn(
+					yield* make("/v1/inbound_channels", { ...target, signing_secret: secret }),
+				)
+				const limited = yield* world.call("POST", `/v1/workspaces/${workspace}`, {
+					limits: { max_running_sessions: 1 },
+				})
+				expect(limited.status).toBe(200)
+				const { agent_id: agent, environment_id } = target
+				yield* make("/v1/sessions", {
+					agent,
+					environment_id,
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: "Hold" }] }],
+				})
+				const tested = yield* world.call(
+					"POST",
+					`/v1/inbound_channels/${channel.id}/test`,
+					{ text: "Dry run" },
+					workspace,
+				)
+				expect(tested).toMatchObject({
+					status: 429,
+					body: { error: { code: "workspace_concurrency_limited" } },
+					repeat: "false",
+				})
+				const sessions = yield* world.call("GET", "/v1/sessions", undefined, workspace)
+				const opened = yield* Schema.decodeUnknownEffect(Events)(sessions.body).pipe(Effect.orDie)
+				expect(opened.data).toHaveLength(2)
+			}).pipe(Effect.ensuring(Effect.sync(() => thinking.resolve())))
+		}),
+)

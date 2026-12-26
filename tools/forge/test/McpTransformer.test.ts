@@ -67,7 +67,6 @@ describe("MCP tool projection", () => {
 				name: "inbound_bindings_createMcpEventSubscription",
 				method: "POST",
 				readOnly: false,
-				destructive: false,
 			},
 			{ name: "inbound_bindings_discoverMcpEvents", method: "POST", readOnly: true },
 			{ name: "inbound_bindings_getBinding", method: "GET", readOnly: true },
@@ -93,14 +92,12 @@ describe("MCP tool projection", () => {
 			method: "POST",
 			path: "/v1/agents",
 			readOnly: false,
-			destructive: false,
 		})
 		expect(byName.get("sessions_listEvents")).toMatchObject({
 			method: "GET",
 			path: "/v1/sessions/{session_id}/events",
 			readOnly: true,
 			idempotent: true,
-			destructive: false,
 		})
 		expect(tools.every((tool) => !("inputSchema" in tool))).toBe(true)
 
@@ -212,8 +209,8 @@ describe("MCP tool projection", () => {
 			path: "/v1/agents",
 			readOnly: true,
 			query: "{ limit?: integer }",
+			queryFields: "limit: Page size",
 			idempotent: true,
-			destructive: false,
 		})
 
 		const hidden = project(

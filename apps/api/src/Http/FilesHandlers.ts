@@ -26,7 +26,7 @@ import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
 import type { PartUpload } from "../Files/FileStore.ts"
 import { makeCommitFile, makeStoreFile } from "../Files/StoreFile.ts"
-import { ResourceEvents, fileDeletedEvent } from "../ResourceEvents.ts"
+import { ResourceEvents, announceSaved, fileDeletedEvent } from "../ResourceEvents.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { fileDeletedListingRow } from "../Tenant/TenantStore.ts"
@@ -190,7 +190,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 							[fileDeletedListingRow(record.id, workspaceId, deletedAt)],
 							[],
 						)
-						yield* publishEvent(fileDeletedEvent(record.id, workspaceId, deletedAt))
+						yield* announceSaved(publishEvent)(fileDeletedEvent(record.id, workspaceId, deletedAt))
 					}
 				}
 				yield* FileCleanup.purge(store, record.id).pipe(

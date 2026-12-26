@@ -4,6 +4,6 @@
 - `sessions connect` no longer says to look before you repeat a message when it also gives the key that makes the repeat safe.
 - In `@checkfu/sdk/fetch`, `operationUrl` for `sessions.events.stream` takes `"event_deltas[]"`, the name the API reads.
 
-Breaking: the type of that query no longer has `event_deltas`. A call that used it compiled, but threw when it ran. Write `"event_deltas[]"` instead.
+Breaking: in `@checkfu/sdk/fetch`, the type of the query of `operationUrl` for `sessions.events.stream` no longer has `event_deltas`. A call that used it compiled, but threw when it ran. Write `"event_deltas[]"` instead.
 
 Config changes: none

@@ -17,13 +17,16 @@ export interface GeneratedToolDescriptor {
 	readonly readOnly: boolean
 	/** The TypeScript type of the query parameters the operation takes. */
 	readonly query?: string
+	/** What the query parameters mean, a line for each. */
+	readonly queryFields?: string
 	/** The TypeScript type of the JSON body the operation takes. */
 	readonly body?: string
 	/** What the fields at the top of the body mean, a line for each. */
 	readonly bodyFields?: string
 	readonly idempotencyKey?: "required" | "optional"
 	readonly idempotent: boolean
-	readonly destructive: boolean
+	/** Set on a write that can remove or overwrite what is there. */
+	readonly destructive?: true
 }
 
 /** An operation of the API that MCP does not offer. */

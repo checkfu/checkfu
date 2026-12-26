@@ -31,6 +31,12 @@ const mcpAddress = (logs: ReadonlyArray<string>) =>
 const soon = () => new Date(Date.now() + 5000).toISOString()
 const once = (at: string) => ({ schedule: { type: "once", at } as const })
 
+const fillStep = (next: string) => ({
+	type: "code" as const,
+	script: 'return "x".repeat(trigger.body.length);',
+	then: { out: next, error: null },
+})
+
 describe("automation workflows through native Workers", () => {
 	const { apiJson, createWorkflow, resources, setup, stop, worker, workflow } =
 		automationWorkflowTestFixture("AutomationWorkflowFixture")
@@ -1599,6 +1605,60 @@ describe("automation workflows through native Workers", () => {
 				status: 200,
 				body: { output },
 			})
+		},
+	)
+
+	it(
+		"counts the delivery and all earlier outputs toward a script's input",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const id = await createWorkflow(
+				{
+					name: "Fill a script's input",
+					start: "a",
+					nodes: {
+						a: fillStep("b"),
+						b: fillStep("c"),
+						c: fillStep("d"),
+						d: fillStep("last"),
+						last: {
+							type: "code",
+							script: "return Object.keys(nodes).length;",
+							then: { out: "done", error: null },
+						},
+						done: { type: "end", result: "{{nodes.last.output}}" },
+					},
+				},
+				signal,
+			)
+			const run = async (length: number) => {
+				const receipt = await apiJson<{ readonly id: string }>(
+					`/v1/automations/${id}/run_with_input`,
+					{ method: "POST", body: { input: { length } }, signal },
+				)
+				expect(receipt.status, JSON.stringify(receipt.body)).toBe(201)
+				const get = async () =>
+					(
+						await apiJson<typeof AutomationRunResource.Encoded>(
+							`/v1/automation_runs/${receipt.body.id}`,
+							{ signal },
+						)
+					).body
+				await expect
+					.poll(async () => (await get()).status, { timeout: 30_000 })
+					.toMatch(/^(succeeded|failed)$/u)
+				return get()
+			}
+			const full = 256 * 1024 - 2
+			const { status, error } = await run(full)
+			expect({ status, type: error?.type }).toEqual({
+				status: "failed",
+				type: "code_input_too_large",
+			})
+			expect(error?.message).toMatch(
+				/^The script's input is 10\d{5} bytes; the most is 1048576\. The delivery and the outputs of all earlier steps count together\. Return less from an earlier step\.$/u,
+			)
+			expect(await run(full - 1024)).toMatchObject({ status: "succeeded" })
 		},
 	)
 

@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 
 interface VaultEventServices {
 	readonly webhookEvents: WebhookEvents["Service"] | undefined
@@ -32,15 +33,13 @@ export const publishVaultEvent = (
 		}
 		const now = yield* Clock.currentTimeMillis
 		const suffix = yield* random.uuidV4()
-		yield* webhookEvents
-			.publish({
-				event_id: `evt_${input.resource_type}_${input.resource_id}_${suffix.slice(0, 8)}`,
-				event_type: input.event_type,
-				resource_type: input.resource_type,
-				resource_id: input.resource_id,
-				workspace_id: input.workspace_id,
-				occurred_at: now,
-				...(input.vault_id === undefined ? {} : { vault_id: input.vault_id }),
-			})
-			.pipe(Effect.ignore)
+		yield* announceSaved(webhookEvents.publish)({
+			event_id: `evt_${input.resource_type}_${input.resource_id}_${suffix.slice(0, 8)}`,
+			event_type: input.event_type,
+			resource_type: input.resource_type,
+			resource_id: input.resource_id,
+			workspace_id: input.workspace_id,
+			occurred_at: now,
+			...(input.vault_id === undefined ? {} : { vault_id: input.vault_id }),
+		})
 	})
