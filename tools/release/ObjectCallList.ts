@@ -645,4 +645,9 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantMemoryWriteInput.redaction is new and optional",
 		],
 	},
+	{
+		reason:
+			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
+		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
+	},
 ]

@@ -1,6 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { toolEffect } from "@checkfu/integrations/connectors"
-import { truncateText } from "@checkfu/sdk/Schemas"
+import { truncateText, WorkspaceId } from "@checkfu/sdk/Schemas"
 import {
 	CredentialId,
 	MAX_VAULT_CREDENTIALS,
@@ -29,8 +29,12 @@ import { isCatalogMcpServer } from "./CatalogMcpServers.ts"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
 import type { ApiSignIn } from "./ApiOAuthSignIn.ts"
+import type { StoredOAuthClient } from "./OAuthClientRegistry.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"
 import type { OAuthStartRequest, OAuthStartResult, OwnerOAuthStatus } from "./OAuthCalls.ts"
+
+/** A workspace holds one OAuth client per catalog service. */
+const MAX_WORKSPACE_CLIENTS = 1000
 
 const unavailable: OwnerOAuthStatus = {
 	state: "unavailable",
@@ -120,7 +124,45 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 			}),
 			() => unavailable,
 		)
+	const currentClientSecrets = (
+		vaultId: string,
+		credentialId: string,
+		clientId: string,
+		tokenEndpoint: string,
+	) =>
+		safe(
+			Effect.gen(function* () {
+				if ((yield* credentialAccessInVault(vaultId, credentialId)) !== "held") {
+					return []
+				}
+				const workspaceId = WorkspaceId.make(yield* tenants.resolveVaultWorkspace(vaultId))
+				const { apiSignIn } = yield* Effect.promise(() => import("./ApiOAuthSignIn.ts"))
+				// The secret is only for the service's own token address: a credential can name any other.
+				const serves = (client: StoredOAuthClient) =>
+					client.client_id === clientId &&
+					apiSignIn(client.service, client.settings)?.api.token_endpoint === tokenEndpoint
+				const { data } = yield* harness.listOAuthClients(
+					workspaceId,
+					null,
+					MAX_WORKSPACE_CLIENTS,
+					null,
+				)
+				const held = yield* Effect.forEach(
+					data
+						.filter(serves)
+						.toSorted((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
+					({ service }) => harness.oauthClientForService(workspaceId, service),
+				)
+				return held.flatMap((found) =>
+					found !== null && found.client_secret !== null && serves(found.client)
+						? [found.client_secret]
+						: [],
+				)
+			}),
+			(): ReadonlyArray<string> => [],
+		)
 	return {
+		currentClientSecrets,
 		startMcpAuthorization: (request: OAuthStartRequest) => {
 			let credentialId = request.credential_id
 			const start = Effect.gen(function* () {
