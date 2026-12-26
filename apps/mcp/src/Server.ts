@@ -507,7 +507,7 @@ const makeCodeMode = (
 						)
 					: toolError(
 							"permission_error",
-							`${method} ${path} (${excluded.title}) is not available over MCP. Use the dashboard, CLI or HTTP API for it.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
+							`${method} ${path} (${excluded.title}) is not available over MCP. Use the CLI or HTTP API for it.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
 						),
 			)
 		}
@@ -601,7 +601,7 @@ const makeCodeMode = (
 					return {
 						...(excluded.length > 0
 							? {
-									note: `Not available over MCP, though the closest to this search: ${excluded.map(({ method, path, title }) => `${title} (${method} ${path})`).join("; ")}. Use the dashboard, CLI or HTTP API for it.${offered.length > 0 ? " Call an endpoint listed here only if it does what was asked." : ""}`,
+									note: `Not available over MCP, though the closest to this search: ${excluded.map(({ method, path, title }) => `${title} (${method} ${path})`).join("; ")}. Use the CLI or HTTP API for it.${offered.length > 0 ? " Call an endpoint listed here only if it does what was asked." : ""}`,
 								}
 							: unknownName
 								? {

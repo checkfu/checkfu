@@ -3,6 +3,12 @@ import * as Effect from "effect/Effect"
 import type { TenantClient } from "../Tenant/TenantClient.ts"
 import { reject } from "./HttpHelpers.ts"
 
+export const profileMissing = (agent: string, profile: string) =>
+	reject(
+		404,
+		`The agent has no profile ${profile}. GET /v1/agents/${agent}/profiles lists its profiles.`,
+	)
+
 /** Resolve after checking create receipts, so retries keep the original session pin. */
 export const profileVersion = Effect.fnUntraced(function* (
 	tenants: TenantClient["Service"],
@@ -16,7 +22,7 @@ export const profileVersion = Effect.fnUntraced(function* (
 	}
 	const [found] = yield* tenants.forTenant(workspace).agentProfiles(workspace, id, profile)
 	if (!found) {
-		return yield* reject(404, "Agent profile not found.")
+		return yield* profileMissing(id, profile)
 	}
 	return found.version
 })

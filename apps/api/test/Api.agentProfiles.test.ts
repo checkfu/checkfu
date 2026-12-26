@@ -101,10 +101,19 @@ it("resolves profile moves for future sessions and runs and guards the generatio
 				expect(
 					(yield* call("POST", "/v1/sessions", { ...input, agent: { ...ref, version: 1 } })).status,
 				).toBe(400)
+				const missing = {
+					status: 404,
+					message: `The agent has no profile missing. GET ${path} lists its profiles.`,
+				}
+				expect(refusal(yield* call("GET", path + "/missing"))).toEqual(missing)
 				expect(
-					(yield* call("POST", "/v1/sessions", { ...input, agent: { ...ref, profile: "missing" } }))
-						.status,
-				).toBe(404)
+					refusal(
+						yield* call("POST", "/v1/sessions", {
+							...input,
+							agent: { ...ref, profile: "missing" },
+						}),
+					),
+				).toEqual(missing)
 				expect((yield* session()).body.agent.version).toBe(2)
 				expect(
 					(yield* call<Session>("POST", "/v1/sessions", input, "session-profile-1")).body,

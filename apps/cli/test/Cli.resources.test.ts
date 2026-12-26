@@ -377,6 +377,24 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(named.stderr).toContain("agents list shows the IDs of your agents.")
 				const byId = yield* cli.run(["sessions", "create", "--agent", "agent_nope"])
 				expect(byId.stderr).not.toContain("agents list")
+				const agent = yield* cli.run([
+					"agents",
+					"create",
+					"--name",
+					"Helper",
+					"--model",
+					"gpt-4o-mini",
+				])
+				const { id } = JSON.parse(agent.stdout) as { readonly id: string }
+				const profile = yield* cli.run([
+					"sessions",
+					"create",
+					"--agent",
+					JSON.stringify({ type: "agent", id, profile: "stable" }),
+				])
+				expect(profile.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(profile.stderr).toContain(`GET /v1/agents/${id}/profiles lists its profiles.`)
+				expect(profile.stderr).not.toContain("An agent is named by its ID here")
 			}),
 		),
 	)
