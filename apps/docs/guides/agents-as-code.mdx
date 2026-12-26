@@ -82,7 +82,7 @@ The second workspace gets its own Agents, Environments, Vaults and workflows, an
 
 Before you apply, look for a Vault credential (`vault_id` and `credential_id`) in the workflow's steps. `export` leaves its IDs as they are. They belong to the first workspace, and the second one refuses them. Create the Vault and its credential in the second workspace first, then put their IDs in the step.
 
-Look also for an Agent `version`, which `export` writes when a workflow or another Agent runs an older one. The second workspace creates its copy at version 1 and has no version 3, so remove `version` to use the copy as it is.
+Look also for an Agent `version`, which `export` writes when a workflow or another Agent runs an older one. The second workspace starts its copy at version 1 and refuses a later one, so name the Agent there without a version, as in `agent: ../agents/support.yaml`.
 
 Vaults are created without credentials, because secrets are never exported. Add the credentials that Agents need before the first run.
 
