@@ -21,7 +21,7 @@ import {
 	readLockfile,
 	withProjectLock,
 } from "../Project/Lockfile.ts"
-import { detailedPlan, planProject } from "../Project/Plan.ts"
+import { archiveFirst, detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
 import { listResources, matchesConfiguration } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
@@ -290,9 +290,13 @@ const movedSources = (
 	lockFileName: string,
 ) =>
 	new Map(
-		plan.rows.flatMap(({ file, action }) => {
+		plan.rows.flatMap(({ file, action, id }) => {
 			const kind = tracked.get(file)
-			if (kind === undefined || !removals.has(action)) {
+			const byHand =
+				action === "blocked" && id !== undefined && (kind === "memory_store" || kind === "vault")
+					? archiveFirst(kind, id)
+					: undefined
+			if (kind === undefined || (byHand === undefined && !removals.has(action))) {
 				return []
 			}
 			const created = newFilesFor(plan, file, tracked)
@@ -302,6 +306,12 @@ const movedSources = (
 			if (only === undefined) {
 				return []
 			}
+			const otherwise =
+				byHand === undefined
+					? created.length === 0
+						? `If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`
+						: `If it is another resource, run \`${COMMAND} apply .\` without --prune first, then with it.`
+					: `If it is another resource: ${byHand}`
 			const newKey = others.length === 0 ? JSON.stringify(only) : "the path it has now"
 			return [
 				[
@@ -310,7 +320,7 @@ const movedSources = (
 						created.length === 0
 							? `apply skipped ${found.join(", ")}, which`
 							: `${found.join(", ")} ${others.length === 0 ? "is" : "are"} new and`
-					} may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
+					} may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. ${otherwise}`,
 				] as const,
 			]
 		}),
