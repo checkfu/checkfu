@@ -1861,6 +1861,98 @@ describe("Automation run recovery after its driver goes silent", () => {
 		},
 	)
 
+	it.each(["at once", "from the alarm"] as const)(
+		"announces each approval that waits in a parallel branch %s, as its run",
+		async (when) => {
+			let clockMs = 1_700_009_750_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_branch_waiting")
+			const ask = (message: string) => ({
+				type: "approve" as const,
+				message,
+				timeout: 3600,
+				then: { approved: null, declined: null, timed_out: null },
+			})
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Branches", {
+				start: "fork",
+				nodes: {
+					fork: {
+						type: "parallel",
+						branches: {
+							stock: { type: "inline", start: "stock" },
+							price: { type: "inline", start: "price" },
+						},
+						then: { out: null, error: null },
+					},
+					stock: ask("Reserve it?"),
+					price: ask("Accept the price?"),
+				},
+			})
+			let failing = when === "from the alarm"
+			let refused = 0
+			const heard: Array<{
+				readonly event_id: string
+				readonly resource_id: string
+				readonly automation_id: string | undefined
+			}> = []
+			const webhooks: WebhookEvents["Service"] = {
+				publish: (event) =>
+					Effect.suspend(() => {
+						if (event.event_type !== "automation_run.waiting") {
+							return Effect.void
+						}
+						if (failing) {
+							refused += 1
+							return Effect.die(new Error("tenant unreachable"))
+						}
+						heard.push({
+							event_id: event.event_id,
+							resource_id: event.resource_id,
+							automation_id: event.automation_id,
+						})
+						return Effect.void
+					}),
+			}
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const { run_id } = yield* startByHand(executor, automationId)
+						const { controller } = cluster.getRunEntry(run_id)
+						void controller.fireAlarm(clockMs)
+						if (failing) {
+							yield* waitUntil(() => refused === 2, "both events to be sent")
+							failing = false
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							for (const { branchId } of controller.store.listForkBranches("fork")) {
+								yield* Effect.promise(() =>
+									cluster.getRunEntry(branchId).controller.fireAlarm(clockMs),
+								)
+							}
+						}
+						yield* waitUntil(() => heard.length === 2, "both approvals to be announced")
+						expect(heard.toSorted((a, b) => a.event_id.localeCompare(b.event_id))).toEqual(
+							controller.store
+								.listForkBranches("fork")
+								.map(({ branchId }) => {
+									const node = parseRunPosition(
+										cluster.getRunEntry(branchId).controller.store.getDetails().position_json,
+									).active_wait?.node
+									return {
+										event_id: `evt_${branchId}_waiting_${String(node)}`,
+										resource_id: run_id,
+										automation_id: automationId,
+									}
+								})
+								.toSorted((a, b) => a.event_id.localeCompare(b.event_id)),
+						)
+					}),
+				{ webhooks },
+			)
+		},
+	)
+
 	const branchExists = (args: ReadonlyArray<unknown>) =>
 		JSON.stringify(args[0] ?? null).includes('"runId":"wfbranch_')
 	const branchSetUp = (args: ReadonlyArray<unknown>) =>
