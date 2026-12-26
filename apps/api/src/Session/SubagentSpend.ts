@@ -11,7 +11,9 @@ import type { SubagentSpendCheck, SubagentSpendReport } from "./SubagentSpendSto
 /** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
 export const SUBAGENT_PARENT_KEY = "parent_session_id"
 
+/** Starts the ID of the message that starts a subagent. */
 export const SUBAGENT_TASK_PREFIX = "subagent_task_"
+/** Starts the ID of each later message from its parent. */
 export const SUBAGENT_MESSAGE_PREFIX = "subagent_message_"
 
 /** The session that started this one as a subagent. A fork names its parent too, but not in its metadata. */
