@@ -85,7 +85,7 @@ describe("A session's outputs reader", () => {
 			files: [{ path: "report.md", size: 2, sha256: expect.any(String) }],
 			skipped: [
 				{ path: "link", reason: "Not a regular file." },
-				{ path: "bad?name", reason: "This path is not allowed." },
+				{ path: "bad?name", reason: expect.stringContaining("Rename it to save it.") },
 			],
 		})
 		expect(reads).toEqual(["report.md"])
@@ -253,7 +253,7 @@ describe("A session's outputs reader", () => {
 		})
 		const result = await outputs.list()
 		expect(result.ok && result.skipped).toEqual([
-			{ path: `??${"x".repeat(126)}`, reason: "This path is not allowed." },
+			{ path: `??${"x".repeat(126)}`, reason: expect.stringContaining("Rename it to save it.") },
 		])
 	})
 

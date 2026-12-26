@@ -6,7 +6,7 @@ import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -36,6 +36,7 @@ const styles = stylex.create({
 	secret: { overflowWrap: "anywhere" },
 	archiveFilter: { display: "flex", alignItems: "center", gap: space.sm },
 	loadMore: { alignSelf: "flex-start" },
+	columnName: { display: { default: "none", [screen.compact]: "inline" } },
 })
 
 const CreateTrigger = Html.ref("ApiKeys.createTrigger", "button")
@@ -154,7 +155,7 @@ const Message = UiSchema.TaggedEnum({
 	RequestedArchive: { id: Schema.String },
 	CanceledArchive: {},
 	ConfirmedArchive: {},
-	Archived: {},
+	Archived: { name: Schema.String },
 	FailedArchive: { message: Schema.String },
 })
 type Message = typeof Message.Type
@@ -209,8 +210,8 @@ class ArchiveApiKey extends Command.Service<ArchiveApiKey>()("dashboard/ArchiveA
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest(apiKeysArchive, { path: { api_key_id: id }, signal })
-				return Message.Archived()
+				const { name } = await apiRequest(apiKeysArchive, { path: { api_key_id: id }, signal })
+				return Message.Archived({ name })
 			} catch (error) {
 				return Message.FailedArchive({
 					message: failure(error) === "forbidden" ? ROOT_KEY_ONLY : errorMessage(error),
@@ -243,6 +244,7 @@ export const ApiKeys = Html.component({
 		archiveTarget: Schema.NullOr(Schema.String),
 		archiving: Schema.Boolean,
 		archiveError: Schema.NullOr(Schema.String),
+		done: Schema.String,
 	}),
 	message: Message,
 	restore: false,
@@ -270,6 +272,7 @@ export const ApiKeys = Html.component({
 			archiveTarget: null,
 			archiving: false,
 			archiveError: null,
+			done: "",
 		}),
 		update: {
 			ChangedArchiveFilter: ($, { checked }) => $.run(Navigate.make({ href: pagePath(checked) })),
@@ -327,7 +330,7 @@ export const ApiKeys = Html.component({
 					forbidden: $.model.forbidden || forbidden,
 				}),
 			RequestedArchive: ($, { id }) =>
-				$.model.archiving ? $.model : $.evolve({ archiveTarget: id, archiveError: null }),
+				$.model.archiving ? $.model : $.evolve({ archiveTarget: id, archiveError: null, done: "" }),
 			CanceledArchive: ($) => {
 				const { archiving, archiveTarget } = $.model
 				return archiving || archiveTarget === null
@@ -344,12 +347,18 @@ export const ApiKeys = Html.component({
 							ArchiveApiKey.make({ id: archiveTarget }),
 						)
 			},
-			Archived: ($) => $.evolve({ archiving: false, archiveTarget: null }),
+			Archived: ($, { name }) =>
+				$.evolve({ archiving: false, archiveTarget: null, done: `Archived “${name}”.` }),
 			FailedArchive: ($, { message }) => $.evolve({ archiving: false, archiveError: message }),
 		},
 		view: (h, model) => {
-			const time = (iso: string) =>
-				h.time.attr("datetime", iso).children(new Date(iso).toLocaleString())
+			// On a narrow screen the headings are out of sight, and two dates or two "Never" look alike.
+			const dated = (column: string, iso: string | null) => [
+				h.span.attrs({ "aria-hidden": "true", ...sx(styles.columnName) }).children(`${column} `),
+				iso === null
+					? "Never"
+					: h.time.attr("datetime", iso).children(new Date(iso).toLocaleString()),
+			]
 			const {
 				creation,
 				name,
@@ -359,6 +368,7 @@ export const ApiKeys = Html.component({
 				archiveTarget,
 				archiving,
 				archiveError,
+				done,
 			} = model
 			const includeArchived = h.props.include_archived === "true"
 			const result = h.queries.keys
@@ -476,6 +486,9 @@ export const ApiKeys = Html.component({
 								.on("change", ({ checked }) => Message.ChangedArchiveFilter({ checked })),
 							"Include archived",
 						),
+				h.p
+					.attrs({ role: "status", ...sx(done === "" ? ui.visuallyHidden : ui.hint) })
+					.children(done),
 				showError
 					? Callout(h, "error", [
 							"Could not load API keys.",
@@ -536,19 +549,19 @@ export const ApiKeys = Html.component({
 									key: "created",
 									heading: "Created",
 									style: ui.muted,
-									cell: ({ created }) => time(created),
+									cell: ({ created }) => dated("Created", created),
 								},
 								{
 									key: "expires",
 									heading: "Expires",
 									style: ui.muted,
-									cell: ({ expires }) => (expires === null ? "Never" : time(expires)),
+									cell: ({ expires }) => dated("Expires", expires),
 								},
 								{
 									key: "lastUsed",
 									heading: "Last used",
 									style: ui.muted,
-									cell: ({ lastUsed }) => (lastUsed === null ? "Never" : time(lastUsed)),
+									cell: ({ lastUsed }) => dated("Last used", lastUsed),
 								},
 								{
 									key: "archive",

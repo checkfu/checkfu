@@ -611,6 +611,19 @@ describe("checkfu apply with channel files", () => {
 					signing_secret_env: "SLACK_SIGNING_SECRET",
 				})
 
+				const text =
+					"channel: slack\nagent: ../agents/support.md\napplication_id: A0123456789\ntoken_env: SLACK_BOT_TOKEN\nsigning_secret_env: SLACK_SIGNING_SECRET\n"
+				yield* files.remove("channels/support.yaml")
+				yield* files.write("channels/desk.yaml", text)
+				const moved = yield* apply(["--prune"], secrets)
+				expect(moved.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(moved.stderr).toContain(
+					`${file}: The file is missing, but ./channels/desk.yaml is new and may be the same resource.`,
+				)
+				expect(fake.channels.has(replacement?.id ?? "")).toBe(true)
+				yield* files.remove("channels/desk.yaml")
+				yield* files.write("channels/support.yaml", text)
+
 				yield* files.remove("channels/support.yaml")
 				expect(row(yield* apply([]), file)).toMatchObject({ action: "skipped" })
 				expect(fake.channels.has(replacement?.id ?? "")).toBe(true)

@@ -389,6 +389,12 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"inboundChannels.update": {
 		object: { credential: { default: null }, agent_updates: { default: "keep" } },
 	},
+	"oauthClients.create": { object: { last_sign_in_failure: { default: null } } },
+	"oauthClients.list": {
+		object: { data: { plan: { array: { object: { last_sign_in_failure: { default: null } } } } } },
+	},
+	"oauthClients.retrieve": { object: { last_sign_in_failure: { default: null } } },
+	"oauthClients.update": { object: { last_sign_in_failure: { default: null } } },
 	"runs.create": {
 		object: {
 			actor: { default: null },

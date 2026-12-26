@@ -21,6 +21,9 @@ export type { RepositoryMount } from "./WorkspaceShapes.ts"
 export const githubBaseUrl = localDevBaseUrl(GITHUB_BASE_URL_ENV)
 export const githubApiBaseUrl = localDevBaseUrl(GITHUB_API_BASE_URL_ENV)
 
+export const REPOSITORY_TOKEN_MISSING =
+	"The session has no token for this repository. Set one with sessions.resources.update, then send the next message. A fork starts without the tokens of its source."
+
 export const repositoryTokenGate = (hasToken: (id: string) => boolean) =>
 	Effect.map(PubSub.unbounded<string>(), (tokens) => ({
 		awaitToken: (id: string) =>

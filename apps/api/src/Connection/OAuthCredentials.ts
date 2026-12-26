@@ -1,12 +1,17 @@
 import type { CredentialResolution, CredentialResolver } from "./CredentialResolver.ts"
 import {
 	APPROVAL_AUTHORIZATION_CHANGED,
-	credentialRefused as refusedWith,
+	credentialRefused,
 	staticCredential,
 } from "./CredentialResolver.ts"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import { grantAuthorization, grantServes } from "./OAuthGrantStore.ts"
-import type { makeOAuthGrantStore, OAuthFailure, StoredOAuthGrant } from "./OAuthGrantStore.ts"
+import type {
+	makeOAuthGrantStore,
+	OAuthFailure,
+	OAuthProfile,
+	StoredOAuthGrant,
+} from "./OAuthGrantStore.ts"
 import { isRefreshRefused, REFRESH_MARGIN_MS, refreshOAuthTokens } from "./OAuthHttp.ts"
 import { classifyRefreshFailure } from "./OAuthRefreshOutcome.ts"
 import type { OAuthFailureReason } from "./OAuthRefreshOutcome.ts"
@@ -15,24 +20,19 @@ import type { OAuthStatus } from "./OAuthCalls.ts"
 
 export { REFRESH_MARGIN_MS }
 
-const AUTHORIZE = "This connection needs authorization. Reconnect it from the dashboard."
-const ROTATE =
-	"This credential's OAuth tokens no longer work. Update the credential with new tokens through the API."
-const CONNECT =
-	"This credential's OAuth tokens no longer work. Sign in again from a connect link, or update the credential with new tokens through the API."
-
-const reauthorize = (grant: StoredOAuthGrant | null): string =>
-	grant?.profile?.connect_link === true
-		? CONNECT
-		: grant?.profile?.supplied === true
-			? ROTATE
-			: AUTHORIZE
+const reauthorize = (credentialId: string, grant: StoredOAuthGrant | null): string => {
+	const remedy =
+		grant?.profile?.connect_link === true
+			? "Sign in again from a connect link, or replace its tokens"
+			: grant?.profile?.supplied === true
+				? "Replace its tokens"
+				: "Reconnect it in its vault"
+	return `Credential ${credentialId} needs to be reconnected: its sign-in does not work. ${remedy}, then try again.`
+}
 const CHANGED = "The connection changed before the request could be sent. Try again."
 const RETRY_REFRESH = "The connection could not be refreshed. Try again."
 const REJECTED = "The server rejected a fresh token. Try again shortly."
 const UNCHECKED = "The connection could not be checked. Try again."
-const credentialRefused = (refused: string) =>
-	refusedWith(refused, refused === AUTHORIZE || refused === ROTATE || refused === CONNECT)
 export const REJECTION_REFRESH_INTERVAL_MS = 30_000
 
 const waiting = <A>(promise: Promise<A>, signal?: AbortSignal): Promise<A> => {
@@ -66,6 +66,11 @@ export const makeOAuthCredentials = (
 		readonly now: () => number
 		readonly live: (credentialId: string) => Promise<boolean>
 		readonly retain: (promise: Promise<void>) => void
+		/** The secrets the workspace holds now for the client of this grant, last updated first. */
+		readonly clientSecrets?: (
+			credentialId: string,
+			profile: OAuthProfile,
+		) => Promise<ReadonlyArray<string>>
 		readonly notify?: (
 			credentialId: string,
 			epoch: number,
@@ -113,6 +118,28 @@ export const makeOAuthCredentials = (
 			announce(credentialId)
 		}
 	}
+	const failed = (error: unknown) => {
+		const refusal = isRefreshRefused(error) ? error : null
+		return classifyRefreshFailure({
+			status: refusal?.status ?? null,
+			error: refusal?.error ?? null,
+			retryAfter: refusal?.retryAfter ?? null,
+			now: options.now(),
+		})
+	}
+	const withCurrentSecret = async (
+		credentialId: string,
+		{ profile, ...grant }: StoredOAuthGrant,
+	): Promise<StoredOAuthGrant | null> => {
+		if (options.clientSecrets === undefined || profile === null || profile.client_secret === null) {
+			return null
+		}
+		const held = await options.clientSecrets(credentialId, profile).catch(() => [])
+		const current = held.find((secret) => secret !== profile.client_secret)
+		return current === undefined
+			? null
+			: { ...grant, profile: { ...profile, client_secret: current } }
+	}
 	const ownsRefresh = (credentialId: string, epoch: number) => {
 		const current = grants.read(credentialId)
 		return (
@@ -131,32 +158,47 @@ export const makeOAuthCredentials = (
 		}
 		const epoch = grant.lifecycle.epoch
 		const abort = new AbortController()
-		const refused = reauthorize(grant)
+		const refused = reauthorize(credentialId, grant)
 		const promise = Promise.resolve().then(async () => {
 			let unsent = false
 			let dispatched = false
 			let received = false
 			try {
-				const tokens = await refreshOAuthTokens(grant, {
-					fetch: async (input, init) => {
-						// The authority check awaited RPC. Recheck custody at the network boundary.
-						if (!ownsRefresh(credentialId, epoch)) {
+				const send = (from: StoredOAuthGrant) =>
+					refreshOAuthTokens(from, {
+						fetch: async (input, init) => {
+							// The authority check awaited RPC. Recheck custody at the network boundary.
+							if (!ownsRefresh(credentialId, epoch)) {
+								unsent = true
+								throw new Error(CHANGED)
+							}
+							init?.signal?.throwIfAborted()
+							dispatched = true
+							return options.fetch(input, init)
+						},
+						now: options.now,
+						signal: abort.signal,
+						mayDispatch: async () => {
+							if (await options.live(credentialId)) {
+								return true
+							}
 							unsent = true
-							throw new Error(CHANGED)
-						}
-						init?.signal?.throwIfAborted()
-						dispatched = true
-						return options.fetch(input, init)
-					},
-					now: options.now,
-					signal: abort.signal,
-					mayDispatch: async () => {
-						if (await options.live(credentialId)) {
-							return true
-						}
-						unsent = true
-						return false
-					},
+							return false
+						},
+					})
+				let sent = grant
+				const tokens = await send(grant).catch(async (error: unknown) => {
+					const { reason } = failed(error)
+					// Services report a refused client under codes of their own, so an unknown code counts too.
+					const renewed =
+						reason === "client_rejected" || reason === "unrecognised"
+							? await withCurrentSecret(credentialId, grant)
+							: null
+					if (renewed === null) {
+						throw error
+					}
+					sent = renewed
+					return send(renewed)
 				})
 				received = true
 				// No answer is not a removal: the new tokens are kept, and each use checks again.
@@ -165,15 +207,9 @@ export const makeOAuthCredentials = (
 					lose(credentialId, epoch, { reason: "credential_removed", at: options.now() })
 					return refused
 				}
-				return grants.commitRefresh(credentialId, epoch, tokens) ? null : refused
+				return grants.commitRefresh(credentialId, epoch, tokens, sent.profile) ? null : refused
 			} catch (error) {
-				const refusal = isRefreshRefused(error) ? error : null
-				const outcome = classifyRefreshFailure({
-					status: refusal?.status ?? null,
-					error: refusal?.error ?? null,
-					retryAfter: refusal?.retryAfter ?? null,
-					now: options.now(),
-				})
+				const outcome = failed(error)
 				if (
 					!unsent &&
 					!received &&
@@ -279,17 +315,17 @@ export const makeOAuthCredentials = (
 					grant.profile === null ||
 					!grantServes(base.held.auth, grant.profile, url)
 				) {
-					return credentialRefused(reauthorize(grant))
+					return credentialRefused(reauthorize(credentialId, grant), true)
 				}
 				const { epoch, phase } = grant.lifecycle
 				if (phase !== "ready" && phase !== "refreshing") {
 					announce(credentialId)
-					return credentialRefused(reauthorize(grant))
+					return credentialRefused(reauthorize(credentialId, grant), true)
 				}
 				if (phase === "ready" && !due(grant, refreshed)) {
 					const token = grant.access_token
 					if (token === null) {
-						return credentialRefused(reauthorize(grant))
+						return credentialRefused(reauthorize(credentialId, grant), true)
 					}
 					const heldAccess = () => {
 						const next = grants.read(credentialId)
@@ -327,7 +363,7 @@ export const makeOAuthCredentials = (
 					}
 				}
 				if (refreshed) {
-					return credentialRefused(reauthorize(grant))
+					return credentialRefused(reauthorize(credentialId, grant), true)
 				}
 				if (phase === "ready" && waitingToRetry(grant)) {
 					return credentialRefused(RETRY_REFRESH)
@@ -346,7 +382,7 @@ export const makeOAuthCredentials = (
 				const promise = inFlight?.epoch === epoch ? inFlight.promise : refresh(credentialId, grant)
 				if (promise === null) {
 					lose(credentialId, epoch, { reason: "no_refresh_token", at: options.now() })
-					return credentialRefused(reauthorize(grant))
+					return credentialRefused(reauthorize(credentialId, grant), true)
 				}
 				const refused = await waiting(promise, signal)
 				if (refused === RETRY_REFRESH && !fellBack && !unusable(grant)) {
@@ -354,7 +390,7 @@ export const makeOAuthCredentials = (
 					continue
 				}
 				if (refused !== null) {
-					return credentialRefused(refused)
+					return credentialRefused(refused, refused !== RETRY_REFRESH)
 				}
 				refreshed = true
 			}

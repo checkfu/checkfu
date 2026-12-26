@@ -1600,12 +1600,13 @@ export const makeSessionStore = (
 		readonly state: SessionCoreState
 		readonly sessionId: string
 		readonly tenantId: string
+		readonly parentSessionId: string | null
 	}
 
 	const readStateInTx = (): StoredState => {
 		const row = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, state_json FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, parent_session_id, state_json FROM session_meta WHERE id = 1",
 		)
 		if (row === undefined) {
 			throw new Error("SessionDO has not been initialized")
@@ -1614,6 +1615,7 @@ export const makeSessionStore = (
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			sessionId: rowString(row, "session_id"),
 			tenantId: rowString(row, "tenant_id"),
+			parentSessionId: rowNullableString(row, "parent_session_id"),
 		}
 	}
 
@@ -3760,23 +3762,23 @@ FROM session_meta WHERE id=1`,
 	)
 
 	// The session that started this one as a subagent. A fork names its parent too, but not in its metadata.
-	const SUBAGENT_PARENT_SQL =
-		"SELECT parent_session_id FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))"
 	const subagentParent = (): string | null => {
-		const row = sqlOne(sql, SUBAGENT_PARENT_SQL)
+		const row = sqlOne(
+			sql,
+			"SELECT parent_session_id FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
+		)
 		return row === undefined ? null : rowNullableString(row, "parent_session_id")
 	}
 
-	/** Queues a request's debit, and answers the session that counts it too. */
 	const queueUsageSettlementInTx = (
 		request: SessionModelRequestRecord,
 		costMicroUsd: number | null,
 		settledAt: number,
 		dueAt: number,
-	): string | null => {
-		const queued = sqlOne(
-			sql,
-			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?, 'subagentOf', (${SUBAGENT_PARENT_SQL})), ?, 0, ?, NULL FROM session_meta WHERE id = 1 RETURNING json_extract(payload_json, '$.subagentOf') AS parent`,
+		subagentOf: string | null,
+	): void => {
+		sql.exec(
+			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?, 'subagentOf', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
 			request.turn,
 			request.request_id,
 			usageModelId(request.provider, request.model),
@@ -3785,10 +3787,10 @@ FROM session_meta WHERE id=1`,
 			request.total_tokens,
 			costMicroUsd,
 			settledAt,
+			subagentOf,
 			settledAt,
 			dueAt,
 		)
-		return queued === undefined ? null : rowNullableString(queued, "parent")
 	}
 
 	/**
@@ -3803,7 +3805,7 @@ FROM session_meta WHERE id=1`,
 		for (const row of cut) {
 			const request = runtimeStore.getModelRequest(rowString(row, "request_id"))
 			if (request !== null) {
-				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS)
+				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS, subagentParent())
 			}
 		}
 		const queued = sqlAll(
@@ -3891,18 +3893,21 @@ FROM session_meta WHERE id=1`,
 				return null
 			}
 			const settledAt = settled.settled_at ?? now()
-			const subagentOf =
-				settled.status === "settled"
-					? queueUsageSettlementInTx(
-							settled,
-							settled.priced ? settled.cost_micro_usd : null,
-							settledAt,
-							settledAt,
-						)
-					: subagentParent()
+			const stored = readStateInTx()
+			const subagentOf = stored.parentSessionId === null ? null : subagentParent()
+			if (settled.status === "settled") {
+				queueUsageSettlementInTx(
+					settled,
+					settled.priced ? settled.cost_micro_usd : null,
+					settledAt,
+					settledAt,
+					subagentOf,
+				)
+			}
 			const transition = applyActionInTx(
 				{ type: "model_settled", costMicroUsd: input.priced ? input.cost_micro_usd : null },
 				settledAt,
+				stored,
 			)
 			const { state } = transition
 			const turnOpen =
@@ -5012,6 +5017,9 @@ FROM session_meta WHERE id=1`,
 		readonly checked?: boolean
 	}): SpendAdmissionDecision | { readonly check: SubagentSpendCheck } => {
 		const { spend, stale, turn, runLimit } = request
+		if (spend.limitMicroUsd === undefined && runLimit === undefined) {
+			return checkSpendAdmission(spend, stale)
+		}
 		const unread =
 			spend.limitMicroUsd === undefined || request.checked === true ? [] : subagentSpend.unread()
 		if (unread.length > 0) {

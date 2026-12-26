@@ -2,13 +2,17 @@ import type { WebhookEvents } from "@checkfu/domain/Webhook"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import type * as Schedule from "effect/Schedule"
+import type { vaultsOver } from "@checkfu/pi/mcp"
 import {
 	ConnectionCallFailed,
 	CredentialSecretsLive,
 	credentialAccessInVault,
 	makeConnectionExecutorLayer,
 } from "../../src/Connection/CredentialCustody.ts"
+import { makeOAuthCredentials } from "../../src/Connection/OAuthCredentials.ts"
 import { makeSecretCustody } from "../../src/Connection/SecretCustody.ts"
+import { makeVaultApi } from "../../src/Connection/VaultApi.ts"
+import { makeVaultMcp } from "../../src/Connection/VaultMcp.ts"
 import { makeOAuthGrantStore } from "../../src/Connection/OAuthGrantStore.ts"
 import { supplyOAuthGrant, suppliedOAuthSummary } from "../../src/Connection/SuppliedOAuth.ts"
 import {
@@ -38,6 +42,7 @@ export const makeVaultsTestLayer = (
 	const vaultOf = new Map<string, string>()
 	const unreachable = new Set<string>()
 	const eraseBlocked = new Set<string>()
+	const silent = new Set<string>()
 	const calls: Array<{
 		readonly operation: string
 		readonly vaultId: string
@@ -107,6 +112,19 @@ export const makeVaultsTestLayer = (
 			call("oauthSummary", vaultId, id, (_, connection) =>
 				suppliedOAuthSummary(connection.grants.read(id)),
 			),
+		oauthStatus: (vaultId, id) =>
+			call("oauthStatus", vaultId, id, async (_, connection) => {
+				if (silent.has(vaultId)) {
+					return new Promise<never>(() => {})
+				}
+				const read = connection.grants.read(id)
+				return {
+					state:
+						read.type === "held" && read.grant.lifecycle.phase === "reauthorize"
+							? "reconnect"
+							: "connected",
+				}
+			}),
 		erase: (vaultId, id) =>
 			call("erase", vaultId, id, (custody) => custody.erase(id), eraseBlocked.has(id)),
 		seal: (vaultId) => call("seal", vaultId, null, (custody) => custody.seal()),
@@ -131,6 +149,7 @@ export const makeVaultsTestLayer = (
 		layer,
 		calls,
 		unreachable,
+		silent,
 		eraseBlocked,
 		secretOf: (credentialId: string): string | null => read(credentialId)?.token ?? null,
 		credentialUsable: (credentialId: string) =>
@@ -154,6 +173,26 @@ export const makeVaultsTestLayer = (
 			read(credentialId)?.auth.scope.targets[0] ?? null,
 		rowsOf: (credentialId: string): CustodyRows => databaseOf(credentialId)?.rows() ?? NOTHING,
 		storedWith: (credentialId: string): string => databaseOf(credentialId)?.stored() ?? "",
+		/** A vault as a session's object calls it. */
+		sessionVault:
+			(network: typeof fetch): Parameters<typeof vaultsOver>[0] =>
+			(vaultId) => {
+				const { custody, grants } = open(vaultId)
+				const { resolve } = makeOAuthCredentials(custody, grants, {
+					fetch: network,
+					now: Date.now,
+					live: async () => true,
+					retain: () => {},
+				})
+				const mcp = makeVaultMcp(custody, network, resolve)
+				const api = makeVaultApi(custody, network, resolve)
+				return {
+					mcpList: mcp.list,
+					mcpCall: mcp.call,
+					mcpCancel: async () => {},
+					apiCall: (credentialId, request) => api(credentialId, request),
+				}
+			},
 		custodyOf: (vaultId: string): SecretCustody => open(vaultId).custody,
 		loseGrant: (credentialId: string): boolean => {
 			const vaultId = vaultOf.get(credentialId)

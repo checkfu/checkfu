@@ -13,6 +13,8 @@ const RunTotals = Schema.Struct({
 	summary: Schema.Struct({ cases: Schema.Finite, passed: Schema.Finite, settled: Schema.Finite }),
 	/** False when the run stopped and no case of it finished, so it says nothing about the instructions. */
 	answered: Schema.Boolean,
+	/** Why a running run has no result yet, when it waits for more than its cases. */
+	waiting: Schema.NullOr(Schema.String),
 })
 export type RunTotals = typeof RunTotals.Type
 
@@ -43,20 +45,27 @@ const InstructionArgs = Schema.Struct({
 	evalSet: Schema.NullOr(Schema.String),
 })
 
-const withAnswered = <T extends Omit<RunTotals, "answered">>(run: T | null) =>
+const withCases = <T extends Omit<RunTotals, "answered" | "waiting">>(run: T | null) =>
 	run === null
 		? Effect.succeed(null)
-		: run.status === "running" || run.summary.passed > 0
-			? Effect.succeed({ ...run, answered: true })
+		: run.status === "completed" && run.summary.passed > 0
+			? Effect.succeed({ ...run, answered: true, waiting: null })
 			: Effect.tryPromise({
 					try: (signal) =>
 						apiRequest(evalRunsRetrieve, { path: { eval_run_id: run.eval_run_id }, signal }),
 					catch: collectionError,
 				}).pipe(
-					Effect.map(({ results }) => results.some(({ run_status }) => run_status === "completed")),
+					Effect.map(({ results }) => ({
+						answered:
+							run.status === "running" ||
+							results.some(({ run_status }) => run_status === "completed"),
+						waiting:
+							results.find(({ waiting_reason }) => waiting_reason !== undefined)?.waiting_reason ??
+							null,
+					})),
 					// A run that cannot be read is shown by its totals.
-					Effect.orElseSucceed(() => true),
-					Effect.map((answered) => ({ ...run, answered })),
+					Effect.orElseSucceed(() => ({ answered: true, waiting: null })),
+					Effect.map((cases) => ({ ...run, ...cases })),
 				)
 
 export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
@@ -82,10 +91,10 @@ export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
 			})
 			return {
 				agent_version,
-				baseline: yield* withAnswered(baseline),
+				baseline: yield* withCases(baseline),
 				data: yield* Effect.forEach(
 					data,
-					(change) => Effect.map(withAnswered(change.test), (test) => ({ ...change, test })),
+					(change) => Effect.map(withCases(change.test), (test) => ({ ...change, test })),
 					{ concurrency: 4 },
 				),
 			}

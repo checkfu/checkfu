@@ -1,10 +1,26 @@
 import { expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { UpdateAutomationBody } from "../src/Api.ts"
+import {
+	CreateEnvironmentBody,
+	CreateSessionBody,
+	SendSessionEventsBody,
+	UpdateAutomationBody,
+} from "../src/Api.ts"
 import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
 import { ArtifactFilesInput, AutomationNode } from "../src/Schemas.ts"
+
+const refusalOf = (schema: Schema.Decoder<unknown>, body: unknown) =>
+	requestSchemaMessage(
+		Effect.runSync(
+			Effect.flip(
+				Effect.asVoid(
+					Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(body),
+				),
+			),
+		),
+	)
 
 it("lists the fields when no single correction fits, without exposing the value", () => {
 	const decode = Schema.decodeUnknownEffect(
@@ -109,6 +125,46 @@ it("lists each step type once when a workflow action has none of them", () => {
 	)
 })
 
+it.each([
+	"reports//input.csv",
+	"../input.csv",
+	"",
+	"/",
+	String.raw`reports\input.csv`,
+	`/${"x".repeat(513)}`,
+])("gives one reason for a mount path that cannot be used: %s", (mount_path) => {
+	expect(
+		refusalOf(CreateSessionBody, {
+			agent: "agent_1",
+			environment_id: "env_1",
+			resources: [{ type: "file", file_id: "file_1", mount_path }],
+		}),
+	).toMatch(
+		/^Expected a file path under \/mnt\/session\/uploads, such as reports\/input\.csv, .*\n {2}at resources\[0\]\.mount_path$/,
+	)
+})
+
+it("says how a file that is not an image reaches the session of a message", () => {
+	expect(
+		refusalOf(SendSessionEventsBody, {
+			events: [{ type: "user.message", content: [{ type: "file", file_id: "file_1" }] }],
+		}),
+	).toBe(
+		'Expected "type" to be one of "text", "image". To give the session any other file, upload it and add it to the session as a file resource.\n  at events[0].content[0]',
+	)
+})
+
+it("gives a wait step's own advice when its fields fit neither form", () => {
+	expect(
+		refusalOf(AutomationNode, {
+			type: "wait",
+			seconds: 1,
+			until: { signal: "x" },
+			then: { out: null },
+		}),
+	).toContain("A wait step takes for (seconds)")
+})
+
 it("gives a step's own advice once for a field it does not take", () => {
 	const decode = Schema.decodeUnknownEffect(AutomationNode, { onExcessProperty: "error" })
 	const message = (node: unknown) => requestSchemaMessage(Effect.runSync(Effect.flip(decode(node))))
@@ -124,6 +180,40 @@ it("gives a step's own advice once for a field it does not take", () => {
 	).toBe(
 		"A parallel branch takes type: inline and start, or automation_id with an optional input and timeout\n  at branches.a.type",
 	)
+})
+
+it.each([
+	[
+		{ env: { CHECKFU_X: "1" } },
+		"CHECKFU_X starts with CHECKFU_, which Checkfu keeps for itself\n  at config.env.CHECKFU_X",
+	],
+	[
+		{ env: { "1A": "1" } },
+		'Expected a variable name of letters, digits and underscores, not starting with a digit\n  at config.env["1A"]',
+	],
+	[
+		{ env: { PORT: 8080 } },
+		'Expected text, in quotes when it is a number, such as "8080"\n  at config.env.PORT',
+	],
+	[
+		{ env: ["PORT=8080"] },
+		'Expected an object of names and values, such as {"PORT": "8080"}\n  at config.env',
+	],
+	[
+		{ packages: ["ripgrep"] },
+		'Expected an object with a list for each package manager, such as {"apt": ["ripgrep"]}\n  at config.packages',
+	],
+	[{ packages: { apt: "ripgrep" } }, "Expected a list of package names\n  at config.packages.apt"],
+])("says what an environment takes instead of %j", (config, message) => {
+	const issue = Effect.runSync(
+		Effect.flip(
+			Schema.decodeUnknownEffect(CreateEnvironmentBody, { onExcessProperty: "error" })({
+				name: "build",
+				config: { type: "cloud", ...config },
+			}),
+		),
+	)
+	expect(requestSchemaMessage(issue)).toBe(message)
 })
 
 it("writes a field's path the way code reaches it", () => {

@@ -6,10 +6,12 @@ import type {
 } from "@checkfu/sdk/Api"
 import { decodeApiErrorEnvelope, isAPIStatusError, isApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import type { CheckfuSdkError } from "@checkfu/sdk/Errors"
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	streamApiSse as sdkStreamApiSse,
 	streamSessionEvents as sdkStreamSessionEvents,
 } from "@checkfu/sdk/Sse"
+import { SseFollow } from "@checkfu/sdk/SseFollow"
 import type {
 	ApiSseStreamConfig,
 	StreamSessionEventsOptions,
@@ -25,7 +27,6 @@ import {
 	readBoundedResponseText,
 	resolveWorkspaceId,
 	withWorkspaceHeader,
-	cancelResponseBody,
 } from "@checkfu/sdk/Transport"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -41,6 +42,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
+import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import {
 	NOT_FOUND_EXIT_CODE,
@@ -58,6 +60,7 @@ import {
 import type { CliFailure } from "./Errors.ts"
 import { COMMAND, LOGIN_COMMAND } from "./Invocation.ts"
 import type { SavedConnection } from "./SavedConnection.ts"
+import { writeStderrLine } from "./TerminalOutput.ts"
 
 export { DEFAULT_API_URL }
 export type { SessionEvent as SessionStreamEvent, UnknownSessionEvent }
@@ -357,7 +360,11 @@ export interface CheckfuClient {
 const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 	if (isAPIStatusError(err)) {
 		if (isApiErrorEnvelope(err.body)) {
-			return formatApiErrorEnvelope(err.body, err.status)
+			// The error's own message also says how to resume.
+			return formatApiErrorEnvelope(
+				{ ...err.body, error: { ...err.body.error, message: err.message } },
+				err.status,
+			)
 		}
 		return httpFailure(err.status, err.message)
 	}
@@ -369,6 +376,23 @@ const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 	}
 	return err.retryable ? networkFailure(err.message) : failure(err.message)
 }
+
+/** Tells a person or a log that a stream reconnects, and how to go on with `command` once it gives up. */
+export const followedBy =
+	(command: string) =>
+	<A, E, R>(events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R | Stdio.Stdio> =>
+		Stream.unwrap(
+			Effect.map(Effect.service(Stdio.Stdio), (stdio) =>
+				Stream.provideService(events, SseFollow, {
+					onLost: writeStderrLine("No connection to the event stream. Trying again.").pipe(
+						Effect.provideService(Stdio.Stdio, stdio),
+						Effect.ignore,
+					),
+					resumeAdvice: (sessionId, seq) =>
+						`To go on after the last event, run ${COMMAND} ${command} --session-id ${sessionId} --after ${seq}.`,
+				}),
+			),
+		)
 
 const streamApiSse = <Event>(config: ApiSseStreamConfig<Event>): Stream.Stream<Event, CliFailure> =>
 	sdkStreamApiSse(config).pipe(Stream.mapError(mapSdkStreamError))
@@ -400,40 +424,13 @@ const withErrorBodyLimit = (
 	)
 }
 
-/** A web page is no answer of the API, so a write that got one may have been done. */
-const refuseWebPage = (
-	response: HttpClientResponse.HttpClientResponse,
-): Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError> => {
-	const { request } = response
-	return response.status < 200 ||
-		response.status >= 300 ||
-		!isWrite(request) ||
-		!/^text\/html\b/iu.test(response.headers["content-type"] ?? "")
-		? Effect.succeed(response)
-		: Effect.andThen(
-				cancelResponseBody(response),
-				Effect.fail(
-					new HttpClientError.HttpClientError({
-						reason: new HttpClientError.DecodeError({
-							request,
-							response,
-							description: "a web page answered",
-						}),
-					}),
-				),
-			)
-}
-
 const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Duration) =>
 	HttpClient.transform(http, (answer, request) => {
 		// No answer can start before the whole body has arrived.
 		const { body } = request
 		const bytes = body._tag === "Empty" ? 0 : (body.contentLength ?? 0)
 		const waited = Duration.sum(limit, Duration.seconds(bytes / SLOWEST_UPLOAD_BYTES_PER_SECOND))
-		const checked = Effect.flatMap(answer, (response) =>
-			refuseWebPage(withErrorBodyLimit(response)),
-		)
-		return Effect.timeoutOrElse(checked, {
+		return Effect.timeoutOrElse(Effect.map(answer, withErrorBodyLimit), {
 			duration: waited,
 			orElse: () =>
 				Effect.fail(
@@ -446,6 +443,42 @@ const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Durat
 				),
 		})
 	})
+
+/**
+ * Makes a write whose good answer does not decode fail with that answer, since a schema error names no
+ * request. The client decodes an answer in the fiber that got it.
+ */
+const makeWriteAnswers = () => {
+	const answers = new WeakMap<object, HttpClientResponse.HttpClientResponse>()
+	return {
+		keep: <E, R>(http: HttpClient.HttpClient.With<E, R>) =>
+			HttpClient.tap(http, (response) =>
+				Effect.withFiber((fiber) => {
+					answers.set(fiber, response)
+					return Effect.void
+				}),
+			),
+		name: <A, E, R>(
+			decoded: Effect.Effect<A, E, R>,
+		): Effect.Effect<A, E | HttpClientError.HttpClientError, R> =>
+			Effect.withFiber((fiber) => {
+				const response = answers.get(fiber)
+				return response === undefined || !isWrite(response.request)
+					? decoded
+					: Effect.mapError(decoded, (error) =>
+							Schema.isSchemaError(error)
+								? new HttpClientError.HttpClientError({
+										reason: new HttpClientError.DecodeError({
+											request: response.request,
+											response,
+											description: requestSchemaMessage(error),
+										}),
+									})
+								: error,
+						)
+			}),
+	}
+}
 
 export const makeCheckfuClient = <R = never>(
 	baseUrlFlag: Option.Option<string>,
@@ -481,9 +514,11 @@ export const makeCheckfuClient = <R = never>(
 				`Unexpected HTTP ${status} redirect (redirects are not followed). Check --base-url.`,
 		})
 
+		const writeAnswers = makeWriteAnswers()
 		const api = yield* makeCheckfuHttpApiClientWith({
 			baseUrl,
-			httpClient: authedHttpClient,
+			httpClient: writeAnswers.keep(authedHttpClient),
+			transformResponse: writeAnswers.name,
 		})
 
 		const generateIdempotencyKey = sdkGenerateIdempotencyKey(random, "cli")

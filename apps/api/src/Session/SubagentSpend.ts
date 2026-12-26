@@ -6,15 +6,13 @@ import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionObjectShape } from "./SessionDoDef.ts"
 import type { ModelAdmission } from "./SessionState.ts"
 import type { SessionSnapshot } from "./SessionStore.ts"
+import {
+	SUBAGENT_MESSAGE_PREFIX,
+	SUBAGENT_PARENT_KEY,
+	SUBAGENT_TASK_PREFIX,
+	parentTurnOfSubagentMessage,
+} from "./SubagentIds.ts"
 import type { SubagentSpendCheck, SubagentSpendReport } from "./SubagentSpendStore.ts"
-
-/** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
-export const SUBAGENT_PARENT_KEY = "parent_session_id"
-
-/** Starts the ID of the message that starts a subagent. */
-export const SUBAGENT_TASK_PREFIX = "subagent_task_"
-/** Starts the ID of each later message from its parent. */
-export const SUBAGENT_MESSAGE_PREFIX = "subagent_message_"
 
 /** The session that started this one as a subagent. A fork names its parent too, but not in its metadata. */
 export const subagentParentOf = ({ meta, details }: SessionSnapshot): string | undefined =>
@@ -23,12 +21,6 @@ export const subagentParentOf = ({ meta, details }: SessionSnapshot): string | u
 		meta.parentSessionId
 		? meta.parentSessionId
 		: undefined
-
-/** The turn in which the parent sent this message, when it is one a parent sent. */
-export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {
-	const turn = /^subagent_message_(\d+)_/u.exec(eventId)?.[1]
-	return turn === undefined ? undefined : Number(turn)
-}
 
 /**
  * The turn that decides whether an Automation run that has ended still counts a session's turn: the parent's, when its

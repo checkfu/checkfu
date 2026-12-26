@@ -155,6 +155,7 @@ export const makeTestServer = Effect.gen(function* () {
 		put: () => Effect.succeed({ refused: null }),
 		putOAuth: () => Effect.succeed({ refused: null }),
 		oauthSummary: () => Effect.succeed(null),
+		oauthStatus: () => Effect.succeed({ state: "connected" }),
 		erase: () => Effect.void,
 		seal: () => Effect.void,
 	})

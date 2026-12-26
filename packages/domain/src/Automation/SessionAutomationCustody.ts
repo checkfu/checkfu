@@ -10,7 +10,7 @@ export interface SessionAutomationOwner {
 	readonly name: string
 }
 
-export type ConfirmSessionAutomationOwner = (
+type ConfirmSessionAutomationOwner = (
 	owner: SessionAutomationOwner,
 ) => Effect.Effect<"confirmed" | "ended" | "unavailable">
 
