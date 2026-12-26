@@ -175,7 +175,6 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 						}),
 					),
 				recordStep: w1("recordStep", c.recordStep),
-				rebuildSeedForContainer: w1("rebuildSeedForContainer", c.rebuildSeedForContainer),
 				exportForkSnapshot: w2("exportForkSnapshot", c.exportForkSnapshot),
 				importForkEvents: w3("importForkEvents", c.importForkEvents),
 				receiveTenantBudgetStop: w0("receiveTenantBudgetStop", c.receiveTenantBudgetStop),
