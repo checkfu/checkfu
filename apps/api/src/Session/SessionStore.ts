@@ -2483,11 +2483,19 @@ export const makeSessionStore = (
 		}
 	}
 
+	/** Whether a summary replaced a part of the context: a turn asks on after it only when the summary was written. */
+	const summarizedDuring = (turn: number): boolean =>
+		sqlOne(
+			sql,
+			`SELECT 1 AS summarized FROM session_model_requests AS summary WHERE summary.turn = ? AND summary.status = 'settled' AND substr(summary.request_id, 1, 8) = 'compact_' AND ${MADE_BY_ITS_TURN} AND EXISTS (SELECT 1 FROM session_model_requests AS next WHERE next.turn = summary.turn AND next.rowid > summary.rowid AND substr(next.request_id, 1, 8) != 'compact_') LIMIT 1`,
+			turn,
+		) !== undefined
+
 	const turnSpend = (turn: number) => {
 		// The bare total_tokens is that of the row MAX picks, the turn's last request but for the `compact_` ones, by which Pi summarizes a full context.
 		const row = sqlOne(
 			sql,
-			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			turn,
 		)
 		if (row === undefined) {
@@ -2505,7 +2513,7 @@ export const makeSessionStore = (
 				: {
 						context: {
 							used_tokens: rowNumber(row, "used"),
-							compacted: rowNumber(row, "compactions") > 0,
+							compacted: summarizedDuring(turn),
 						},
 					}),
 		}
