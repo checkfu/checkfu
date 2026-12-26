@@ -46,6 +46,8 @@ interface ProviderDispatch {
 export interface ListedTokenPrice {
 	readonly input: number
 	readonly output: number
+	readonly cache_read?: number
+	readonly cache_write?: number
 }
 
 const decodeChatRequest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
@@ -622,6 +624,9 @@ export const makeProviderCredentials = (
 			) {
 				return { response: new Response(null, { status: 403 }) }
 			}
+			const { listedCost, loadModelTables } = await import("@checkfu/pi/provider-runtime")
+			await loadModelTables([provider])
+			const listed = listedCost(saved.spec, sent.model)
 			const request = new Request(route.url, {
 				method: "POST",
 				redirect: "manual",
@@ -631,15 +636,17 @@ export const makeProviderCredentials = (
 			})
 			const dispatched = await dispatchWithCredential(id, provider, request, route)
 			// A router states each reply's cost. Any other reply is priced from its model's listed price.
-			if (!dispatched.response.ok || provider === "openrouter") {
-				return dispatched
-			}
-			const { findListedModel, loadModelTables } = await import("@checkfu/pi/provider-runtime")
-			await loadModelTables([provider])
-			const listed = findListedModel(saved.spec, sent.model)?.cost
-			return listed === undefined
+			return !dispatched.response.ok || provider === "openrouter" || listed === undefined
 				? dispatched
-				: { ...dispatched, listed_price: { input: listed.input, output: listed.output } }
+				: {
+						...dispatched,
+						listed_price: {
+							input: listed.input,
+							output: listed.output,
+							cache_read: listed.cacheRead,
+							cache_write: listed.cacheWrite,
+						},
+					}
 		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider

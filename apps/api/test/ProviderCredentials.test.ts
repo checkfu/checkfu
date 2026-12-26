@@ -249,7 +249,12 @@ it("sends a workflow model step to its credential's provider when that provider 
 		// The workspace's name for a model and the provider's own name reach the same model.
 		for (const model of [listed.id, `fireworks-ai/${listed.id}`]) {
 			const priced = await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, indexed, body(model))
-			expect(priced.listed_price).toEqual({ input: listed.cost.input, output: listed.cost.output })
+			expect(priced.listed_price).toEqual({
+				input: listed.cost.input,
+				output: listed.cost.output,
+				cache_read: listed.cost.cacheRead,
+				cache_write: listed.cost.cacheWrite,
+			})
 			expect(await sent()).toMatchObject({
 				url: `${fireworks}/chat/completions`,
 				apiKey: tokenA,

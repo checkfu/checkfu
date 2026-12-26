@@ -7,7 +7,7 @@ import { correctedPriceSource } from "./PriceCorrections.ts"
 import { allProviders, findProvider } from "./Providers.ts"
 import { refreshedRates } from "../Protocol/Pricing.ts"
 import type { RefreshedModelRates, RefreshedPriceTable } from "../Protocol/Pricing.ts"
-import type { ProviderRuntimeConfig } from "./Types.ts"
+import type { ProviderRuntimeConfig, ProviderSpec } from "./Types.ts"
 
 /** The pricing source of a model whose price the operator set on its custom provider. */
 const OPERATOR_PRICE_SOURCE = "operator"
@@ -44,6 +44,16 @@ const keepsCatalogPrice = (cost: Model<Api>["cost"]): boolean =>
 
 const listedPlan = (plan: ResolvedProviderModelPlan | undefined) =>
 	plan === undefined || plan.kind === "synthesized" || !plan.cataloged ? undefined : plan
+
+/**
+ * What the catalog lists for a provider's model, once its table has loaded. As in a session, a list that
+ * says zero does not know the price.
+ */
+export const listedCost = (spec: ProviderSpec, modelId: string): Model<Api>["cost"] | undefined => {
+	const plan = listedPlan(resolveProviderModelPlan(spec, modelId, 0))
+	const cost = plan === undefined ? undefined : catalogCost(plan)
+	return cost === undefined || zeroTokenRates(cost) ? undefined : cost
+}
 
 /** The models of a refreshed table that keep a catalog price whose four base rates differ from the table's. */
 export const catalogPricesBehind = (
