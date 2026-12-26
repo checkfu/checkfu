@@ -103,7 +103,7 @@ Every SDK error extends `CheckfuError` and carries a `_tag` for Effect `catchTag
 | `InternalServerError`        | `500` and other `5xx`                                                | Yes                   |
 | `ServiceUnavailableError`    | `503`                                                                | Yes                   |
 | `UnexpectedStatusError`      | Any other HTTP status                                                | Only `408`            |
-| `APIConnectionError`         | Network failure or undecodable response                              | Network failures only |
+| `APIConnectionError`         | Network failure or undecodable response                              | Mostly; read the flag |
 | `APIConnectionTimeoutError`  | Request or stream timed out (subclass of `APIConnectionError`)       | Yes                   |
 | `APIUserAbortError`          | Caller aborted via `AbortSignal`                                     | No                    |
 | `PaginationCursorCycleError` | Pagination repeated a previously visited cursor                      | No                    |
