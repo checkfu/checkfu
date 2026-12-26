@@ -2586,22 +2586,42 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
-			/** Ends the live codes a message shows to others than the person they were made for. */
-			const endShownCodes = Effect.fnUntraced(function* (channelId: string, text: string) {
-				const shown = pairingCodesIn(text)
+			/** Consume the message together with its codes so redelivery cannot send them to the agent. */
+			const endShownCodes = Effect.fnUntraced(function* (
+				owned: Binding,
+				message: ChannelMessage,
+				route: ReturnType<typeof deliveryRoute>,
+			) {
+				const shown = pairingCodesIn(message.text)
 				if (shown.size === 0) {
-					return
+					return false
 				}
 				const live = yield* storage.list({ prefix: PAIRING_OFFER })
 				if (live.size === 0) {
-					return
+					return false
 				}
+				const keys: Array<string> = []
 				for (const code of shown) {
-					const key = yield* pairingOfferKey(digest, channelId, code)
+					const key = yield* pairingOfferKey(digest, owned.channel.id, code)
 					if (live.has(key)) {
-						yield* storage.delete(key)
+						keys.push(key)
 					}
 				}
+				if (keys.length === 0) {
+					return false
+				}
+				const seen = route === null ? null : seenKey(yield* messageDeliveryId(owned, route))
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						yield* storage.delete(keys)
+						if (seen !== null) {
+							yield* storage.put(seen, true)
+							yield* forget.schedule(seen, { after: "1 day", payload: seen })
+						}
+						yield* record(owned.channel.id, "ignored", undefined, senderOf(message.sender))
+					}),
+				)
+				return true
 			})
 
 			// Replaces the pressed buttons with the decision; null where the vendor cannot edit.
@@ -4760,7 +4780,9 @@ const channelObject = Effect.gen(function* () {
 								continue
 							}
 						}
-						yield* endShownCodes(owned.channel.id, message.text)
+						if (yield* endShownCodes(owned, message, proven)) {
+							continue
+						}
 						let route = admits ? proven : null
 						if (
 							route !== null &&

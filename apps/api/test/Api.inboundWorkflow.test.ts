@@ -7437,6 +7437,31 @@ it(
 )
 
 it(
+	"keeps a linked sender's exposed pairing codes out of the conversation even on redelivery",
+	{ timeout: 90_000 },
+	pendingSlackFixture((slack) =>
+		Effect.gen(function* () {
+			const { pair, json, say, heard } = yield* linkedSlack(slack)
+			expect(yield* say("UHUMAN", (yield* pair()).code)).toBe("accepted")
+			expect(yield* heard(1)).toEqual([LINKED])
+			const room = yield* pair()
+			const direct = yield* pair()
+			for (const delivery of [
+				mention("1750000000.000001", room.code),
+				pendingMessage("1750000000.000002", `My code is ${direct.code}.`),
+			]) {
+				expect(yield* json(yield* slack.signed(delivery))).toEqual({ status: "ignored" })
+				yield* slack.signed(delivery)
+			}
+			expect(yield* say("UOTHER", room.code)).toBe("ignored")
+			expect(yield* say("UOTHER", direct.code)).toBe("ignored")
+			expect(yield* say("UHUMAN", "Hello")).toBe("accepted")
+			expect(yield* heard(2)).toEqual(["Reply to Hello"])
+		}),
+	),
+)
+
+it(
 	"drops what looks like a pairing code after five wrong ones from its sender, and says once when to try again",
 	{ timeout: 90_000 },
 	pendingSlackFixture((slack) =>
