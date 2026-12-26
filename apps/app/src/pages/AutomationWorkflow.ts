@@ -54,7 +54,7 @@ import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
-import { focusIsFree, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { focusIsFree, FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -265,6 +265,7 @@ const SamplePin = Component.lazy("WorkflowSamplePin", () =>
 	import("./WorkflowSamplePin.ts").then(({ WorkflowSamplePin }) => WorkflowSamplePin),
 )
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
+const Problem = Html.ref("AutomationWorkflow.problem", "div")
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
 const RemoveStepButton = Html.ref("AutomationWorkflow.removeStep", "button")
 const RemovalHeading = Html.ref("AutomationWorkflow.removalHeading", "h4")
@@ -2869,7 +2870,7 @@ const AutomationWorkflow = Html.component({
 					prompt: $.model.prompt,
 				})
 				if (refused === undefined) {
-					return $.evolve(failed)
+					return $.evolve(failed).run(focusWhenLost(Problem))
 				}
 				const focus = FocusRefusedField.make({ field: refused.field })
 				return refused.id === undefined
@@ -2879,7 +2880,7 @@ const AutomationWorkflow = Html.component({
 							focus,
 						)
 			},
-			Failed: ($, { error }) => $.evolve({ busy: false, error }),
+			Failed: ($, { error }) => $.evolve({ busy: false, error }).run(focusWhenLost(Problem)),
 		},
 		view: (h, model) => {
 			const graph = model.graph
@@ -3653,15 +3654,6 @@ const AutomationWorkflow = Html.component({
 							? null
 							: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
 					),
-					model.saveRecovery === "signed-out"
-						? Callout(h, "error", [
-								h.p.children("Your session expired. Sign in again, then retry the workflow save."),
-								h.a
-									.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.link) })
-									.children("Sign in (new tab)"),
-							])
-						: null,
-					model.error === null ? null : Callout(h, "error", [model.error]),
 					missingConnection === undefined ? null : Callout(h, "error", [missingConnection]),
 					invalidTimeout === undefined || invalidTimeout === selected
 						? null
@@ -4008,6 +4000,29 @@ const AutomationWorkflow = Html.component({
 										: undefined,
 								)
 							: null,
+						model.saveRecovery !== "signed-out" && model.error === null
+							? null
+							: h.div
+									.ref(Problem)
+									.attr("tabindex", "-1")
+									.children(
+										model.saveRecovery === "signed-out"
+											? Callout(h, "error", [
+													h.p.children(
+														"Your session expired. Sign in again, then retry the workflow save.",
+													),
+													h.a
+														.attrs({
+															href: "/sign-in",
+															target: "_blank",
+															rel: "noopener",
+															...sx(ui.link),
+														})
+														.children("Sign in (new tab)"),
+												])
+											: null,
+										model.error === null ? null : Callout(h, "error", [model.error]),
+									),
 						h.div.attrs(sx(styles.row)).children(
 							model.source === null
 								? button(
