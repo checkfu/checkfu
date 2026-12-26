@@ -31,7 +31,12 @@ export interface ReplyJob {
 	readonly behind?: string
 	/** When a press last let the turn go on, so its end is looked for quickly again. */
 	readonly resumedAt?: number
+	/** A text for a message that no turn answers, sent once every reply of the session's turns was. */
+	readonly notice?: { readonly message: string; readonly text: string }
 }
+
+/** The turn of a notice: it comes after every turn a session has. */
+const NOTICE_TURN = Number.MAX_SAFE_INTEGER
 
 /**
  * A message the channel sent into a turn, with what a reply to it needs. It is kept under the turn it is in,
@@ -140,7 +145,8 @@ interface OpenChat {
 	readonly typing: (job: ReplyJob, callId: string) => Effect.Effect<void>
 	/** Whether the reply can still be sent after it waited for an earlier one. */
 	readonly mayWait: (job: ReplyJob) => boolean
-	readonly split: (text: string) => Effect.Effect<ReadonlyArray<string>>
+	/** The messages a text goes as. The last one says so when a rest is missing, which `cut` says of the text itself. */
+	readonly split: (text: string, cut: boolean) => Effect.Effect<ReadonlyArray<string>>
 	readonly send: (
 		job: ReplyJob,
 		part: number,
@@ -171,6 +177,8 @@ type TurnReply =
 			readonly type: "reply"
 			readonly text: string
 			readonly failed: boolean
+			/** The text is the start of a longer answer. */
+			readonly cut?: boolean
 			/** The session ended in this turn, so no later turn runs. */
 			readonly sessionEnded?: boolean
 	  }
@@ -188,7 +196,9 @@ export const makeChannelReplies = (given: {
 	readonly reply: Callback.Callback<string>
 	/** Deletes the row with its key. */
 	readonly forget: Callback.Callback<string>
-	readonly turnReply: (session: SessionId, turn: number) => Effect.Effect<TurnReply | undefined>
+	readonly turnReply: (
+		job: Pick<ReplyJob, "session" | "turn" | "thread">,
+	) => Effect.Effect<TurnReply | undefined>
 	/** The turn each of these messages is in now, by its place in the session's events. */
 	readonly messageTurns: (
 		session: SessionId,
@@ -268,15 +278,15 @@ export const makeChannelReplies = (given: {
 		}
 	})
 
-	// Stores the wait for a turn's reply, unless the turn has one.
-	const awaitReply = Effect.fnUntraced(function* (wait: ReplyJob) {
-		const key = replyKey(wait.session, wait.turn)
+	// Stores what is owed under a key, unless something is.
+	const store = Effect.fnUntraced(function* (key: string, wait: ReplyJob) {
 		if ((yield* storage.get<ReplyJob>(key)) === undefined) {
 			yield* storage.put(key, wait)
 			yield* reply.schedule(key, { after: "1 second", payload: key })
 			yield* forget.schedule(key, { after: "2 days", payload: key })
 		}
 	})
+	const awaitReply = (wait: ReplyJob) => store(replyKey(wait.session, wait.turn), wait)
 
 	const keepSent = Effect.fnUntraced(function* ({ wait, id, sent }: Admitted) {
 		const key = `${sentPrefix(wait.session, wait.turn)}${id}`
@@ -362,7 +372,7 @@ export const makeChannelReplies = (given: {
 				wait.thread === job.thread &&
 				wait.turn < job.turn &&
 				wait.state === "pending" &&
-				(yield* turnReply(job.session, wait.turn))?.type === "reply"
+				(yield* turnReply(wait))?.type === "reply"
 			) {
 				return key
 			}
@@ -409,7 +419,10 @@ export const makeChannelReplies = (given: {
 			yield* reschedule(reply, key, key, later)
 			return
 		}
-		const turn = yield* turnReply(job.session, job.turn)
+		const turn: TurnReply | undefined =
+			job.notice === undefined
+				? yield* turnReply(job)
+				: { type: "reply", text: job.notice.text, failed: false }
 		const sessionEnded = turn?.type === "reply" && turn.sessionEnded === true
 		if (turn !== undefined && !(yield* followMoved(job, sessionEnded))) {
 			return
@@ -445,7 +458,7 @@ export const makeChannelReplies = (given: {
 			yield* reschedule(reply, key, key, later)
 			return
 		}
-		const parts = yield* open.split(text)
+		const parts = yield* open.split(text, turn.cut === true)
 		let attempts = job.attempts ?? 0
 		for (let part = job.part ?? 0; part < parts.length; part++) {
 			// Keep this durable fence before an external POST whose receipt can be lost.
@@ -473,7 +486,10 @@ export const makeChannelReplies = (given: {
 			yield* chat.report(job, key, REPLY_FAILURES[outcome.status], finish(key, job))
 			return
 		}
-		if (turn.failed) {
+		if (job.notice !== undefined) {
+			// The log has the message as failed already.
+			yield* finish(key, job)
+		} else if (turn.failed) {
 			yield* chat.report(job, key, "turn_failed", finish(key, job))
 		} else {
 			yield* chat.replied(job, finish(key, job))
@@ -483,6 +499,17 @@ export const makeChannelReplies = (given: {
 	return {
 		placed,
 		owe,
+		/** Stores a notice to whoever wrote a message, one for each message. */
+		notify: (
+			notice: NonNullable<ReplyJob["notice"]>,
+			to: Pick<ReplyJob, "session" | "thread" | "receivedAt" | "address" | "messageId">,
+		) =>
+			store(`${replyKey(to.session, "")}notice:${notice.message}`, {
+				...to,
+				turn: NOTICE_TURN,
+				state: "pending",
+				notice,
+			}),
 		/** Looks for a turn's end soon, after a person let it go on. */
 		resume: Effect.fnUntraced(function* (session: SessionId, turn: number) {
 			const waiting = replyKey(session, turn)

@@ -522,6 +522,10 @@ it(
 				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual([
 					"failed turn_failed",
 				])
+				// The thread is free again, so asking again is answered.
+				yield* reply("3", "UONE", thread)
+				yield* pass(1)
+				expect(world.replies.slice(3)).toEqual(["ok"])
 			}),
 		),
 )
@@ -608,6 +612,47 @@ it(
 		),
 )
 
+const cannotGoOn =
+	"I can't go on in this conversation. Whoever runs this assistant can start a new one."
+
+it.each([
+	{ answer: "unavailable", notices: 1, failed: [] },
+	{ answer: "refused", notices: 0, failed: ["failed reply_refused"] },
+	{ answer: "stop", notices: 0, failed: ["failed reply_unconfirmed"] },
+] as const)(
+	"tells the person once that a chat cannot go on, when the platform's first answer is $answer",
+	{ timeout: 90_000 },
+	({ answer, notices, failed }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, pass, storeModel, log } = yield* openChannel(world)
+				yield* storeModel("nobody/serves-this")
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([cannotGoOn])
+				let tries = 0
+				world.platform.answers = (text) => {
+					if (text !== cannotGoOn || ++tries > 1) {
+						return undefined
+					}
+					if (answer === "stop") {
+						throw new Error("The channel stopped during the send.")
+					}
+					return { status: answer }
+				}
+				yield* reply("2")
+				yield* pass(3)
+				expect(world.replies.slice(1)).toEqual(Array.from({ length: notices }, () => cannotGoOn))
+				expect(
+					(yield* log)
+						.filter((entry) => entry.startsWith("failed") && entry !== "failed turn_failed")
+						.toSorted(),
+				).toEqual([...failed, "failed session_unavailable"])
+				expect(yield* log).not.toContain("replied")
+			}),
+		),
+)
+
 it(
 	"names the session that a failed turn ended for each message, until somebody archives it",
 	{ timeout: 90_000 },
@@ -630,7 +675,7 @@ it(
 					"failed turn_failed",
 				])
 				expect(yield* failedSessions).toEqual([ended, ended])
-				expect(world.replies).not.toContain("ok")
+				expect(world.replies).toEqual([cannotGoOn, cannotGoOn])
 				yield* archiveSession
 				yield* reply("3")
 				yield* pass(1)
@@ -654,6 +699,10 @@ it("opens no new session after a spend limit stopped one", { timeout: 90_000 }, 
 			yield* pass(1)
 			expect(yield* sessions).toEqual(before)
 			expect(yield* opened).toBe(1)
+			expect(world.replies).toEqual([
+				"ok",
+				"I can't answer now: a usage limit was reached. Whoever runs this assistant can raise it.",
+			])
 		}),
 	),
 )
@@ -1075,6 +1124,27 @@ it(
 				yield* pass(1)
 				expect(world.replies).toEqual(["ok"])
 				expect((yield* log).toSorted()).toEqual(["received", "replied"])
+			}),
+		),
+)
+
+it.each([
+	{ length: 16_384, cut: false },
+	{ length: 16_385, cut: true },
+])(
+	"says at the end of an answer of $length characters whether a rest is missing: $cut",
+	{ timeout: 90_000 },
+	({ length, cut }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass } = yield* openChannel(world)
+				world.platform.says = () => "a".repeat(length)
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies.length).toBeGreaterThan(1)
+				const note = "\n\n(The rest was too long for this chat.)"
+				expect(world.replies.filter((text) => text.includes(note))).toHaveLength(cut ? 1 : 0)
+				expect(world.replies.at(-1)?.endsWith(note)).toBe(cut)
 			}),
 		),
 )
