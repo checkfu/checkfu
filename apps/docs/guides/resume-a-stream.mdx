@@ -13,7 +13,7 @@ curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/strea
 
 ## Checkpoint across restarts with the SDK
 
-`client.sessions.events.stream` reconnects automatically within a running process and skips duplicates. To survive process restarts, persist each `event.seq` atomically after handling it and pass it back as `after`:
+`client.sessions.events.stream` reconnects automatically within a running process and skips duplicates. After about a minute without a connection it fails, and the error names the last `seq` and the call that goes on from there. To survive process restarts, persist each `event.seq` atomically after handling it and pass it back as `after`:
 
 ```ts follow.mts
 import { createHash, randomUUID } from "node:crypto"
