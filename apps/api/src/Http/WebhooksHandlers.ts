@@ -95,9 +95,8 @@ const rejectUnstored = Effect.fnUntraced(function* (error: WebhookDeliveryStoreE
 	return yield* reject(503, "Webhook delivery storage is unavailable. Retry the request.")
 })
 
-const storedDelivery = <A, E extends { readonly _tag: string }, R>(
-	effect: Effect.Effect<A, E | WebhookDeliveryStoreError, R>,
-) => effect.pipe(Effect.catchTag("WebhookDeliveryStoreError", rejectUnstored))
+const storedDelivery = <A, R>(effect: Effect.Effect<A, WebhookDeliveryStoreError, R>) =>
+	effect.pipe(Effect.catchTag("WebhookDeliveryStoreError", rejectUnstored))
 
 /** The address an audit record names: without its query or a login, which can hold a secret. */
 const auditedUrl = (url: string) => {
