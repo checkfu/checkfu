@@ -287,13 +287,14 @@ export const handled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 			}),
 	)
 
+/** What a 503 says about sending the request again; without `retry` it says nothing. */
 export interface RetryHintState {
-	retry: boolean
+	retry?: boolean
 	after?: number
 }
 
 export const RetryHint = Context.Reference<RetryHintState>("@checkfu/api/RetryHint", {
-	defaultValue: () => ({ retry: false }),
+	defaultValue: () => ({}),
 })
 
 export const DEFAULT_RETRY_AFTER_SECONDS = 30

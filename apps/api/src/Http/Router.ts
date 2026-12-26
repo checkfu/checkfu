@@ -5,7 +5,12 @@ import { HistoryStoresLive } from "./HistoryStoresHandlers.ts"
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
 import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
-import { isObjectUpdating, isOverloadedRpcFailure, isRetryableRpcFailure } from "../Placement.ts"
+import {
+	isObjectUpdating,
+	isOverloadedRpcFailure,
+	isRetryableRpcFailure,
+	rpcFailureMarks,
+} from "../Placement.ts"
 import { isRuntimeUnreachable } from "../RuntimeCall.ts"
 import { Metrics } from "../Metrics.ts"
 import * as Cause from "effect/Cause"
@@ -272,7 +277,7 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 		) {
 			return sessionTokenPreflight(tokenMethods)
 		}
-		const retryHint: RetryHintState = { retry: false }
+		const retryHint: RetryHintState = {}
 		return yield* app.pipe(
 			Effect.flatMap((response) => {
 				if (response.status === 401 && response.headers["www-authenticate"] === undefined) {
@@ -339,13 +344,19 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 						apiError(503, "The service is updating to a new release. Retry shortly.", requestId),
 					)
 				}
-				// A write that was lost may have been made, so only a read is safe to send again.
-				if (request.method === "GET" || request.method === "HEAD") {
+				const marks = rpcFailureMarks(error)
+				const logged = marks === undefined ? {} : { platform_marks: marks }
+				// A write that was lost may have been made, so only a read is safe to send again. A sign-in
+				// returns with a GET that can be used once.
+				if (
+					(request.method === "GET" || request.method === "HEAD") &&
+					!path.startsWith("/connect/callback/")
+				) {
 					const overloaded = isOverloadedRpcFailure(error)
 					if (overloaded || isRetryableRpcFailure(error)) {
 						retryHint.retry = !overloaded
 						return Effect.andThen(
-							Effect.logWarning("Read lost its object", cause),
+							Effect.logWarning("Read lost its object", cause).pipe(Effect.annotateLogs(logged)),
 							errorResponse(
 								apiError(
 									503,
@@ -359,17 +370,17 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 					}
 				}
 				return Effect.andThen(
-					Effect.logError("Unhandled API failure", cause),
+					Effect.logError("Unhandled API failure", cause).pipe(Effect.annotateLogs(logged)),
 					errorResponse(apiError(500, "Internal server error.", requestId)),
 				)
 			}),
 			Effect.map((response) => {
 				const withRequestId = HttpServerResponse.setHeader(
-					retryHint.retry && response.status === 503
+					retryHint.retry !== undefined && response.status === 503
 						? HttpServerResponse.setHeader(
 								withCachePolicy(path, response),
 								"x-should-retry",
-								"true",
+								String(retryHint.retry),
 							)
 						: withCachePolicy(path, response),
 					REQUEST_ID_HEADER,

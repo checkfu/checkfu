@@ -94,6 +94,20 @@ export const isOverloadedRpcFailure = Schema.is(
 	}),
 )
 
+const isRpcFailure = Schema.is(
+	Schema.TaggedStruct("RpcCallError", { cause: Schema.Record(Schema.String, Schema.Unknown) }),
+)
+
+/** The platform's marks on a failed call to an object, as names for a log. */
+export const rpcFailureMarks = (error: unknown): string | undefined => {
+	if (!isRpcFailure(error)) {
+		return undefined
+	}
+	const { cause } = error
+	const marks = ["retryable", "overloaded", "remote", "durableObjectReset"]
+	return marks.filter((mark) => cause[mark] === true).join(", ") || "none"
+}
+
 /**
  * What a call to a method the object's code lacks fails with: the platform's words for an object
  * whose methods are its class's, and alchemy's bridge's for one that dispatches by name.
