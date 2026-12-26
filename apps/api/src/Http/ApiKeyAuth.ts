@@ -381,7 +381,11 @@ const presentedCredential = (own: string) =>
 		return ""
 	})
 
-const missingScope = (scope: string, { role, delegated }: CallerLimits) => {
+const missingScope = (
+	scope: string,
+	{ role, delegated }: CallerLimits,
+	need = `This call needs the ${scope} scope.`,
+) => {
 	const byRole = role === undefined ? null : memberScopes(role, null)
 	const cause =
 		byRole !== null && !byRole.includes(scope)
@@ -389,13 +393,13 @@ const missingScope = (scope: string, { role, delegated }: CallerLimits) => {
 			: delegated
 				? "The access given to this app does not include it."
 				: "The API key was made without it."
-	return reject(403, `This call needs the ${scope} scope. ${cause}`)
+	return reject(403, `${need} ${cause}`)
 }
 
-const requireWithin = (scope: string, limits: CallerLimits) =>
+const requireWithin = (scope: string, limits: CallerLimits, need?: string) =>
 	limits.scopes === null || limits.scopes.includes(scope)
 		? Effect.void
-		: missingScope(scope, limits)
+		: missingScope(scope, limits, need)
 
 /** The role of the workspace member behind the caller's credential, as this request read it. */
 export const callerRole = Effect.map(CallerScopes, ({ role }) => role)
@@ -404,9 +408,9 @@ export const callerRole = Effect.map(CallerScopes, ({ role }) => role)
 export const callerMay = (scope: string) =>
 	Effect.map(CallerScopes, ({ scopes }) => scopes === null || scopes.includes(scope))
 
-/** Refuses a caller whose key lacks a scope that only part of an operation needs. */
-export const requireScope = (scope: string) =>
-	Effect.flatMap(CallerScopes, (limits) => requireWithin(scope, limits))
+/** Refuses a caller whose key lacks a scope that only part of an operation needs. `need` says which part. */
+export const requireScope = (scope: string, need?: string) =>
+	Effect.flatMap(CallerScopes, (limits) => requireWithin(scope, limits, need))
 
 /** Refuses a caller who could not save an artifact themselves when a mount would let the agent save it. */
 export const requireMountScopes = (

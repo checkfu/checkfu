@@ -135,7 +135,6 @@ describe("AutomationDO and AutomationRunDO", () => {
 				status: "active",
 				graphJson: '{"nodes":[]}',
 				maxConcurrency: 2,
-				reuseKey: "triage-thread",
 				scheduleCron: "0 9 * * *",
 			})
 
@@ -773,7 +772,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 
 		const sessionSource = readFileSync(join(workflowDir, "AutomationRunAgentSession.ts"), "utf8")
 		expect(sessionSource).toMatch(/sessionRunner\s*\.openSession\(/u)
-		expect(sessionSource).toContain("sessionRunner.sendUserMessage")
+		expect(sessionSource).toContain("sessionRunner.sendInitialMessages")
 		expect(violations).toEqual([])
 	})
 })

@@ -13,7 +13,6 @@ import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { MessageImage } from "@checkfu/domain/Session"
 import {
 	channelActionLimits,
 	channelActionRequest,
@@ -97,7 +96,6 @@ import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { openCounted, unpinnedVersion } from "../Session/UnpinnedVersion.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
-import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { placedObjectCalls } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -152,9 +150,9 @@ import {
 	channelImage,
 	channelDocuments,
 	makeInboundChannelImages,
-	unreadAttachment,
 	undeliveredAttachments,
 } from "./InboundChannelImages.ts"
+import type { ChannelAttachments } from "./InboundChannelImages.ts"
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
 import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -414,23 +412,10 @@ interface Binding {
 	readonly apiOrigin?: string
 }
 
-interface DeliveryJob {
-	readonly deliveryId: string
+interface DeliveryJob extends ChannelAttachments {
 	readonly position: number
 	readonly thread: string
 	readonly text: string
-	readonly receivedAt: number
-	readonly file?: ChannelImageRequest
-	readonly image?: MessageImage | null
-	/** Says why `file` is not delivered, when `image` is null for that. */
-	readonly imageLine?: string
-	readonly documents?: ReadonlyArray<ChannelDocumentRequest>
-	/** One line for each of `documents`, kept once they are mounted so a retry sends the same text. */
-	readonly documentLines?: ReadonlyArray<string>
-	/** When an attachment first could not be read for now. */
-	readonly unreadSince?: number
-	/** A defect while an attachment was prepared is in the log, which later tries do not repeat. */
-	readonly defectLogged?: true
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -608,12 +593,6 @@ const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 /** How long a message waits for its session to take it. */
 const ADMIT_MS = 10 * 60 * 1000
-/** How long after its arrival a message waits for an attachment that cannot be read for now. The messages behind it wait too, so the time is not counted from its turn; one whose turn comes later still gets a second try, unless the first was slow. */
-const ATTACHMENT_MS = 2 * 60 * 1000
-const SLOW_READ_MS = 5000
-/** A message this close to its own limit waits for no attachment, so that at least its text arrives. */
-const ADMIT_MARGIN_MS = 60 * 1000
-const LATE_ATTACHMENT = "It could not be prepared in time."
 /** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
 type DeliveryFailure =
 	| ReplyFailure
@@ -2784,111 +2763,25 @@ const channelObject = Effect.gen(function* () {
 						),
 					)
 				}
-				let defectLogged = job.defectLogged === true
-				const orRetry = Effect.catchDefect((defect) => {
-					if (defectLogged) {
-						return Effect.succeed("retry" as const)
-					}
-					defectLogged = true
-					return Effect.as(
-						Effect.logWarning("An attachment could not be prepared", {
-							channel: owned.channel.id,
-							delivery: job.deliveryId,
-							defect,
-						}),
-						"retry" as const,
-					)
-				})
-				const triedAt = yield* Clock.currentTimeMillis
-				/** Set once this try gave a slow file up: the channel waits meanwhile, so its other files get less time. */
-				let readMs: number | undefined
-				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
-					const now = yield* Clock.currentTimeMillis
-					const waited = now - job.receivedAt
-					if (
-						(waited >= ATTACHMENT_MS &&
-							(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
-						waited >= ADMIT_MS - ADMIT_MARGIN_MS
-					) {
-						if (now - triedAt >= SLOW_READ_MS) {
-							readMs = SLOW_READ_MS
-						}
-						return false
-					}
-					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
-						yield* storage.put(jobKey(job.deliveryId), {
-							...latest,
-							unreadSince: job.unreadSince ?? now,
-							...(defectLogged ? { defectLogged } : {}),
-						})
-					}
-					return true
-				})
-				let image = job.image ?? null
-				let imageLine = job.imageLine
-				if (job.file !== undefined && job.image === undefined) {
-					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-					if (view === null) {
-						return "retry"
-					}
-					const prepared = yield* images
-						.prepare(owned, owned.channel.type, job.file, view, job.deliveryId)
-						.pipe(orRetry)
-					if (prepared === "retry" && (yield* waitsForAttachment(job))) {
-						return "retry"
-					}
-					if (prepared !== "retry" && "image" in prepared) {
-						image = prepared.image
-					} else {
-						imageLine =
-							prepared === "retry" ? unreadAttachment(job.file, LATE_ATTACHMENT) : prepared.line
-					}
-				}
-				const withImage: DeliveryJob = {
-					...job,
-					...(job.file === undefined ? {} : { image }),
-					...(imageLine === undefined ? {} : { imageLine }),
-				}
-				if (job.file !== undefined && job.image === undefined) {
+				const prepared = yield* images.attachments(
+					owned,
+					owned.channel.type,
+					job,
+					sessionRunner.getSession(session, owned.workspaceId),
+					job.receivedAt + ADMIT_MS,
+				)
+				if (prepared.job !== job) {
 					// Fence the message content before a command whose receipt could be lost.
-					yield* storage.put(jobKey(job.deliveryId), withImage)
+					yield* storage.put(jobKey(job.deliveryId), {
+						...job,
+						...prepared.job,
+					} satisfies DeliveryJob)
 				}
-				let documentLines = job.documentLines ?? []
-				if (job.documents !== undefined && job.documentLines === undefined) {
-					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-					if (view === null) {
-						return "retry"
-					}
-					const resources = [...view.resources]
-					const lines: Array<string> = []
-					for (const [index, document] of job.documents.entries()) {
-						const prepared = yield* images
-							.prepareDocument(
-								owned,
-								owned.channel.type,
-								document,
-								{ ...view, resources },
-								job.deliveryId,
-								index,
-								readMs,
-							)
-							.pipe(orRetry)
-						if (prepared === "retry") {
-							if (yield* waitsForAttachment(withImage)) {
-								return "retry"
-							}
-							lines.push(unreadAttachment(document, LATE_ATTACHMENT))
-							continue
-						}
-						lines.push(prepared.line)
-						if (prepared.mount !== undefined) {
-							resources.push(prepared.mount)
-						}
-					}
-					documentLines = lines
-					yield* storage.put(jobKey(job.deliveryId), { ...withImage, documentLines })
+				if (prepared.status === "wait") {
+					return "retry"
 				}
-				const written = [job.text, imageLine ?? "", ...documentLines]
+				const { image = null, imageLine = "", documentLines = [] } = prepared.job
+				const written = [job.text, imageLine, ...documentLines]
 					.filter((line) => line !== "")
 					.join("\n")
 				if (written === "" && image === null) {

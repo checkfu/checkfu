@@ -318,6 +318,7 @@ export const makeRunResume = ({
 					isInlineBranch,
 					resumedChild: {
 						waitId: pendingJoin.wait_id,
+						runId: pendingJoin.child_run_id,
 						node: pendingJoin.node,
 						visit: pendingJoin.visit,
 						startedAt: pendingJoin.started_at,

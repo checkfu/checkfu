@@ -1,6 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai"
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models"
-import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models"
 import { getIndexedOpenAICompletionsCompat, hydrateIndexedModel } from "./CatalogCapabilities.ts"
 import {
 	getCloudflareAiGatewayCatalogIndex,
@@ -14,6 +13,7 @@ import {
 	synthesizeProviderModel,
 } from "./ModelMaterialization.ts"
 import { BUILTIN_PROVIDERS } from "./Providers.ts"
+import { OPENAI_MODELS } from "./PriceCorrections.ts"
 import { resolveCloudflareGatewayTransport, resolveRouteBaseUrl } from "./RuntimeEndpoints.ts"
 import { DEFAULT_MIN_CONTEXT_WINDOW } from "./Types.ts"
 import type { ProviderRuntimeConfig, ProviderSpec, WireFormat } from "./Types.ts"

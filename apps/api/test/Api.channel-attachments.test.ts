@@ -323,3 +323,33 @@ it("skips an upload that Slack marks file_share", { timeout: 90_000 }, () =>
 		}),
 	),
 )
+
+it(
+	"sends the same message again when the first send fails, though its image could be read by then",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, replied, deliver } = yield* openChannel(world)
+				world.attachments.read = Effect.succeed({ status: "retry" })
+				const handed: Array<string> = []
+				world.platform.handing = (text) =>
+					Effect.suspend(() => {
+						handed.push(text)
+						world.attachments.read = Effect.succeed({ status: "refused" })
+						return handed.length === 1
+							? Effect.die(new Error("The session's object restarted."))
+							: Effect.void
+					})
+				yield* deliver(withFile("1760000001.000001", "Look at this", image))
+				yield* world.host.fire.pipe(
+					Effect.repeat({ times: 15, schedule: Schedule.spaced("100 millis") }),
+				)
+				forward(2 * 60_000)
+				yield* replied(1)
+				const sent = `Look at this\n[Attachment not delivered: chart.png, image/png, 100 B. ${late}`
+				expect(handed).toEqual([sent, sent])
+				expect(yield* heard).toEqual([sent])
+			}),
+		),
+)

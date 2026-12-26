@@ -5,7 +5,7 @@ import { BrowserHost } from "effect/ui/html"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { AgentExamples } from "../src/pages/AgentExamples.ts"
-import { choose, mountView, stubApi, type } from "./native-dom.ts"
+import { choose, click, mountView, stubApi, type } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -66,6 +66,39 @@ it("uses the chosen Environment and hides all snippets for an over-limit task", 
 		expect(view.container.querySelector("pre code")).toBeNull()
 		await type(task, "Review the reports.")
 		expect(view.container.querySelector("pre code")?.textContent).toContain(second.id)
+	} finally {
+		await view.unmount()
+	}
+})
+
+it("leaves the Environment out of every snippet when the workspace has none", async () => {
+	stubApi(({ path }) => {
+		if (path === "/auth/deployment") {
+			return { body: { api_url: "https://api.example.test" } }
+		}
+		if (path.startsWith("/v1/environments")) {
+			return { body: { data: [], next_page: null } }
+		}
+		throw new Error(`Unexpected request ${path}`)
+	})
+	const view = await mountView("/", (container) =>
+		BrowserHost.mountEffect(
+			AgentExamples,
+			Effect.succeed({ id: "agent_fixture", version: 2 }),
+			container,
+		),
+	)
+	try {
+		expect(
+			await view.findByText("Its sessions run in the workspace’s default environment."),
+		).toBeDefined()
+		for (const language of ["TypeScript", "HTTP", "CLI"]) {
+			await click(view.getByRole("button", { name: language }))
+			const code = view.container.querySelector("pre code")?.textContent
+			expect(code).toContain("agent_fixture")
+			expect(code).not.toMatch(/environment/iu)
+		}
+		expect(view.queryByRole("combobox")).toBeNull()
 	} finally {
 		await view.unmount()
 	}

@@ -859,7 +859,7 @@ it.each(["step", "branch"])(
 			return Response.json({ secret: "private reply" })
 		}
 		await inWorld(
-			(call) =>
+			(call, world) =>
 				Effect.gen(function* () {
 					const workspace = WorkspaceId.make(
 						idOf((yield* call("POST", "/v1/workspaces", { name: "Gone" })).body),
@@ -924,7 +924,7 @@ it.each(["step", "branch"])(
 					for (const id of [run, ...branches]) {
 						const erased = automations.forRun(id)
 						expect(yield* erased.getRun()).toBeNull()
-						expect(yield* erased.listSteps()).toEqual([])
+						expect(world.automationClient.runStoreFor(id).listSteps()).toEqual([])
 						expect(yield* erased.getDetails()).toMatchObject({
 							cancel_requested: true,
 							position_json: "{}",
