@@ -25,6 +25,7 @@ import * as SchemaAST from "effect/SchemaAST"
 import type * as SchemaIssue from "effect/SchemaIssue"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
+import { endWithCheck } from "./AutomationChecks.ts"
 import type { CheckfuClient } from "./Client.ts"
 import { COMMAND } from "./Invocation.ts"
 import { sweepCustody } from "./Commands/Custody.ts"
@@ -607,6 +608,7 @@ export const invokeGeneratedOperation = (
 						: result,
 			)
 			yield* writeOutputNotes(spec.cliLabel, parts.query, result)
+			yield* endWithCheck(spec.cliLabel, request.payload, result)
 			const run = waitedRun(spec.cliLabel, request.payload, result)
 			if (run !== undefined) {
 				yield* endWithRun(run, { sessionKept: spec.cliLabel !== "runs create" })
