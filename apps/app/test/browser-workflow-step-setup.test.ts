@@ -40,10 +40,38 @@ it.skipIf(!required && !chrome)(
 						start: "pause",
 						nodes: { pause: { type: "wait", for: 60, then: { out: null } } },
 					})
-					await withDashboard(apiFetch, (origin) =>
+					// The API refuses to archive what a published Automation names; a draft can still name one.
+					let archived: string | null = null
+					const answer: typeof globalThis.fetch = async (input, init) => {
+						const request = new Request(input, init)
+						const { pathname } = new URL(request.url)
+						const response = await apiFetch(request)
+						return archived !== null && pathname === `/v1/environments/${archived}`
+							? Response.json({
+									...(await response.json()),
+									archived_at: "2026-12-01T00:00:00.000Z",
+								})
+							: response
+					}
+					await withDashboard(answer, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
 							const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
+							/** Saves with the keyboard, so that the focus is on the button as it is for a person. */
+							const pressSave = async () => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const save = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Save workflow" && !button.disabled);
+											save?.focus();
+											return save !== undefined && document.activeElement === save;
+										})()`),
+									"the focus on Save workflow",
+								)
+								const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }
+								await send("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...key })
+								await send("Input.dispatchKeyEvent", { type: "keyUp", ...key })
+							}
 							const open = (step: string) =>
 								evaluate(
 									`document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]')?.click()`,
@@ -71,12 +99,12 @@ it.skipIf(!required && !chrome)(
 								() => evaluate<boolean>(`document.getElementById("workspace-agent") === null`),
 								"the other step open",
 							)
-							await click("Save workflow")
+							await pressSave()
 							await focused("workspace-agent")
 							await text("agent_1: choose an Agent for this node")
 							await choose("workspace-agent", agent.id)
 							await text(`Greeter v${agent.version}`)
-							await click("Save workflow")
+							await pressSave()
 							await focused("workspace-environment")
 							await choose("workspace-environment", desk.id)
 							await saveWorkflow()
@@ -112,8 +140,8 @@ it.skipIf(!required && !chrome)(
 								agent: agent.id,
 								environment_id: desk.id,
 							})
-							await owner.environments.archive(lab.id)
-							await send("Page.reload")
+							archived = lab.id
+							await browser.reload()
 							await click("Edit workflow")
 							await open("agent_1")
 							await until(
@@ -121,6 +149,15 @@ it.skipIf(!required && !chrome)(
 								"the archived environment of the step",
 							)
 							expect(await shown("workspace-agent")).toContain(`Greeter v${agent.version}`)
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 844,
+								deviceScaleFactor: 1,
+								mobile: true,
+							})
+							expect(
+								await evaluate<number>("document.documentElement.scrollWidth - innerWidth"),
+							).toBeLessThanOrEqual(0)
 							await click("Use the Automation's Agent")
 							await click("Use the Automation's Environment")
 							await until(
