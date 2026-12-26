@@ -77,6 +77,7 @@ import type {
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
 	SessionOutputRecord,
+	SessionRunBudgetReport,
 	SessionSnapshot,
 	TurnFailureFence,
 	SessionStore,
@@ -452,6 +453,11 @@ export type SessionObjectShape = {
 	readonly findInput: (inputId: string) => Effect.Effect<TakenInput | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
+	/** What the Automation run whose budget holds the session is told about a request's turn. */
+	readonly getRunBudgetReport: (
+		requestId: string,
+		turn: number,
+	) => Effect.Effect<SessionRunBudgetReport | null>
 	/** The ID of the message that started a turn. */
 	readonly getTurnOpener: (turn: number) => Effect.Effect<string | null>
 	readonly getFirstTurn: () => Effect.Effect<number>

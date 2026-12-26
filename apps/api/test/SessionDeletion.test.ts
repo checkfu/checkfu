@@ -1254,9 +1254,9 @@ describe("Durable session deletion", () => {
 										[
 											"wrun_payer",
 											{
-												payer_id: id,
+												payer_id: `${id}/${cut === SUMMARY ? "context" : 1}`,
 												turn: cut === SUMMARY ? 2 : 1,
-												spent_micro_usd: priced ? 142 : 100,
+												spent_micro_usd: (cut === SUMMARY ? 0 : 100) + (priced ? 42 : 0),
 												unpriced_requests: priced ? 0 : 1,
 											},
 										],

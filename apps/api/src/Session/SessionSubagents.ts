@@ -36,11 +36,6 @@ import {
 const subagentMessageId = (turn: number, taskId: number) =>
 	`${SUBAGENT_MESSAGE_PREFIX}${turn}_${taskId}`
 
-/** The turn in which the parent sent this message, when it is one a parent sent. */
-export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {
-	const turn = /^subagent_message_(\d+)_/u.exec(eventId)?.[1]
-	return turn === undefined ? undefined : Number(turn)
-}
 const MAX_READ_EVENTS = 50
 const MAX_ANSWER_LENGTH = 16_384
 const MAX_EVENT_TEXT_LENGTH = 2000
@@ -347,7 +342,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 							: { mcp_server_credentials: [] }),
 						...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
-						...(ext.budget_run_id === undefined ? {} : { budget_run_id: ext.budget_run_id }),
+						...(ext.budget_run_id === undefined
+							? {}
+							: { budget_run_id: ext.budget_run_id, parent_turn: turn }),
 						machine_credentials: ext.machine_credentials,
 						vault_ids: ext.vault_ids,
 						lineage_id: meta.lineageId,

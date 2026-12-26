@@ -13,6 +13,7 @@ import { expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionRunner, makeSessionRunnerRemote } from "../src/Session/SessionRunner.ts"
+import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
@@ -1082,6 +1083,162 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 	}
 }, 60_000)
 
+it("holds the turns its runs start in a subagent, a second message too, and no work a person starts afterwards", async () => {
+	const waiting: Array<() => void> = []
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		{
+			beforePrepare: () =>
+				Effect.promise(
+					() =>
+						new Promise<void>((resolve) => {
+							waiting.push(resolve)
+						}),
+				),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const runner = yield* SessionRunner
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, { method, path, headers: AUTH_HEADERS, body }),
+						(response) => Effect.promise(async () => (await response.json()) as A),
+					)
+				const started = (count: number) =>
+					Effect.sync(() => waiting.length).pipe(
+						Effect.repeat({
+							until: (length) => length === count,
+							schedule: Schedule.spaced("25 millis"),
+							times: 200,
+						}),
+					)
+				const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+					name: "Lead",
+					model: "gpt-4o-mini",
+				})
+				const environment = yield* call<{ readonly id: string }>("POST", "/v1/environments", {
+					name: "Report",
+				})
+				const automation = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+					name: "Report",
+					agent: agent.id,
+					environment_id: environment.id,
+					run_budget_micro_usd: 1000,
+					start: "work",
+					nodes: { work: { type: "agent", prompt: "Write the report." } },
+				})
+				const { id: runId } = yield* call<{ readonly id: string }>(
+					"POST",
+					`/v1/automations/${automation.id}/run_with_input`,
+					{ input: {} },
+				)
+				yield* started(1)
+				const read = call<RunBody>("GET", `/v1/automation_runs/${runId}`)
+				const spent = Effect.map(read, ({ budget }) => budget?.["spent_micro_usd"])
+				// The step is the run's last, so the run is over while its Session works.
+				expect((yield* read).status).toBe("started")
+				const { data } = yield* call<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+					"GET",
+					"/v1/sessions",
+				)
+				const parent = SessionId.make(data[0]!.id)
+				const subagent = (turn: number, task: number, request: Readonly<Record<string, string>>) =>
+					Effect.map(sessionSubagent(parent, turn, task, JSON.stringify(request)), (answer) => {
+						expect(answer.is_error, answer.text).toBe(false)
+						return SessionId.make(answer.subagent_session_id ?? parent)
+					})
+				const begin = (session_id: SessionId, turn: number, request_id: string) =>
+					runner.beginModelUsage({
+						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id,
+						turn,
+						provider: "openai",
+						model: "gpt-4o-mini",
+					})
+				const spend = (
+					session_id: SessionId,
+					turn: number,
+					request_id: string,
+					cost_micro_usd: number,
+				) =>
+					Effect.gen(function* () {
+						expect((yield* begin(session_id, turn, request_id)).allowed).toBe(true)
+						yield* runner.settleModelUsage({
+							session_id,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							agent_id: agent.id,
+							request_id,
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 0,
+							output_tokens: 0,
+							total_tokens: 0,
+							cost_micro_usd,
+							priced: true,
+							budget_run_id: runId,
+						})
+					})
+				const idle = (session: SessionId) =>
+					world.sessionClient
+						.controllerFor(session)
+						.getState()
+						.pipe(
+							Effect.repeat({
+								until: ({ status }) => status === "idle",
+								schedule: Schedule.spaced("25 millis"),
+								times: 200,
+							}),
+						)
+
+				const first = yield* subagent(1, 0, { op: "start", task: "Research" })
+				yield* started(2)
+				yield* spend(first, 1, "task", 600)
+				waiting[1]!()
+				yield* idle(first)
+				const send = (path: string) => call("POST", `/v1/sessions/${path}/runs`, { prompt: "More" })
+				yield* send(first)
+				yield* started(3)
+				yield* spend(first, 2, "a person's", 5000)
+				expect(yield* spent).toBe(600)
+				waiting[2]!()
+				yield* idle(first)
+				yield* subagent(1, 1, { op: "message", subagent_id: first, text: "Again" })
+				yield* started(4)
+				yield* spend(first, 3, "second message", 500)
+				expect(yield* spent).toBe(1100)
+				const refused = { allowed: false, reason: "budget_reached" }
+				expect(yield* begin(first, 3, "over")).toEqual(refused)
+				expect(yield* begin(parent, 1, "over too")).toEqual(refused)
+
+				waiting[0]!()
+				yield* idle(parent)
+				yield* send(parent)
+				yield* started(5)
+				const second = yield* subagent(2, 0, { op: "start", task: "Look again" })
+				yield* started(6)
+				yield* spend(second, 1, "of later work", 700)
+				expect(yield* spent).toBe(1100)
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						for (const resume of waiting) {
+							resume()
+						}
+					}),
+				),
+				Effect.scoped,
+				Effect.provide(world.layer),
+			),
+		)
+	} finally {
+		await world.closeAll()
+	}
+}, 60_000)
+
 it.each([
 	["every turn while the run goes on", false, 1100],
 	["the first turn once the run has ended", true, 600],
@@ -1299,14 +1456,14 @@ it("holds a compact to the run's budget only while the run goes on, and names th
 				})
 				expect(yield* begin(summary(3))).toEqual({ ok: true, capped: true })
 				yield* settle(summary(3), 900)
-				// A call of the first turn that settles only now adds its own cost to the run, not the compact's.
+				// A call of the first turn that settles only now adds its own cost to the run, not the later compact's.
 				yield* settle("req_open", 45)
 				expect(runs.runStoreFor("arun_1").getBudgetUse()).toEqual({
 					limit_micro_usd: 100,
-					spent_micro_usd: 105,
+					spent_micro_usd: 145,
 					unpriced_requests: 0,
 				})
-				expect(session.store.getRunBudgetReport("req_1")?.report).toMatchObject({
+				expect(session.store.getRunBudgetReport("req_1", 1)?.report).toMatchObject({
 					turn: 1,
 					spent_micro_usd: 105,
 				})

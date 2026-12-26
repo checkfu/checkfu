@@ -1643,8 +1643,12 @@ export const makeSessionObjectController = (
 				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
 			// The run was told when the request settled, unless this object stopped or the run was out of reach.
-			const held = store().getRunBudgetReport(payload.requestId) ?? payload.runBudget
-			if (held !== undefined && options.automations !== undefined) {
+			const request = store().getModelRequest(payload.requestId)
+			const held =
+				request === null
+					? payload.runBudget
+					: store().getRunBudgetReport(request.request_id, request.turn)
+			if (held !== undefined && held !== null && options.automations !== undefined) {
 				await runEffect(
 					runBudgetStanding(options.automations, held.runId, held.report).pipe(
 						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
@@ -2425,6 +2429,8 @@ export const makeSessionObjectController = (
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
+		getRunBudgetReport: (requestId, turn) =>
+			Effect.sync(() => store().getRunBudgetReport(requestId, turn)),
 		getTurnOpener: (turn) => Effect.sync(() => store().getTurnOpener(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
@@ -3036,6 +3042,7 @@ export const SessionDOLive = SessionDO.make(
 					getRunForEvent: controller.getRunForEvent,
 					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
+					getRunBudgetReport: controller.getRunBudgetReport,
 					getTurnOpener: controller.getTurnOpener,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,

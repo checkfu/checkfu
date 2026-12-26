@@ -24,6 +24,29 @@ export const subagentParentOf = ({ meta, details }: SessionSnapshot): string | u
 		? meta.parentSessionId
 		: undefined
 
+/** The turn in which the parent sent this message, when it is one a parent sent. */
+export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {
+	const turn = /^subagent_message_(\d+)_/u.exec(eventId)?.[1]
+	return turn === undefined ? undefined : Number(turn)
+}
+
+/**
+ * The turn that decides whether an Automation run that has ended still counts a session's turn: the parent's, when its
+ * message started a subagent's turn. A context change, named by a null turn, is no first turn.
+ */
+export const runBudgetTurn = (
+	turn: number | null,
+	opener: string | null,
+	parentTurn: number | null,
+): number => {
+	if (turn === null) {
+		return 2
+	}
+	return opener?.startsWith(SUBAGENT_TASK_PREFIX) === true
+		? (parentTurn ?? 1)
+		: ((opener === null ? undefined : parentTurnOfSubagentMessage(opener)) ?? turn)
+}
+
 type SessionStub = ReturnType<SessionClientService["forSession"]>
 
 /** Whether a message of the parent started the turn a subagent's request belongs to. A person can start one too. */

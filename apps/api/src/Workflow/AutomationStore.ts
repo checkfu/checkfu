@@ -109,11 +109,12 @@ export interface RecordedModelRequest extends RunModelSpend {
 }
 
 /**
- * Everything a Session or a child run has spent so far for a run. The totals only grow, so a report
- * sent twice or late does no harm.
+ * Everything a payer has spent so far for a run: one turn of a Session, or a child run. The totals only grow, so a
+ * report sent twice or late does no harm.
  */
 export interface RunBudgetReport extends RunModelSpend {
 	readonly payer_id: string
+	/** The first turn of a Session still counts once the run has ended, with the turns it starts in a subagent. */
 	readonly turn?: number
 }
 

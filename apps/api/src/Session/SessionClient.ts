@@ -90,6 +90,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
 			findInput: (inputId) => call("findInput", (s) => s.findInput(inputId)),
 			getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
+			getRunBudgetReport: (requestId, turn) =>
+				call("getRunBudgetReport", (s) => s.getRunBudgetReport(requestId, turn)),
 			getTurnOpener: (turn) => call("getTurnOpener", (s) => s.getTurnOpener(turn)),
 			getFirstTurn: () => call("getFirstTurn", (s) => s.getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>

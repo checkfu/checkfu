@@ -233,6 +233,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionDO.forkAttempt is new",
 			"SessionDO.getFirstTurn is new",
 			"SessionDO.admitSubagentRequest is new",
+			"SessionDO.getRunBudgetReport is new",
 			"SessionDO.getTurnOpener is new",
 			"SessionDO.getUnreportedSpend is new",
 			"SessionDO.recordSubagentSpend is new",
