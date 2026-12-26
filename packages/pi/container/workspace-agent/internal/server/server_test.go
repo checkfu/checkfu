@@ -561,6 +561,16 @@ func TestServerRejectsReverseSymlinkEscapeAndArchiveLimitsAndSkipsFIFO(t *testin
 		t.Fatalf("expected 413 archive_limit_exceeded, got status=%d res=%+v", status, limitErr)
 	}
 
+	// Any other archive that cannot be unpacked returns 422 archive_unusable, which starts the machine without it.
+	mu.Lock()
+	depArchive = []byte("not an archive")
+	mu.Unlock()
+	var unusableErr ErrorResponse
+	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &unusableErr)
+	if status != http.StatusUnprocessableEntity || unusableErr.Code != "archive_unusable" {
+		t.Fatalf("expected 422 archive_unusable, got status=%d res=%+v", status, unusableErr)
+	}
+
 	// 3. Commit and dep-cache save with FIFOs present complete promptly without deadlocking dirLocks.
 	var commitRes syncer.CommitResponse
 	status = postJSON(t, client, "http://unix/commit", syncer.CommitRequest{Ref: syncer.DefaultRef}, &commitRes)

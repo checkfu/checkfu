@@ -1,4 +1,7 @@
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 
@@ -111,6 +114,40 @@ type WorkspaceAgentCommitResult = typeof CommitResponseSchema.Type
 type DepCacheRestoreResult = typeof DepCacheRestoreResponseSchema.Type
 type DepCacheSaveResult = typeof DepCacheSaveResponseSchema.Type
 
+const decodeRefusal = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ code: Schema.String, error: Schema.String })),
+)
+
+/** The workspace agent answered a request with an error. */
+class WorkspaceAgentRefused extends Data.TaggedError("WorkspaceAgentRefused")<{
+	readonly message: string
+	readonly code: string
+	readonly reason: string
+}> {}
+
+const isWorkspaceAgentRefused = (error: unknown): error is WorkspaceAgentRefused =>
+	Predicate.isTagged(error, "WorkspaceAgentRefused")
+
+const UNUSABLE_ARCHIVE_CODES = new Set([
+	"archive_unusable",
+	"archive_limit_exceeded",
+	"path_traversal",
+	"symlink_escape",
+	"unsupported_entry",
+])
+
+/**
+ * Whether a restore failed on the dependency archive itself, so that every later one fails too. An agent image
+ * without the code `archive_unusable` answers `internal_error` for a file in a folder's place, and for a broken
+ * download as well, so only the reason tells them apart there.
+ */
+export const isUnusableDepArchive = (error: unknown): boolean =>
+	isWorkspaceAgentRefused(error) &&
+	(UNUSABLE_ARCHIVE_CODES.has(error.code) ||
+		(error.code === "internal_error" &&
+			(error.reason.endsWith(" is not a directory") ||
+				error.reason.startsWith("depcache: cannot overwrite directory "))))
+
 export interface WorkspaceAgentTransport {
 	readonly request: (input: {
 		readonly method: "GET" | "POST"
@@ -192,7 +229,12 @@ export const makeWorkspaceAgentClient = (
 			...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
 		})
 		if (res.status < 200 || res.status >= 300) {
-			throw new Error(`workspace-agent ${method} ${path} failed (${res.status}): ${res.body}`)
+			const refusal = Option.getOrUndefined(decodeRefusal(res.body))
+			throw new WorkspaceAgentRefused({
+				message: `workspace-agent ${method} ${path} failed (${res.status}): ${res.body}`,
+				code: refusal?.code ?? "",
+				reason: refusal?.error ?? "",
+			})
 		}
 		return res.body
 	}

@@ -36,6 +36,7 @@ import type { ProcessRan } from "./ProcessTools.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
+import { isUnusableDepArchive } from "./WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
 import { DEFAULT_GIT_IDENTITY, gitEnvironment } from "./WorkspacePolicy.ts"
 import { COMMAND_HEAD_BYTES, COMMAND_OUTPUT_LINES, COMMAND_TAIL_BYTES } from "./WorkspaceTools.ts"
@@ -312,6 +313,8 @@ const ARCHIVE_BASE = "machine-archive-base"
 const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
 /** The machine, by incarnation, whose image runs no workspace agent: it saves archives. */
 const AGENT_ABSENT = "machine-agent-absent"
+/** Set from a start that could not restore the dependency folders until the agent is told. */
+const DEPENDENCIES_LOST = "machine-dependencies-lost"
 /** After this many agent commits fail in a row, saves are known to miss the workspace's history. */
 const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
@@ -346,6 +349,7 @@ export interface WorkspaceMachineEvent {
 		| "workspace.machine.replaced"
 		| "workspace.machine.gone"
 		| "workspace.machine.set_up"
+		| "workspace.machine.dependencies_lost"
 		| "workspace.save.succeeded"
 		| "workspace.save.failed"
 		| "workspace.save.abandoned"
@@ -397,6 +401,9 @@ export const isMachineReplaced = (error: unknown): error is MachineReplaced =>
 	Predicate.isTagged(error, "MachineReplaced")
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
+
+const DEPENDENCIES_LOST_NOTICE =
+	"Note: the dependency folders of this workspace, such as node_modules or .venv, were not restored completely. Delete the ones that are there and install the dependencies again. All other files were restored."
 
 const DISK_FULL_NOTICE =
 	"Note: the machine cannot write to /tmp, usually because its disk has no room left, and the workspace cannot be saved until it can. Delete files that are not needed, such as build output, caches or downloads."
@@ -654,6 +661,7 @@ export const makeWorkspaceMachine = (options: {
 					}
 				}
 				const agent = agentFor(sandbox)
+				options.store.delete(DEPENDENCIES_LOST)
 				// A workspace saved before the agent saved it starts from that save; the agent saves it next.
 				const fromAgent =
 					options.store.get<string>(AGENT_COMMIT) !== undefined && options.localAhead?.() !== true
@@ -667,7 +675,24 @@ export const makeWorkspaceMachine = (options: {
 					const hydrated = await client.hydrate({ ref: agent.refName, roots: savedDirectories })
 					bytes = hydrated.bytes_downloaded
 					if (agent.depCache !== undefined) {
-						await client.restoreDepCache({ targetDir: options.directory })
+						await client
+							.restoreDepCache({ targetDir: options.directory })
+							.catch((error: unknown) => {
+								if (!isUnusableDepArchive(error)) {
+									throw error
+								}
+								// Dependencies can be installed again, and this archive fails at every start.
+								options.store.put(DEPENDENCIES_LOST, true)
+								emit({
+									level: "warning",
+									event: "workspace.machine.dependencies_lost",
+									fields: {
+										session_id: options.key,
+										incarnation: sandbox.incarnation,
+										cause: errorMessage(error),
+									},
+								})
+							})
 					}
 					await handOver(sandbox, savedDirectories)
 				} else if (saved === undefined) {
@@ -1250,6 +1275,13 @@ export const makeWorkspaceMachine = (options: {
 		options.store.put(SETUP, { ...setup, shown: true } satisfies StoredSetup)
 		return [setupNotice(setup.outcome)]
 	}
+	const takeDependenciesLostNotice = (): ReadonlyArray<string> => {
+		if (options.store.get<boolean>(DEPENDENCIES_LOST) !== true) {
+			return []
+		}
+		options.store.delete(DEPENDENCIES_LOST)
+		return [DEPENDENCIES_LOST_NOTICE]
+	}
 	const takeHistoryFailingNotice = (): ReadonlyArray<string> => {
 		const failures = agentCommitFailures()
 		if (failures.told || failures.count < AGENT_COMMIT_FAILURE_LIMIT) {
@@ -1464,6 +1496,7 @@ export const makeWorkspaceMachine = (options: {
 							...(diskFull ? [DISK_FULL_NOTICE] : []),
 							...takeSaveFailedNotice(),
 							...takeHistoryFailingNotice(),
+							...takeDependenciesLostNotice(),
 							...takeSetupNotice(),
 						]
 			return {
