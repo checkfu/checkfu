@@ -1,3 +1,5 @@
+import { defineExtension, defineTool } from "@earendil-works/pi-durable"
+import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
 import { createModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
@@ -512,3 +514,77 @@ describe("runValidationExtension and withStreamLoopGuard live Pi wiring", () => 
 		expect(finished.stopReason).toBe("stop")
 	})
 })
+
+it.each([
+	{ text: "It costs $5.", failed: false, recover: true },
+	{ text: "It costs $5.", failed: true, recover: false },
+	{ text: "", failed: false, recover: false },
+])(
+	"preserves an answer before an empty stop only after successful tools ($text, failed=$failed)",
+	async ({ text, failed, recover }) => {
+		let requests = 0
+		let calls = 0
+		const models = makeScriptedPiModels(async (model) => {
+			if (++requests > 1) {
+				return makeAssistantReply(model, null, "", 10, 0)
+			}
+			const reply = makeAssistantReply(model, "private", text, 10, 5)
+			return {
+				...reply,
+				stopReason: "toolUse",
+				content: [
+					...reply.content,
+					...["one", "two"].map((id) => ({
+						type: "toolCall" as const,
+						id,
+						name: "record",
+						arguments: {},
+					})),
+				],
+			}
+		})
+		const registry = createCheckfuRegistry()
+		registry.install(
+			defineExtension({
+				name: "test.record",
+				tools: [
+					defineTool({
+						name: "record",
+						description: "Record the price",
+						parameters: { type: "object", properties: {} },
+						callers: ["model"],
+						replay: "safe",
+						execute: async () => {
+							calls++
+							return {
+								output: [{ type: "text", text: "internal result" }],
+								isError: failed && calls === 1,
+							}
+						},
+					}),
+				],
+			}),
+		)
+		const backend = await createInMemoryPiDurableBackend(models, 1, registry)
+		try {
+			const turn = (n: number) =>
+				Effect.runPromise(
+					runPiDurableTurn(backend, {
+						operationId: "rv:tool:" + n,
+						unpublishedOperationIds: [],
+						turn: n,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system: null,
+						text: "Quote and record the price.",
+					}),
+				)
+			expect(await turn(1)).toMatchObject(recover ? { ok: true, reply: { text } } : { ok: false })
+			expect(requests).toBe(2)
+			expect(calls).toBe(2)
+			expect(await turn(2)).toMatchObject({ ok: false })
+		} finally {
+			await backend.close()
+		}
+	},
+)
