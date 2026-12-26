@@ -177,6 +177,7 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						}),
 					),
 					Effect.repeat({ times: 300, schedule: Schedule.spaced("10 millis"), until: so }),
+					Effect.tap(() => Effect.sync(() => expect(so()).toBe(true))),
 				),
 			/** Waits until a session's turn is over. */
 			settled: (session: string) =>
