@@ -188,6 +188,11 @@ export const AutomationClientLive = Layer.effect(
 					call("getDecisionFeedback", (s) => s.getDecisionFeedback(decisionKey)),
 				setDecisionFeedback: (decisionKey, labelsJson) =>
 					call("setDecisionFeedback", (s) => s.setDecisionFeedback(decisionKey, labelsJson)),
+				// An object still on v0.0.9 keeps no answers: they are used, and asked again the next time.
+				recordDecisionAnswers: (decisionKey, question, answers) =>
+					call("recordDecisionAnswers", (s) =>
+						s.recordDecisionAnswers(decisionKey, question, answers),
+					).pipe(whenUpdating(Effect.void)),
 				eraseDecisionFeedback: () =>
 					call("eraseDecisionFeedback", (s) => s.eraseDecisionFeedback()),
 				getSessionCursor: (cursorKey) =>
@@ -396,6 +401,8 @@ export const makeAutomationClientFromStores = (
 			getDecisionFeedback: (decisionKey) => runSync(() => s().getDecisionFeedback(decisionKey)),
 			setDecisionFeedback: (decisionKey, labelsJson) =>
 				runSync(() => s().setDecisionFeedback(decisionKey, labelsJson)),
+			recordDecisionAnswers: (decisionKey, question, answers) =>
+				runSync(() => s().recordDecisionAnswers(decisionKey, question, answers)),
 			eraseDecisionFeedback: () => runSync(() => s().eraseDecisionFeedback()),
 			getSessionCursor: (cursorKey) => runSync(() => s().getSessionCursor(cursorKey)),
 			setSessionCursor: (cursorKey, cursorJson) =>

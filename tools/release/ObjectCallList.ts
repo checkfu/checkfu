@@ -168,6 +168,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"AutomationDO.getRecord is new",
 			"AutomationDO.pauseAfterRun is new",
 			"AutomationDO.publishRevision is new",
+			"AutomationDO.recordDecisionAnswers is new",
 			"AutomationDO.releaseUnsavedClaim is new",
 			"AutomationDO.replaceState is new",
 			"AutomationDO.runOfSlot is new",

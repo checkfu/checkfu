@@ -9,6 +9,15 @@ import {
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import {
+	addDecisionAnswers,
+	decisionAnswersKey,
+	isDecisionAnswersKey,
+	keepLabelledAnswers,
+	parseDecisionAnswers,
+	parseDecisionLabels,
+} from "./DecisionAnswers.ts"
+import type { RunAnswers } from "./DecisionAnswers.ts"
 
 const STATE_REVISION_KEY = "$checkfu:rev"
 const STATE_APPLIED_KEY = "$checkfu:applied"
@@ -419,13 +428,59 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		return row === undefined ? null : rowString(row, "labels_json")
 	}
 
-	const setDecisionFeedback = (decisionKey: string, labelsJson: string): void => {
+	const writeDecisionFeedback = (decisionKey: string, json: string): void => {
 		sql.exec(
 			"INSERT INTO automation_decision_feedback (decision_key, labels_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(decision_key) DO UPDATE SET labels_json = excluded.labels_json, updated_at = excluded.updated_at",
 			decisionKey,
-			labelsJson,
+			json,
 			now(),
 		)
+	}
+
+	const changeDecisionAnswers = (
+		decisionKey: string,
+		change: (
+			answers: ReturnType<typeof parseDecisionAnswers>,
+		) => ReturnType<typeof parseDecisionAnswers>,
+	): void => {
+		const key = decisionAnswersKey(decisionKey)
+		const stored = getDecisionFeedback(key)
+		const next = keepLabelledAnswers(
+			change(parseDecisionAnswers(stored)),
+			parseDecisionLabels(getDecisionFeedback(decisionKey)),
+		)
+		if (
+			next.erased.length > 0 ||
+			Object.values(next.questions).some((runs) => Object.keys(runs).length > 0)
+		) {
+			writeDecisionFeedback(key, JSON.stringify(next))
+		} else if (stored !== null) {
+			sql.exec("DELETE FROM automation_decision_feedback WHERE decision_key = ?", key)
+		}
+	}
+
+	const setDecisionFeedback = (decisionKey: string, labelsJson: string): void => {
+		writeDecisionFeedback(decisionKey, labelsJson)
+		changeDecisionAnswers(decisionKey, (answers) => answers)
+	}
+
+	const recordDecisionAnswers = (
+		decisionKey: string,
+		question: string,
+		answers: RunAnswers,
+	): void =>
+		changeDecisionAnswers(decisionKey, (stored) => addDecisionAnswers(stored, question, answers))
+
+	const forgetDecisionAnswers = (run: number): void => {
+		for (const row of sqlAll(sql, "SELECT decision_key FROM automation_decision_feedback")) {
+			const key = rowString(row, "decision_key")
+			if (!isDecisionAnswersKey(key)) {
+				changeDecisionAnswers(key, ({ questions, erased }) => ({
+					questions,
+					erased: [...erased, run],
+				}))
+			}
+		}
 	}
 
 	const eraseDecisionFeedback = (): void => {
@@ -537,6 +592,8 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		setSamplePin,
 		getDecisionFeedback,
 		setDecisionFeedback,
+		recordDecisionAnswers,
+		forgetDecisionAnswers,
 		eraseDecisionFeedback,
 		getSessionCursor,
 		setSessionCursor,

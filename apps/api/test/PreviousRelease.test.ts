@@ -111,6 +111,7 @@ const liveAutomations = (
 						"getRecord",
 						"pauseAfterRun",
 						"publishRevision",
+						"recordDecisionAnswers",
 						"recordRunEnd",
 						"replaceState",
 					]),
