@@ -63,6 +63,7 @@ const RunWait = Schema.Struct({
 	kind: Schema.Literals(["delay", "approval", "signal"]),
 	visit: Schema.optionalKey(Schema.Int),
 	message: Schema.NullOr(Schema.String),
+	absent_references: Schema.optionalKey(Schema.Array(Schema.String)),
 	expires_at: Schema.String,
 })
 

@@ -32,7 +32,7 @@ type StreamQuery = Shape<"sessions.events.stream">["query"]
 type QueryOf<Op extends OperationId> = Op extends "sessions.events.stream"
 	? {
 			readonly after?: number | undefined
-			readonly event_deltas?: StreamQuery["event_deltas[]"]
+			readonly "event_deltas[]"?: StreamQuery["event_deltas[]"]
 			readonly include?: StreamQuery["include"]
 		}
 	: Shape<Op>["query"]

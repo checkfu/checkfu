@@ -5,6 +5,8 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 export const MemoryMountInfo = Schema.Struct({
 	name: Schema.String,
+	/** The store's ID; an API of before this field leaves it out. */
+	id: Schema.optionalKey(Schema.String),
 	access: Schema.Literals(["read_write", "read_only"]),
 })
 export type MemoryMountInfo = typeof MemoryMountInfo.Type

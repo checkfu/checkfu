@@ -1528,7 +1528,7 @@ const agentsRollbackCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRollbackCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
+		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -3745,7 +3745,7 @@ const automationRunsResolveApprovalCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsResolveApprovalCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
+		"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. Answer before the wait's expires_at: after it the run goes on without an answer. The first answer counts. Sending the same answer again succeeds until the run waits again; any other or later answer gets a 409 that says how the wait ended. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13602,7 +13602,7 @@ const sessionsImportHistoryCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsImportHistoryCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. (accepts flags and/or JSON/YAML on stdin)",
+		"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -17592,7 +17592,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
+				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),
@@ -17970,7 +17970,7 @@ const webhooksUpdateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
+				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),

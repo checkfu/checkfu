@@ -156,6 +156,24 @@ it("shows why the first turn failed like any failed step, with the way to the tu
 	expect(page.container.textContent?.split(rejectedKey.message)).toHaveLength(2)
 })
 
+it("names the values an approval message is missing above its buttons", async () => {
+	const wait = {
+		node: "ask",
+		kind: "approval",
+		message: "Pay  EUR?",
+		absent_references: ["trigger.body.amount"],
+		expires_at: at,
+	} as const
+	const { page } = await openRun({ status: "waiting", session_id: null, wait })
+	const approve = await waitFor(() => {
+		const button = control(page.container, "Approve")
+		expect(button).toBeDefined()
+		return button
+	})
+	const missing = page.getByText("No value for trigger.body.amount")
+	expect(missing.compareDocumentPosition(approve!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
 it("leads from a refused HTTP step to the credential it uses", async () => {
 	const { page } = await openRun(failedStep, { nodes: register })
 	await waitFor(() =>

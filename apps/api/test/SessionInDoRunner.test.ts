@@ -2327,6 +2327,7 @@ describe("Custom tools that call a URL from the session object", () => {
 				put: () => Effect.die("unused"),
 				putOAuth: () => Effect.die("unused"),
 				oauthSummary: () => Effect.die("unused"),
+				oauthStatus: () => Effect.die("unused"),
 				erase: () => Effect.die("unused"),
 				seal: () => Effect.die("unused"),
 				callToolUrl: (call) =>

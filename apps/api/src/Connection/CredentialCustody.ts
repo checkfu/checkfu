@@ -13,6 +13,7 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import type { CredentialAccess } from "../Api.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { OAuthStatus } from "./OAuthCalls.ts"
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { ToolUrlAnswer, ToolUrlCall } from "./ToolUrlCall.ts"
@@ -40,6 +41,10 @@ export interface ConnectionExecutorService {
 		vaultId: string,
 		credentialId: string,
 	) => Effect.Effect<SuppliedOAuthSummary, ConnectionCallFailed>
+	readonly oauthStatus: (
+		vaultId: string,
+		credentialId: string,
+	) => Effect.Effect<Pick<OAuthStatus, "state">, ConnectionCallFailed>
 	readonly erase: (
 		vaultId: string,
 		credentialId: string,

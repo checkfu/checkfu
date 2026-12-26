@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { writeFile, readFile, readdir, mkdir, mkdtemp, rm } from "node:fs/promises"
+import { chmod, writeFile, readFile, readdir, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -69,6 +69,62 @@ it("creates a task branch once and delivers commits and binary changes applicabl
 		expect([...(await readFile(join(target, "a.bin")))]).toEqual([0, 1, 2])
 	}
 })
+
+it.each([
+	{ left: "on a branch of its own", end: [["branch", "-f", "checkfu/task", "refs/checkfu/base"]] },
+	{
+		left: "on the task branch, ending on newer work of others",
+		end: [
+			["checkout", "-q", "--detach", "refs/checkfu/base"],
+			["commit", "-q", "--allow-empty", "-m", "upstream"],
+		],
+	},
+])(
+	"delivers every kind of change the agent left $left, whatever git's settings",
+	async ({ left, end }) => {
+		const root = await mkdtemp(join(tmpdir(), "task-"))
+		roots.push(root)
+		const git = async (dir: string, ...args: Array<string>) => {
+			const identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
+			const { stdout } = await run("git", ["-C", dir, ...identity, ...args])
+			return stdout.trim()
+		}
+		const [dir, source] = [join(root, "work"), join(root, "source")]
+		await git(root, "init", "-q", source)
+		for (const name of ["old name.txt", "gone.txt", "run.sh"]) {
+			await writeFile(join(source, name), `${name}\n`.repeat(9))
+		}
+		await git(source, "add", "-A")
+		await git(source, "commit", "-qm", "base")
+		await run("sh", ["-c", CLONE, "sh", source, dir, "default", "", "1", "checkfu/task"])
+		if (left === "on a branch of its own") {
+			await git(dir, "checkout", "-qb", "fix/tests")
+		}
+		await git(dir, "mv", "old name.txt", "new name.txt")
+		await git(dir, "rm", "-q", "gone.txt")
+		await chmod(join(dir, "run.sh"), 0o755)
+		await writeFile(join(dir, "empty.txt"), "")
+		await git(dir, "add", "-A")
+		await git(dir, "commit", "-qm", "change")
+		const tree = await git(dir, "rev-parse", "HEAD^{tree}")
+		for (const command of end) {
+			await git(dir, ...command)
+		}
+		await git(dir, "config", "diff.noprefix", "true")
+		await git(dir, "config", "format.noprefix", "true")
+		await git(dir, "config", "color.ui", "always")
+		const [cmd, ...args] = codingArtifacts(dir, root, "checkfu/task")
+		await run(cmd, args)
+		for (const kind of ["diff", "patch"]) {
+			const file = (await readdir(root)).find((name) => name.endsWith("." + kind))
+			const target = join(root, kind)
+			await git(root, "clone", "-q", source, target)
+			const apply = kind === "patch" ? ["am", "-q"] : ["apply", "--index"]
+			await git(target, ...apply, join(root, String(file)))
+			expect(await git(target, "write-tree")).toBe(tree)
+		}
+	},
+)
 
 it("checks out a pull request whose branch the repository does not have", async () => {
 	const root = await mkdtemp(join(tmpdir(), "pull-"))

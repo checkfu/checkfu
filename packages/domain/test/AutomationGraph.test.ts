@@ -1474,7 +1474,9 @@ describe("automation graph", () => {
 				},
 				"a",
 			),
-		).toEqual(["A node cannot lead back to itself."])
+		).toEqual([
+			'A node cannot lead back to itself. To repeat steps, lead back from the exit that "repeat" names on an if or decide node.',
+		])
 		expect(problems({ agent: { type: "agent" }, spare: { type: "agent" } })).toEqual([
 			"spare: nothing leads to this node.",
 		])

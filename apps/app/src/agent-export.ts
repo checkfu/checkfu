@@ -1,6 +1,7 @@
 import { agentProjectFiles } from "@checkfu/authoring/document"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { strToU8, zipSync } from "fflate"
+import { deploymentApiUrl } from "./deployment-api-url.ts"
 
 export const archiveProject = (project: {
 	readonly stem: string
@@ -29,5 +30,5 @@ export const downloadProject = (archive: ReturnType<typeof archiveProject>): voi
 	}
 }
 
-export const downloadAgentProject = async (agent: JsonAgent, baseUrl: string): Promise<void> =>
-	downloadProject(await agentProjectArchive(agent, baseUrl))
+export const downloadAgentProject = async (agent: JsonAgent): Promise<void> =>
+	downloadProject(await agentProjectArchive(agent, await deploymentApiUrl()))

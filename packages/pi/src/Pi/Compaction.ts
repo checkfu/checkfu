@@ -272,9 +272,12 @@ const textOfContent = (
 		return content
 	}
 	return content
-		.flatMap((block) =>
-			block.type === "text" && typeof block.text === "string" ? [block.text] : [],
-		)
+		.flatMap((block) => {
+			if (block.type === "image") {
+				return ["[image]"]
+			}
+			return block.type === "text" && typeof block.text === "string" ? [block.text] : []
+		})
 		.join("\n")
 }
 
