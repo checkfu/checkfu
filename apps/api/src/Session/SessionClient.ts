@@ -110,8 +110,6 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 					),
 				),
 			recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
-			rebuildSeedForContainer: (maxRecentSteps) =>
-				call("rebuildSeedForContainer", (s) => s.rebuildSeedForContainer(maxRecentSteps)),
 			exportForkSnapshot: (atSeq, options) =>
 				call("exportForkSnapshot", (s) => s.exportForkSnapshot(atSeq, options)),
 			importForkEvents: (events, headCommitId, options) =>

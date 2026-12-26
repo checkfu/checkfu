@@ -1,5 +1,5 @@
-import { ERROR_CODES, ERROR_TYPES } from "./ErrorCodes.ts"
-import type { ErrorCode } from "./ErrorCodes.ts"
+import { ERROR_TYPES, isApiErrorCode } from "./ErrorCodes.ts"
+import type { ApiErrorCode } from "./ErrorCodes.ts"
 import { isJsonObject } from "./JsonParse.ts"
 import type { JsonObject } from "./JsonParse.ts"
 import { MAX_AUTOMATION_ID_LENGTH } from "./Limits.ts"
@@ -12,7 +12,7 @@ export interface ApiErrorEnvelope {
 	readonly error: {
 		readonly type: ApiErrorType
 		readonly message: string
-		readonly code?: ErrorCode
+		readonly code?: ApiErrorCode
 		readonly automation_id?: string
 	}
 	readonly request_id?: string | undefined
@@ -23,7 +23,6 @@ export interface ApiErrorEnvelope {
 
 const API_ERROR_TYPES: ReadonlySet<unknown> = new Set(Object.values(ERROR_TYPES))
 const isApiErrorType = (value: unknown): value is ApiErrorType => API_ERROR_TYPES.has(value)
-const KNOWN_ERROR_CODES: ReadonlySet<unknown> = new Set(Object.values(ERROR_CODES))
 
 const isAutomationId = (value: unknown): value is string =>
 	typeof value === "string" &&
@@ -51,10 +50,9 @@ const isString = (value: unknown): value is string => typeof value === "string"
 const isFinite = (value: unknown): value is number =>
 	typeof value === "number" && Number.isFinite(value)
 const isList = (value: unknown): value is ReadonlyArray<unknown> => Array.isArray(value)
-const isErrorCode = (value: unknown): value is ErrorCode => KNOWN_ERROR_CODES.has(value)
 
 /**
- * Reads an API error body. Unknown error codes and malformed automation IDs are dropped; any
+ * Reads an API error body. Malformed error codes and automation IDs are dropped; any
  * other shape mismatch means the value is not an API error body.
  */
 export const parseApiErrorEnvelope = (value: unknown): ApiErrorEnvelope | undefined => {
@@ -81,7 +79,7 @@ export const parseApiErrorEnvelope = (value: unknown): ApiErrorEnvelope | undefi
 		error: {
 			type,
 			message,
-			...(isErrorCode(code) ? { code } : {}),
+			...(isApiErrorCode(code) ? { code } : {}),
 			...(isAutomationId(automationId) ? { automation_id: automationId } : {}),
 		},
 		...(requestId.value === undefined ? {} : { request_id: requestId.value }),
@@ -102,7 +100,7 @@ export const isApiErrorEnvelope = (value: unknown): value is ApiErrorEnvelope =>
 	}
 	const { code, automation_id } = value["error"]
 	return (
-		(code === undefined || isErrorCode(code)) &&
+		(code === undefined || isApiErrorCode(code)) &&
 		(automation_id === undefined || isAutomationId(automation_id))
 	)
 }
@@ -169,6 +167,8 @@ export interface ApiStatusErrorInstance<Tag extends string, Status extends numbe
 	readonly message: string
 	/** The same as `requestId`. */
 	readonly requestID: string | undefined
+	/** Why the API refused, such as `idempotency_key_reused`. A newer server can send others. */
+	readonly code: ApiErrorCode | undefined
 	/** The same as `body`. */
 	readonly error: ApiErrorBody
 	/** Whether sending the request again may succeed. */
@@ -200,6 +200,9 @@ const ApiStatusError = <const Tag extends string, Status extends number>(
 		}
 		get error(): ApiErrorBody {
 			return this.body
+		}
+		get code(): ApiErrorCode | undefined {
+			return typeof this.body === "object" ? this.body.error.code : undefined
 		}
 		get retryable(): boolean {
 			return retryable(this.status)
@@ -270,6 +273,9 @@ export class APIConnectionError extends TaggedError("APIConnectionError")<{
 	get status(): undefined {
 		return undefined
 	}
+	get code(): undefined {
+		return undefined
+	}
 	get requestId(): undefined {
 		return undefined
 	}
@@ -288,6 +294,9 @@ export class APIConnectionTimeoutError extends TaggedError("APIConnectionTimeout
 	get status(): undefined {
 		return undefined
 	}
+	get code(): undefined {
+		return undefined
+	}
 	get requestId(): undefined {
 		return undefined
 	}
@@ -304,6 +313,9 @@ export class APIUserAbortError extends TaggedError("APIUserAbortError")<{
 	readonly cause?: unknown
 }> {
 	get status(): undefined {
+		return undefined
+	}
+	get code(): undefined {
 		return undefined
 	}
 	get requestId(): undefined {
@@ -421,6 +433,7 @@ export class CheckfuError extends Error {
 export class APIError extends CheckfuError {
 	readonly status: number | undefined = undefined
 	readonly errorType: string | undefined = undefined
+	readonly code: ApiErrorCode | undefined = undefined
 	readonly requestId: string | undefined = undefined
 	readonly headers: Headers | undefined = undefined
 	readonly body: ApiErrorBody = undefined

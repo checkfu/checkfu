@@ -1,7 +1,7 @@
 import { parseJsonAs } from "./JsonParse.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
-import { ERROR_CODES } from "./ErrorCodes.ts"
-import type { ErrorCode } from "./ErrorCodes.ts"
+import { ERROR_CODES, isApiErrorCode } from "./ErrorCodes.ts"
+import type { ApiErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import { SdkFetchFlags } from "./generated/FetchBindings.ts"
@@ -90,7 +90,7 @@ export type FetchClient = <Op extends JsonOperationId>(
 ) => Promise<FetchResult<Op>>
 
 export interface CheckfuFetchErrorDetails {
-	readonly code?: ErrorCode | undefined
+	readonly code?: ApiErrorCode | undefined
 	readonly automationId?: string | undefined
 	readonly requestId?: string | undefined
 	readonly accepted?: ReadonlyArray<unknown> | undefined
@@ -101,7 +101,7 @@ export interface CheckfuFetchErrorDetails {
 export class CheckfuFetchError extends Error {
 	readonly status: number
 	readonly type: string | null
-	readonly code: ErrorCode | undefined
+	readonly code: ApiErrorCode | undefined
 	readonly automationId: string | undefined
 	readonly requestId: string | undefined
 	readonly accepted: ReadonlyArray<unknown> | undefined
@@ -360,7 +360,7 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 				stringOr(error?.type) ?? null,
 				stringOr(error?.message) ?? `Request failed with status ${response.status}.`,
 				{
-					code: Object.values(ERROR_CODES).find((code) => code === error?.code),
+					code: isApiErrorCode(error?.code) ? error.code : undefined,
 					automationId:
 						response.status === 409 &&
 						error?.code === ERROR_CODES.automationDependencyInUse &&

@@ -263,7 +263,6 @@ export interface SessionObjectControllerOptions {
 	readonly digest?: Digest.Digest["Service"]
 	readonly random?: SecureRandom.SecureRandom["Service"]
 	readonly harness?: Harness["Service"]
-	readonly outputsSaver?: OutputsSaver["Service"]
 	readonly recoveryDriver?: SessionRecoveryDriverService
 	/** Runs a waiting session's admission where turns run, when that is not this object's own runner. */
 	readonly admissionRunner?: Pick<SessionRunnerService, "admitQueued" | "expireAdmission">
@@ -1244,9 +1243,6 @@ export const makeSessionObjectController = (
 	const buildInDoOutputsSaver = (
 		tenants: TenantClientService,
 	): Effect.Effect<OutputsSaver["Service"] | undefined> => {
-		if (options.outputsSaver !== undefined) {
-			return Effect.succeed(options.outputsSaver)
-		}
 		if (options.workspaces === undefined || options.fileStore === undefined) {
 			return Effect.undefined
 		}
@@ -1723,7 +1719,8 @@ export const makeSessionObjectController = (
 							item.kind === "newer_release" ? { ...sample, failure: "configuration" } : sample,
 						),
 					onStuck: (item) => {
-						if (metrics !== undefined) {
+						// Only a paused workspace keeps an eval settlement waiting this long.
+						if (metrics !== undefined && item.kind !== "eval_settlement") {
 							void runEffect(metrics.outboxDeliveryStuck({ object: "SessionDO", item: item.kind }))
 						}
 					},
@@ -2450,8 +2447,6 @@ export const makeSessionObjectController = (
 				),
 			),
 		recordStep: (input) => Effect.promise(() => store().recordStep(input)),
-		rebuildSeedForContainer: (maxRecentSteps) =>
-			Effect.sync(() => store().rebuildSeedForContainer(maxRecentSteps)),
 		exportForkSnapshot: (atSeq, exportOptions) =>
 			Effect.promise(() => store().exportFork(atSeq, exportOptions)),
 		importForkEvents: (events, headCommitId, importOptions) =>
@@ -3033,7 +3028,6 @@ export const SessionDOLive = SessionDO.make(
 					listRuns: controller.listRuns,
 					subscribeEvents: controller.subscribeEvents,
 					recordStep: controller.recordStep,
-					rebuildSeedForContainer: controller.rebuildSeedForContainer,
 					exportForkSnapshot: controller.exportForkSnapshot,
 					importForkEvents: controller.importForkEvents,
 					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,

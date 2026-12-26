@@ -1,12 +1,18 @@
 import asyncio
 import base64
+import gc
 import hashlib
 import hmac
+import inspect
 import io
 import json
 import pickle
+import tempfile
+import threading
+import tracemalloc
 import unittest
 from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -62,6 +68,12 @@ class Webhooks(unittest.TestCase):
 
     def test_rotation_and_unknown_event(self, _):
         self.assertEqual(verify_webhook(BODY, headers(), SECRET)["data"]["type"], "future.test")
+
+    def test_says_that_the_body_is_bytes(self, _):
+        for body, kind in ((EVENT, "dict"), (BODY.decode(), "str")):
+            with self.subTest(kind), self.assertRaisesRegex(TypeError, f"bytes that were received, not {kind}"):
+                verify_webhook(body, headers(), SECRET)
+        self.assertEqual(verify_webhook(memoryview(BODY), headers(), SECRET)["id"], EVENT["id"])
 
     def test_rejects_wrong_bytes_and_key(self, _):
         for body, secret in [(BODY + b" ", SECRET), (BODY, "YWJj"), (BODY, "whsec_")]:
@@ -564,6 +576,45 @@ class Calls(BothClients):
         for result, _, _ in await self.both([httpx.ConnectError("refused")] * 3, lambda api: api.agents.create(body={})):
             self.assertFalse(hasattr(result, "__notes__"))
 
+    async def test_gives_the_servers_text_apart_from_the_errors_own(self):
+        said = "Memory path /users conflicts with /users/ada.md"
+        body = {"type": "error", "error": {"type": "conflict_error", "message": said}, "request_id": "req_1"}
+        answer = dict(status_code=409, headers={"request-id": "req_1"}, json=body)
+        for result, _, _ in await self.both([answer], lambda api: api.agents.list()):
+            self.assertEqual(result.message, said)
+            self.assertNotIn(said, str(result))
+            self.assertEqual(pickle.loads(pickle.dumps(result)).message, said)
+        for other in ({"text": "<html>"}, {"json": []}, {"json": {"error": "expired"}}, {"json": {"error": {"message": 1}}}):
+            for result, _, _ in await self.both([dict(status_code=409, **other)], lambda api: api.agents.list()):
+                self.assertIsNone(result.message)
+
+    async def test_names_the_server_it_cannot_reach(self):
+        stream = lambda api: api.sessions.events.stream("ses_1", params={"after": 3})
+        for call in (lambda api: api.agents.list(params={"limit": 1}), stream):
+            for failure in (httpx.ConnectError("refused"), httpx.ConnectTimeout("")):
+                for result, _, _ in await self.both([failure] * 6, call):
+                    self.assertIsInstance(result, type(failure))
+                    self.assertTrue(str(result).startswith(str(failure)))
+                    self.assertTrue(
+                        str(result).endswith("Cannot reach https://example.test. Check base_url or CHECKFU_BASE_URL.")
+                    )
+        for result, _, _ in await self.both([httpx.ReadTimeout("slow")] * 3, lambda api: api.agents.list()):
+            self.assertEqual(str(result), "slow")
+
+    async def test_a_stream_that_is_refused_raises_and_goes_on_after_the_last_event(self):
+        refused = dict(status_code=503, headers={"x-should-retry": "false"})
+        event = dict(status_code=200, headers={"Content-Type": "text/event-stream"}, text='data: {"seq": 4}\n\n')
+        seen = []
+
+        def stream(api, after):
+            return api.sessions.events.stream("ses_1", params={"after": after})
+
+        for result, sent, _ in await self.both([refused], lambda api: stream(api, 3)):
+            self.assertEqual((result.status, len(sent)), (503, 1))
+        for _, sent, _ in await self.both([event, dict(status_code=204)], lambda api: stream(api, 3)):
+            seen.append([request.url.params["after"] for request in sent])
+        self.assertEqual(seen, [["3", "4"]] * 2)
+
     async def test_does_not_repeat_what_will_not_change(self):
         for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):
             answers = [dict(status_code=status, headers=headers)]
@@ -588,6 +639,19 @@ class Calls(BothClients):
             self.assertIsInstance(result, TypeError)
             self.assertEqual(str(result), "The answer has no pages. Call the method itself: it answers members")
 
+    async def test_says_that_pages_takes_the_method(self):
+        for result, sent, _ in await self.both([], lambda api: api.pages({"data": [], "next_page": None})):
+            self.assertIsInstance(result, TypeError)
+            self.assertIn("Pass the list method itself, such as client.agents.list", str(result))
+            self.assertEqual(sent, [])
+
+    async def test_names_the_groups_there_are(self):
+        for result, _, _ in await self.both([], lambda api: api.memoryStores.list()):
+            self.assertIsInstance(result, AttributeError)
+            self.assertIn("Checkfu has no memoryStores. It has: ", str(result))
+            self.assertIn("memory_stores", str(result))
+            self.assertNotIn("_http", str(result))
+
     async def test_names_the_methods_there_are(self):
         for result, sent, _ in await self.both([], lambda api: api.agents.get("agent_1")):
             self.assertIsInstance(result, AttributeError)
@@ -605,10 +669,50 @@ class Calls(BothClients):
             self.assertEqual(sent[0].url.query, b"")
 
     async def test_refuses_what_is_not_bytes_before_it_creates_an_upload(self):
-        for wrong in ("text", io.BytesIO(b"file")):
+        pipe = io.BytesIO(b"file")
+        pipe.seekable = lambda: False
+        for wrong, why in (
+            ("text", "content as bytes or a file opened with \"rb\", not str"),
+            (io.StringIO("file"), "content as bytes or a file opened with \"rb\", not StringIO"),
+            (pipe, "cannot seek"),
+        ):
             for result, sent, _ in await self.both([], lambda api: api.files.upload(wrong, filename="a.txt")):
                 self.assertIsInstance(result, TypeError)
+                self.assertIn(why, str(result))
                 self.assertEqual(sent, [])
+
+    async def test_uploads_an_open_file_a_part_at_a_time(self):
+        class Reads(io.BytesIO):
+            asked: list[int]
+
+            def read(self, size=-1):
+                self.asked.append(size)
+                return super().read(min(size, 2) if size > 0 else size)
+
+        def opened():
+            file = Reads(b"..abcdefgh")
+            file.asked = []
+            file.seek(2)
+            files.append(file)
+            return file
+
+        files = []
+        begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
+        sent_part, failed = dict(status_code=200, json={}), dict(status_code=503)
+        upload = lambda api: api.files.upload(opened(), filename="a.txt")
+        answers = [begun, sent_part, failed, sent_part, sent_part, dict(status_code=201, json={"id": "file_1"})]
+        for result, sent, _ in await self.both(answers, upload):
+            self.assertEqual(result, {"id": "file_1"})
+            self.assertEqual(json.loads(sent[0].content)["size"], 8)
+            self.assertEqual([request.content for request in sent[1:-1]], [b"abc", b"def", b"def", b"gh"])
+            self.assertEqual(json.loads(sent[-1].content), {"sha256": hashlib.sha256(b"abcdefgh").hexdigest()})
+        for file in files:
+            self.assertTrue(all(0 < size <= 3 for size in file.asked), file.asked)
+        files.clear()
+        for result, _, _ in await self.both([begun, sent_part, *[failed] * 3], upload):
+            self.assertEqual(result.status, 503)
+        # A second try has to send the whole file, not what the first one left.
+        self.assertEqual([file.tell() for file in files], [2, 2])
 
     async def test_uploads_any_buffer(self):
         answers = [
@@ -620,6 +724,52 @@ class Calls(BothClients):
             for result, sent, _ in await self.both(answers, lambda api: api.files.upload(buffer, filename="a.txt")):
                 self.assertEqual(result, {"id": "file_1"})
                 self.assertEqual([request.content for request in sent[1:-1]], [b"abc", b"d"])
+
+    async def test_holds_no_part_of_a_file_that_has_arrived(self):
+        part = 1 << 20
+
+        class Server(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                left = int(self.headers["Content-Length"])
+                while left:
+                    left -= len(self.rfile.read(min(left, 1 << 16)))
+                answer = json.dumps({"id": "file_1", "part_size": part}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
+            do_PUT = do_POST
+
+            def log_message(self, *_):
+                pass
+
+        # A mocked transport would not do: the connection itself keeps what it sent.
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryFile() as file:
+            file.write(bytes(20 * part))
+            for client in (Checkfu, AsyncCheckfu):
+                file.seek(0)
+                api = client(base_url=f"http://127.0.0.1:{server.server_port}", api_key="test")
+                gc.collect()
+                gc.disable()
+                tracemalloc.start()
+                try:
+                    result = api.files.upload(file, filename="a.bin")
+                    if inspect.isawaitable(result):
+                        await result
+                    self.assertLess(tracemalloc.get_traced_memory()[1], 10 * part)
+                finally:
+                    tracemalloc.stop()
+                    gc.enable()
+                    closed = api.aclose() if client is AsyncCheckfu else api.close()
+                    if closed is not None:
+                        await closed
 
     async def test_downloads_what_an_agent_made(self):
         found = dict(status_code=200, headers={"Content-Type": "application/json"}, content=b"{}\n")

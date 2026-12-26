@@ -361,6 +361,34 @@ describe("vault pages", () => {
 		},
 	)
 
+	it.each([
+		[{ type: "header", name: "X-Api-Key", value: "Key {token}" }, "X-Api-Key: Key {token}"],
+		[{ type: "basic", username: "ada", password: "{token}" }, "Basic auth, user ada"],
+		[{ type: "basic", username: "", password: "{token}" }, "Basic auth, user (empty)"],
+		[{ type: "path_prefix", prefix: "/bot{token}" }, "Path prefix /bot{token}"],
+		[{ type: "query", name: "api_key" }, "Query parameter api_key"],
+		[{ type: "jwt_bearer" }, "Signed token request (jwt_bearer)"],
+		[
+			{ type: "jwt_bearer", token_url: "https://auth.example.com/token" },
+			"Access token from https://auth.example.com/token (jwt_bearer)",
+		],
+		[
+			{ type: "client_credentials", token_url: "https://auth.example.com/token" },
+			"Access token from https://auth.example.com/token (client_credentials)",
+		],
+		[{ type: "added_later", name: "X-New" }, ""],
+	])("shows how a credential is sent: %j", async (send, shown) => {
+		const target = "https://api.billing.example/v1/"
+		const saved = {
+			...credential,
+			auth: { type: "static_secret", scope: { match: "prefix", targets: [target] }, send },
+		} as JsonVaultCredential
+		stubApi(({ path }) => ({ body: path === ownerPath ? vault : pageOf([saved]) }))
+		const page = await openVault(vault, [saved])
+		await waitFor(() => expect(page.container.textContent).toContain(target + shown))
+		await page.unmount()
+	})
+
 	it("keeps the form when a credential is created without its token, and saving again sends the same key", async () => {
 		const refusal =
 			"Credential vcrd_2 was created, but its token was not stored. Send the token again: send the same request again."

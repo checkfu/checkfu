@@ -637,7 +637,7 @@ const callees = (tree: SourceTree, from: Reading) => {
 					const next =
 						made === undefined ? undefined : from.resolve({ file: source.file, node: made })
 					// A pipe of more than a name builds the object itself.
-					if (next === undefined || next.node === made) {
+					if (next === undefined || (piped && next.node === made)) {
 						break
 					}
 					source = next

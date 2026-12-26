@@ -1,6 +1,7 @@
 import { WorkflowCodeRefused } from "@checkfu/domain/Automation"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import type { EnvironmentBuild } from "@checkfu/sdk/Schemas"
 import type * as Schema from "effect/Schema"
 import { runInNewContext } from "node:vm"
 import { FAILURE_EXIT_CODE } from "../src/Errors.ts"
@@ -143,6 +144,39 @@ it.live("exits 1 when a tool of an automation cannot be used", () =>
 				"Error: 1 of 2 tools cannot be used. close: The selected MCP tool is unavailable.\n",
 			)
 			expect(JSON.parse(broken.stdout)).toMatchObject({ problems: [{ node: "close" }] })
+		}),
+	),
+)
+
+it.live("exits 1 when a rebuild of an environment fails, and still prints the build", () =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const times = {
+				started_at: "2026-12-01T00:00:00.000Z",
+				finished_at: "2026-12-01T00:01:00.000Z",
+			}
+			const rebuild = (build: EnvironmentBuild) =>
+				cli.run(["environments", "rebuild", "--environment-id", "env_check"], {
+					env,
+					interceptFetch: async () => Response.json(build),
+				})
+			const ready = yield* rebuild({ ...times, state: "ready" })
+			expect(ready.exitCode, ready.stderr).toBe(0)
+			expect(ready.stderr).toBe("")
+
+			const build: EnvironmentBuild = {
+				...times,
+				state: "failed",
+				error_code: "script",
+				log_tail: "Exit code 1.",
+			}
+			const failed = yield* rebuild(build)
+			expect(failed.exitCode).toBe(FAILURE_EXIT_CODE)
+			expect(failed.stderr).toBe(
+				"Error: The setup failed (script). log_tail holds the end of its output.\n",
+			)
+			expect(JSON.parse(failed.stdout)).toEqual(build)
 		}),
 	),
 )

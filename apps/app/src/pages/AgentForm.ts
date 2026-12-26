@@ -36,7 +36,8 @@ import {
 	RefreshModels,
 } from "../effect-ui/AgentData.ts"
 import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
-import { blockDraftNavigation, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { blockDraftNavigation } from "../effect-ui/DraftNavigation.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels } from "../effort-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"

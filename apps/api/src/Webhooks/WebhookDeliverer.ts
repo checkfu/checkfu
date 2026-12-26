@@ -234,28 +234,6 @@ const webhookDelivererObject = Effect.map(
 							.pipe(Effect.orDie)
 
 			return {
-				importRetained: (webhookId: WebhookId, rows: ReadonlyArray<unknown>, hold?: boolean) =>
-					call(
-						Effect.flatMap(
-							hold === true ? readyEngine(webhookId, () => Effect.void) : readyEngine(webhookId),
-							(engine) =>
-								engine.importRetained(
-									rows,
-									(nextAlarmAt) => scheduleAt(webhookId, nextAlarmAt),
-									hold,
-								),
-						),
-					),
-				activateRetained: (webhookId: WebhookId) =>
-					call(
-						Effect.flatMap(engineFor(webhookId), (engine) =>
-							engine.activateRetained((nextAlarmAt) => scheduleAt(webhookId, nextAlarmAt)),
-						),
-					),
-				verifyRetainedImport: (webhookId: WebhookId, rows: ReadonlyArray<unknown>) =>
-					call(
-						Effect.flatMap(readyEngine(webhookId), (engine) => engine.verifyRetainedImport(rows)),
-					),
 				enqueue: (webhookId: WebhookId, input: EnqueueWebhookDeliveryInput) =>
 					call(
 						Effect.gen(function* () {
@@ -339,16 +317,6 @@ export const makeWebhookDeliveryStoreObjects = (
 				),
 			)
 			return {
-				importRetained: (webhookId, rows, hold) =>
-					orStoreError(
-						hold === undefined
-							? call(webhookId, "importRetained", webhookId, rows)
-							: call(webhookId, "importRetained", webhookId, rows, hold),
-					),
-				activateRetained: (webhookId) =>
-					orStoreError(call(webhookId, "activateRetained", webhookId)),
-				verifyRetainedImport: (webhookId, rows) =>
-					orStoreError(call(webhookId, "verifyRetainedImport", webhookId, rows)),
 				enqueue: (webhookId, input) => orStoreError(call(webhookId, "enqueue", webhookId, input)),
 				listDeliveries: (webhookId, query) =>
 					orStoreError(call(webhookId, "listDeliveries", webhookId, query)),

@@ -1,55 +1,45 @@
 import { Command, Router, Subscription } from "effect/ui"
+import type { Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Context, Effect, Exit, Schema, Scope } from "effect"
+import type { DraftQuestion as DraftQuestionPart } from "./DraftQuestion.ts"
+import { Effect, Schema } from "effect"
 
-export const DraftDiscard = Schema.NullOr(Schema.Union([Schema.Literal("close"), Router.Attempt]))
-
-let guards = 0
-const guardWatchers = new Set<(held: boolean) => void>()
-const guardDrafts = (change: 1 | -1) => {
-	guards += change
-	for (const watch of guardWatchers) {
-		watch(guards > 0)
-	}
+/** What the Dashboard asks about the navigation a draft holds back. */
+export const DraftQuestion = Schema.Struct({ resource: Schema.String, saving: Schema.Boolean })
+interface Drafts {
+	readonly held: boolean
+	readonly question: typeof DraftQuestion.Type | null
 }
 
-/** Tells whether the page holds a draft that no navigation may drop. */
-export const watchDrafts = <Message>(toMessage: (held: boolean) => Message) =>
+let drafts: Drafts = { held: false, question: null }
+let guards = 0
+const draftWatchers = new Set<(drafts: Drafts) => void>()
+interface DraftGuardSlot {
+	part: ReturnType<typeof Component.lazy<typeof DraftQuestionPart>> | null
+	readonly change: (count: -1 | 0 | 1, question?: Drafts["question"]) => void
+}
+/** Counts the drafts of a page and passes on their question. Only pages with a form load what draws it. */
+export const draftGuard: DraftGuardSlot = {
+	part: null,
+	change: (count, question = drafts.question) => {
+		guards += count
+		drafts = { held: guards > 0, question }
+		for (const watch of draftWatchers) {
+			watch(drafts)
+		}
+	},
+}
+
+/** Tells whether the page holds a draft that no navigation may drop, and what to ask about it. */
+export const watchDrafts = <Message>(toMessage: (drafts: Drafts) => Message) =>
 	Subscription.direct<typeof toMessage, Message>(
 		"dashboard/WatchDrafts",
 		null,
 		toMessage,
 		(_context, controls) => {
-			const watch = (held: boolean) => controls.enter((latest) => controls.emit(latest(held)))
-			guardWatchers.add(watch)
-			return () => guardWatchers.delete(watch)
-		},
-	)
-
-// Apply the blocker with the form update so a quick navigation sees the edit.
-export const blockDraftNavigation = <Message>(
-	key: string,
-	toMessage: (attempt: Router.Attempt) => Message,
-) =>
-	Subscription.direct<typeof toMessage, Message, Router.Router>(
-		"dashboard/BlockDraftNavigation",
-		key,
-		toMessage,
-		(context, controls) => {
-			const router = Context.get(context, Router.Router)
-			const scope = Scope.makeUnsafe()
-			Effect.runSync(
-				Scope.provide(scope)(
-					router.block(key, (attempt) =>
-						controls.enter((latest) => controls.emit(latest(attempt))),
-					),
-				),
-			)
-			guardDrafts(1)
-			return () => {
-				guardDrafts(-1)
-				Effect.runSync(Scope.close(scope, Exit.void))
-			}
+			const watch = (now: Drafts) => controls.enter((latest) => controls.emit(latest(now)))
+			draftWatchers.add(watch)
+			return () => draftWatchers.delete(watch)
 		},
 	)
 
@@ -68,29 +58,6 @@ export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", 
 			(router) =>
 				({ href, replace }) =>
 					router.navigate(href, { replace }),
-		),
-	)
-}
-
-export class RetryDiscardedNavigation extends Command.Service<RetryDiscardedNavigation>()(
-	"dashboard/RetryDiscardedNavigation",
-	{ args: { attempt: Router.Attempt }, success: Router.Outcome },
-) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			Router.Router,
-			(router) =>
-				({ attempt }) =>
-					Effect.gen(function* () {
-						if (attempt._tag === "Go" && typeof window !== "undefined") {
-							const location = router.location()
-							const { waitForDraftLocation } = yield* Effect.promise(
-								() => import("./DraftDiscardDialog.ts"),
-							)
-							yield* waitForDraftLocation(location)
-						}
-						return yield* router.retry(attempt)
-					}),
 		),
 	)
 }

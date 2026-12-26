@@ -150,6 +150,39 @@ describe("Memory stores", () => {
 				expect((yield* request(apiFetch, "POST", current)).status).toBe(200)
 			}),
 		))
+	it("says how to start a session again after a store it mounts was archived", () =>
+		withApi((apiFetch) =>
+			Effect.gen(function* () {
+				const post = <A>(path: string, body?: unknown) =>
+					Effect.flatMap(request(apiFetch, "POST", path, body), (response) =>
+						Effect.map(json<A>(response), (answer) => ({ status: response.status, answer })),
+					)
+				const { answer: store } = yield* post<StoreBody>("/v1/memory_stores", { name: "Notes" })
+				const mount = { type: "memory_store", memory_store_id: store.id }
+				const model = "gpt-4o-mini"
+				const made = yield* Effect.forEach([[mount], []], (memory_stores) =>
+					post<{ readonly id: string }>("/v1/agents", { name: "Agent", model, memory_stores }),
+				)
+				const [naming, plain] = made.map(({ answer }) => answer.id)
+				yield* post(`/v1/memory_stores/${store.id}/archive`)
+
+				const refused = (message: string) => ({ status: 409, answer: { error: { message } } })
+				const mounting = refused(
+					`Memory store ${store.id} is archived. Remove it from resources, or from the agent's memory_stores if the agent names it.`,
+				)
+				expect(yield* post("/v1/sessions", { agent: naming })).toMatchObject(mounting)
+				expect(yield* post(`/v1/agents/${naming}/message`, { input: "Hi" })).toMatchObject(mounting)
+				expect(yield* post("/v1/sessions", { agent: plain, resources: [mount] })).toMatchObject(
+					mounting,
+				)
+				expect(yield* post(`/v1/agents/${plain}`, { memory_stores: [mount] })).toMatchObject(
+					refused(`Memory store ${store.id} is archived. Remove it from memory_stores.`),
+				)
+				expect((yield* post(`/v1/agents/${naming}`, { memory_stores: [] })).status).toBe(200)
+				expect((yield* post("/v1/sessions", { agent: naming })).status).toBe(201)
+			}),
+		))
+
 	it("creates, reads, renames, lists, archives and deletes a store", () =>
 		withApi((apiFetch) =>
 			Effect.gen(function* () {

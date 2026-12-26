@@ -10,8 +10,6 @@ const HostedHydrateRequestSchema = Schema.Struct({
 	ref: Schema.optionalKey(Schema.String),
 	commit_id: Schema.optionalKey(Schema.String),
 	target_dir: Schema.optionalKey(Schema.String),
-	excluded_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
-	allow_missing_ref: Schema.optionalKey(Schema.Boolean),
 	roots: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
@@ -21,7 +19,6 @@ const HostedCommitRequestSchema = Schema.Struct({
 	parent_commit_id: Schema.optionalKey(Schema.String),
 	message: Schema.optionalKey(Schema.String),
 	target_dir: Schema.optionalKey(Schema.String),
-	excluded_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
 	roots: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
@@ -128,8 +125,6 @@ export interface WorkspaceAgentClient {
 		readonly ref?: string
 		readonly commitId?: string
 		readonly targetDir?: string
-		readonly excludedDirs?: ReadonlyArray<string>
-		readonly allowMissingRef?: boolean
 		/** Directories restored from one tree, each saved under its own path; replaces `targetDir`. */
 		readonly roots?: ReadonlyArray<string>
 	}) => Promise<WorkspaceAgentHydrateResult>
@@ -138,7 +133,6 @@ export interface WorkspaceAgentClient {
 		readonly parentCommitId?: string
 		readonly message?: string
 		readonly targetDir?: string
-		readonly excludedDirs?: ReadonlyArray<string>
 		/** Directories saved in one tree, each under its own path; replaces `targetDir`. */
 		readonly roots?: ReadonlyArray<string>
 	}) => Promise<WorkspaceAgentCommitResult>
@@ -210,10 +204,6 @@ export const makeWorkspaceAgentClient = (
 				...(input.ref === undefined ? {} : { ref: input.ref }),
 				...(input.commitId === undefined ? {} : { commit_id: input.commitId }),
 				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
-				...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
-				...(input.allowMissingRef === undefined
-					? {}
-					: { allow_missing_ref: input.allowMissingRef }),
 				...(input.roots === undefined ? {} : { roots: input.roots }),
 			}
 			return decodeHydrate(await call("POST", "/hydrate", payload))
@@ -224,7 +214,6 @@ export const makeWorkspaceAgentClient = (
 				...(input.parentCommitId === undefined ? {} : { parent_commit_id: input.parentCommitId }),
 				...(input.message === undefined ? {} : { message: input.message }),
 				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
-				...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
 				...(input.roots === undefined ? {} : { roots: input.roots }),
 			}
 			return decodeCommit(await call("POST", "/commit", payload))

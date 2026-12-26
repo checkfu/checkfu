@@ -194,6 +194,9 @@ it("gives a new tool's name the focus only while the button that added it still 
 		frame(performance.now())
 	}
 	expect(document.activeElement?.id).toBe("agent-name")
+	spy.mockRestore()
+	await click(view.getByRole("button", { name: "Discard draft" }))
+	await waitFor(() => expect(field("agent-custom-tool-0-name")).toBeNull())
 })
 
 it("rejects duplicate schema members during Agent creation and preserves the corrected request on retry", async () => {

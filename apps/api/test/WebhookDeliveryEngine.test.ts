@@ -206,36 +206,6 @@ describe("Retained SQLite webhook deliveries", () => {
 		}).pipe(Effect.provide(CryptoLive)),
 	)
 
-	it.effect("verifies the original import even after the completed delivery is pruned", () =>
-		Effect.gen(function* () {
-			const { db, read, add } = retainedQueue()
-			yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
-			const webhookId = WebhookId.make("whe_import_receipt")
-			const deliveryId = WebhookDeliveryId.make("wdel_import_receipt")
-			const storage = makeMemoryObjectStorage()
-			const engine = makeWebhookDeliveryEngine(webhookId, storage)
-			add(deliveryId, "receipt-key", null)
-			const deliveries = [...read().deliveries]
-			const [row] = deliveries
-			if (typeof row !== "object" || row === null) {
-				throw new Error("Expected a retained row")
-			}
-			expect((yield* Effect.exit(engine.verifyRetainedImport(deliveries)))._tag).toBe("Failure")
-			expect(yield* engine.importRetained(deliveries, () => Effect.void)).toBe(1)
-			const receipt = yield* engine.verifyRetainedImport(deliveries)
-			expect(receipt).toEqual([{ deliveryId, digest: expect.stringMatching(/^[a-f0-9]{64}$/u) }])
-			const reopened = makeWebhookDeliveryEngine(webhookId, storage)
-			yield* reopened.prune(T0 + WEBHOOK_RETENTION_MS + 1)
-			expect(yield* reopened.getDelivery(deliveryId)).toBeNull()
-			expect(yield* reopened.verifyRetainedImport(deliveries)).toEqual(receipt)
-			expect(
-				(yield* Effect.exit(reopened.verifyRetainedImport([{ ...row, payload_json: "{}" }])))._tag,
-			).toBe("Failure")
-			expect(yield* reopened.importRetained(deliveries, () => Effect.void)).toBe(0)
-			expect(yield* reopened.getDelivery(deliveryId)).toBeNull()
-		}),
-	)
-
 	it.effect(
 		"keeps retained deliveries held across restart and refuses a changed endpoint definition",
 		() =>
@@ -260,7 +230,8 @@ describe("Retained SQLite webhook deliveries", () => {
 				const queue = makeWebhookDeliveryEngine(webhookId, storage)
 				const alarms: Array<number | null> = []
 				const arm = (at: number | null) => Effect.sync(() => void alarms.push(at))
-				expect(yield* queue.importRetained(rows, arm, true)).toBe(2)
+				yield* storage.put("wd/retained/phase", "held")
+				yield* queue.restoreRetained(() => ({ deliveries: rows, healthOutcomes: [] }), arm)
 				expect(alarms).toEqual([null])
 				const reopened = makeWebhookDeliveryEngine(webhookId, storage)
 				const endpoint = activeEndpoint({
@@ -284,14 +255,8 @@ describe("Retained SQLite webhook deliveries", () => {
 				expect(yield* reopened.drainDue(deps)).toMatchObject({ processed: 0, nextAlarmAt: null })
 				expect(requests).toEqual([])
 				expect((yield* reopened.getDelivery(retainedId))?.next_attempt_at).toBe(T0)
-				expect(
-					(yield* Effect.exit(reopened.activateRetained(() => Effect.die("lost arm"))))._tag,
-				).toBe("Failure")
 				expect(yield* reopened.nextAlarmAt).toBeNull()
-				yield* reopened.activateRetained(arm)
-				yield* reopened.activateRetained(arm)
-				expect(alarms).toEqual([null, T0, T0])
-				expect(yield* reopened.importRetained(rows, arm, true)).toBe(0)
+				yield* storage.put("wd/retained/phase", "active")
 				expect(yield* reopened.nextAlarmAt).toBe(T0)
 				yield* reopened.drainDue(deps)
 				expect(requests).toHaveLength(1)
