@@ -1418,33 +1418,76 @@ const ServiceName = Schema.String.check(
 			"a service name starting with a letter, up to 64 letters, digits, underscores or hyphens",
 	}),
 )
+const ReadyProbe = {
+	command: Schema.optionalKey(EnvironmentSetupStep.fields.command),
+	tcp_port: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(65_535))),
+}
+const ReadyTimeout = PositiveInt.check(Schema.isLessThanOrEqualTo(60))
+const oneProbe = Schema.makeFilter(
+	(probe: { readonly command?: string; readonly tcp_port?: number }) =>
+		(probe.command === undefined) !== (probe.tcp_port === undefined) ||
+		"Choose one readiness command or TCP port",
+)
+const ServiceRestart = Schema.Literals(["never", "on_failure", "always"])
+export const DEFAULT_SERVICE_READY_TIMEOUT_SECONDS = 30
+export const DEFAULT_SERVICE_RESTART = "on_failure"
+
 export const EnvironmentService = Schema.Struct({
 	...EnvironmentSetupStep.fields,
 	name: ServiceName,
-	ready: Schema.Struct({
-		command: Schema.optionalKey(EnvironmentSetupStep.fields.command),
-		tcp_port: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(65_535))),
-		timeout_seconds: PositiveInt.check(Schema.isLessThanOrEqualTo(60)),
-	}).check(
-		Schema.makeFilter(
-			(probe) =>
-				(probe.command === undefined) !== (probe.tcp_port === undefined) ||
-				"Choose one readiness command or TCP port",
-		),
-	),
-	restart: Schema.Literals(["never", "on_failure", "always"]),
+	ready: Schema.Struct({ ...ReadyProbe, timeout_seconds: ReadyTimeout }).check(oneProbe),
+	restart: ServiceRestart,
 })
 export type EnvironmentService = typeof EnvironmentService.Type
+
+export const EnvironmentServiceInput = Schema.Struct({
+	...EnvironmentSetupStep.fields,
+	name: ServiceName,
+	ready: Schema.Struct({
+		...ReadyProbe,
+		timeout_seconds: Schema.optionalKey(
+			ReadyTimeout.annotate({
+				description: `Seconds the first command waits for the service, up to 60. Defaults to ${DEFAULT_SERVICE_READY_TIMEOUT_SECONDS}.`,
+			}),
+		),
+	}).check(oneProbe),
+	restart: Schema.optionalKey(
+		ServiceRestart.annotate({
+			description: `When the service starts again after it ends. Defaults to ${DEFAULT_SERVICE_RESTART}.`,
+		}),
+	),
+})
+export type EnvironmentServiceInput = typeof EnvironmentServiceInput.Type
+
+/** The services as they are saved, with a value for each setting a request left out. */
+export const materializeEnvironmentServices = (
+	services: ReadonlyArray<EnvironmentServiceInput>,
+): ReadonlyArray<EnvironmentService> =>
+	services.map((service) => ({
+		...service,
+		ready: { timeout_seconds: DEFAULT_SERVICE_READY_TIMEOUT_SECONDS, ...service.ready },
+		restart: service.restart ?? DEFAULT_SERVICE_RESTART,
+	}))
+
+const distinctServices = Schema.makeFilter(
+	(services: ReadonlyArray<EnvironmentServiceInput>) =>
+		new Set(services.map((s) => s.name)).size === services.length ||
+		"Each service needs a distinct name",
+)
+const servicesFit = Schema.makeFilter(
+	(services: ReadonlyArray<EnvironmentServiceInput>) =>
+		utf8Bytes(JSON.stringify(materializeEnvironmentServices(services))) <= 65_536 ||
+		"Services must fit in 64 KiB",
+)
 const EnvironmentServices = Schema.Array(EnvironmentService).check(
 	Schema.isMaxLength(8),
-	Schema.makeFilter(
-		(services) =>
-			new Set(services.map((s) => s.name)).size === services.length ||
-			"Each service needs a distinct name",
-	),
-	Schema.makeFilter(
-		(services) => utf8Bytes(JSON.stringify(services)) <= 65_536 || "Services must fit in 64 KiB",
-	),
+	distinctServices,
+	servicesFit,
+)
+const EnvironmentServicesInput = Schema.Array(EnvironmentServiceInput).check(
+	Schema.isMaxLength(8),
+	distinctServices,
+	servicesFit,
 )
 export const EnvironmentServiceStatus = Schema.Struct({
 	name: ServiceName,
@@ -1461,7 +1504,7 @@ export const EnvironmentConfigInput = Schema.Struct({
 	env: Schema.optionalKey(EnvironmentVariables),
 	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
-	services: Schema.optionalKey(EnvironmentServices),
+	services: Schema.optionalKey(EnvironmentServicesInput),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),
 })
@@ -4379,7 +4422,10 @@ export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBase
 		description: "Named public HTTPS servers used by workflow tools.",
 	})
 
-export const AutomationRunBudget = MicroUsd.check(Schema.isGreaterThan(0)).annotate({
+export const AutomationRunBudget = Schema.Int.check(
+	Schema.isGreaterThan(0),
+	Schema.isLessThanOrEqualTo(MAX_QUERY_INTEGER),
+).annotate({
 	description:
 		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
 })

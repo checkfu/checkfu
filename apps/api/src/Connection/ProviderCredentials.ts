@@ -37,6 +37,9 @@ import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
 import { StoredModelList, StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
 
+/** The most bytes of an answer that a workflow step or a judgment reads. */
+export const MAX_UPSTREAM_DISPATCH_BODY_BYTES = 512 * 1024
+
 interface ProviderDispatch {
 	readonly response: Response
 	readonly outcome_unconfirmed?: true
@@ -48,6 +51,14 @@ export interface ListedTokenPrice {
 	readonly output: number
 	readonly cache_read?: number
 	readonly cache_write?: number
+}
+
+/** What a workflow model step gets back: the status, and the answer's text when it is a 200. */
+export interface WorkflowModelReply {
+	readonly status: number
+	readonly text: string
+	readonly outcome_unconfirmed?: true
+	readonly listed_price?: ListedTokenPrice
 }
 
 const listedPrice = async (
@@ -62,9 +73,8 @@ const listedPrice = async (
 		: {
 				input: cost.input,
 				output: cost.output,
-				// Many lists say zero for a cache price they do not have: those tokens count as input.
-				...(cost.cacheRead > 0 ? { cache_read: cost.cacheRead } : {}),
-				...(cost.cacheWrite > 0 ? { cache_write: cost.cacheWrite } : {}),
+				cache_read: cost.cacheRead,
+				cache_write: cost.cacheWrite,
 			}
 }
 
@@ -294,7 +304,10 @@ export const makeProviderCredentials = (
 		const result = await call(new Request(request, { headers }), "binary")
 		if ("refused" in result) {
 			return {
-				response: new Response(result.refused, { status: result.status }),
+				// A 502 here comes after the request was sent, and what the provider did with it is not known: 504 says so.
+				response: new Response(result.refused, {
+					status: result.status === 502 ? 504 : result.status,
+				}),
 				...(result.outcome_unconfirmed === true ? { outcome_unconfirmed: true } : {}),
 			}
 		}
@@ -629,7 +642,7 @@ export const makeProviderCredentials = (
 			workspaceId: WorkspaceId,
 			id: ProviderCredentialId,
 			body: string,
-		): Promise<ProviderDispatch & { readonly listed_price?: ListedTokenPrice }> => {
+		): Promise<WorkflowModelReply> => {
 			const provider = get(id, workspaceId)?.provider
 			const saved = provider === undefined ? undefined : savedProvider(id, provider)
 			const route = chatCompletionsRoute(saved)
@@ -640,7 +653,7 @@ export const makeProviderCredentials = (
 				route === undefined ||
 				sent === undefined
 			) {
-				return { response: new Response(null, { status: 403 }) }
+				return { status: 403, text: "" }
 			}
 			// A router states each reply's cost. Any other reply is priced from its model's listed price.
 			// A listed zero is booked as 0, unlike in a session: as unpriced, one step would stop all work
@@ -654,10 +667,36 @@ export const makeProviderCredentials = (
 				body: sent.body,
 				signal: AbortSignal.timeout(90_000),
 			})
-			const dispatched = await dispatchWithCredential(id, provider, request, route)
-			return !dispatched.response.ok || listed === undefined
-				? dispatched
-				: { ...dispatched, listed_price: listed }
+			const { response, outcome_unconfirmed } = await dispatchWithCredential(
+				id,
+				provider,
+				request,
+				route,
+			)
+			if (!response.ok) {
+				await response.body?.cancel().catch(() => undefined)
+				return {
+					status: response.status,
+					text: "",
+					...(outcome_unconfirmed === true ? { outcome_unconfirmed } : {}),
+				}
+			}
+			const read = await readBoundedBodyResult({
+				body: response.body,
+				contentLength: response.headers.get("content-length"),
+				maximumBytes: MAX_UPSTREAM_DISPATCH_BODY_BYTES,
+			})
+			if (!read.ok) {
+				// The provider bills an answer that is too large or not text, so its status stays 200.
+				return read.reason === "read_failed" || read.reason === "aborted"
+					? { status: 502, text: "", outcome_unconfirmed: true }
+					: { status: 200, text: "" }
+			}
+			return {
+				status: 200,
+				text: read.body,
+				...(listed === undefined ? {} : { listed_price: listed }),
+			}
 		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider

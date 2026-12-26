@@ -86,6 +86,7 @@ const overflow = "maximum context length exceeded (context_length_exceeded)"
 type ScriptedSummary =
 	| string
 	| { readonly error: string }
+	| { readonly refuses: true }
 	| { readonly spendRefused: true }
 	| { readonly silent: true; readonly capped: boolean }
 	| { readonly thinks: number }
@@ -109,12 +110,16 @@ const runCompactingTurns = async (
 		modelId = "gpt-4o-mini",
 		effort,
 		more = 0,
+		moreModelId = modelId,
+		explains = true,
 		compact = false,
 	}: {
 		provider?: string
 		modelId?: string
 		effort?: "low" | "high"
 		more?: number
+		moreModelId?: string
+		explains?: boolean
 		compact?: boolean
 	} = {},
 ) => {
@@ -149,6 +154,15 @@ const runCompactingTurns = async (
 							summary.cutAfter,
 						),
 						stopReason: "length",
+					}
+				}
+				if (typeof summary === "object" && "refuses" in summary) {
+					return {
+						...makeAssistantReply(model, null, "", 100, 5),
+						content: [],
+						stopReason: "error",
+						rawStopReason: "refusal",
+						errorMessage: "I cannot help with that.",
 					}
 				}
 				if (typeof summary === "object" && "silent" in summary) {
@@ -216,14 +230,14 @@ const runCompactingTurns = async (
 		model: (provider, modelId) => models.getModel(provider, modelId),
 	})
 	try {
-		const run = (turn: number, text: string) =>
+		const run = (turn: number, text: string, model = modelId) =>
 			Effect.runPromise(
 				runPiDurableTurn(backend, {
 					operationId: `compact:${turn}`,
 					unpublishedOperationIds: [],
 					turn,
 					provider,
-					modelId,
+					modelId: model,
 					...(effort === undefined ? {} : { effort }),
 					system: "Assist carefully.",
 					text,
@@ -234,10 +248,15 @@ const runCompactingTurns = async (
 		const last = await run(3, "Continue after compaction.")
 		const outcomes = [last]
 		for (let turn = 4; turn < 4 + more; turn += 1) {
-			outcomes.push(await run(turn, "Go on."))
+			outcomes.push(await run(turn, "Go on.", moreModelId))
 		}
 		const compacted = compact
-			? await Effect.runPromiseExit(changePiContext(backend, { _tag: "Compact" }))
+			? await Effect.runPromiseExit(
+					changePiContext(backend, {
+						_tag: "Compact",
+						...(explains ? { explains: true } : {}),
+					}),
+				)
 			: undefined
 		return { last, outcomes, compacted, compactionCalls }
 	} finally {
@@ -341,6 +360,7 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 				own,
 			)
 			expect(last.ok).toBe(false)
+			expect(JSON.stringify(last)).toContain("reached its output limit")
 			expect(levels(compactionCalls)).toEqual(["high", "low"])
 		})
 
@@ -461,6 +481,84 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 		expect(last.ok).toBe(false)
 		expect(compacted).toMatchObject({ _tag: "Success", value: "changed" })
 		expect(compactionCalls.slice(2).map(({ reasoning }) => reasoning)).toEqual(["high", undefined])
+	})
+
+	it.each<readonly [string, ScriptedSummary, ReadonlyArray<string>, boolean]>([
+		[
+			"used up its limit",
+			{ cutOff: true },
+			["output limit", "Send the message again", "another model", "reset-context"],
+			false,
+		],
+		[
+			"did not fit",
+			{ error: overflow },
+			["did not fit", "larger context window", "reset-context"],
+			false,
+		],
+		[
+			"was refused by the model",
+			{ refuses: true },
+			["The model refused to write it.", "another model", "reset-context"],
+			false,
+		],
+		[
+			"was refused by the provider",
+			{ error: '401: {"error":{"message":"Incorrect API key sk-abcdef123456"}}' },
+			["OpenAI returned 401: Incorrect API key [redacted]", "once this is resolved"],
+			false,
+		],
+		[
+			"met an overloaded provider",
+			{ error: "529: Overloaded" },
+			["OpenAI returned 529", "Send the message again."],
+			true,
+		],
+	])(
+		"says that the summary %s, in the turn and in a compact",
+		async (_, summary, says, repeatable) => {
+			const { last, compacted } = await runCompactingTurns(() => summary, { compact: true })
+			expect(last).toMatchObject({
+				ok: false,
+				error: {
+					_tag: "TurnFailed",
+					error_type: "model_request_failed_error",
+					terminal: false,
+					message: expect.stringContaining("the summary of its older messages failed."),
+				},
+			})
+			const text = JSON.stringify(last)
+			for (const part of says) {
+				expect(text).toContain(part)
+			}
+			expect(text).not.toContain("sk-abcdef123456")
+			expect(text).not.toContain("summary_failed")
+			expect(compacted).toMatchObject({
+				_tag: "Success",
+				value: {
+					_tag: "SummaryFailed",
+					repeatable,
+					message: expect.stringContaining("The summary of the older messages failed."),
+				},
+			})
+		},
+	)
+
+	it("fails a compact without its reason for a caller that does not ask for one", async () => {
+		const { compacted } = await runCompactingTurns(() => ({ cutOff: true }), {
+			compact: true,
+			explains: false,
+		})
+		expect(compacted?._tag).toBe("Failure")
+	})
+
+	it("answers the next message once the session is on another model, as the error says", async () => {
+		const { outcomes, compactionCalls } = await runCompactingTurns(
+			(call) => (call === 1 ? { cutOff: true } : "What was said."),
+			{ more: 1, moreModelId: "gpt-4.1" },
+		)
+		expect(outcomes.map(({ ok }) => ok)).toEqual([false, true])
+		expect(compactionCalls.map(({ modelId }) => modelId)[0]).toBe("gpt-4o-mini")
 	})
 
 	it("does not halve a chunk the model fails for another reason", async () => {

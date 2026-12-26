@@ -10,7 +10,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { workflowApi } from "../workflow-api.ts"
-import { workspaceRunLabels } from "../automation-run-label.ts"
+import { missingValues, workspaceRunLabels } from "../automation-run-label.ts"
 import { automationRunPath } from "../automation-run-path.ts"
 import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
@@ -91,7 +91,10 @@ const FocusAnswer = Mount.make(
 		}),
 )
 
-type ApprovalWait = Pick<NonNullable<AutomationRunRow["wait"]>, "message" | "node" | "visit">
+type ApprovalWait = Pick<
+	NonNullable<AutomationRunRow["wait"]>,
+	"message" | "absent_references" | "node" | "visit"
+>
 
 const approvalRow = (run: AutomationRunRow, wait: ApprovalWait, branchId?: string) => ({
 	run,
@@ -114,7 +117,7 @@ export const WorkflowApprovals = Html.component({
 		pending: Schema.NullOr(AnswerLink),
 		answered: Schema.NullOr(AnswerLink),
 		confirmed: Schema.Array(Schema.String),
-		error: Schema.NullOr(Schema.String),
+		refused: Schema.NullOr(Schema.Struct({ ...AnswerLink.fields, error: Schema.String })),
 	}),
 	queries: {
 		approvals: {
@@ -127,10 +130,10 @@ export const WorkflowApprovals = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({ pending: null, answered: null, confirmed: [], error: null }),
+		init: () => ({ pending: null, answered: null, confirmed: [], refused: null }),
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-			Refresh: ($) => $.run(RefreshWorkspaceWorkflowRuns.make({})),
+			Refresh: ($) => $.evolve({ refused: null }).run(RefreshWorkspaceWorkflowRuns.make({})),
 			More: ($) => $.loadMore("approvals"),
 			Answer: ($, { href, label, ...answer }) => {
 				const scopeId = visitKey(answer.runId, answer.node, answer.visit, answer.branchId)
@@ -140,7 +143,7 @@ export const WorkflowApprovals = Html.component({
 				return $.evolve({
 					pending: { scopeId, resolution: answer.resolution, href, label },
 					answered: null,
-					error: null,
+					refused: null,
 				}).run(
 					AnswerApproval.make(answer).pipe(
 						Command.afterRefetch("2 seconds"),
@@ -161,7 +164,10 @@ export const WorkflowApprovals = Html.component({
 							confirmed: [...confirmed, pending.scopeId],
 						})
 			},
-			Refused: ($, { error }) => $.evolve({ pending: null, error }),
+			Refused: ($, { error }) =>
+				$.model.pending === null
+					? $.model
+					: $.evolve({ pending: null, refused: { ...$.model.pending, error } }),
 			Observed: ($) => {
 				const { approvals } = $.queries
 				if (
@@ -178,8 +184,12 @@ export const WorkflowApprovals = Html.component({
 		},
 		view: (h, model) => {
 			const result = listOf(h.queries.approvals, ({ items }) => items)
-			const error = model.error ?? errorOf(h.queries.approvals)?.message
-			const answered = model.answered
+			const { answered, refused } = model
+			const error = refused?.error ?? errorOf(h.queries.approvals)?.message
+			const view = ({ href, label }: typeof AnswerLink.Type) =>
+				routeLink(h, href, Message.Navigate({ href }))
+					.attrs(sx(ui.underlined))
+					.children(`View ${label}`)
 			const labelFor = workspaceRunLabels(result?.items ?? [])
 			return h.div.children(
 				PageHeader(h, {
@@ -195,17 +205,19 @@ export const WorkflowApprovals = Html.component({
 						Button(h, { variant: "outline" }).on("click", Message.Refresh()).children("Refresh"),
 					],
 				}),
-				error === undefined ? null : Callout(h, "error", [error]),
-				h.div.attrs({ "aria-label": "Approval recorded", "aria-live": "polite" }).children(
-					answered === null
-						? null
-						: Callout(h, "info", [
-								answered.resolution === "approved" ? "Approved. " : "Declined. ",
-								routeLink(h, answered.href, Message.Navigate({ href: answered.href }))
-									.onMount(FocusAnswer({ scopeId: answered.scopeId }))
-									.children(`View ${answered.label}`),
-							]),
-				),
+				error === undefined
+					? null
+					: Callout(h, "error", refused === null ? [error] : [`${error} `, view(refused)]),
+				h.div
+					.attrs({ "aria-label": "Approval recorded", "aria-live": "polite" })
+					.children(
+						answered === null
+							? null
+							: Callout(h, "info", [
+									answered.resolution === "approved" ? "Approved. " : "Declined. ",
+									view(answered).onMount(FocusAnswer({ scopeId: answered.scopeId })),
+								]),
+					),
 				result === undefined
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading approvals…")
@@ -233,7 +245,13 @@ export const WorkflowApprovals = Html.component({
 									key: "request",
 									heading: "Request",
 									style: styles.wideCell,
-									cell: ({ wait }) => wait.message ?? wait.node,
+									cell: ({ wait }) => {
+										const missing = missingValues(wait)
+										return [
+											wait.message ?? wait.node,
+											missing === null ? null : h.p.attrs(sx(ui.controlHint)).children(missing),
+										]
+									},
 								},
 								{
 									key: "created",

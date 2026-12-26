@@ -1,15 +1,12 @@
 import { parseJsonAs } from "./JsonParse.ts"
-import type { IsoDateTimes } from "./Boundary.ts"
 import { ERROR_CODES, isApiErrorCode } from "./ErrorCodes.ts"
 import type { ApiErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import { SdkFetchFlags } from "./generated/FetchBindings.ts"
-import type { JsonListSessionEventsResponse, SdkFetchRoute } from "./generated/FetchBindings.ts"
+import type { JsonValue, PromiseOperationTypes, SdkFetchRoute } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
-import type { CheckfuOperations } from "./generated/Resources.ts"
 import { isPathParameterValue, isSinglePathSegment, pathParameterMessage } from "./PathSegment.ts"
-import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
 
 export type { SdkFetchRoute } from "./generated/FetchBindings.ts"
 export * from "./generated/FetchRoutes.ts"
@@ -17,32 +14,40 @@ export * from "./generated/FetchRoutes.ts"
 type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
 type BindingOf<Op extends OperationId> = Extract<Binding, { readonly operationId: Op }>
 
-export type OperationId = Binding["operationId"] & keyof CheckfuOperations
+export type OperationId = Binding["operationId"] & keyof PromiseOperationTypes
 export type JsonOperationId = Extract<
 	Binding,
 	{ readonly kind: "unary" | "paginated" }
 >["operationId"] &
 	OperationId
 
-type Shape<Op extends OperationId> = CheckfuOperations[Op]
+type Shape<Op extends OperationId> = PromiseOperationTypes[Op]
 
 type PathField<Op extends OperationId> = BindingOf<Op>["pathParams"] extends readonly []
 	? { readonly path?: never }
-	: { readonly path: PathOf<Shape<Op>> }
+	: { readonly path: Shape<Op>["path"] }
 
-type WireQueries = { readonly [Op in OperationId]: IsoDateTimes<QueryOf<Shape<Op>>> }
+type StreamQuery = Shape<"sessions.events.stream">["query"]
+
+type QueryOf<Op extends OperationId> = Op extends "sessions.events.stream"
+	? {
+			readonly after?: number | undefined
+			readonly "event_deltas[]"?: StreamQuery["event_deltas[]"]
+			readonly include?: StreamQuery["include"]
+		}
+	: Shape<Op>["query"]
 
 type QueryField<Op extends OperationId> = BindingOf<Op>["queryParams"] extends readonly []
 	? { readonly query?: never }
-	: Record<never, never> extends WireQueries[Op]
-		? { readonly query?: WireQueries[Op] }
-		: { readonly query: WireQueries[Op] }
+	: Record<never, never> extends QueryOf<Op>
+		? { readonly query?: QueryOf<Op> }
+		: { readonly query: QueryOf<Op> }
 
 type BodyField<Op extends OperationId> = BindingOf<Op>["hasBody"] extends false
 	? { readonly body?: never }
 	: BindingOf<Op>["bodyRequired"] extends true
-		? { readonly body: JsonBodyOf<Shape<Op>> }
-		: { readonly body?: JsonBodyOf<Shape<Op>> }
+		? { readonly body: JsonValue }
+		: { readonly body?: JsonValue }
 
 type KeyField<Op extends OperationId> = BindingOf<Op>["requiresIdempotencyKey"] extends true
 	? { readonly idempotencyKey: string }
@@ -62,10 +67,7 @@ export type FetchInput<Op extends JsonOperationId> = PathField<Op> &
 	BodyField<Op> &
 	KeyField<Op> & { readonly signal?: AbortSignal }
 
-// The body arrives as sent, so an event of a later type is not the `unknown_event` the Effect client makes of it.
-export type FetchResult<Op extends JsonOperationId> = Op extends "sessions.events.list"
-	? JsonListSessionEventsResponse
-	: JsonResultOf<Shape<Op>>
+export type FetchResult<Op extends JsonOperationId> = Shape<Op>["result"]
 
 type OptionalWhenEmpty<Input> =
 	Record<never, never> extends Input ? [input?: Input] : [input: Input]

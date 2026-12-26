@@ -152,6 +152,17 @@ describe("Code Mode MCP", () => {
 		expect(collected.result.structuredContent).toMatchObject({ ...task, changes: change })
 		expect(collected.queries[1]).toEqual([["kind", "diff"]])
 
+		const merged = await callServedTool(
+			"task_status",
+			{ task_id: "sess_task", changes: "patch" },
+			({ path }) => ({
+				status: 200,
+				body: path.endsWith("/artifacts") ? { data: [] } : { ...task, artifacts: "available" },
+			}),
+		)
+		expect(merged.result.isError).toBe(true)
+		expect(JSON.stringify(merged.result.content)).toContain("Ask for changes:")
+
 		const pending = await callServedTool(
 			"task_status",
 			{ task_id: "sess_task", changes: "diff" },
@@ -387,7 +398,7 @@ describe("Code Mode MCP", () => {
 		expect(refused.calls).toEqual([])
 		const empty = await send({})
 		expect(empty.result.isError).not.toBe(true)
-		expect(empty.calls).toHaveLength(1)
+		expect(empty.calls.map(({ body }) => body)).toEqual([undefined])
 	})
 
 	it("tells an endpoint left out of MCP from a path that MCP does not know", async () => {

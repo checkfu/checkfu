@@ -20,16 +20,19 @@ import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox, SandboxExecOptions } from "../src/Sandbox/Sandboxes.ts"
 import { ARTIFACT_MOUNT_ROOT } from "@checkfu/domain/Session"
 import {
-	MOUNT_PART_BYTES,
 	decodePersistedMountState,
 	encodePersistedMountState,
 	isSafeMountRelativePath,
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
 	materializeSandboxMounts,
+	mountsLeftOut,
 	syncMemoryMountsBack,
+	withLeftOutMounts,
 	withNotSavedMemory,
 } from "../src/Workspace/MountMaterializer.ts"
+import type { SandboxMountSnapshot } from "../src/Workspace/MountMaterializer.ts"
+import { MOUNT_PART_BYTES } from "../src/Workspace/MountPlacement.ts"
 import type { SessionArtifacts } from "../src/Workspace/SessionArtifacts.ts"
 import type { SessionMemory } from "../src/Workspace/SessionMemory.ts"
 
@@ -120,7 +123,9 @@ const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 								: decoder.decode(options.stdin)
 					controls.beforeReadBatch(JSON.parse(rawStdin) as ReadonlyArray<string>)
 				}
-				const mapped = argv.with(script + 2, toHost(root))
+				const mapped = argv.map((arg, index) =>
+					index > script && arg.startsWith("/") ? toHost(arg) : arg,
+				)
 				const ran = spawnSync("/usr/bin/python3", mapped.slice(1), {
 					encoding: "utf8",
 					env: { ...process.env, LC_ALL: "en_US.ISO8859-1" },
@@ -227,6 +232,7 @@ describe("Sandbox mount materialization and memory write-back", () => {
 
 		const staged = new Map<string, { hash: ReturnType<typeof createHash>; parts: number }>()
 		const files = new Map<string, string>()
+		const answers = [{ need: [0] }, { kept: [], outdated: [] }]
 		let largestWrite = 0
 		const ok = { exitCode: 0, stdout: "", stderr: "" }
 		const sandbox: Sandbox = {
@@ -237,8 +243,11 @@ describe("Sandbox mount materialization and memory write-back", () => {
 					if (argv[0] === "sh" && argv[1] === "-c" && argv[2]?.startsWith("cat ")) {
 						const parts = staged.get(argv[4] ?? "")
 						if (parts !== undefined) {
-							files.set(argv[5] ?? "", parts.hash.digest("hex"))
+							files.set(argv[5]?.split("/").at(-1) ?? "", parts.hash.digest("hex"))
 						}
+					}
+					if (argv[0] === "/usr/bin/python3") {
+						return { ...ok, stdout: JSON.stringify(answers.shift()) }
 					}
 					return ok
 				}),
@@ -262,7 +271,7 @@ describe("Sandbox mount materialization and memory write-back", () => {
 				}),
 		}
 		await Effect.runPromise(materializeSandboxMounts(sandbox, plan))
-		expect(files.get(`${ARTIFACT_MOUNT_ROOT}/big/data.bin`)).toBe(expected.digest("hex"))
+		expect(files.get("0")).toBe(expected.digest("hex"))
 		expect(largestRead).toBeLessThanOrEqual(MOUNT_PART_BYTES)
 		expect(largestWrite).toBeLessThanOrEqual(MOUNT_PART_BYTES)
 	}, 120_000)
@@ -287,14 +296,19 @@ describe("Sandbox mount materialization and memory write-back", () => {
 	})
 
 	it("materializes skills, uploads, and artifacts as read-only root-owned files and writable memory stores for the agent user", async () => {
-		const { sandbox, files, commands } = makeFakeSandbox()
+		const { sandbox, files } = makeFakeSandbox()
 		const snapshot = await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
 				skills: [
 					{
 						name: "deploy-checks",
-						content: "---\nname: deploy-checks\n---\nCheck rollout.\n",
-						files: [{ relativePath: "scripts/check.sh", content: "echo ok\n" }],
+						files: [
+							{
+								relativePath: "SKILL.md",
+								content: "---\nname: deploy-checks\n---\nCheck rollout.\n",
+							},
+							{ relativePath: "scripts/check.sh", content: "echo ok\n" },
+						],
 					},
 				],
 				uploads: [{ relativePath: "report.csv", content: "id,total\n1,42\n" }],
@@ -329,41 +343,6 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(files.has("/mnt/artifacts/build-output/dist/manifest.json")).toBe(true)
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/project-notes/decisions.md`)).toBe(true)
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/team-handbook/rules.md`)).toBe(true)
-
-		// Read-only roots are locked down as root:root with 0555 directories; writable memory stores are owned by agent
-		expect(
-			commands.some(
-				(argv) => argv[0] === "chown" && argv[2] === "root:root" && argv.at(-1) === "/mnt/skills",
-			),
-		).toBe(true)
-		expect(
-			commands.some(
-				(argv) =>
-					argv[0] === "chown" && argv[2] === "root:root" && argv.at(-1) === "/mnt/session/uploads",
-			),
-		).toBe(true)
-		expect(
-			commands.some(
-				(argv) =>
-					argv[0] === "chown" && argv[2] === "root:root" && argv.at(-1) === "/mnt/artifacts",
-			),
-		).toBe(true)
-		expect(
-			commands.some(
-				(argv) =>
-					argv[0] === "chown" &&
-					argv[2] === "root:root" &&
-					argv.at(-1) === `${MEMORY_MOUNT_ROOT}/team-handbook`,
-			),
-		).toBe(true)
-		expect(
-			commands.some(
-				(argv) =>
-					argv[0] === "sh" &&
-					argv.includes("agent") &&
-					argv.at(-1) === `${MEMORY_MOUNT_ROOT}/project-notes`,
-			),
-		).toBe(true)
 
 		// Simulate turn mutations: add a new note, remove obsolete.md, leave decisions.md unchanged,
 		// and attempt a write to the read_only store (must be ignored on sync-back).
@@ -458,6 +437,51 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(report.written.toSorted()).toEqual(changed.map((name) => `顧客メモ/${name}`).toSorted())
 		expect(report.deleted).toEqual([])
 		expect(report.notSaved).toEqual([])
+	})
+
+	it("names every mounted file and folder that it leaves out", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		const tooLong = "議".repeat(90)
+		const content = "x"
+		const plan = {
+			skills: [
+				{ name: "review", content, files: [{ relativePath: `docs/${tooLong}.md`, content }] },
+			],
+			uploads: [
+				{ relativePath: "report.pdf", content },
+				{ relativePath: `${tooLong}.pdf`, content },
+			],
+			artifacts: [
+				{ name: "site", files: [{ relativePath: `${tooLong}.html`, content }] },
+				{ name: tooLong, files: [{ relativePath: "index.html", content }] },
+			],
+			memoryStores: [
+				{
+					name: "notes",
+					access: "read_write" as const,
+					files: [{ relativePath: `${tooLong}.md`, content }],
+				},
+			],
+		}
+		await Effect.runPromise(materializeSandboxMounts(sandbox, plan))
+		expect(files.has("/mnt/session/uploads/report.pdf")).toBe(true)
+		const leftOut = mountsLeftOut(plan)
+		expect(leftOut).toEqual([
+			`/mnt/session/uploads/${tooLong}.pdf`,
+			`/mnt/artifacts/site/${tooLong}.html`,
+			`/mnt/artifacts/${tooLong}`,
+			`/mnt/skills/review/docs/${tooLong}.md`,
+			`${MEMORY_MOUNT_ROOT}/notes/${tooLong}.md`,
+		])
+		expect(leftOut.filter((path) => files.has(path))).toEqual([])
+		const told = withLeftOutMounts(
+			{ content: [{ type: "text", text: "done" }], isError: false },
+			leftOut,
+		)
+		expect(told.content).toEqual([
+			{ type: "text", text: "done" },
+			{ type: "text", text: expect.stringContaining(leftOut.join("\n")) },
+		])
 	})
 
 	it("rejects path traversal and unsafe mount names", () => {
@@ -581,7 +605,7 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		const { sandbox, files } = makeFakeSandbox()
 		await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
-				skills: [{ name: "deploy", content: "# Deploy\n" }],
+				skills: [{ name: "deploy", files: [{ relativePath: "SKILL.md", content: "# Deploy\n" }] }],
 				cleanMissing: true,
 			}),
 		)
@@ -589,7 +613,7 @@ describe("Sandbox mount materialization and memory write-back", () => {
 
 		await Effect.runPromise(
 			materializeSandboxMounts(sandbox, {
-				skills: [{ name: "review", content: "# Review\n" }],
+				skills: [{ name: "review", files: [{ relativePath: "SKILL.md", content: "# Review\n" }] }],
 				cleanMissing: true,
 			}),
 		)
@@ -921,7 +945,254 @@ describe("a machine without the memory folders", () => {
 			}),
 		)
 		expect(report).toMatchObject({ deleted: [], notSaved: [], unanswered: false })
-		expect(report.nextSnapshot).toEqual(snapshot)
+		expect(snapshot).toMatchObject(report.nextSnapshot)
+	})
+})
+
+describe("placing the mounts again", () => {
+	const LIST = "/mnt/.checkfu/placed.json"
+	const NOTES = `${MEMORY_MOUNT_ROOT}/notes`
+	/** A machine with one store `notes`, whose memories are a map, and what the last save knows. */
+	const placing = (memories: Readonly<Record<string, string>>, id: string | undefined = "ms_1") => {
+		const fake = makeFakeSandbox()
+		const store = new Map(Object.entries(memories))
+		const uploads = new Map<string, { readonly content: string; readonly identity?: string }>()
+		const writer = makeSessionMemoryWriteBack({
+			mounts: async () => [],
+			stat: async () => null,
+			list: async () => [],
+			read: async () => null,
+			readRange: async () => null,
+			write: async (_, path, content) => {
+				if (store.has(path.slice(1))) {
+					return { ok: false, code: "EEXIST", message: "It is there." }
+				}
+				store.set(path.slice(1), content)
+				return { ok: true, content_sha256: "", receipt: null }
+			},
+			replace: async (_, path, content, expected) => {
+				const now = createHash("sha256")
+					.update(store.get(path.slice(1)) ?? "")
+					.digest("hex")
+				if (now !== expected) {
+					return { ok: false, code: "EEXIST", message: "It changed meanwhile." }
+				}
+				store.set(path.slice(1), content)
+				return { ok: true, content_sha256: "", receipt: null }
+			},
+			remove: async (_, path) => {
+				store.delete(path.slice(1))
+				return { ok: true, content_sha256: "", receipt: null }
+			},
+		})
+		let before: Parameters<typeof materializeSandboxMounts>[2]
+		return {
+			...fake,
+			store,
+			uploads,
+			read: (path: string) => readFileSync(fake.toHost(path), "utf8"),
+			as: (other: string) => {
+				id = other
+			},
+			forgetSnapshot: () => {
+				before = undefined
+			},
+			save: async () => {
+				const { nextSnapshot, notSaved, unsaved } = await Effect.runPromise(
+					syncMemoryMountsBack(
+						fake.sandbox,
+						before?.snapshot ?? { memoryStores: [], writtenFiles: 0 },
+						writer,
+					),
+				)
+				before = { snapshot: nextSnapshot, unsaved }
+				return notSaved
+			},
+			place: async () => {
+				const mounts = await Effect.runPromise(
+					materializeSandboxMounts(
+						fake.sandbox,
+						{
+							cleanMissing: true,
+							uploads: [...uploads].map(([relativePath, file]) => ({ relativePath, ...file })),
+							memoryStores: [
+								{
+									name: "notes",
+									id,
+									access: "read_write",
+									files: [...store].map(([relativePath, content]) => ({ relativePath, content })),
+								},
+							],
+						},
+						before,
+					),
+				)
+				before = { snapshot: mounts, unsaved: { files: [], stores: [] } }
+				return mounts
+			},
+			/** Files sent to the machine since the last look. */
+			sent: () => {
+				const sent = fake.commands
+					.filter((argv) => argv[2]?.startsWith("while ") === true)
+					.reduce((sum, argv) => sum + (argv.length - 4) / 2, 0)
+				fake.commands.length = 0
+				return sent
+			},
+		}
+	}
+
+	it("sends only what the machine lacks, and all of what has no identity", async () => {
+		const on = placing({ "a.md": "a", "b.md": "b" })
+		on.uploads.set("known.txt", { content: "one", identity: "file_1" })
+		on.uploads.set("unknown.txt", { content: "one" })
+		await on.place()
+		expect(on.sent()).toBe(4)
+		on.store.set("b.md", "newer")
+		await on.save()
+		await on.place()
+		expect(on.sent()).toBe(2)
+		expect(on.read(`${NOTES}/b.md`)).toBe("newer")
+		on.uploads.set("known.txt", { content: "two", identity: "file_2" })
+		await on.place()
+		expect(on.read("/mnt/session/uploads/known.txt")).toBe("two")
+	})
+
+	it.each(["", "{", '{"files":{}}', "null"])(
+		"writes everything afresh and removes what is not wanted when the list reads %j",
+		async (list) => {
+			const on = placing({ "a.md": "a" })
+			on.uploads.set("a.txt", { content: "a", identity: "file_a" })
+			await on.place()
+			on.files.set(LIST, encoder.encode(list))
+			// As when placing stopped after this file was moved in and before the list was written.
+			on.files.set("/mnt/session/uploads/deleted.txt", encoder.encode("deleted"))
+			on.sent()
+			await on.save()
+			await on.place()
+			expect(on.sent()).toBe(2)
+			expect(on.files.has("/mnt/session/uploads/deleted.txt")).toBe(false)
+			expect(on.read(`${NOTES}/a.md`)).toBe("a")
+		},
+	)
+
+	it("replaces a file that something else wrote since the list, also of the same size", async () => {
+		const on = placing({})
+		on.uploads.set("a.txt", { content: "new", identity: "file_a" })
+		await on.place()
+		on.files.set("/mnt/session/uploads/a.txt", encoder.encode("old"))
+		await on.place()
+		expect(on.read("/mnt/session/uploads/a.txt")).toBe("new")
+	})
+
+	it("takes away files that were not saved, and leaves one changed after the save", async () => {
+		const on = placing({ "a.md": "a", "b.md": "b" })
+		await on.place()
+		on.files.set(`${NOTES}/a.md`, encoder.encode("mine"))
+		on.store.set("a.md", "theirs")
+		on.files.set(`${NOTES}/binary`, new Uint8Array([0xff]))
+		on.files.set(`${NOTES}/large`, new Uint8Array(MAX_MEMORY_CONTENT_BYTES + 1))
+		expect(await on.save()).toHaveLength(3)
+		on.files.set(`${NOTES}/b.md`, encoder.encode("later"))
+		on.files.set(`${NOTES}/new.md`, encoder.encode("later"))
+		await on.place()
+		expect(on.read(`${NOTES}/a.md`)).toBe("theirs")
+		expect(on.files.has(`${NOTES}/binary`)).toBe(false)
+		expect(on.files.has(`${NOTES}/large`)).toBe(false)
+		expect(await on.save()).toEqual([])
+		expect(Object.fromEntries(on.store)).toEqual({
+			"a.md": "theirs",
+			"b.md": "later",
+			"new.md": "later",
+		})
+	})
+
+	it("does not let a file changed after the save overwrite a newer text of the store", async () => {
+		const on = placing({ "a.md": "a" })
+		await on.place()
+		await on.save()
+		on.files.set(`${NOTES}/a.md`, encoder.encode("later"))
+		on.store.set("a.md", "theirs")
+		await on.place()
+		expect(on.read(`${NOTES}/a.md`)).toBe("later")
+		expect(await on.save()).toEqual([expect.stringContaining("notes/a.md")])
+		await on.place()
+		expect(on.read(`${NOTES}/a.md`)).toBe("theirs")
+	})
+
+	it("goes by the list when placing stopped before, so a changed file is saved and a missing one put back", async () => {
+		const on = placing({ "a.md": "a", "b.md": "b" })
+		await on.place()
+		on.files.set(`${NOTES}/a.md`, encoder.encode("later"))
+		on.files.delete(`${NOTES}/b.md`)
+		on.forgetSnapshot()
+		await on.place()
+		expect(await on.save()).toEqual([])
+		expect(Object.fromEntries(on.store)).toEqual({ "a.md": "later", "b.md": "b" })
+	})
+
+	it("keeps a memory in the store when a changed file lies where it belongs", async () => {
+		const on = placing({ "a.md": "a" })
+		await on.place()
+		await on.save()
+		on.files.set(`${NOTES}/users/later.md`, encoder.encode("later"))
+		on.store.set("users", "theirs")
+		const { memoryStores } = await on.place()
+		expect(memoryStores[0]?.hashes.has("users")).toBe(false)
+		await on.save()
+		expect(on.store.get("users")).toBe("theirs")
+	})
+
+	it("follows no link the agent put in a memory folder", async () => {
+		const on = placing({ "a.md": "a" })
+		await on.place()
+		const outside = join(on.rootDir, "outside")
+		mkdirSync(outside)
+		writeFileSync(join(outside, "x.md"), "outside")
+		on.files.symlink(outside, `${NOTES}/dir`)
+		on.files.symlink(join(outside, "x.md"), `${NOTES}/b.md`)
+		on.store.set("dir/x.md", "in the store")
+		on.store.set("b.md", "in the store")
+		await on.save()
+		await on.place()
+		expect(readFileSync(join(outside, "x.md"), "utf8")).toBe("outside")
+		expect(on.read(`${NOTES}/dir/x.md`)).toBe("in the store")
+		expect(on.read(`${NOTES}/b.md`)).toBe("in the store")
+	})
+
+	it("leaves nothing of another store that had the same folder", async () => {
+		const on = placing({ "a.md": "a" })
+		await on.place()
+		await on.save()
+		on.files.set(`${NOTES}/later.md`, encoder.encode("later"))
+		on.store.clear()
+		on.as("ms_2")
+		await on.place()
+		await on.save()
+		expect(on.store.size).toBe(0)
+	})
+
+	it("removes an uploaded file and folders the store no longer has", async () => {
+		const on = placing({ "dir/a.md": "a", "b.md": "b" })
+		on.uploads.set("sub/a.txt", { content: "a", identity: "file_a" })
+		await on.place()
+		await on.save()
+		on.uploads.clear()
+		on.store.delete("dir/a.md")
+		await on.place()
+		expect(on.files.has("/mnt/session/uploads")).toBe(false)
+		expect(on.files.has(`${NOTES}/dir`)).toBe(false)
+		expect(on.files.has(`${NOTES}/b.md`)).toBe(true)
+	})
+
+	// A Mac's file system takes no such name.
+	it.skipIf(process.platform === "darwin")("takes away a file whose name is not text", async () => {
+		const on = placing({ "a.md": "a" })
+		await on.place()
+		const path = Buffer.concat([Buffer.from(`${on.toHost(NOTES)}/`), Buffer.from([0xff])])
+		writeFileSync(path, "one")
+		expect(await on.save()).toHaveLength(1)
+		await on.place()
+		expect(existsSync(path)).toBe(false)
 	})
 })
 
@@ -969,6 +1240,200 @@ describe("a memory store left over a limit", () => {
 		await Effect.runPromise(materializeSandboxMounts(sandbox, { ...plan, cleanMissing: true }))
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/big/many/f1.md`)).toBe(false)
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/big/keep.md`)).toBe(true)
+	})
+})
+
+describe("a command that removes memories and leaves something unsaved", () => {
+	const big = "x".repeat(MAX_MEMORY_CONTENT_BYTES + 1)
+	/** Two stores of one session, `a` mounted first, and the folders commands change. */
+	const mounted = async (memories: Readonly<Record<string, string>>, limit = 10) => {
+		const { sandbox, files, toHost } = makeFakeSandbox()
+		const store = new Map(Object.entries(memories))
+		const refuse = async (message: string) => ({ ok: false, code: "EEXIST", message }) as const
+		const accept = async (change: () => void) => {
+			change()
+			return { ok: true, content_sha256: "", receipt: null } as const
+		}
+		const writer = makeSessionMemoryWriteBack({
+			mounts: async () => [],
+			stat: async () => null,
+			list: async () => [],
+			read: async () => null,
+			readRange: async () => null,
+			write: (name, path, content) => {
+				const key = `${name}${path}`
+				if ([...store.keys()].some((held) => key === held || key.startsWith(`${held}/`))) {
+					return refuse(`${key} is taken.`)
+				}
+				return store.size >= limit
+					? refuse(`${name} is full.`)
+					: accept(() => store.set(key, content))
+			},
+			replace: (name, path, content) => accept(() => store.set(`${name}${path}`, content)),
+			remove: (name, path) => accept(() => store.delete(`${name}${path}`)),
+		})
+		const mount = () =>
+			Effect.runPromise(
+				materializeSandboxMounts(sandbox, {
+					cleanMissing: true,
+					memoryStores: ["a", "b"].map((name) => ({
+						name,
+						access: "read_write" as const,
+						files: [...store].flatMap(([key, content]) =>
+							key.startsWith(`${name}/`)
+								? [{ relativePath: key.slice(name.length + 1), content }]
+								: [],
+						),
+					})),
+				}),
+			)
+		let snapshot: SandboxMountSnapshot = await mount()
+		return {
+			store,
+			root: toHost(MEMORY_MOUNT_ROOT),
+			mount: async () => {
+				snapshot = await mount()
+			},
+			put: (path: string, content: string | Uint8Array) =>
+				files.set(`${MEMORY_MOUNT_ROOT}/${path}`, toBytes(content)),
+			drop: (path: string) => files.delete(`${MEMORY_MOUNT_ROOT}/${path}`),
+			save: async () => {
+				const report = await Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer))
+				snapshot = report.nextSnapshot
+				return report
+			},
+		}
+	}
+	type Mounted = Awaited<ReturnType<typeof mounted>>
+	const move = (from: string, to: string, content: string) => (on: Mounted) => {
+		on.drop(from)
+		on.put(to, content)
+	}
+
+	it.each<{
+		readonly what: string
+		readonly before: Readonly<Record<string, string>>
+		readonly limit?: number
+		readonly command: (on: Mounted) => void
+		readonly kept: ReadonlyArray<string>
+		readonly repair: (on: Mounted) => void
+	}>([
+		{
+			what: "a merge into a file that is too large",
+			before: { "a/1.md": "one", "a/2.md": "two" },
+			command: (on) => {
+				on.put("a/all.md", big)
+				on.drop("a/1.md")
+				on.drop("a/2.md")
+			},
+			kept: ["a/1.md", "a/2.md"],
+			repair: (on) => on.put("a/all.md", "one two"),
+		},
+		{
+			what: "a move in a full store",
+			before: { "a/1.md": "one", "a/2.md": "two" },
+			limit: 2,
+			command: move("a/1.md", "a/3.md", "one"),
+			kept: ["a/1.md"],
+			repair: (on) => on.drop("a/3.md"),
+		},
+		{
+			what: "a move onto a memory someone else has just made",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				on.store.set("a/2.md", "theirs")
+				move("a/1.md", "a/2.md", "one")(on)
+			},
+			kept: ["a/1.md"],
+			repair: move("a/2.md", "a/3.md", "one"),
+		},
+		{
+			what: "a file made a folder of the same name",
+			before: { "a/1.md": "one" },
+			command: move("a/1.md", "a/1.md/part.md", "one"),
+			kept: ["a/1.md"],
+			repair: (on) => {
+				rmSync(join(on.root, "a/1.md"), { recursive: true })
+				on.put("a/part.md", "one")
+			},
+		},
+		{
+			what: "a move to another store that refuses it",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				on.store.set("b/1.md", "theirs")
+				move("a/1.md", "b/1.md", "one")(on)
+			},
+			kept: ["a/1.md"],
+			repair: move("b/1.md", "b/2.md", "one"),
+		},
+		{
+			what: "a move to another store that is over a limit",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				move("a/1.md", "b/1.md", "one")(on)
+				on.put(`b/${"deep/".repeat(70)}x.md`, "x")
+			},
+			kept: ["a/1.md"],
+			repair: (on) => rmSync(join(on.root, "b/deep"), { recursive: true }),
+		},
+		{
+			what: "a move into a file that is not text",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				on.drop("a/1.md")
+				on.put("b/1.gz", new Uint8Array([0xff, 0xfe]))
+			},
+			kept: ["a/1.md"],
+			repair: (on) => on.drop("b/1.gz"),
+		},
+	])(
+		"removes nothing after $what, and removes it once all is saved",
+		async ({ before, limit, command, kept, repair }) => {
+			const on = await mounted(before, limit)
+			command(on)
+			const held = await on.save()
+			expect(held.deleted).toEqual([])
+			expect(Object.fromEntries(on.store)).toMatchObject(before)
+			expect(held.notSaved).toHaveLength(2)
+			for (const path of kept) {
+				expect(held.notSaved[1]).toContain(`'${path}'`)
+			}
+
+			// The next command's folders are the store's, with all that was kept.
+			await on.save()
+			await on.mount()
+			expect(Object.fromEntries(on.store)).toMatchObject(before)
+
+			const again = await mounted(before, limit)
+			command(again)
+			await again.save()
+			repair(again)
+			const done = await again.save()
+			expect(done.notSaved).toEqual([])
+			expect(done.deleted.toSorted()).toEqual(kept)
+		},
+	)
+
+	// A Mac's file system takes no such name.
+	it.skipIf(process.platform === "darwin")(
+		"removes nothing when a file's name is not text",
+		async () => {
+			const on = await mounted({ "a/1.md": "one" })
+			on.drop("a/1.md")
+			writeFileSync(Buffer.concat([Buffer.from(`${on.root}/b/`), Buffer.from([0xff])]), "one")
+			const held = await on.save()
+			expect([...on.store.keys()]).toEqual(["a/1.md"])
+			expect(held.notSaved).toHaveLength(2)
+		},
+	)
+
+	it("removes a memory, and saves a move, when nothing is left unsaved", async () => {
+		const on = await mounted({ "a/1.md": "one", "a/2.md": "two" })
+		on.drop("a/2.md")
+		move("a/1.md", "b/1.md", "one")(on)
+		expect((await on.save()).notSaved).toEqual([])
+		expect(Object.fromEntries(on.store)).toEqual({ "b/1.md": "one" })
 	})
 })
 

@@ -187,7 +187,7 @@ import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { UNCOMMITTED } from "../Workspace/WorkspaceShapes.ts"
 import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
-import { RepoClient } from "../Repo/RepoClient.ts"
+import { LineageBlobs, RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
 	listWorkspaceFiles,
@@ -266,11 +266,13 @@ import {
 } from "./SessionTokenAuth.ts"
 import {
 	ActingMember,
+	CallerSignIn,
 	CallerKeyCheck,
 	callerMay,
 	requireMountScopes,
 	requireScope,
 } from "./ApiKeyAuth.ts"
+import { OutputsSaveTimeout } from "../Files/OutputsSaverLive.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -2105,6 +2107,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const issues = yield* makeIssueHandlers
 		const mountFile = yield* makeMountSessionFile
 		const repos = yield* RepoClient
+		const lineageBlobs = yield* LineageBlobs
 		const runner = yield* SessionRunner
 
 		const eventBus = yield* SessionEventBus
@@ -2211,7 +2214,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				yield* existing(id)
 				const meta = yield* sessions.forSession(id).getMeta()
-				return { repo: repos.forLineage(meta.lineageId), refName: meta.refName }
+				return {
+					repo: repos.forLineage(meta.lineageId),
+					tenantId: meta.tenantId,
+					lineageId: meta.lineageId,
+					refName: meta.refName,
+				}
 			})
 
 		/** Changes one file once no run is going, and names the commit that saved the change. */
@@ -2780,7 +2788,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`Session ${sessionId} has not run a turn of its own yet. Send it a message first.`,
 						)
 					case "unavailable":
-						return yield* reject(503, "The session's context could not be reached. Try again.")
+						return yield* result.summary === undefined
+							? reject(503, "The session's context could not be reached. Try again.")
+							: reject(result.summary.repeatable ? 503 : 409, result.summary.message)
 					case "conflict":
 						return yield* reusedKey
 					case "spend_refused":
@@ -3649,12 +3659,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const resting =
 					row.results_json !== null
 						? null
-						: local === undefined && !(yield* callerMay("sessions:write"))
-							? "read_only"
-							: yield* workspaceRest(workspaceId)
+						: ((yield* workspaceRest(workspaceId)) ??
+							(local === undefined && !(yield* callerMay("sessions:write"))
+								? ("read_only" as const)
+								: null))
 				if (local !== undefined && resting !== null) {
 					return yield* Effect.die(new Error(`The workspace is ${resting}.`))
 				}
+				const restReason =
+					resting === "paused" || resting === "archived"
+						? `The workspace is ${resting}.`
+						: undefined
 				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
@@ -3718,6 +3733,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Unsent" },
 									costMicroUsd: null,
+									waitingReason:
+										resting === "read_only"
+											? "The case has not been sent yet. It is sent when the run is read with sessions:write."
+											: (restReason ?? "The workspace is paused."),
 								}),
 							}
 							if (stored === null && resting !== null) {
@@ -3760,12 +3779,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											answered,
 											(grades) => claim.keep(launch.case_id, { answered: grades }),
 										)
+							const waiting =
+								(judged?._tag === "Later" ? judged.reason : null) ?? launch.waiting_reason
 							const grading =
-								judged?._tag === "Graded"
-									? { grades: judged.grades }
-									: judged !== undefined && judged.grades.length > answered.length
-										? { answered: judged.grades }
-										: undefined
+								judged === undefined
+									? undefined
+									: judged._tag === "Graded"
+										? { grades: judged.grades }
+										: {
+												answered: judged.grades,
+												...(waiting === undefined ? {} : { waiting_reason: waiting }),
+											}
 							if (needsClaim && judged?._tag === "Graded") {
 								yield* claim.keep(launch.case_id, { grades: judged.grades })
 							}
@@ -3779,6 +3803,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Started", run, grades },
 									costMicroUsd: null,
+									waitingReason: settledRun(run)
+										? (restReason ??
+											waiting ??
+											(resting === "read_only"
+												? "The case has not been graded yet. It is graded when the last case ends, or when the run is read with sessions:write."
+												: undefined))
+										: undefined,
 								}),
 							}
 						}),
@@ -3965,6 +3996,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					captured: record !== undefined,
 				}
 			})
+		// A run that one of these limits stopped still saves its outputs.
+		const stoppedAtLimit = Schema.is(
+			Schema.Literals(["budget_reached", "budget_unavailable", "tool_limit"]),
+		)
 		const taskStatus = (id: SessionId) =>
 			Effect.gen(function* () {
 				const { repository, task, turn, files, captured } = yield* taskOf(id)
@@ -3979,6 +4014,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							/^[1-9][0-9]*$/u.test(word.slice(repository.url.length + 6)),
 					)
 				const tests = summary?.match(/^Tests: (passed|failed)$/mu)?.[1]
+				const ended = run?.status === "completed" || run?.status === "stopped"
+				// A save that a restart cut off records nothing. The minute is for writing the record.
+				const saveLost =
+					ended &&
+					run.completed_at !== null &&
+					(yield* Clock.currentTimeMillis) - DateTime.toEpochMillis(run.completed_at) >
+						Duration.toMillis(yield* OutputsSaveTimeout) + 60_000
 				return {
 					type: "coding_task" as const,
 					id,
@@ -3987,7 +4029,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					artifacts:
 						files.length > 0
 							? ("available" as const)
-							: captured || run?.status === "failed" || run?.status === "stopped"
+							: captured ||
+								  saveLost ||
+								  run?.status === "failed" ||
+								  (run?.status === "stopped" && !stoppedAtLimit(run.stop_reason?.type))
 								? ("none" as const)
 								: ("pending" as const),
 					base: files[0]?.base ?? null,
@@ -5180,7 +5225,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						.sessionTokensNotBefore(params.session_id)
 					const iat = Math.max(Math.floor(nowMs / 1000), notBefore ?? 0)
 					const ttl = payload.ttl_seconds ?? 3600
-					const exp = iat + ttl
+					const maker = yield* CallerSignIn
+					// It ends with the sign-in it was made in, so the answer does not promise more.
+					const exp = Math.min(iat + ttl, Math.floor((maker?.expiresAt ?? Infinity) / 1000))
 					const scopes: ReadonlyArray<SessionTokenScope> = payload.scopes ?? [
 						"events:read",
 						"events:write",
@@ -5200,6 +5247,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								scopes,
 								...(payload.actor === undefined ? {} : { actor: payload.actor }),
 								...(memberId === null ? {} : { memberId }),
+								...(maker === null
+									? {}
+									: {
+											signIn: {
+												session: maker.session,
+												...(maker.access === undefined ? {} : { access: maker.access }),
+											},
+										}),
 								iat,
 								exp,
 							},
@@ -6192,7 +6247,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handleRaw("downloadWorkspaceFile", ({ params, query, request }) =>
 				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
-					downloadWorkspaceFile(saved, query, request),
+					downloadWorkspaceFile(saved, query, request, lineageBlobs),
 				).pipe(handled),
 			)
 			.handle("searchWorkspace", ({ params, query }) =>

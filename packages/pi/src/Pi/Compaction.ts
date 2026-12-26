@@ -27,6 +27,7 @@ import {
 	providerFailureStatus,
 } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
+import { withSummaryFailure } from "./SummaryFailure.ts"
 
 /** Maximum character length kept for a single transcript item during compaction. */
 const COMPACTION_MAX_ITEM_CHARS = 8000
@@ -271,9 +272,12 @@ const textOfContent = (
 		return content
 	}
 	return content
-		.flatMap((block) =>
-			block.type === "text" && typeof block.text === "string" ? [block.text] : [],
-		)
+		.flatMap((block) => {
+			if (block.type === "image") {
+				return ["[image]"]
+			}
+			return block.type === "text" && typeof block.text === "string" ? [block.text] : []
+		})
 		.join("\n")
 }
 
@@ -531,7 +535,10 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 							error instanceof CompactionFatalMessageError ||
 							error instanceof CompactionChunkOverflowError
 						) {
-							shortCircuit.stash(model, error.assistantMessage)
+							shortCircuit.stash(
+								model,
+								withSummaryFailure(error.assistantMessage, model.contextWindow),
+							)
 							return undefined
 						}
 						throw error

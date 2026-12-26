@@ -58,7 +58,9 @@ const DEFAULT_CONTENT_TYPE = "application/octet-stream"
 const MAX_ATTEMPTS = 4
 const FILE_COPIES = [0, 1, 2, 3] as const
 const RETRY_PAUSE = "20 millis"
-const ARTIFACT_FILE_COUNT = `An artifact holds 1 to ${MAX_TOOL_ARTIFACT_FILES} files.`
+const NO_FILES = "Nothing was saved. An artifact holds at least one file."
+const tooManyFiles = (count: number) =>
+	`Nothing was saved. The artifact would hold ${count} files, and save_artifact saves at most ${MAX_TOOL_ARTIFACT_FILES}. An artifact with more is saved through the API.`
 const ARTIFACT_SIZE_LIMITS = "The files exceed the artifact size limits."
 
 const exceedsToolSizeLimits = (
@@ -288,8 +290,11 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 				)
 			}
 			const all = [...merged.kept, ...merged.changed]
-			if (all.length === 0 || all.length > MAX_TOOL_ARTIFACT_FILES) {
-				return yield* reject(400, ARTIFACT_FILE_COUNT)
+			if (all.length === 0) {
+				return yield* reject(400, NO_FILES)
+			}
+			if (all.length > MAX_TOOL_ARTIFACT_FILES) {
+				return yield* reject(400, tooManyFiles(all.length))
 			}
 			const nested = fileUnderAnother(new Set(all.map(({ path }) => path)))
 			if (nested !== undefined) {
@@ -449,8 +454,9 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					const source = yield* sourceArtifact(sessionId, madeFrom)
 					yield* checkSourceArtifactPaths(source.id, source.manifest, paths)
 					const inherited = source.manifest.files
-					if (inherited.length + paths.length > MAX_TOOL_ARTIFACT_FILES) {
-						return refused(ARTIFACT_FILE_COUNT)
+					const count = inherited.length + paths.length
+					if (count > MAX_TOOL_ARTIFACT_FILES) {
+						return refused(tooManyFiles(count))
 					}
 					const conflict = fileUnderAnother(
 						new Set([...inherited.map(({ path }) => path), ...paths]),
@@ -556,11 +562,8 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					if (!isArtifactSave(args) || !isSessionId(sessionId)) {
 						return refused("Invalid session artifact save.")
 					}
-					if (
-						(entries.length === 0 && madeFrom === "") ||
-						entries.length > MAX_TOOL_ARTIFACT_FILES
-					) {
-						return refused(ARTIFACT_FILE_COUNT)
+					if (entries.length === 0 && madeFrom === "") {
+						return refused(NO_FILES)
 					}
 					if (!isArtifactName(name)) {
 						return refused("The artifact needs a name of 1 to 256 characters.")
@@ -581,7 +584,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						made_from = encodeMadeFrom({ artifact_id: source.id, version: source.version })
 					}
 					if (resolved.files.length > MAX_TOOL_ARTIFACT_FILES) {
-						return refused(ARTIFACT_FILE_COUNT)
+						return refused(tooManyFiles(resolved.files.length))
 					}
 					const built = yield* build(resolved.files)
 					if (exceedsToolSizeLimits(built.manifest.files, built.total_bytes)) {

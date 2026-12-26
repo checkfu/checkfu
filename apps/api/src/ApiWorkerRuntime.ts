@@ -96,7 +96,7 @@ import { EnvironmentLayerObjectsR2 } from "./Workspace/EnvironmentLayerObjects.t
 import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObjects.do.ts"
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
 import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
-import { RepoClientLive } from "./Repo/RepoClient.ts"
+import { LineageBlobsLive, RepoClientLive } from "./Repo/RepoClient.ts"
 import { EvalSettlement, makeEvalSettlement } from "./Evals/EvalSettlement.ts"
 import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
@@ -386,6 +386,7 @@ export const apiWorkerEnvProps = Effect.gen(function* () {
 const apiWorkerGraph = Layer.mergeAll(
 	EvalSettlementLive,
 	RepoClientLive,
+	LineageBlobsLive.pipe(Layer.provide(Cloudflare.R2.ReadBucketBinding)),
 	SessionEventBusRuntimeLive,
 	AutomationClientRuntimeLive,
 	AutomationRunExecutorRuntimeLive,
@@ -609,6 +610,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		fetch: handler.fetch,
 		credentialAccess: (vaultId, credentialId) =>
 			fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
+		currentOAuthClientSecrets: (...args) =>
+			fromHarness(oauth.currentClientSecrets(...args).pipe(Effect.provide(services))),
 		credentialReconnectRequired: (vaultId, credentialId, epoch, reason) =>
 			fromHarness(
 				requireCredentialReconnect(vaultId, credentialId, epoch, reason).pipe(

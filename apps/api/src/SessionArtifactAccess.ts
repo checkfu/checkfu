@@ -107,14 +107,18 @@ export const SessionArtifactAccess = Effect.gen(function* () {
 					)
 					return uploads
 						.filter(({ file_id }) => ready.has(file_id))
-						.map((file): ArtifactFileInfo => ({ path: uploadPath(file), size: file.size }))
+						.map((file): ArtifactFileInfo => ({
+							path: uploadPath(file),
+							size: file.size,
+							identity: file.file_id,
+						}))
 				}
 				const pin = (yield* pinnedBy(sessionId)).get(mountPath)
 				return pin === undefined
 					? []
 					: (yield* filesOfPin(pin))
 							.filter((file) => inSubtree(file.path, path))
-							.map(({ path, size }): ArtifactFileInfo => ({ path, size }))
+							.map(({ path, size, sha256 }): ArtifactFileInfo => ({ path, size, identity: sha256 }))
 			}),
 		artifactRead: (
 			sessionId: string,

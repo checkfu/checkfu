@@ -516,6 +516,8 @@ func (s *Server) writeDepCacheError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "unsupported_entry", err.Error())
 	case errors.Is(err, depcache.ErrArchiveLimitExceeded):
 		writeError(w, http.StatusRequestEntityTooLarge, "archive_limit_exceeded", err.Error())
+	case errors.Is(err, depcache.ErrArchiveUnusable):
+		writeError(w, http.StatusUnprocessableEntity, "archive_unusable", err.Error())
 	case errors.Is(err, depcache.ErrInvalidRequest):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, depcache.ErrUpstream):

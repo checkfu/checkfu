@@ -372,7 +372,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PromiseOperationTypes["agents.rollback"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.rollback"]["body"],
@@ -409,7 +409,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. */
+	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	suggestInstructions(
 		agentId: PromiseOperationTypes["agents.suggestInstructions"]["path"]["agent_id"],
 		params?: PromiseOperationTypes["agents.suggestInstructions"]["query"],
@@ -556,7 +556,7 @@ export class ArtifactsVersionsResource {
 		this.#runtime = runtime
 	}
 
-	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PromiseOperationTypes["artifacts.versions.create"]["path"]["artifact_id"],
 		params: PromiseOperationTypes["artifacts.versions.create"]["body"],
@@ -648,7 +648,7 @@ export class ArtifactsResource {
 		this.versions = new ArtifactsVersionsResource(runtime)
 	}
 
-	/** Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		params: PromiseOperationTypes["artifacts.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -686,7 +686,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. */
+	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it. */
 	delete(
 		artifactId: PromiseOperationTypes["artifacts.delete"]["path"]["artifact_id"],
 		options?: PromiseRequestOptions<never>,
@@ -791,7 +791,7 @@ export class AuditResource {
 		)
 	}
 
-	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	list(
 		params?: PromiseOperationTypes["audit.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -1188,7 +1188,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`. */
 	calibration(
 		automationId: PromiseOperationTypes["automations.calibration"]["path"]["automation_id"],
 		node: PromiseOperationTypes["automations.calibration"]["path"]["node"],
@@ -1226,7 +1226,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
+	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. To keep a human in the loop, such as to ask a person for approval before a payment, put an approve node before that step. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: PromiseOperationTypes["automations.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -1360,7 +1360,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Retrieve an automation by ID */
+	/** Retrieve an automation by ID, with its steps, its schedule and when it runs next (upcoming_runs_at). */
 	retrieve(
 		automationId: PromiseOperationTypes["automations.retrieve"]["path"]["automation_id"],
 		options?: PromiseRequestOptions<never>,
@@ -1451,7 +1451,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
+	/** Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. A run whose last step only opens a session stays started: its first_turn says how the agent's turn ended. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PromiseOperationTypes["automations.run"]["path"]["automation_id"],
 		options?: PromiseRequestOptions,
@@ -1987,7 +1987,7 @@ export class EnvironmentsResource {
 		)
 	}
 
-	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. */
+	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list. */
 	create(
 		params: PromiseOperationTypes["environments.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -2163,7 +2163,7 @@ export class EvalRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
+	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	compare(
 		evalRunId: PromiseOperationTypes["evalRuns.compare"]["path"]["eval_run_id"],
 		params: PromiseOperationTypes["evalRuns.compare"]["query"],
@@ -2202,7 +2202,7 @@ export class EvalRunsResource {
 		)
 	}
 
-	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. */
+	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	retrieve(
 		evalRunId: PromiseOperationTypes["evalRuns.retrieve"]["path"]["eval_run_id"],
 		options?: PromiseRequestOptions<never>,
@@ -2228,7 +2228,7 @@ export class EvalSetsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	list(
 		evalSetId: PromiseOperationTypes["evalSets.runs.list"]["path"]["eval_set_id"],
 		params?: PromiseOperationTypes["evalSets.runs.list"]["query"],
@@ -3461,7 +3461,7 @@ export class MemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
+	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. An archived store takes a redaction too, and no other change. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
 	redact(
 		memoryId: PromiseOperationTypes["memoryStores.memories.redact"]["path"]["memory_id"],
 		params: {
@@ -3545,7 +3545,7 @@ export class MemoryStoresResource {
 		this.memories = new MemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it. */
 	archive(
 		memoryStoreId: PromiseOperationTypes["memoryStores.archive"]["path"]["memory_store_id"],
 		params?: PromiseOperationTypes["memoryStores.archive"]["query"],
@@ -3584,7 +3584,7 @@ export class MemoryStoresResource {
 		)
 	}
 
-	/** Delete a memory store and make its memories unreachable */
+	/** Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it. */
 	delete(
 		memoryStoreId: PromiseOperationTypes["memoryStores.delete"]["path"]["memory_store_id"],
 		options?: PromiseRequestOptions<never>,
@@ -4932,7 +4932,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
@@ -5633,7 +5633,7 @@ export class WebhooksDeliveriesResource {
 				method: "GET",
 				path: "/v1/webhooks/{webhook_id}/deliveries",
 				safety: "idempotent",
-				query: ["page", "limit"],
+				query: ["status", "page", "limit"],
 			},
 			{ path: { webhook_id: webhookId }, query: params },
 			options,
@@ -9144,7 +9144,7 @@ export type JsonEnvironmentSetupStepInput = {
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
 }
-export type JsonEnvironmentServiceInput = {
+export type JsonEnvironmentServiceInputInput = {
 	readonly command: string
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
@@ -9152,9 +9152,9 @@ export type JsonEnvironmentServiceInput = {
 	readonly ready: {
 		readonly command?: string | undefined
 		readonly tcp_port?: number | undefined
-		readonly timeout_seconds: number
+		readonly timeout_seconds?: number | undefined
 	}
-	readonly restart: "never" | "on_failure" | "always"
+	readonly restart?: "never" | "on_failure" | "always" | undefined
 }
 export type JsonCreateEnvironmentBodyInput = {
 	readonly name: string
@@ -9189,7 +9189,7 @@ export type JsonCreateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }
@@ -9214,6 +9214,18 @@ export type JsonImportDockerfileBodyInput = {
 	readonly dockerfile: string
 	readonly strict?: boolean | undefined
 	readonly context_files?: { readonly [key: string]: string } | undefined
+}
+export type JsonEnvironmentServiceInput = {
+	readonly command: string
+	readonly cwd?: string
+	readonly env?: { readonly [key: string]: string }
+	readonly name: string
+	readonly ready: {
+		readonly command?: string
+		readonly tcp_port?: number
+		readonly timeout_seconds?: number
+	}
+	readonly restart?: "never" | "on_failure" | "always"
 }
 export type JsonDockerfileUnmappedLine = {
 	readonly line: number
@@ -9245,7 +9257,7 @@ export type JsonDockerfileImportResult = {
 			readonly script?: string
 			readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 		}
-		readonly services?: ReadonlyArray<JsonEnvironmentService>
+		readonly services?: ReadonlyArray<JsonEnvironmentServiceInput>
 		readonly browser?: { readonly type: "cloud" } | { readonly type: "cdp"; readonly url: string }
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
@@ -9301,7 +9313,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }
@@ -9391,6 +9403,7 @@ export type JsonEvalCaseResult = {
 		| "failed"
 		| null
 	readonly passed: boolean | null
+	readonly waiting_reason?: string
 	readonly grades: ReadonlyArray<JsonEvalGrade>
 	readonly text: string | null
 	readonly latency_ms: number | null
@@ -11896,6 +11909,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 				}
 				readonly branch_waits?: ReadonlyArray<{
@@ -11903,6 +11917,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 					readonly branch_id: string
 				}>
@@ -12043,6 +12058,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 			}
 			readonly branch_waits?: ReadonlyArray<{
@@ -12050,6 +12066,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 				readonly branch_id: string
 			}>
@@ -13000,6 +13017,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 				}
 				readonly branch_waits?: ReadonlyArray<{
@@ -13007,6 +13025,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 					readonly branch_id: string
 				}>
@@ -13113,6 +13132,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 			}
 			readonly branch_waits?: ReadonlyArray<{
@@ -13120,6 +13140,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 				readonly branch_id: string
 			}>
@@ -19329,7 +19350,11 @@ export interface PromiseOperationTypes {
 	}
 	"webhooks.deliveries.list": {
 		readonly path: { readonly webhook_id: string }
-		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly query: {
+			readonly status?: "pending" | "succeeded" | "failed" | "skipped" | undefined
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+		}
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{

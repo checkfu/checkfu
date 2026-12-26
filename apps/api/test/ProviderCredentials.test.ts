@@ -220,7 +220,7 @@ it("sends a workflow model step to its credential's provider when that provider 
 			router,
 			body("openai/gpt-4o-mini", { response_format: { type: "json_schema" } }),
 		)
-		expect(routed.response.status).toBe(200)
+		expect(routed.status).toBe(200)
 		expect(routed.listed_price).toBeUndefined()
 		expect(await sent()).toMatchObject({
 			url: "https://openrouter.ai/api/v1/chat/completions",
@@ -237,7 +237,7 @@ it("sends a workflow model step to its credential's provider when that provider 
 			curated,
 			body("groq/a-model-no-table-lists"),
 		)
-		expect(groq.response.status).toBe(200)
+		expect(groq.status).toBe(200)
 		expect(groq.listed_price).toBeUndefined()
 		expect(await sent()).toEqual({
 			url: `${providers.groq.routes["openai-completions"].base_url}/chat/completions`,
@@ -252,8 +252,8 @@ it("sends a workflow model step to its credential's provider when that provider 
 			expect(priced.listed_price).toEqual({
 				input: listed.cost.input,
 				output: listed.cost.output,
-				...(listed.cost.cacheRead > 0 ? { cache_read: listed.cost.cacheRead } : {}),
-				...(listed.cost.cacheWrite > 0 ? { cache_write: listed.cost.cacheWrite } : {}),
+				cache_read: listed.cost.cacheRead || listed.cost.input,
+				cache_write: listed.cost.cacheWrite || listed.cost.input,
 			})
 			expect(await sent()).toMatchObject({
 				url: `${fireworks}/chat/completions`,
@@ -279,7 +279,7 @@ it("sends a workflow model step to its credential's provider when that provider 
 			await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, described, "not json"),
 			await store.dispatchWorkflowModel(WorkspaceId.make("ws_other"), described, body("m")),
 		]
-		expect(refused.map(({ response }) => response.status)).toEqual([403, 403, 403])
+		expect(refused.map(({ status }) => status)).toEqual([403, 403, 403])
 		expect(network).toHaveBeenCalledTimes(calls)
 	} finally {
 		db.close()
@@ -536,6 +536,24 @@ it("replays a keyed create, patches metadata, and rotates the key in place", asy
 		expect(
 			store.create(first, "openai", "First", { team: "a" }, Redacted.make(tokenA), "f1"),
 		).toBeNull()
+	} finally {
+		db.close()
+	}
+})
+
+it("answers as a gateway that stopped waiting when a sent request got no reply", async () => {
+	const db = makeCustodyDatabase()
+	const store = makeProviderCredentials(
+		db.sql,
+		() => Promise.reject(new Error("Network connection lost.")),
+		() => 0,
+		encryption,
+	)
+	try {
+		store.create(first, "openai", "First", {}, Redacted.make(tokenA), null)
+		const response = await store.dispatch(first, "openai", request())
+		expect(response.status).toBe(504)
+		expect(await response.text()).toContain("could not be reached")
 	} finally {
 		db.close()
 	}

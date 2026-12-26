@@ -15,6 +15,7 @@ export const SuppliedOAuthGrant = Schema.Struct({
 	server_url: PrivateText,
 	access_token: PrivateText,
 	expires_at: Schema.NullOr(Schema.Int),
+	connect_link: Schema.optionalKey(Schema.Literal(true)),
 	refresh: Schema.NullOr(
 		Schema.Struct({
 			refresh_token: PrivateText,
@@ -46,7 +47,7 @@ export const SuppliedOAuthSummary = Schema.NullOr(
 )
 export type SuppliedOAuthSummary = typeof SuppliedOAuthSummary.Type
 
-const profileOf = ({ server_url, refresh }: SuppliedOAuthGrant): OAuthProfile => {
+const profileOf = ({ server_url, refresh, connect_link }: SuppliedOAuthGrant): OAuthProfile => {
 	const endpoint = refresh?.token_endpoint ?? server_url
 	return {
 		server_url,
@@ -58,6 +59,7 @@ const profileOf = ({ server_url, refresh }: SuppliedOAuthGrant): OAuthProfile =>
 		client_secret: refresh?.client_secret ?? null,
 		client_auth: refresh?.client_auth ?? "none",
 		supplied: true,
+		...(connect_link === undefined ? {} : { connect_link }),
 		...(refresh?.redirect_uri === undefined ? {} : { refresh_redirect_uri: refresh.redirect_uri }),
 	}
 }

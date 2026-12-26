@@ -16,10 +16,10 @@ import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import { runMachineCommand } from "../../src/Workspace/MachineCommand.ts"
 import { SETUP_DRIVER, runSetup } from "../../src/Workspace/MachineSetup.ts"
 import {
-	MOUNT_PART_BYTES,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
 } from "../../src/Workspace/MountMaterializer.ts"
+import { MOUNT_PART_BYTES } from "../../src/Workspace/MountPlacement.ts"
 import { cloneCommand } from "../../src/Workspace/Repositories.ts"
 import type { RepositoryMount } from "../../src/Workspace/WorkspaceShapes.ts"
 import {
@@ -1800,7 +1800,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === "GET" && url.pathname === "/dep-cache/session") {
-    res.writeHead(200, { "content-type": "application/gzip" });
+    res.writeHead(200, { "content-type": "application/gzip", "x-checkfu-archive-size": depArchive.length });
     res.end(depArchive);
     return;
   }
@@ -1886,7 +1886,9 @@ server.listen(18443, "127.0.0.1");
 			// Materialize read-only mounts and one writable memory store.
 			await Effect.runPromise(
 				materializeSandboxMounts(isolatedSandbox, {
-					skills: [{ name: "sec", content: "# Read-only skill\n" }],
+					skills: [
+						{ name: "sec", files: [{ relativePath: "SKILL.md", content: "# Read-only skill\n" }] },
+					],
 					uploads: [{ relativePath: "input.csv", content: "k,v\n1,2\n" }],
 					artifacts: [{ name: "report", files: [{ relativePath: "out.txt", content: "ok\n" }] }],
 					memoryStores: [

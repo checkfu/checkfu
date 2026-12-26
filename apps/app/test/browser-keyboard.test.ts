@@ -40,6 +40,8 @@ it.skipIf(!required && !chrome)(
 					})
 					const pause = await owner.automations.create({
 						name: "Refused save",
+						agent: agent.id,
+						environment_id: environment.id,
 						start: "pause",
 						nodes: { pause: { type: "wait", for: 60, then: { out: null } } },
 					})
@@ -51,7 +53,7 @@ it.skipIf(!required && !chrome)(
 					await withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
-							const { click, choose, text } = connectionControls(browser)
+							const { click, choose, fill, text } = connectionControls(browser)
 							const press = async (key: "Tab" | "Enter") => {
 								const input = { key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 13 }
 								await send("Input.dispatchKeyEvent", {
@@ -145,26 +147,29 @@ it.skipIf(!required && !chrome)(
 							await open("Draft workflow", "Workflow draft")
 							await open("Close draft panel", "Draft workflow")
 
-							// The API refuses an Agent step for which nothing names an Agent.
+							// The API refuses a reference to a step that the workflow does not have.
 							await visit(`/automations/${pause.id}`, "Refused save")
 							await open("Edit workflow", "Workflow")
 							await click("Add step", "summary")
 							await choose("workflow-step-kind", "agent")
 							await choose("workflow-step-position", "route:pause:out")
 							await click("Insert step")
+							await fill("#workflow-agent_1-prompt", "Use {{nodes.missing.output.text}}")
 							await focusOn("Save workflow")
 							await press("Enter")
-							await text("choose an Agent")
+							await text("must run before this reference")
 							await until(
 								() =>
-									evaluate<boolean>(`document.activeElement.innerText.includes("choose an Agent")`),
+									evaluate<boolean>(
+										`document.activeElement.innerText.includes("must run before this reference")`,
+									),
 								"the reason of the refused save",
 								5000,
 							).catch(async () => {})
-							expect.soft(await focused()).toContain("choose an Agent")
+							expect.soft(await focused()).toContain("must run before this reference")
 							const gap = await evaluate<number>(`(() => {
 								const save = [...document.querySelectorAll("button")].find((at) => at.textContent.trim() === "Save workflow")
-								const reason = [...document.querySelectorAll("[role=alert]")].find((at) => at.innerText.includes("choose an Agent"))
+								const reason = [...document.querySelectorAll("[role=alert]")].find((at) => at.innerText.includes("must run before this reference"))
 								return Math.round(save.getBoundingClientRect().top - reason.getBoundingClientRect().bottom)
 							})()`)
 							expect.soft(gap).toBeGreaterThanOrEqual(0)

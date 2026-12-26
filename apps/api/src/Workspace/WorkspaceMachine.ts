@@ -36,6 +36,7 @@ import type { ProcessRan } from "./ProcessTools.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
+import { failedDepRestore, tooLargeToSave } from "./WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
 import { DEFAULT_GIT_IDENTITY, gitEnvironment } from "./WorkspacePolicy.ts"
 import { COMMAND_HEAD_BYTES, COMMAND_OUTPUT_LINES, COMMAND_TAIL_BYTES } from "./WorkspaceTools.ts"
@@ -312,6 +313,10 @@ const ARCHIVE_BASE = "machine-archive-base"
 const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
 /** The machine, by incarnation, whose image runs no workspace agent: it saves archives. */
 const AGENT_ABSENT = "machine-agent-absent"
+/** Why a start could not restore the dependency folders, until the agent is told or a later start restored them. */
+const DEPENDENCIES_LOST = "machine-dependencies-lost"
+/** Set while the workspace lacks dependency folders that its archive may still hold, so no save replaces it. */
+const DEPENDENCIES_KEPT = "machine-dependencies-kept"
 /** After this many agent commits fail in a row, saves are known to miss the workspace's history. */
 const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
@@ -336,6 +341,7 @@ interface StoredSaveState {
 	readonly failedCount: number
 	readonly noticePending: boolean
 	readonly lastFailure: string | null
+	readonly advice?: string
 }
 
 export interface WorkspaceMachineEvent {
@@ -346,6 +352,7 @@ export interface WorkspaceMachineEvent {
 		| "workspace.machine.replaced"
 		| "workspace.machine.gone"
 		| "workspace.machine.set_up"
+		| "workspace.machine.dependencies_lost"
 		| "workspace.save.succeeded"
 		| "workspace.save.failed"
 		| "workspace.save.abandoned"
@@ -397,6 +404,23 @@ export const isMachineReplaced = (error: unknown): error is MachineReplaced =>
 	Predicate.isTagged(error, "MachineReplaced")
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
+
+/** What the agent can do about a failed save, for the causes it can remove itself. */
+const saveAdvice = (error: unknown): string | undefined => {
+	const tooLarge = tooLargeToSave(error)
+	if (tooLarge !== undefined) {
+		return `The reason: ${tooLarge}. Delete it or make it smaller, or move it to /tmp when it need not be kept. Until then only the save made when the machine sleeps can hold the changes, and that one needs free disk space for a packed copy of the workspace.`
+	}
+	return /no space left on device/iu.test(errorMessage(error))
+		? "The reason: the machine's disk has too little free space to save the workspace. Delete files that are not needed, such as build output, caches or downloads."
+		: undefined
+}
+
+const DEPENDENCIES_LOST_NOTICE =
+	"Note: the dependency folders of this workspace, such as node_modules or .venv, were not restored completely. Delete the ones that are there and install the dependencies again. All other files were restored."
+
+const DEPENDENCIES_KEPT_NOTICE =
+	"What you install in them now stays on this machine only: the saved folders may still be good, so nothing replaces them, and the next machine tries to restore them again."
 
 const DISK_FULL_NOTICE =
 	"Note: the machine cannot write to /tmp, usually because its disk has no room left, and the workspace cannot be saved until it can. Delete files that are not needed, such as build output, caches or downloads."
@@ -667,7 +691,40 @@ export const makeWorkspaceMachine = (options: {
 					const hydrated = await client.hydrate({ ref: agent.refName, roots: savedDirectories })
 					bytes = hydrated.bytes_downloaded
 					if (agent.depCache !== undefined) {
-						await client.restoreDepCache({ targetDir: options.directory })
+						const archive = await client.restoreDepCache({ targetDir: options.directory }).then(
+							() => "restored" as const,
+							(error: unknown) => {
+								const failed = failedDepRestore(error)
+								if (failed === undefined) {
+									throw error
+								}
+								if (failed === "unusable" || options.store.get(DEPENDENCIES_LOST) === undefined) {
+									options.store.put(DEPENDENCIES_LOST, failed)
+								}
+								emit({
+									level: "warning",
+									event: "workspace.machine.dependencies_lost",
+									fields: {
+										session_id: options.key,
+										incarnation: sandbox.incarnation,
+										archive: failed,
+										cause: errorMessage(error),
+									},
+								})
+								return failed
+							},
+						)
+						if (archive === "unknown") {
+							options.store.put(DEPENDENCIES_KEPT, true)
+						} else {
+							options.store.delete(DEPENDENCIES_KEPT)
+							if (
+								archive === "restored" &&
+								options.store.get<string>(DEPENDENCIES_LOST) === "unknown"
+							) {
+								options.store.delete(DEPENDENCIES_LOST)
+							}
+						}
 					}
 					await handOver(sandbox, savedDirectories)
 				} else if (saved === undefined) {
@@ -864,11 +921,13 @@ export const makeWorkspaceMachine = (options: {
 		const previous = storedSave()
 		const failedCount = (previous?.failedCount ?? 0) + 1
 		const cause = errorMessage(error)
+		const advice = saveAdvice(error)
 		options.store.put(SAVE_STATE, {
 			lastSavedAt: previous?.lastSavedAt ?? null,
 			failedCount,
 			noticePending,
 			lastFailure: cause,
+			...(advice === undefined ? {} : { advice }),
 		} satisfies StoredSaveState)
 		emit({
 			level: "warning",
@@ -922,7 +981,10 @@ export const makeWorkspaceMachine = (options: {
 							})
 				if (agent !== undefined && committed !== undefined) {
 					bytes = committed
-					if (agent.depCache !== undefined) {
+					if (
+						agent.depCache !== undefined &&
+						options.store.get<boolean>(DEPENDENCIES_KEPT) !== true
+					) {
 						const saveInput: Parameters<WorkspaceAgentClient["saveDepCache"]>[0] =
 							agent.depCache.depDirs === undefined
 								? { targetDir: options.directory }
@@ -1250,6 +1312,17 @@ export const makeWorkspaceMachine = (options: {
 		options.store.put(SETUP, { ...setup, shown: true } satisfies StoredSetup)
 		return [setupNotice(setup.outcome)]
 	}
+	const takeDependenciesLostNotice = (): ReadonlyArray<string> => {
+		if (options.store.get<string>(DEPENDENCIES_LOST) === undefined) {
+			return []
+		}
+		options.store.delete(DEPENDENCIES_LOST)
+		return [
+			options.store.get<boolean>(DEPENDENCIES_KEPT) === true
+				? `${DEPENDENCIES_LOST_NOTICE} ${DEPENDENCIES_KEPT_NOTICE}`
+				: DEPENDENCIES_LOST_NOTICE,
+		]
+	}
 	const takeHistoryFailingNotice = (): ReadonlyArray<string> => {
 		const failures = agentCommitFailures()
 		if (failures.told || failures.count < AGENT_COMMIT_FAILURE_LIMIT) {
@@ -1267,7 +1340,7 @@ export const makeWorkspaceMachine = (options: {
 			return []
 		}
 		options.store.put(SAVE_STATE, { ...save, noticePending: false } satisfies StoredSaveState)
-		return [SAVE_FAILED_NOTICE]
+		return [save.advice === undefined ? SAVE_FAILED_NOTICE : `${SAVE_FAILED_NOTICE} ${save.advice}`]
 	}
 
 	return {
@@ -1464,6 +1537,7 @@ export const makeWorkspaceMachine = (options: {
 							...(diskFull ? [DISK_FULL_NOTICE] : []),
 							...takeSaveFailedNotice(),
 							...takeHistoryFailingNotice(),
+							...takeDependenciesLostNotice(),
 							...takeSetupNotice(),
 						]
 			return {

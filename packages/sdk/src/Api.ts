@@ -1301,6 +1301,9 @@ export const PublishAgentBody = Schema.Struct({
 /** Decoded request body type for publishing an agent's draft. */
 export type PublishAgentBody = typeof PublishAgentBody.Type
 
+const ENVIRONMENT_SECRETS =
+	"Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead."
+
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
 	name: EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
@@ -1316,7 +1319,7 @@ export const CreateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
-			description: "Environment configuration. Omitted networking uses the default policy.",
+			description: `Environment configuration. Omitted networking uses the default policy. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -1347,8 +1350,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigUpdateInput.annotate({
-			description:
-				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+			description: `The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -2664,7 +2666,11 @@ export const EvalCaseResult = Schema.Struct({
 	}),
 	passed: Schema.NullOr(Schema.Boolean).annotate({
 		description:
-			"True when the run completed and every grader passed. Null while the run is queued or running.",
+			"True when the run completed and every grader passed. Null while the run is queued or running, or a grader is still to answer.",
+	}),
+	waiting_reason: Schema.optionalKey(Schema.String).annotate({
+		description:
+			"Why passed is still null: what kept a grader from answering when it was last asked, such as a refused key or a spent budget, or that the workspace is paused or archived. Left out otherwise.",
 	}),
 	grades: Schema.Array(EvalGrade),
 	text: Schema.NullOr(Schema.String).annotate({ description: "The agent's final reply." }),
@@ -3225,7 +3231,7 @@ const automationGraphFields = {
 	}),
 	nodes: AutomationNodes.annotate({
 		description:
-			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.",
+			"Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.",
 	}),
 }
 
@@ -4388,6 +4394,10 @@ const AutomationRunWait = Schema.Struct({
 	kind: Schema.Literals(["delay", "approval", "signal"]),
 	visit: Schema.optionalKey(PositiveInt),
 	message: Schema.NullOr(Schema.String),
+	absent_references: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+		description:
+			"References in an approval's message that had no value when the run asked, such as trigger.body.amount, each as written in the message. The message has empty text in their place. A field that was sent as null or as an empty value is not listed. Left out when there are none. The approval can be answered as usual.",
+	}),
 	expires_at: Schema.DateTimeUtc,
 })
 
@@ -5893,6 +5903,12 @@ const webhookDeliveryParams = {
 	delivery_id: WebhookDeliveryId.annotate({ description: "Webhook delivery ID" }),
 }
 const webhookDeliveryListQuery = {
+	status: Schema.optionalKey(
+		WebhookDeliveryStatus.annotate({
+			description:
+				"Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.",
+		}),
+	),
 	page: Schema.optionalKey(ResourceListCursor),
 	limit: Schema.optionalKey(ListLimitFromString),
 }
@@ -8684,7 +8700,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Restore an earlier agent version")
 			.annotate(
 				OpenApi.Description,
-				"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running.",
+				"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8729,7 +8745,7 @@ const Environments = HttpApiGroup.make("environments")
 			.annotate(OpenApi.Summary, "Create an environment")
 			.annotate(
 				OpenApi.Description,
-				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size.",
+				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "environments",
@@ -9667,7 +9683,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Suggest instruction changes for an agent's open issues")
 			.annotate(
 				OpenApi.Description,
-				"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first.",
+				"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -9836,7 +9852,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List eval runs")
 			.annotate(
 				OpenApi.Description,
-				"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+				"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalSets.runs",
@@ -9858,7 +9874,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Get an eval run")
 			.annotate(
 				OpenApi.Description,
-				"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops.",
+				"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -9877,7 +9893,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compare two eval runs")
 			.annotate(
 				OpenApi.Description,
-				"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+				"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -10564,7 +10580,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
-				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
+				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11038,7 +11054,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Create an automation")
 			.annotate(
 				OpenApi.Description,
-				"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
+				"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. To keep a human in the loop, such as to ask a person for approval before a payment, put an approve node before that step. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -11100,7 +11116,10 @@ const Automations = HttpApiGroup.make("automations")
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Retrieve an automation")
-			.annotate(OpenApi.Description, "Retrieve an automation by ID")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve an automation by ID, with its steps, its schedule and when it runs next (upcoming_runs_at).",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "retrieve",
@@ -11385,7 +11404,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Run an automation now")
 			.annotate(
 				OpenApi.Description,
-				"Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
+				"Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. A run whose last step only opens a session stays started: its first_turn says how the agent's turn ended. Retrying with the same Idempotency-Key returns the same run.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -11783,7 +11802,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Compare thresholds for a workflow decision")
 			.annotate(
 				OpenApi.Description,
-				"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
+				"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -12336,7 +12355,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact")
 			.annotate(
 				OpenApi.Description,
-				`Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -12427,12 +12446,12 @@ const Artifacts = HttpApiGroup.make("artifacts")
 		HttpApiEndpoint.delete("delete", "/v1/artifacts/:artifact_id", {
 			params: artifactParams,
 			success: ArtifactDeleted,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete an artifact")
 			.annotate(
 				OpenApi.Description,
-				"Permanently delete an artifact and every version of its files, and send an artifact.deleted event.",
+				"Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -12451,7 +12470,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact version")
 			.annotate(
 				OpenApi.Description,
-				`Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts.versions",
@@ -13205,12 +13224,12 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 				),
 			},
 			success: MemoryStoreSnapshot,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive a memory store")
 			.annotate(
 				OpenApi.Description,
-				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
@@ -13224,10 +13243,13 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.delete("delete", "/v1/memory_stores/:memory_store_id", {
 			params: memoryStoreParams,
 			success: Schema.Struct({ id: Schema.String, type: Schema.Literal("memory_store_deleted") }),
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete a memory store")
-			.annotate(OpenApi.Description, "Delete a memory store and make its memories unreachable")
+			.annotate(
+				OpenApi.Description,
+				"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
 				"x-forge-method-name": "delete",
@@ -13373,7 +13395,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			.annotate(OpenApi.Summary, "Redact a memory")
 			.annotate(
 				OpenApi.Description,
-				"Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted.",
+				"Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. An archived store takes a redaction too, and no other change. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores.memories",
@@ -14838,7 +14860,7 @@ const Audit = HttpApiGroup.make("audit")
 			.annotate(OpenApi.Summary, "List audit records")
 			.annotate(
 				OpenApi.Description,
-				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "audit",

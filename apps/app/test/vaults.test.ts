@@ -376,7 +376,7 @@ describe("vault pages", () => {
 			{ type: "client_credentials", token_url: "https://auth.example.com/token" },
 			"Access token from https://auth.example.com/token (client_credentials)",
 		],
-		[{ type: "added_later", name: "X-New" }, ""],
+		[{ type: "added_later", name: "X-New" }, "added_later"],
 	])("shows how a credential is sent: %j", async (send, shown) => {
 		const target = "https://api.billing.example/v1/"
 		const saved = {

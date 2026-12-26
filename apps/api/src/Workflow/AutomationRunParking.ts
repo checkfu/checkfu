@@ -118,6 +118,9 @@ export const makeParkingSteps =
 					kind: request.kind,
 					...(visit === 1 ? {} : { visit }),
 					message: request.message,
+					...(request.absent_references === undefined
+						? {}
+						: { absent_references: request.absent_references }),
 					deadline_at: deadlineAt,
 					...(token === undefined ? {} : { token }),
 					started_at: waitCtx?.startedAt ?? nowMs,

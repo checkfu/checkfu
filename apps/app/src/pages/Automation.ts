@@ -33,7 +33,6 @@ import {
 	ReloadAutomation,
 	ReloadAutomationRuns,
 	ReloadRequestedRun,
-	automationRunHistoryEntries,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
@@ -46,6 +45,14 @@ import { requireArchiveVersion } from "../resource-archive-version.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionPath as sessionHrefFor } from "../session-navigation.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
+import {
+	afterRunFailure,
+	RunAttempt,
+	runAttemptMessages,
+	RunAutomation,
+	RunReceipt,
+	RunRecoveryState,
+} from "./AutomationRunAttempt.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xxl, marginTop: space.xl },
@@ -176,15 +183,6 @@ const RunFollow = Schema.Struct({
 	previousWait: WaitPosition,
 	resolution: WaitDecision.fields.resolution,
 })
-const RunAttempt = Schema.Struct({
-	id: Schema.String,
-	key: Schema.String,
-	scope: Schema.NullOr(Schema.String),
-	input: Schema.optionalKey(Schema.Json),
-	replay: Schema.optionalKey(Schema.Struct({ runId: Schema.String, start: Schema.String })),
-})
-export type AutomationRunAttempt = typeof RunAttempt.Type
-const RunReceipt = Schema.Struct({ run: Schema.Finite, scope: Schema.optionalKey(Schema.String) })
 const Message = UiSchema.TaggedEnum({
 	Link: { href: Schema.String },
 	Retry: {},
@@ -214,13 +212,7 @@ const Message = UiSchema.TaggedEnum({
 	RunInputRequested: {},
 	RunInputCancelled: {},
 	Run: { input: Schema.optionalKey(Schema.Json) },
-	RunQueued: { receipt: RunReceipt },
-	RunFailed: {
-		message: Schema.String,
-		signedOut: Schema.Boolean,
-		scope: Schema.NullOr(Schema.String),
-		scopeChanged: Schema.Boolean,
-	},
+	...runAttemptMessages,
 	RunAuthenticated: {},
 	DiscardRun: {},
 	Failed: { message: Schema.String, signedOut: Schema.Boolean },
@@ -266,42 +258,6 @@ const signInHref = ({ id, runs, page, from, poll_source }: typeof AutomationRout
 				: hrefWith(`/automations/${encodeURIComponent(id)}`, { runs, page, from, poll_source }),
 		),
 	)
-
-class RunAutomation extends Command.Service<RunAutomation>()("dashboard/RunAutomation", {
-	args: RunAttempt,
-	success: Message,
-	invalidates: ({ id }) => [
-		CatalogChanged,
-		GetAutomation.entry({ id }),
-		...automationRunHistoryEntries(id),
-		SessionsChanged,
-	],
-}) {
-	static readonly layer = this.toLayer((attempt) =>
-		Effect.promise((signal) =>
-			import("../automation-actions.ts").then(
-				async ({ runAutomation, automationScopeChanged }) => {
-					const outcome = await runAutomation(attempt, signal)
-					return outcome._tag === "Saved"
-						? Message.RunQueued({ receipt: { run: outcome.value.run, scope: outcome.scope } })
-						: Message.RunFailed({
-								message: errorMessage(outcome.error),
-								signedOut: isSignedOut(outcome.error),
-								scope: outcome.scope,
-								scopeChanged: automationScopeChanged(outcome.error),
-							})
-				},
-				() =>
-					Message.RunFailed({
-						message: "Reload the page to run this Automation.",
-						signedOut: false,
-						scope: attempt.scope,
-						scopeChanged: false,
-					}),
-			),
-		),
-	)
-}
 
 class ApplyAction extends Command.Service<ApplyAction>()("dashboard/ApplyAutomationAction", {
 	args: Change,
@@ -377,7 +333,7 @@ export const Automation = Html.component({
 		error: Schema.NullOr(Schema.String),
 		runAttempt: Schema.NullOr(RunAttempt),
 		runInput: Schema.NullOr(Schema.String),
-		runRecovery: Schema.NullOr(Schema.Literals(["signed-out", "changed-scope"])),
+		runRecovery: RunRecoveryState,
 		runReceipt: Schema.NullOr(RunReceipt),
 		runFollow: Schema.NullOr(RunFollow),
 		runPaths: Schema.Record(Schema.String, Schema.Boolean),
@@ -781,9 +737,11 @@ export const Automation = Html.component({
 					? next.evolve({ error: message })
 					: next.evolve({ archiveError: message }).run(focusWhenLost(ArchiveTrigger))
 			},
-			RunFailed: ($, { message, signedOut, scope, scopeChanged }) => {
+			RunFailed: ($, failure) => {
+				const { message, signedOut } = failure
 				const original = $.model.runAttempt
-				const runAttempt = original !== null && scope !== null ? { ...original, scope } : null
+				const next = afterRunFailure(original, failure)
+				const { runAttempt } = next
 				const runInput =
 					runAttempt === null && original?.input !== undefined
 						? JSON.stringify(original.input, null, 2)
@@ -802,19 +760,7 @@ export const Automation = Html.component({
 						Navigate.make({ href: signInHref($.props), replace: true }),
 					)
 				}
-				return $.evolve({
-					pending: false,
-					runAttempt,
-					runRecovery:
-						runAttempt === null
-							? null
-							: scopeChanged
-								? "changed-scope"
-								: signedOut
-									? "signed-out"
-									: null,
-					error: runAttempt !== null && (signedOut || scopeChanged) ? null : message,
-				})
+				return $.evolve({ pending: false, ...next })
 			},
 			RunAuthenticated: ($) =>
 				$.model.runRecovery !== "signed-out"
@@ -1309,6 +1255,7 @@ export const Automation = Html.component({
 												startDraft: model.draftWorkflow,
 												prompt: messageOf(automation),
 												agent: automation.agent,
+												environment: automation.environment_id,
 												workflow: automation.workflow,
 												runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
 											},

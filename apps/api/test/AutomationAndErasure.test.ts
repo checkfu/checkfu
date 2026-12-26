@@ -331,6 +331,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 						node: "a",
 						kind: "approval",
 						message: "private",
+						absent_references: ["trigger.body.private"],
 						deadline_at: 1,
 					},
 					pending_join: {
@@ -1053,6 +1054,42 @@ it("gives the references of a create back when it was cut before the automation 
 		})
 		expect(jobs.list()).toEqual([])
 		expect(archive()).toBe("ok")
+	} finally {
+		tenants.close()
+		close()
+	}
+})
+
+it("ends a pending repair of an automation whose environment is already deleted", async () => {
+	const { sql, close } = makeTestDoSql()
+	const tenants = makeTenantClientMemory()
+	try {
+		const workspace = "ws_deleted_environment"
+		const environment = "env_deleted"
+		const id = "auto_older"
+		const owner = tenants.storeFor(workspace)
+		owner.createAgentV2(claimedAgent(workspace))
+		owner.createEnvironmentV2({
+			id: environment,
+			workspace_id: workspace,
+			name: "Deleted",
+			description: null,
+			config_json: JSON.stringify({ type: "cloud", networking: { type: "unrestricted" } }),
+			metadata_json: "{}",
+		})
+		const jobs = makeAlarmJobs(sql, { setAlarm: () => {} })
+		const store = makeAutomationStore(sql)
+		await Effect.runPromise(
+			createAutomation(store, tenants.service, creation(id, workspace, environment), jobs),
+		)
+		owner.clearAutomationResourceRefs(id)
+		expect(owner.deleteEnvironmentV2(environment)?.status).toBe("deleted")
+
+		await jobs.schedule({ jobId: REVISION_JOB, kind: REVISION_JOB, dueAt: 1, policy: "retry" })
+		await jobs.runDue(1, {
+			[REVISION_JOB]: (job) => Effect.runPromise(repairRevision(store, tenants.service, job)),
+		})
+		expect(jobs.list()).toEqual([])
 	} finally {
 		tenants.close()
 		close()

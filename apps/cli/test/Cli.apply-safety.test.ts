@@ -299,7 +299,7 @@ it("checks tool-shaped Agent metadata and nested schema values for independent d
 				})
 				expect(refused.exitCode).not.toBe(0)
 				expect(refused.stderr).toMatch(
-					/Remote configuration changed\. This file differs from it in .*metadata/u,
+					/Remote configuration changed\. This file differs from it in .*metadata.* pull their commit/u,
 				)
 				expect(refused.stderr).toContain("--dry-run prints both values")
 				expect(rows(yield* apply([reporter], ["--dry-run"]))[0]).toMatchObject({
@@ -1031,7 +1031,7 @@ it("clears a definitive create rejection so an archived reference can be correct
 	))
 
 it.each(["fresh", "lost success", "unconfirmed"] as const)(
-	"handles an Automation create with an archived Memory Store (%s)",
+	"handles an Automation create with an archived Memory Store, or a lost answer (%s)",
 	(outcome) =>
 		Effect.runPromise(
 			testProject((project) =>
@@ -1107,7 +1107,6 @@ it.each(["fresh", "lost success", "unconfirmed"] as const)(
 						const before = (yield* readLock).pending_creates
 						expect(Object.values(before ?? {})).toEqual([expect.objectContaining({ key: sent[0] })])
 						if (outcome === "lost success") {
-							expect((yield* archiveStore).exitCode).toBe(0)
 							expect(rows(yield* applyReport(false))[0]?.action).toBe("create")
 							expect(yield* readLock).not.toHaveProperty("pending_creates")
 						} else {
@@ -1645,7 +1644,7 @@ it("names each Agent whose model retires, in the plan and when it applies, and s
 	Effect.runPromise(
 		testProject((project) =>
 			Effect.gen(function* () {
-				const { apply, write } = project
+				const { apply, file, fs, write } = project
 				yield* standardProject(project)
 				const asked: Array<string> = []
 				const answering = (retirement: Readonly<Record<string, string | boolean>> | null) => ({
@@ -1676,15 +1675,18 @@ it("names each Agent whose model retires, in the plan and when it applies, and s
 				)
 				expect(asked).toEqual([model])
 
-				const applied = yield* apply(
-					[reporter, cloud],
-					["--yes"],
-					answering({ ...dated, usable: false, unusable_reason: "model_retired" }),
-				)
-				expect(applied.exitCode).toBe(0)
-				expect(applied.stderr.trim()).toBe(
-					`./${reporter}: ${model} retired on 2027-03-14 and is refused now. Use gpt-6 instead.`,
-				)
+				const retired = answering({ ...dated, usable: false, unusable_reason: "model_retired" })
+				const refusal = `./${reporter}: ${model} retired on 2027-03-14 and is refused now. Use gpt-6 instead.`
+				const refused = yield* apply([reporter, cloud], ["--yes"], retired)
+				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(refused.stderr.trim()).toBe(`Error: ${refusal}`)
+				expect(yield* fs.exists(file("checkfu-lock.json"))).toBe(false)
+
+				rows(yield* apply([reporter, cloud], ["--yes"], answering({ usable: true })))
+				yield* write(reporter, `${agentSource("Reporter")}description: Same model\n`)
+				const kept = yield* apply([reporter], ["--yes"], retired)
+				expect(kept.exitCode, kept.stderr).toBe(0)
+				expect(kept.stderr.trim()).toBe(refusal)
 
 				yield* write(reporter, agentSource("Renamed"))
 				expect(rows(yield* apply([reporter], ["--yes"], answering(null)))[0]).toMatchObject({
@@ -2407,8 +2409,9 @@ it("blocks pruning a dependency used by an on-demand automation outside the proj
 				})
 				expect(cursors).toEqual([null, "1:fixture"])
 				expect(rejected.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(rejected.stderr).toContain(`./${reporter}: Automation dependencies in ${external}`)
-				expect(rejected.stderr).toContain(`./${cloud}: Automation dependencies in ${external}`)
+				expect(rejected.stderr).toContain(
+					`./${reporter}, ./${cloud}: Automation dependencies in ${external}`,
+				)
 
 				let listings = 0
 				const late = yield* apply([reporter], ["--yes", "--prune"], {

@@ -4,7 +4,7 @@ import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Mount, Query, Router, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Mount, Query, Subscription, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
@@ -19,7 +19,7 @@ import {
 	workspaceToolIssue,
 	modelArgs,
 } from "../agent-draft.ts"
-import type { DraftProblems } from "../agent-draft.ts"
+import type { DuplicateCheck } from "../agent-draft.ts"
 import {
 	discardAgentCreateDraft,
 	openAgentCreateDraft,
@@ -36,8 +36,9 @@ import {
 	RefreshModels,
 } from "../effect-ui/AgentData.ts"
 import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
-import { blockDraftNavigation } from "../effect-ui/DraftNavigation.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { checksFailed } from "../effect-ui/checksFailed.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
+import { hrefWith } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels } from "../effort-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
@@ -122,14 +123,15 @@ const Message = UiSchema.TaggedEnum({
 	LoadModels: {},
 	RetryModels: {},
 	RefreshModelKeys: {},
+	RetryDuplicateCheck: {},
 	ChangedEdit: EditState,
-	ReviewNavigation: { attempt: Router.Attempt },
 	Submit: { action: SaveAction },
 	Authenticated: {},
 	Cancel: {},
 	Rebase: {},
 	CheckLatest: {},
 	Saved: { id: Schema.String, version: Schema.Finite, committed: Schema.optionalKey(Agent) },
+	Finished: {},
 	Failed: {
 		error: Schema.String,
 		stale: Schema.Boolean,
@@ -143,11 +145,11 @@ type Message = typeof Message.Type
 export type AgentWriteResult = Extract<Message, { _tag: "Saved" | "Failed" }>
 
 export const AgentEditorEventFields = {
-	Saved: { id: Schema.String, testHref: Schema.optionalKey(Schema.String) },
+	/** The edit was saved, or discarded to leave the page. */
+	Finished: {},
 	Cancelled: {},
 	ChangedCreate: { pending: Schema.Boolean },
 	ChangedEdit: EditState,
-	ReviewNavigation: { attempt: Router.Attempt },
 }
 export const AgentEditorEvents = UiSchema.TaggedEnum(AgentEditorEventFields)
 
@@ -288,6 +290,30 @@ class ReviewAgentDraft extends Query.Service<ReviewAgentDraft>()("dashboard/Revi
 	)
 }
 
+const isDuplicateCheck = (value: unknown): value is DuplicateCheck => typeof value === "function"
+
+/** Finds a member that a custom tool's schema holds twice. Its JSON scanner loads only for a custom tool. */
+class LoadDuplicateCheck extends Query.Service<LoadDuplicateCheck>()("dashboard/DuplicateCheck", {
+	success: Schema.declare(isDuplicateCheck),
+	error: CollectionError,
+	staleTime: "Infinity",
+	idleTimeToLive: "Infinity",
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: async () => (await import("@checkfu/authoring/json-members")).duplicateJsonMember,
+			catch: collectionError,
+		}),
+	)
+}
+class RetryDuplicateCheck extends Command.Service<RetryDuplicateCheck>()(
+	"dashboard/RetryDuplicateCheck",
+	{ invalidates: () => [LoadDuplicateCheck.entry({})] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+type LoadedDuplicateCheck = Component.QueryResultOf<Component.QueryOne<typeof LoadDuplicateCheck>>
+
 const FormModel = Schema.Struct({
 	base: Schema.NullOr(Agent),
 	opened: Draft,
@@ -305,6 +331,7 @@ const FormModel = Schema.Struct({
 	openingDraft: Schema.Boolean,
 	draftTicket: Schema.NullOr(Schema.Int),
 	draftRestored: Schema.Boolean,
+	retried: Schema.Boolean,
 	signInRequired: Schema.Boolean,
 	credentialEditor: Schema.Literals(["closed", "open", "returning"]),
 	pending: Schema.Boolean,
@@ -372,14 +399,19 @@ const canPublish = (model: FormModel, current: Agent | null) =>
 	!edited(model) &&
 	same(model.base.draft, current.draft)
 
-const canSubmit = (model: FormModel, current: Agent | null, problems: DraftProblems) => {
+const uncheckedTools = ({ draft }: FormModel, check: LoadedDuplicateCheck) =>
+	draft.customTools.length > 0 && valueOf(check) === undefined
+
+const canSubmit = (model: FormModel, current: Agent | null, check: LoadedDuplicateCheck) => {
 	const { draft, source, showYaml } = model
+	const problems = problemsOf(draft, valueOf(check))
 	return (
 		!model.pending &&
 		model.credentialEditor !== "open" &&
 		!model.scopeChanged &&
 		!needsReview(model, current) &&
 		!sourceInvalid(source) &&
+		!uncheckedTools(model, check) &&
 		problems.customTools.size === 0 &&
 		(showYaml ? source !== null : !hasProblems(problems) && workspaceToolIssue(draft) === null)
 	)
@@ -393,6 +425,8 @@ export const AgentForm = Html.component({
 		create: Schema.optionalKey(Schema.Boolean),
 		server: Schema.optional(Schema.String),
 		api: Schema.optional(Schema.String),
+		/** Where a saved edit goes. Without it the edit only closes. */
+		returnTo: Schema.optionalKey(Schema.String),
 	}),
 	model: FormModel,
 	message: Message,
@@ -418,6 +452,10 @@ export const AgentForm = Html.component({
 		keys: {
 			query: AgentCredentials,
 			args: () => ({}),
+		},
+		duplicates: {
+			query: LoadDuplicateCheck,
+			args: ({ model }) => (model.draft.customTools.length > 0 ? {} : undefined),
 		},
 	},
 })
@@ -451,6 +489,7 @@ export const AgentForm = Html.component({
 				openingDraft,
 				draftTicket: null,
 				draftRestored: false,
+				retried: false,
 				signInRequired: false,
 				credentialEditor: "closed",
 				pending: false,
@@ -472,8 +511,8 @@ export const AgentForm = Html.component({
 			return [
 				!saved &&
 					(dirty || pending) &&
-					blockDraftNavigation(base?.id ?? "new-agent", (attempt) =>
-						Message.ReviewNavigation({ attempt }),
+					holdDraft(base?.id ?? "new-agent", { resource: "agent", saving: pending }, () =>
+						Message.Finished(),
 					),
 				Subscription.make(
 					"agent-editor-changes",
@@ -631,10 +670,10 @@ export const AgentForm = Html.component({
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
 					: $.run(RefreshModels.make(modelArgs($.model))),
+			RetryDuplicateCheck: ($) => $.evolve({ retried: true }).run(RetryDuplicateCheck.make()),
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			ChangedEdit: ($, { dirty, pending, signedOut }) =>
 				$.emit(AgentEditorEvents.ChangedEdit({ dirty, pending, signedOut })),
-			ReviewNavigation: ($, { attempt }) => $.emit(AgentEditorEvents.ReviewNavigation({ attempt })),
 			Cancel: ($) => $.emit(AgentEditorEvents.Cancelled()),
 			ChangedTestAccount: ($, { row, account }) => {
 				const entries = Object.entries($.model.testAccounts).filter(([key]) => key !== row)
@@ -649,7 +688,7 @@ export const AgentForm = Html.component({
 				if (
 					action === "publish"
 						? !canPublish($.model, $.props.current)
-						: !canSubmit($.model, $.props.current, problemsOf(draft))
+						: !canSubmit($.model, $.props.current, $.queries.duplicates)
 				) {
 					return $.model
 				}
@@ -682,17 +721,22 @@ export const AgentForm = Html.component({
 			},
 			Saved: ($, { id, version }) => {
 				const { base, testRun } = $.model
-				const saved = $.evolve({ pending: false, testRun: null, saved: true }).run(
+				const next =
+					testRun !== null
+						? { href: testSessionPath(id, version, testRun) }
+						: base === null
+							? { href: `/agents/${encodeURIComponent(id)}` }
+							: $.props.returnTo === undefined
+								? {}
+								: { href: $.props.returnTo, replace: true }
+				return $.evolve({ pending: false, testRun: null, saved: true }).run(
 					GetLatest.make({ id, saved: true }),
+					AfterSave.make({ key: base?.id ?? "new-agent", ...next }).pipe(
+						Command.map(() => Message.Finished()),
+					),
 				)
-				if (testRun === null) {
-					return saved.emit(AgentEditorEvents.Saved({ id }))
-				}
-				const testHref = testSessionPath(id, version, testRun)
-				return base === null
-					? saved.run(Navigate.make({ href: testHref }))
-					: saved.emit(AgentEditorEvents.Saved({ id, testHref }))
 			},
+			Finished: ($) => $.emit(AgentEditorEvents.Finished()),
 			Authenticated: ($) => {
 				const button = $.model.testRun === null ? SaveButton : TestButton
 				return $.evolve({ signInRequired: false }).run(
@@ -732,7 +776,8 @@ export const AgentForm = Html.component({
 					current.version <= base.version ||
 					current.archived_at !== null ||
 					sourceInvalid(source) ||
-					problemsOf(draft).customTools.size > 0
+					uncheckedTools($.model, $.queries.duplicates) ||
+					problemsOf(draft, valueOf($.queries.duplicates)).customTools.size > 0
 					? $.model
 					: $.evolve({
 							base: current,
@@ -769,9 +814,11 @@ export const AgentForm = Html.component({
 			if (model.credentialEditor === "open") {
 				return providerKeySetup(h, (id) => Message.CloseCredential({ id }))
 			}
-			const problems = problemsOf(draft)
-			const disabled = !canSubmit(model, h.props.current, problems)
+			const problems = problemsOf(draft, valueOf(h.queries.duplicates))
+			const disabled = !canSubmit(model, h.props.current, h.queries.duplicates)
 			const blocked = pending
+			const unchecked = uncheckedTools(model, h.queries.duplicates)
+			const checkFailed = unchecked && errorOf(h.queries.duplicates) !== undefined
 			const hasDraft = draftTicket !== null && hasCreateDraft(model)
 			const review = needsReview(model, h.props.current)
 			const suggestions = valueOf(h.queries.models)
@@ -1079,7 +1126,20 @@ export const AgentForm = Html.component({
 										},
 									})
 								: null,
+							checkFailed
+								? checksFailed(
+										h,
+										{
+											waiting: h.queries.duplicates.waiting,
+											retried: model.retried,
+										},
+										Message.RetryDuplicateCheck(),
+									)
+								: null,
 							h.div.attrs({ "data-form-buttons": "", ...sx(styles.formActions) }).children(
+								unchecked && !checkFailed
+									? h.span.attr("role", "status").children("Checking custom tools…")
+									: null,
 								base === null && hasDraft && model.submission === null
 									? Button(h, { variant: "ghost" })
 											.on("click", Message.DiscardCreateDraft())
@@ -1112,6 +1172,8 @@ export const AgentForm = Html.component({
 	.pipe(
 		Component.provide([
 			AgentCredentials.layer,
+			LoadDuplicateCheck.layer,
+			RetryDuplicateCheck.layer,
 			RefreshModelKeys.layer,
 			ListModels.layer,
 			RefreshModels.layer,
@@ -1121,6 +1183,7 @@ export const AgentForm = Html.component({
 			ParseYaml.layer,
 			WriteAgent.layer,
 
+			AfterSave.layer,
 			GetLatest.layer,
 			ReviewAgentDraft.layer,
 		]),

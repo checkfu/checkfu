@@ -10,9 +10,14 @@ import { ownProperty } from "../Providers/Types.ts"
 import type { WorkerObjectState } from "../Protocol/Cloudflare.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { Harness, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
-import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
+import type {
+	AgentChange,
+	Extension,
+	ToolRegistration,
+	UserInput,
+} from "@earendil-works/pi-durable"
 import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable"
-import type { PiHarness } from "agents/harness/pi"
+import type { PiHarness, PiSubmitOptions } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as PubSub from "effect/PubSub"
 import * as Stream from "effect/Stream"
@@ -179,10 +184,25 @@ const isUnpricedReceipt = (pending: SettleUsageInput | undefined): boolean =>
 const decodeUnattended = Schema.decodeUnknownOption(Unattended)
 const decodeBrowserNetworking = Schema.decodeUnknownOption(BrowserNetworkingPolicy)
 
+/** What the backend needs of a `PiHarness`; the tests' in-memory backend has its own. */
+export interface BackendHarness extends Pick<PiHarness, "pi" | "signal"> {
+	readonly root: (options: { readonly agent: AgentChange }) => Promise<object>
+	readonly submit: (
+		input: UserInput,
+		options: Pick<PiSubmitOptions, "whenBusy" | "whenIdle" | "onAbort"> & {
+			readonly operationId: string
+		},
+	) => Promise<object>
+	readonly wait: (
+		operationId: string,
+		options: { readonly signal?: AbortSignal },
+	) => Promise<{ readonly status: string; readonly reason?: string }>
+}
+
 /** Adapts a `PiHarness`, turn fence, workspace entry, and credential checker into a `PiDurableBackend`. */
 export const makePiHarnessBackend = (
-	harness: PiHarness,
-	fence: SqliteTurnFence,
+	harness: BackendHarness,
+	fence: Pick<SqliteTurnFence, "isCancelled" | "markCancelled">,
 	reset: () => void,
 	enterWorkspace: PiDurableBackend["enterWorkspace"],
 	checkCredentials: (provider: string) => ProviderCredentialCheck,
@@ -1110,6 +1130,9 @@ export const makePiSession = (
 				Effect.suspend(() => {
 					summaryRefused = undefined
 					return changePiContext(backend, change).pipe(
+						Effect.map((result) =>
+							typeof result === "string" ? result : (summaryRefused ?? result),
+						),
 						Effect.catchDefect((defect) =>
 							summaryRefused === undefined ? Effect.die(defect) : Effect.succeed(summaryRefused),
 						),

@@ -1,5 +1,9 @@
 import { workspacesRetrieve } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
+import type {
+	AgentToolset as ApiAgentToolset,
+	CustomTool as ApiCustomTool,
+} from "@checkfu/sdk/Schemas"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -11,20 +15,92 @@ import { CollectionError, collectionError } from "./Collection.ts"
 // Browser projections of the SDK's wire resource. Writes still go through the
 // SDK and existing definition parsers, including OpenAPI document imports.
 import {
-	AgentToolset,
 	AgentSettings,
 	Skills,
 	Subagents,
-	McpToolset,
-	CustomTool,
-	OpenApiOperation,
-	OpenApiSelection,
-	OpenApiToolset,
 	ResourceMetadata,
 	ReasoningEffort,
 } from "./AgentReads.ts"
 import { isOtherTool } from "../agent-tool-kinds.ts"
 import type { OtherTool } from "../agent-tool-kinds.ts"
+
+const ConnectorPermissionConfig = {
+	enabled: Schema.optionalKey(Schema.Boolean),
+	permission_policy: Schema.optionalKey(
+		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask", "allow_read_only"]) }),
+	),
+}
+const ToolConfigs = Schema.optionalKey(
+	Schema.Array(Schema.Struct({ name: Schema.String, ...ConnectorPermissionConfig })),
+)
+const McpToolset = Schema.Struct({
+	type: Schema.Literal("mcp_toolset"),
+	mcp_server_name: Schema.String,
+	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
+	configs: ToolConfigs,
+})
+
+const isAgentToolset = (value: unknown): value is ApiAgentToolset =>
+	typeof value === "object" && value !== null && "type" in value && value.type === "agent_toolset"
+// Read by kind with the SDK's type, so a built-in tool or a setting the form has no editor for
+// is kept as saved instead of dropped.
+export const AgentToolset = Schema.declare(isAgentToolset)
+const isCustomTool = (value: unknown): value is ApiCustomTool =>
+	typeof value === "object" && value !== null && "type" in value && value.type === "custom"
+const CustomTool = Schema.declare(isCustomTool)
+const OpenApiSelection = Schema.Struct({
+	response_schemas: Schema.optionalKey(Schema.Boolean),
+	path_item: Schema.optionalKey(Schema.Struct({ path: Schema.String, openapi: Schema.String })),
+	omit_query_parameters: Schema.optionalKey(Schema.Array(Schema.String)),
+	operations: Schema.optionalKey(Schema.Array(Schema.String)),
+	tags: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+const OpenApiOperation = Schema.Struct({
+	name: Schema.String,
+	description: Schema.String,
+	method: Schema.Literals(["get", "put", "post", "delete", "options", "head", "patch"]),
+	path: Schema.String,
+	parameters: Schema.Array(
+		Schema.Struct({
+			name: Schema.String,
+			in: Schema.Literals(["path", "query", "header"]),
+			required: Schema.Boolean,
+			explode: Schema.Boolean,
+			style: Schema.Literals([
+				"simple",
+				"form",
+				"spaceDelimited",
+				"pipeDelimited",
+				"deepObject",
+				"json",
+			]),
+		}),
+	),
+	body: Schema.optionalKey(
+		Schema.Struct({ content_type: Schema.String, required: Schema.Boolean }),
+	),
+	input_schema: Schema.JsonObject,
+	output_schema: Schema.optionalKey(Schema.JsonObject),
+	effect: Schema.optionalKey(Schema.Literals(["read", "write", "destructive"])),
+})
+const OpenApiSource = {
+	include: Schema.optionalKey(OpenApiSelection),
+	base_url: Schema.optionalKey(Schema.String),
+}
+export const OpenApiToolset = Schema.Struct({
+	type: Schema.Literal("openapi_toolset"),
+	name: Schema.String,
+	base_url: Schema.String,
+	source: Schema.optionalKey(
+		Schema.Union([
+			Schema.Struct({ document_url: Schema.String, ...OpenApiSource }),
+			Schema.Struct({ document_sha256: Schema.String, ...OpenApiSource }),
+		]),
+	),
+	operations: Schema.Array(OpenApiOperation),
+	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
+	configs: ToolConfigs,
+})
 
 const isStoredOtherTool = (value: unknown): value is OtherTool =>
 	typeof value === "object" &&
@@ -106,7 +182,13 @@ const ModelsKey = Schema.Struct({
 	search: Schema.String,
 })
 const ModelPage = Schema.Struct({
-	rows: Schema.Array(Schema.Struct({ id: Schema.String })),
+	rows: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			retires_on: Schema.optionalKey(Schema.String),
+			replaced_by: Schema.optionalKey(Schema.String),
+		}),
+	),
 	cursor: Schema.NullOr(Schema.String),
 	next: Schema.NullOr(Schema.String),
 })
@@ -132,6 +214,17 @@ export class ListModels extends Query.InfiniteService<ListModels>()("dashboard/A
 			catch: collectionError,
 		}),
 	)
+}
+
+/** The models to start an agent with: none that its provider ends, those in `used` first. */
+export const suggestedModels = (
+	models: (typeof ModelPage.Type)["rows"],
+	used: ReadonlyArray<string | undefined> = [],
+): ReadonlyArray<string> => {
+	const ids = models.flatMap(({ id, retires_on, replaced_by }) =>
+		retires_on === undefined && replaced_by === undefined ? [id] : [],
+	)
+	return [...new Set([...ids.filter((id) => used.includes(id)), ...ids])]
 }
 
 export class RefreshModels extends Command.Service<RefreshModels>()(

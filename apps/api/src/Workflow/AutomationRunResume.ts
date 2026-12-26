@@ -11,13 +11,10 @@ import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type { AutomationRunExecutorService } from "./AutomationRunExecutorService.ts"
-import type {
-	AutomationDetailsRecord,
-	AutomationRunMeta,
-	RunForkBranchRecord,
-} from "./AutomationStore.ts"
+import type { AutomationRunMeta, RunForkBranchRecord } from "./AutomationStore.ts"
 import {
 	decodeChildRunOutcomeJson,
+	detailsAtStart,
 	parseRunTrigger,
 	parseRunPosition,
 	parseRunProgress,
@@ -25,7 +22,6 @@ import {
 } from "./AutomationRunRecords.ts"
 import type {
 	ChildRunOutcome,
-	StoredRunTrigger,
 	StoredPendingJoin,
 	StoredPendingParallelBranch,
 	StoredRunPosition,
@@ -41,14 +37,6 @@ const priorItemsOf = (join: Extract<StoredPendingJoin, { readonly kind: "each_ch
 					unrecoverable: item.unrecoverable,
 				}),
 	)
-
-const runDefaults = (
-	current: AutomationDetailsRecord,
-	trigger: StoredRunTrigger | null,
-): AutomationDetailsRecord =>
-	trigger?.agent_id
-		? { ...current, agent_id: trigger.agent_id, agent_version: trigger.agent_version ?? 0 }
-		: current
 
 const childOutcomeToResult = (
 	childRunId: string,
@@ -244,10 +232,10 @@ export const makeRunResume = ({
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
-			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
 			if (trigger === null || config === null) {
 				return
 			}
+			const autoDetails = detailsAtStart(yield* autoStub.getDetails(), trigger)
 			const isInlineBranch =
 				trigger.is_inline_branch === true || input.runId.startsWith("wfbranch_")
 			const rootRunId = trigger.root_run_id ?? input.runId
@@ -515,7 +503,7 @@ export const makeRunResume = ({
 			if (trigger === null) {
 				return undefined
 			}
-			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
+			const autoDetails = detailsAtStart(yield* autoStub.getDetails(), trigger)
 			// read last: a piece starts from these details without reading them again
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)

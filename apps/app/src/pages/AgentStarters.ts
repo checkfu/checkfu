@@ -4,7 +4,8 @@ import { sx } from "@checkfu/ui/sx"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
-import { Draft, ListModels } from "../effect-ui/AgentData.ts"
+import { Draft, ListModels, suggestedModels } from "../effect-ui/AgentData.ts"
+import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import { same, emptyDraft, modelArgs } from "../agent-draft.ts"
@@ -25,6 +26,7 @@ export const AgentStarters = Html.component({
 			query: ListModels,
 			args: ({ props }) => modelArgs(props, ""),
 		},
+		agents: { query: ListWorkspaceItems, args: () => ({ kind: "agents" as const }) },
 	},
 })
 	.make({
@@ -32,8 +34,12 @@ export const AgentStarters = Html.component({
 		update: { Picked: ($, event) => $.emit(event) },
 		view: (h) => {
 			const { draft, blocked } = h.props
-			const suggestions = valueOf(h.queries.models)
-			const starterModel = draft.model.trim() || suggestions?.items[0]?.id || ""
+			const agents = valueOf(h.queries.agents)?.items ?? []
+			const [suggested = ""] = suggestedModels(
+				valueOf(h.queries.models)?.items ?? [],
+				agents.flatMap(({ archived, model }) => (archived ? [] : [model])),
+			)
+			const starterModel = draft.model.trim() || suggested
 			const showStarters =
 				same(draft, { ...emptyDraft, model: draft.model }) ||
 				starters.some((item) => same(draft, starterDraft(item, draft.model)))
@@ -54,7 +60,7 @@ export const AgentStarters = Html.component({
 										type: "button",
 									})
 										.key(item.name)
-										.disabled(blocked || h.queries.models.waiting)
+										.disabled(blocked || h.queries.models.waiting || h.queries.agents.waiting)
 										.on(
 											"click",
 											Event.Picked({
@@ -81,4 +87,4 @@ export const AgentStarters = Html.component({
 				: h.div.attrs({ hidden: "" }).children()
 		},
 	})
-	.pipe(Component.provide([ListModels.layer]))
+	.pipe(Component.provide([ListModels.layer, ListWorkspaceItems.layer]))

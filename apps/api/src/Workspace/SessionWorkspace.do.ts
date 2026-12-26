@@ -23,6 +23,7 @@ import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Duration from "effect/Duration"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -144,7 +145,7 @@ import { MEMORY_UNREAD, makeMachineMounts } from "./MachineMounts.ts"
 import {
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
-	withLeftOutMemory,
+	withLeftOutMounts,
 	withNotSavedMemory,
 } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
@@ -857,7 +858,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						await runObject(cloud.remove(key))
 					}
 				}
-				let rebuilding: Promise<unknown> | undefined
+				/** When the running rebuild started. */
+				let rebuilding: string | undefined
 				const buildLayerFor =
 					(
 						environmentId: string,
@@ -972,6 +974,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				// While a restore or merge replaces the files, a file tool waits its turn in the machine, so
 				// that what it writes lands on the new files.
 				let replacingFiles = false
+				// A start is counted before the next one is admitted, whether an answer or a script asked for several at once.
+				let lastSubagentStart: Promise<unknown> = Promise.resolve()
 				const filesInMachine = () =>
 					replacingFiles ||
 					machine.engaged() ||
@@ -1142,10 +1146,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const repoStubs = placedStub(repoLineages, where)
 				const runObject = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Promise<A> =>
 					runPromise(effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie))
-				const readStoredObject = (key: string): Promise<ReadableStream<Uint8Array> | null> =>
+				const readStoredObject = (key: string) =>
 					runObject(
 						Effect.map(artifactBucket.get(key), (obj) =>
-							obj === null ? null : (obj.readable ?? Stream.toReadableStream(obj.body)),
+							obj === null
+								? null
+								: { size: obj.size, body: obj.readable ?? Stream.toReadableStream(obj.body) },
 						),
 					)
 				const resolveStorageRepo = (lineageId: string): WorkspaceStorageRepoPort => {
@@ -1159,8 +1165,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
 						openBlob: async (refName, sha256) => {
 							const blob = await runObject(stub.getRefBlob(refName, sha256))
-							const body = blob === null ? null : (blob.bytes ?? (await readStoredObject(blob.key)))
-							return blob === null || body === null ? null : { size: blob.size, body }
+							const body =
+								blob === null ? undefined : (blob.bytes ?? (await readStoredObject(blob.key))?.body)
+							return blob === null || body === undefined ? null : { size: blob.size, body }
 						},
 						uploadBlob: (refName, sha256, size, body) =>
 							runObject(stub.uploadBlob(refName, sha256, size, body)),
@@ -1396,6 +1403,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					engaged: machine.engaged,
 					inMachine: machine.inMachine,
 					memory: makeSessionMemoryWriteBack(memory),
+					processes: () => (awakeMachine()?.processes ?? "none") !== "none",
 				})
 
 				const runBash = async (
@@ -1434,7 +1442,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					return machineMounts
 						.use(signal, async (unsaved, leftOut) =>
-							withLeftOutMemory(
+							withLeftOutMounts(
 								withNotSavedMemory(
 									await commandThenMemory(
 										run,
@@ -1755,20 +1763,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (call.name.startsWith("process_")) {
 						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")
 						if (isProcessTool(call.name)) {
-							const result = await runProcessTool(
-								call.name,
-								call.arguments,
-								machineScript,
-								{
-									workingDirectory: WORKING_DIRECTORY,
-									newId: newProcessId,
-									sleep: pause,
-									wake: (id, command) => holdWake({ id, command, turn }, signal),
-									sawEnd: dropWake,
-								},
-								signal,
-							).catch((error: unknown) => failed(messageOf(error)))
-							if (call.name === "process_start") {
+							const { name } = call
+							const starts = name === "process_start"
+							const result = await (starts ? machineMounts.ensure(signal) : Promise.resolve())
+								.then(() =>
+									runProcessTool(
+										name,
+										call.arguments,
+										machineScript,
+										{
+											workingDirectory: WORKING_DIRECTORY,
+											newId: newProcessId,
+											sleep: pause,
+											wake: (id, command) => holdWake({ id, command, turn }, signal),
+											sawEnd: dropWake,
+										},
+										signal,
+									),
+								)
+								.catch((error: unknown) => failed(messageOf(error)))
+							if (starts) {
 								processStarted()
 							}
 							if (call.name !== "process_list" || result.isError) {
@@ -1861,12 +1875,23 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					if (call.name.startsWith("subagent_")) {
 						const { runSubagentTool } = await import("./SubagentTools.ts")
-						return runSubagentTool(
-							call.name,
-							call.arguments,
-							(body) => askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
-							(subagent) => subagentFiles(call.name, subagent, turn),
-						).catch((error: unknown) => failed(messageOf(error)))
+						const run = () =>
+							runSubagentTool(
+								call.name,
+								call.arguments,
+								(body) => {
+									// A call stopped while it waited its turn would still be sent.
+									signal.throwIfAborted()
+									return askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal })
+								},
+								(subagent) => subagentFiles(call.name, subagent, turn),
+							).catch((error: unknown) => failed(messageOf(error)))
+						if (call.name !== "subagent_start") {
+							return run()
+						}
+						const started = lastSubagentStart.then(run)
+						lastSubagentStart = started
+						return started
 					}
 					if (call.name === CONNECTION_REQUEST_TOOL.name) {
 						const { requestConnection } = await import("./ConnectionRequestTool.ts")
@@ -2483,6 +2508,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										const starts = call.type === "start"
 										if (starts) {
 											await initializeWorkspace((await workspace()).fs)
+											try {
+												await machineMounts.ensure(signal)
+											} catch (error) {
+												signal.throwIfAborted()
+												return (
+													failedProcessCall(error) ?? {
+														type: "unavailable" as const,
+														reason: `The process was not started, because the session's mounts could not be put in place: ${messageOf(error)}`,
+													}
+												)
+											}
 										} else {
 											await runPromise(checkLater)
 										}
@@ -2643,19 +2679,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(() => fence.stopTask(token, taskId)),
 					machineStatus: () => Effect.promise(machineStatus),
 					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
-						Effect.promise(async () => {
+						Effect.promise(async (): Promise<EnvironmentBuild> => {
 							const plan = machineSetupOf(config)
 							if (sessionId !== `build-${id}` || config.type !== "cloud" || !hasSetup(plan)) {
 								throw new Error("Invalid environment build target.")
 							}
 							if (action === "rebuild") {
 								if (rebuilding !== undefined) {
-									throw new Error("An environment rebuild is in progress.")
+									return { state: "pending", started_at: rebuilding, finished_at: null }
 								}
 								storage.kv.put(ENVIRONMENT_CONFIG, { turn: 0, config, environment_id: id })
+								rebuilding = DateTime.formatIso(DateTime.nowUnsafe())
 								try {
-									rebuilding = buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
-									await rebuilding
+									await buildLayerFor(id, config.env ?? {}, undefined, true)(plan)
 								} finally {
 									rebuilding = undefined
 									storage.kv.delete(ENVIRONMENT_CONFIG)

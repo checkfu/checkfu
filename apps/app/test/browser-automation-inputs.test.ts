@@ -10,6 +10,7 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
+const decodeStore = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))
 
 it.skipIf(!required && !chrome)(
 	"opens the exact named Automation resources and surfaces a store that became unavailable",
@@ -94,6 +95,7 @@ it.skipIf(!required && !chrome)(
 						]
 						const resourceReads: Array<string> = []
 						let skillLookupUnavailable = true
+						let storeArchived = false
 						const dashboardFetch: typeof fetch = (input, init) => {
 							const request = new Request(input, init)
 							const { pathname } = new URL(request.url)
@@ -106,7 +108,17 @@ it.skipIf(!required && !chrome)(
 									return Promise.resolve(new Response(null, { status: 503 }))
 								}
 							}
-							return apiFetch(request)
+							const response = apiFetch(request)
+							// The API keeps a store while an Automation names it. One archived before that rule is
+							// still named, so the read answers as it does for such a store.
+							return storeArchived && pathname === `/v1/memory_stores/${store.id}`
+								? response.then(async (read) =>
+										Response.json({
+											...decodeStore(await read.json()),
+											archived_at: "2026-12-01T00:00:00.000Z",
+										}),
+									)
+								: response
 						}
 						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
@@ -191,7 +203,7 @@ it.skipIf(!required && !chrome)(
 								await until(openInputs, "the Session inputs disclosure")
 								await openLink(memoryPath)
 								await onPage(store.name)
-								await owner.memoryStores.archive(store.id)
+								storeArchived = true
 								await evaluate("history.back()")
 								await onPage(automation.name)
 								await until(openInputs, "the Session inputs disclosure")

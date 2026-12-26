@@ -1,4 +1,20 @@
+import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
+import {
+	closeSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	openSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+	writeSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { setTimeout } from "node:timers/promises"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -18,19 +34,55 @@ const FOLDER = "/mnt/memory/notes/"
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const refused: MemoryOutcome = { ok: false, code: "EEXIST", message: "It changed meanwhile." }
 
-/** A session with one writable memory store, and a machine whose memory folder is a map. */
+/** The files under the machine's mounted memory store, by their path in the machine. */
+const makeFolder = (host: (path: string) => string) => {
+	const paths = () =>
+		existsSync(host(FOLDER))
+			? readdirSync(host(FOLDER), { recursive: true, encoding: "utf8" })
+					.filter((path) => statSync(host(`${FOLDER}${path}`)).isFile())
+					.map((path) => `${FOLDER}${path}`)
+					.toSorted()
+			: []
+	const get = (path: string) =>
+		existsSync(host(path)) ? readFileSync(host(path), "utf8") : undefined
+	return {
+		get,
+		keys: paths,
+		entries: () => paths().map((path) => [path, get(path) ?? ""] as const),
+		set: (path: string, text: string) => {
+			mkdirSync(dirname(host(path)), { recursive: true })
+			writeFileSync(host(path), text)
+		},
+		delete: (path: string) => rmSync(host(path)),
+		/** Another machine: nothing under /mnt. */
+		clear: () => rmSync(host("/mnt"), { recursive: true, force: true }),
+		append: (path: string) => {
+			const file = openSync(host(path), "a")
+			return {
+				write: (text: string) => void writeSync(file, text),
+				close: () => closeSync(file),
+			}
+		},
+	}
+}
+
+/** A session with one writable memory store, and a machine whose mounts are in a folder here. */
 const sessionWithMemory = async (sessionId: string) => {
 	const store = new Map([
 		["/a.md", "a"],
 		["/b.md", "b"],
 	])
-	const folder = new Map<string, string>()
+	const disk = mkdtempSync(join(tmpdir(), "checkfu-session-memory-"))
+	const host = (path: string) => join(disk, path)
+	const folder = makeFolder(host)
 	/** How many of the next changes the store is too busy to take. */
 	const busy = { changes: 0 }
-	const mounts = [{ name: "notes", access: "read_write" }]
+	const mounts = [{ name: "notes", id: "memstore_notes", access: "read_write" }]
 	const machine = {
 		/** Whether the machine fails the next write of mounted files. */
 		failsWrite: false,
+		/** Bytes of mounted files sent to it. */
+		bytesSent: 0,
 		/** How many of the next looks at the memory folder fail. */
 		failsScans: 0,
 		/** Whether the next look at the memory folder never answers. */
@@ -43,28 +95,8 @@ const sessionWithMemory = async (sessionId: string) => {
 		commands: new Map<string, () => Promise<void>>(),
 	}
 	const exec = async (argv: ReadonlyArray<string>, stdin: string | Uint8Array = "") => {
-		const input = typeof stdin === "string" ? stdin : new TextDecoder().decode(stdin)
-		if (argv[0] === "rm") {
-			const removed = argv.at(-1) ?? ""
-			for (const path of folder.keys()) {
-				if (path.startsWith(`${removed}/`)) {
-					folder.delete(path)
-				}
-			}
-		}
-		if (argv[2]?.startsWith("while ") === true) {
-			if (machine.failsWrite) {
-				machine.failsWrite = false
-				return { exitCode: 1, stdout: "", stderr: "the disk went away" }
-			}
-			let offset = 0
-			for (let at = 4; at < argv.length; at += 2) {
-				const end = offset + Number(argv[at + 1])
-				folder.set(argv[at] ?? "", input.slice(offset, end))
-				offset = end
-			}
-		}
-		if (argv[0] === "/usr/bin/python3") {
+		const script = argv[2] ?? ""
+		if (argv[0] === "/usr/bin/python3" && argv.includes("scan")) {
 			if (machine.hangs) {
 				machine.hangs = false
 				return Promise.withResolvers<never>().promise
@@ -73,18 +105,29 @@ const sessionWithMemory = async (sessionId: string) => {
 				machine.failsScans -= 1
 				return { exitCode: 1, stdout: "", stderr: "Permission denied" }
 			}
-			const records = [...folder].map(([path, text]) => ({
-				status: "inline",
-				path: path.slice(FOLDER.length),
-				sha256: sha256(text),
-				b64: btoa(text),
-			}))
-			const stdout = [...records, { status: "done" }].map((line) => JSON.stringify(line))
-			return { exitCode: 0, stdout: `${stdout.join("\n")}\n`, stderr: "" }
+		}
+		if (script.startsWith("while ")) {
+			if (machine.failsWrite) {
+				machine.failsWrite = false
+				return { exitCode: 1, stdout: "", stderr: "the disk went away" }
+			}
+			machine.bytesSent += stdin.length
+		}
+		if (
+			argv[0] === "/usr/bin/python3" ||
+			script.startsWith("while ") ||
+			(argv[0] === "mkdir" && argv.at(-1)?.startsWith("/mnt/") === true)
+		) {
+			const [file = "", ...args] = argv.map((arg) => (arg.startsWith("/mnt") ? host(arg) : arg))
+			const ran = spawnSync(file, args, { encoding: "utf8", input: stdin })
+			return { exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr }
 		}
 		for (const [text, run] of machine.commands) {
 			if (argv.includes(text)) {
 				await run()
+				if (argv.at(-1) === "0") {
+					return { exitCode: 0, stdout: "started\n", stderr: "" }
+				}
 			}
 		}
 		const packed = argv[2]?.includes("tar -c") === true
@@ -177,6 +220,21 @@ const sessionWithMemory = async (sessionId: string) => {
 					taskId,
 				),
 			),
+		/** Starts a background process, as the agent's tool or as the API does. */
+		start: async (by: string, command: string, taskId = 1): Promise<string> =>
+			JSON.stringify(
+				by === "the agent"
+					? await Effect.runPromise(
+							workspace.runTool(
+								{ id: `call_${taskId}`, name: "process_start", arguments: { command } },
+								TURN,
+								taskId,
+							),
+						)
+					: await Effect.runPromise(
+							workspace.process(TURN, { type: "start", command, maxSeconds: 0 }),
+						),
+			),
 		restart: async () => {
 			workspace = await harness.boot()
 		},
@@ -189,7 +247,10 @@ const sessionWithMemory = async (sessionId: string) => {
 		},
 		interrupt: () => Effect.runPromise(workspace.interrupt(TURN)),
 		endTurn: () => Effect.runPromise(workspace.checkpoint(TURN)),
-		[Symbol.dispose]: () => harness[Symbol.dispose](),
+		[Symbol.dispose]: () => {
+			harness[Symbol.dispose]()
+			rmSync(disk, { recursive: true, force: true })
+		},
 	}
 }
 
@@ -201,11 +262,12 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 	it("keep the store's memories when writing the folders stops half way", async () => {
 		using session = await sessionWithMemory("sess_memory_cut")
 		expect(await session.bash("true")).toMatchObject({ isError: false })
+		session.store.set("/c.md", "c")
 		session.machine.failsWrite = true
 		expect(await session.bash("true")).toMatchObject({ isError: true })
-		expect(session.folder.size).toBe(0)
+		expect(session.folder.keys()).toEqual([`${FOLDER}a.md`, `${FOLDER}b.md`])
 		await session.endTurn()
-		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
+		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md", "/c.md"])
 	})
 
 	it("stay in place for a command while another one starts and ends beside it", async () => {
@@ -214,7 +276,7 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 			session.folder.set(`${FOLDER}new.md`, "new")
 			session.folder.delete(`${FOLDER}b.md`)
 			await session.bash("short", 2)
-			expect([...session.folder.keys()]).toEqual([`${FOLDER}a.md`, `${FOLDER}new.md`])
+			expect(session.folder.keys()).toEqual([`${FOLDER}a.md`, `${FOLDER}new.md`])
 			session.folder.set(`${FOLDER}new.md`, "newer")
 		})
 		await session.bash("long")
@@ -236,6 +298,165 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("notes/a.md")
 	})
 
+	it("keep every memory a command removed when its new file was not saved, and say so once", async () => {
+		using session = await sessionWithMemory("sess_memory_move_refused")
+		const move = (to: string) => async () => {
+			session.folder.delete(`${FOLDER}a.md`)
+			session.folder.set(`${FOLDER}${to}`, "a")
+		}
+		session.machine.commands.set("refused", async () => {
+			session.store.set("/c.md", "theirs")
+			await move("c.md")()
+		})
+		const said = JSON.stringify((await session.bash("refused")).content)
+		expect(said).toContain("notes/c.md")
+		expect(said).toContain("'notes/a.md'")
+		expect(Object.fromEntries(session.store)).toEqual({
+			"/a.md": "a",
+			"/b.md": "b",
+			"/c.md": "theirs",
+		})
+		session.machine.commands.set("repaired", move("d.md"))
+		expect(JSON.stringify((await session.bash("repaired")).content)).not.toContain("notes/")
+		expect(Object.fromEntries(session.store)).toEqual({
+			"/b.md": "b",
+			"/c.md": "theirs",
+			"/d.md": "a",
+		})
+	})
+
+	it.each(["the agent", "the API"])(
+		"are there for a process that %s starts, and are brought up to date for the next one",
+		async (by) => {
+			using session = await sessionWithMemory(`sess_memory_start_${by === "the API"}`)
+			const seen: Array<Record<string, string>> = []
+			const looks = async () => void seen.push(Object.fromEntries(session.folder.entries()))
+			for (const name of ["first", "second", "third"]) {
+				session.machine.commands.set(name, looks)
+			}
+			const mounted = { [`${FOLDER}a.md`]: "a", [`${FOLDER}b.md`]: "b" }
+			await session.start(by, "first")
+			expect(seen).toEqual([mounted])
+
+			// The first process writes on while the store changes and the second one starts.
+			session.folder.set(`${FOLDER}a.md`, "written by the first")
+			session.store.set("/b.md", "theirs")
+			await session.start(by, "second", 2)
+			expect(seen[1]).toEqual({
+				[`${FOLDER}a.md`]: "written by the first",
+				[`${FOLDER}b.md`]: "theirs",
+			})
+			await session.endTurn()
+			expect(Object.fromEntries(session.store)).toEqual({
+				"/a.md": "written by the first",
+				"/b.md": "theirs",
+			})
+
+			session.machine.incarnation = 2
+			session.folder.clear()
+			expect(await session.start(by, "third", 3)).toContain("was not run")
+			await session.start(by, "third", 4)
+			expect(seen[2]).toEqual({
+				[`${FOLDER}a.md`]: "written by the first",
+				[`${FOLDER}b.md`]: "theirs",
+			})
+			expect(JSON.stringify((await session.bash("true", 5)).content)).toContain("went with it")
+		},
+	)
+
+	it("save what a process writes to a file it holds open across commands, which send no file again", async () => {
+		using session = await sessionWithMemory("sess_memory_open")
+		await session.start("the agent", "job")
+		const log = session.folder.append(`${FOLDER}a.md`)
+		const { bytesSent } = session.machine
+		for (const [index, line] of [" 1", " 2", " 3"].entries()) {
+			log.write(line)
+			await session.bash("true", index + 2)
+		}
+		expect(session.store.get("/a.md")).toBe("a 1 2 3")
+		expect(session.machine.bytesSent).toBe(bytesSent)
+
+		session.store.set("/a.md", "theirs")
+		const said = JSON.stringify((await session.bash("true", 5)).content)
+		log.close()
+		expect(said).toContain("notes/a.md")
+		expect(said).toContain("still writes to the old one")
+		expect(session.folder.get(`${FOLDER}a.md`)).toBe("theirs")
+		expect(JSON.stringify((await session.bash("true", 6)).content)).not.toContain("notes/a.md")
+	})
+
+	it("name at most ten files that gave way to the store's newer text", async () => {
+		using session = await sessionWithMemory("sess_memory_many")
+		const many = Array.from({ length: 40 }, (_, index) => `/many/${index}.md`)
+		many.forEach((path) => session.store.set(path, "old"))
+		await session.start("the agent", "job")
+		many.forEach((path) => session.store.set(path, "new"))
+		const said = JSON.stringify((await session.bash("true", 2)).content)
+		expect(said.match(/notes\/many\//gu)).toHaveLength(10)
+		expect(said).toContain("and 30 more")
+	})
+
+	it.each([false, true])(
+		"do not bring back a memory deleted in the store after placing stopped half way (restarts %s)",
+		async (restarts) => {
+			using session = await sessionWithMemory(`sess_memory_deleted_${restarts}`)
+			session.machine.commands.set("make", async () => {
+				session.folder.set(`${FOLDER}made.md`, "made here")
+			})
+			await session.bash("make")
+			expect(session.store.get("/made.md")).toBe("made here")
+			session.store.set("/b.md", "newer")
+			session.machine.failsWrite = true
+			expect(await session.bash("true")).toMatchObject({ isError: true })
+			session.store.delete("/made.md")
+			if (restarts) {
+				await session.restart()
+			}
+			await session.bash("true")
+			await session.endTurn()
+			expect(Object.fromEntries(session.store)).toEqual({ "/a.md": "a", "/b.md": "newer" })
+			expect(session.folder.keys()).toEqual([`${FOLDER}a.md`, `${FOLDER}b.md`])
+		},
+	)
+
+	it("are there for a command while another one waits for a machine that is gone", async () => {
+		using session = await sessionWithMemory("sess_memory_beside_gone")
+		let seen: ReadonlyArray<string> = []
+		session.machine.commands.set("short", async () => {
+			seen = session.folder.keys()
+		})
+		session.machine.commands.set("long", async () => {
+			session.machine.incarnation = 2
+			session.folder.clear()
+			await session.bash("short", 2)
+			await session.bash("short", 3)
+		})
+		await session.bash("long")
+		expect(seen).toEqual([`${FOLDER}a.md`, `${FOLDER}b.md`])
+	})
+
+	it("leave out a memory that lies too many folders deep, and a command still removes another", async () => {
+		using session = await sessionWithMemory("sess_memory_deep")
+		const deep = `/${"d/".repeat(65)}x.md`
+		session.store.set(deep, "deep")
+		session.machine.commands.set("remove", async () => session.folder.delete(`${FOLDER}b.md`))
+		expect(JSON.stringify((await session.bash("remove")).content)).toContain("64 folders deep")
+		expect([...session.store.keys()]).toEqual(["/a.md", deep])
+	})
+
+	it("keep a process from starting when they cannot be placed, and the API is told why", async () => {
+		using session = await sessionWithMemory("sess_memory_start_fails")
+		let ran = false
+		session.machine.commands.set("job", async () => {
+			ran = true
+		})
+		session.machine.failsWrite = true
+		const said = await session.start("the API", "job")
+		expect(said).toContain('"unavailable"')
+		expect(said).toContain("the disk went away")
+		expect(ran).toBe(false)
+	})
+
 	it("name a change that the end of a turn could not save in the next command's result", async () => {
 		using session = await sessionWithMemory("sess_memory_turn_end")
 		await session.bash("true")
@@ -252,7 +473,7 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		const file = `${"議".repeat(90)}.md`
 		const store = "録".repeat(90)
 		session.store.set(`/${file}`, "kept")
-		session.mounts.push({ name: store, access: "read_only" })
+		session.mounts.push({ name: store, id: "memstore_other", access: "read_only" })
 		const first = await session.bash("true")
 		expect(first).toMatchObject({ isError: false })
 		const said = JSON.stringify(first.content)
@@ -272,7 +493,7 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		// A session's object lists its mounts again after ten seconds, and a new one at once.
 		await session.restart()
 		await session.bash("true")
-		expect(session.folder.size).toBe(0)
+		expect(session.folder.keys()).toEqual([])
 		await session.endTurn()
 		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
 	})
@@ -308,7 +529,7 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		session.folder.clear()
 		const next = await session.bash("true")
 		expect(JSON.stringify(next.content)).not.toContain("left as they are for this command")
-		expect([...session.folder.keys()]).toEqual([`${FOLDER}a.md`, `${FOLDER}b.md`])
+		expect(session.folder.keys()).toEqual([`${FOLDER}a.md`, `${FOLDER}b.md`])
 		session.machine.commands.set("replaced", async () => {
 			session.machine.incarnation = 3
 			session.folder.clear()

@@ -35,7 +35,11 @@ import {
 	lockedProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
-import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
+import {
+	environmentMetadata,
+	materializeEnvironmentConfig,
+	updatedEnvironmentConfig,
+} from "@checkfu/sdk/EnvironmentDefaults"
 import {
 	AgentId,
 	ArtifactId,
@@ -277,11 +281,10 @@ export const desiredBody = (
 			const { name, description, config } = definition.body
 			const metadata = environmentMetadata(definition.body.metadata)
 			const currentConfig = current?.type === "environment" ? current.config : undefined
-			const { networking, ...sent } = config ?? {}
 			const effectiveConfig =
-				currentConfig === undefined || networking !== undefined
+				currentConfig === undefined
 					? materializeEnvironmentConfig(config)
-					: { ...currentConfig, ...sent }
+					: updatedEnvironmentConfig(currentConfig, config ?? {})
 			return {
 				kind: "environment",
 				body: {
@@ -383,7 +386,7 @@ export const remoteChanged = (fields: ReadonlyArray<string>, definition?: Defini
 		definition?.kind === "environment" && definition.body.config?.networking === undefined
 			? "It does not set config.networking, so config settings it leaves out are not listed and keep their remote values, even with --force. "
 			: ""
-	}Update the file to match the remote configuration (--dry-run prints both values), or use --force to overwrite it.`
+	}If someone else applied it, pull their commit first. Update the file to match the remote configuration (--dry-run prints both values), or use --force to overwrite it.`
 
 export const configurationChanges = (
 	current: Resource,

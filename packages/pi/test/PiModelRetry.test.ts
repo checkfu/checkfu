@@ -265,6 +265,20 @@ describe("retryTransientModelFailures", () => {
 		])
 	})
 
+	it.each([504, 524])(
+		"keeps the cost of a %i unknown: the model may have answered behind the gateway",
+		async (status) => {
+			const result = await run([
+				{ kind: "http", status, message: "Timed out" },
+				{ kind: "reply", text: "Recovered." },
+			])
+			expect(result.settled).toMatchObject([
+				{ usage_known: false, cost: { type: "unknown", micro_usd: null } },
+				{ usage_known: true },
+			])
+		},
+	)
+
 	it("retries a 503 and records the answer's usage once", async () => {
 		const result = await run([
 			{ kind: "http", status: 503, message: "Service unavailable" },
@@ -281,7 +295,7 @@ describe("retryTransientModelFailures", () => {
 				output_tokens,
 			})),
 		).toEqual([
-			{ usage_known: false, input_tokens: 0, output_tokens: 0 },
+			{ usage_known: true, input_tokens: 0, output_tokens: 0 },
 			{ usage_known: true, input_tokens: 20, output_tokens: 5 },
 		])
 	})
@@ -356,6 +370,42 @@ describe("retryTransientModelFailures", () => {
 			expect(result.requests).toHaveLength(1)
 			expect(moved).toEqual([])
 			expect(result.message.stopReason).toBe("error")
+		},
+	)
+
+	it.each([
+		{ retryAfter: "11", asked: ["gpt-4.1", "backup"], waited: 0 },
+		{ retryAfter: "10", asked: ["gpt-4.1", "gpt-4.1"], waited: 10_000 },
+	])(
+		"moves to a backup at once when a provider asks to wait longer than ten seconds ($retryAfter s)",
+		async ({ retryAfter, asked, waited }) => {
+			vi.useFakeTimers()
+			try {
+				const moved: Array<string> = []
+				const pending = run(
+					[
+						{ kind: "http", status: 429, message: "Slow down", retryAfter },
+						{ kind: "reply", text: "Done." },
+					],
+					{
+						backups: {
+							current: (from) => from,
+							after: (from) => (from.id === "backup" ? undefined : { ...from, id: "backup" }),
+							moved: (_from, to) => {
+								moved.push(to.id)
+							},
+						},
+					},
+				)
+				await vi.advanceTimersByTimeAsync(20_000)
+				const { requests, message } = await pending
+				expect(message.content).toEqual([{ type: "text", text: "Done." }])
+				expect(["gpt-4.1", message.model]).toEqual(asked)
+				expect(moved).toEqual(asked.includes("backup") ? ["backup"] : [])
+				expect((requests[1] ?? 0) - (requests[0] ?? 0)).toBe(waited)
+			} finally {
+				vi.useRealTimers()
+			}
 		},
 	)
 
@@ -713,7 +763,9 @@ describe("retryTransientModelFailures", () => {
 			error_type: "model_request_failed_error",
 			message: "OpenAI returned 503: Service unavailable (9 attempts)",
 		})
-		expect(result.settled.every(({ usage_known }) => !usage_known)).toBe(true)
+		expect(
+			result.settled.every(({ usage_known, cost }) => usage_known && cost.micro_usd === 0),
+		).toBe(true)
 	})
 
 	it("settles with an error AssistantMessage without unhandled rejections when start throws synchronously", async () => {

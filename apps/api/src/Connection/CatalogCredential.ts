@@ -14,6 +14,7 @@ import { sendProblem, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { MAX_CREDENTIAL_SECRET_LENGTH, MIN_CREDENTIAL_SECRET_LENGTH } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { clientCredentialServices } from "../generated/ClientCredentialServices.ts"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
@@ -30,7 +31,12 @@ interface CatalogCredentialRequest {
 
 type CatalogCredentialResult =
 	| { readonly ok: true; readonly auth: CredentialAuth; readonly account: string | null }
-	| { readonly ok: false; readonly message: string }
+	| {
+			readonly ok: false
+			readonly message: string
+			/** The service itself answered that it does not take the credential. */
+			readonly refused?: true
+	  }
 
 const failure = (message: string): CatalogCredentialResult => ({ ok: false, message })
 const unavailable = "This catalog credential cannot be checked with a single secret."
@@ -153,6 +159,12 @@ function vendorMessage(body: string, status: number): string {
 	)
 }
 
+// A server error, a limit or a page in place of an answer says nothing about the credential.
+const refusesCredential = (body: string, { ok, status }: Response): boolean =>
+	ok
+		? Option.isSome(vendorBody(body))
+		: status >= 400 && status < 500 && status !== 408 && status !== 429
+
 export function catalogCredentialCheckable(service: string, credential: string): boolean {
 	try {
 		if (clientGranted(service, credential)) {
@@ -273,9 +285,13 @@ export async function checkCatalogCredential(
 		new Response(body.body, { status: response.status }),
 		anonymousStatus,
 	)
-	return result.ok
-		? { ok: true, auth, account: clean(result.account) }
-		: failure(
-				clean(vendorMessage(body.body, response.status)) ?? "The service rejected the credential.",
-			)
+	if (result.ok) {
+		return { ok: true, auth, account: clean(result.account) }
+	}
+	return {
+		ok: false,
+		message:
+			clean(vendorMessage(body.body, response.status)) ?? "The service rejected the credential.",
+		...(refusesCredential(body.body, response) ? { refused: true } : {}),
+	}
 }

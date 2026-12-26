@@ -1,6 +1,7 @@
 import type { ProjectLockfile } from "@checkfu/authoring/lockfile"
 import type { ProjectKind } from "@checkfu/authoring/project"
 import { normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import { isWorkspaceModelAlias } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -11,7 +12,7 @@ import * as Path from "effect/Path"
 import * as Stdio from "effect/Stdio"
 import { channelStatusLines } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
-import { AUTH_EXIT_CODE, CliFailure, usageError } from "../Errors.ts"
+import { AUTH_EXIT_CODE, CliFailure, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { executePlan } from "../Project/Execute.ts"
 import {
 	inheritedLockfileNote,
@@ -24,8 +25,8 @@ import { detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
 import { listResources } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
-import { directories, loadProject } from "../Project/Source.ts"
-import type { Definition } from "../Project/Source.ts"
+import { directories, loadProject, movedCandidates, probablyResource } from "../Project/Source.ts"
+import type { Definition, SkippedSource } from "../Project/Source.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
@@ -74,26 +75,61 @@ const flags = {
 	),
 }
 
-/** One line for each Agent and model whose provider named the day it stops serving the model. */
-const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
+const modelIds = (model: Parameters<typeof normalizeAgentModel>[0]): [string, ...Array<string>] => {
+	const { id, fallbacks = [] } = normalizeAgentModel(model)
+	return [id, ...fallbacks.map((fallback) => fallback.id)]
+}
+
+/**
+ * What the deployment says about the Agents' models: a line for each one whose provider named the day
+ * it stops serving the model, and the files whose new model it refuses or does not list.
+ */
+const checkModels = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 	Effect.gen(function* () {
 		const files = new Map<string, Array<string>>()
-		for (const { row, desired } of resources) {
+		const chosen = new Map<string, Array<string>>()
+		for (const { row, desired, current, pending } of resources) {
 			if (desired.kind !== "agent") {
 				continue
 			}
-			const { id, fallbacks = [] } = normalizeAgentModel(desired.body.model)
-			for (const model of new Set([id, ...fallbacks.map((fallback) => fallback.id)])) {
+			const models = modelIds(desired.body.model)
+			const [id] = models
+			if (
+				pending === undefined &&
+				(row.action === "create" || row.action === "update") &&
+				!isWorkspaceModelAlias(id) &&
+				!(current?.type === "agent" && modelIds(current.model).includes(id))
+			) {
+				chosen.set(id, [...(chosen.get(id) ?? []), row.file])
+			}
+			for (const model of new Set(models)) {
 				files.set(model, [...(files.get(model) ?? []), row.file])
 			}
 		}
+		const refused = new Map<string, string>()
+		const unlisted = new Map<string, string>()
 		const lines = yield* Effect.forEach(
 			files,
 			([id, users]) =>
-				// A model the deployment does not list has no known day, and a failed read must not stop the apply.
-				Effect.map(Effect.option(api.models.get({ params: { model_id: id } })), (found) => {
-					const model = Option.getOrUndefined(found)
-					if (model?.retires_on === undefined) {
+				// A failed read must not stop the apply. The API can accept a model it does not list, one of a
+				// provider without a key, so a missing model is only a warning.
+				Effect.map(Effect.result(api.models.get({ params: { model_id: id } })), (found) => {
+					if (found._tag === "Failure") {
+						if (
+							isApiErrorEnvelope(found.failure) &&
+							found.failure.error.type === "not_found_error"
+						) {
+							for (const file of chosen.get(id) ?? []) {
+								unlisted.set(
+									file,
+									`The deployment does not list the model "${id}", so it may refuse it. \`${COMMAND} models list\` shows the models you can use.`,
+								)
+							}
+						}
+						return []
+					}
+					const model = found.success
+					if (model.retires_on === undefined) {
 						return []
 					}
 					const when =
@@ -102,11 +138,18 @@ const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) 
 							: `retires on ${model.retires_on}`
 					const instead =
 						model.replaced_by === undefined ? "" : ` Use ${model.replaced_by} instead.`
-					return users.map((file) => `${file}: ${id} ${when}.${instead}`)
+					if (model.unusable_reason === "model_retired") {
+						for (const file of chosen.get(id) ?? []) {
+							refused.set(file, `${id} ${when}.${instead}`)
+						}
+					}
+					return users.flatMap((file) =>
+						refused.has(file) ? [] : [`${file}: ${id} ${when}.${instead}`],
+					)
 				}),
 			{ concurrency: 4 },
 		)
-		return lines.flat()
+		return { lines: lines.flat(), refused, unlisted }
 	})
 
 /** A webhook goes by its URL: its description is optional, and a second one for the same URL delivers every event twice. */
@@ -117,10 +160,14 @@ const labelOf = (resource: Resource | Definition["body"]): string =>
  * Why each resource that would be the second of its name should not be created, by its file, and what
  * could not be checked. A lock file would say which existing resource a file stands for.
  */
-const sameNames = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
+const sameNames = (
+	api: CheckfuClient["api"],
+	{ resources }: ProjectPlan,
+	tracked: ReadonlySet<string>,
+) =>
 	Effect.gen(function* () {
 		const creates = Map.groupBy(
-			resources.filter(({ row }) => row.action === "create"),
+			resources.filter(({ row, pending }) => row.action === "create" && pending === undefined),
 			({ desired }) => desired.kind,
 		)
 		const checks = yield* Effect.forEach(
@@ -128,7 +175,9 @@ const sameNames = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 			([kind, planned]) =>
 				listResources(api, kind).pipe(
 					Effect.map((listed) => {
-						const live = listed.filter(({ archived_at }) => archived_at === null)
+						const live = listed.filter(
+							({ id, archived_at }) => archived_at === null && !tracked.has(id),
+						)
 						return {
 							reasons: planned.flatMap(({ row, desired }) => {
 								const label = labelOf(desired.body)
@@ -170,12 +219,63 @@ const blockRows = (plan: ProjectPlan, reasons: ReadonlyMap<string, string>): Pro
 		const reason = reasons.get(row.file)
 		return reason === undefined ? row : { ...row, action: "blocked", reason }
 	}
+	const blockAll = <A extends { readonly row: PlanRow }>(items: ReadonlyArray<A>) =>
+		items.map((item) => ({ ...item, row: block(item.row) }))
 	return {
-		...plan,
-		resources: plan.resources.map((resource) => ({ ...resource, row: block(resource.row) })),
+		resources: blockAll(plan.resources),
+		removed: blockAll(plan.removed),
+		channels: {
+			channels: blockAll(plan.channels.channels),
+			removed: blockAll(plan.channels.removed),
+		},
 		rows: plan.rows.map(block),
 	}
 }
+
+/** Adds what a person should know to the rows it concerns, and leaves their action as it is. */
+const warnRows = (plan: ProjectPlan, warnings: ReadonlyMap<string, string>): ProjectPlan => {
+	const warn = (row: PlanRow): PlanRow => {
+		const warning = row.action === "blocked" ? undefined : warnings.get(row.file)
+		return warning === undefined
+			? row
+			: { ...row, reason: row.reason === undefined ? warning : `${row.reason} ${warning}` }
+	}
+	return {
+		...plan,
+		resources: plan.resources.map((resource) => ({ ...resource, row: warn(resource.row) })),
+		rows: plan.rows.map(warn),
+	}
+}
+
+const removals: ReadonlySet<PlanRow["action"]> = new Set(["archive", "delete", "revoke"])
+
+/** Why --prune must not remove a resource: a file that apply skipped may be its file, moved. */
+const movedSources = (
+	plan: ProjectPlan,
+	skipped: ReadonlyArray<SkippedSource>,
+	tracked: ReadonlyMap<string, ProjectKind>,
+	lockFileName: string,
+) =>
+	new Map(
+		plan.rows.flatMap(({ file, action }) => {
+			const kind = tracked.get(file)
+			const found =
+				kind === undefined || !removals.has(action)
+					? []
+					: movedCandidates(skipped, file, kind).map(({ key }) => key)
+			const [only, ...others] = found
+			if (only === undefined) {
+				return []
+			}
+			const newKey = others.length === 0 ? JSON.stringify(only) : "the path it has now"
+			return [
+				[
+					file,
+					`The file is missing, but apply skipped ${found.join(", ")}, which may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
+				] as const,
+			]
+		}),
+	)
 
 const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof flags>) =>
 	Effect.gen(function* () {
@@ -196,6 +296,12 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			tracked.set(key, entry.kind)
 		}
 		const project = yield* loadProject(root, lockFile, options.paths, tracked, options.prune)
+		const likely = project.skipped.filter(probablyResource)
+		if (likely.length > 0) {
+			yield* writeStderrLine(
+				`Skipped ${likely.map(({ key }) => key).join(", ")}: apply reads a file in a folder such as agents/ or automations/, or with a type field such as type: agent.`,
+			)
+		}
 		if (
 			options.paths.length > 0 &&
 			project.resources.length === 0 &&
@@ -220,13 +326,20 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			options,
 			path.join(path.relative(path.resolve(), root), "checkfu-lock.second.json"),
 		)
-		for (const line of yield* retirementLines(client.api, planned)) {
+		const models = yield* checkModels(client.api, planned)
+		for (const line of models.lines) {
 			yield* writeStderrLine(line)
 		}
-		const { reasons, unread } =
-			locked === undefined
-				? yield* sameNames(client.api, planned)
-				: { reasons: new Map<string, string>(), unread: [] }
+		const none = { reasons: new Map<string, string>(), unread: [] }
+		const names = sameNames(
+			client.api,
+			planned,
+			new Set(Object.values(state.resources).map(({ id }) => id)),
+		)
+		const { reasons, unread } = locked === undefined ? yield* names : none
+		// With a lock file a second resource of one name can be meant, so it only gets a warning, and a
+		// list that cannot be read does not stop the apply.
+		const beside = locked === undefined ? none : yield* names.pipe(Effect.orElseSucceed(() => none))
 		for (const line of unread) {
 			yield* writeStderrLine(line)
 		}
@@ -241,7 +354,22 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 				yield* writeStderrLine(waysOut)
 			}
 		}
-		const plan = options.force ? planned : blockRows(planned, reasons)
+		const plan = blockRows(
+			warnRows(
+				warnRows(planned, models.unlisted),
+				new Map(
+					Array.from(beside.reasons, ([file, reason]) => [
+						file,
+						`${reason} ${lockFileName} does not list it, so this makes a second one. If the file stands for the existing one, first copy its entry under the key ${JSON.stringify(file)} from the lock file it was applied with, or from \`${COMMAND} export <new folder>\`.`,
+					]),
+				),
+			),
+			new Map([
+				...models.refused,
+				...(options.force ? [] : reasons),
+				...movedSources(planned, project.skipped, tracked, lockFileName),
+			]),
+		)
 		if (options.dryRun) {
 			return yield* renderOutput(detailedPlan(plan))
 		}
@@ -249,7 +377,10 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 		if (blocked.length > 0) {
 			return yield* usageError(
 				[
-					...blocked.map(({ file, reason }) => `${file}: ${reason}`),
+					...Array.from(
+						Map.groupBy(blocked, ({ reason }) => reason),
+						([reason, rows]) => `${rows.map(({ file }) => file).join(", ")}: ${reason}`,
+					),
 					...(reasons.size > 0 && !options.force ? [waysOut] : []),
 				].join("\n"),
 			)

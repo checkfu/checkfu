@@ -117,3 +117,9 @@ const bindingOf = (auth: StoredCredentialAuth): CredentialAuth => {
 }
 export const decodeCredentialAuth = (text: string): Option.Option<CredentialAuth> =>
 	Option.map(decodeStoredCredentialAuth(text), bindingOf)
+
+/** Whether two credentials are sent to the same targets, matched the same way. */
+export const sameCredentialScope = (one: CredentialAuth, other: CredentialAuth) =>
+	one.scope.match === other.scope.match &&
+	one.scope.targets.length === other.scope.targets.length &&
+	one.scope.targets.every((target, index) => target === other.scope.targets[index])

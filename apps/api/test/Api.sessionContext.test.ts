@@ -9,7 +9,11 @@ import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
+	waitForSession,
 } from "./helpers/ApiHarness.ts"
+
+const PNG =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
@@ -137,6 +141,51 @@ describe("Session context", () => {
 		}
 	})
 
+	it("tells the model that writes a summary where the conversation had an image", async () => {
+		const asked: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
+			asked.push(extractLastUserText(context))
+			return Promise.resolve(makeAssistantReply(model, null, "It is a red square.", 4, 2))
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const path = `/v1/sessions/${session.id}`
+					const image = {
+						type: "image",
+						source: { type: "base64", media_type: "image/png", data: PNG },
+					}
+					const caption = { type: "text", text: "And this one?" }
+					for (const [index, content] of [[image], [caption, image]].entries()) {
+						const sent = yield* post(apiFetch, `${path}/events`, {
+							events: [{ type: "user.message", content }],
+						})
+						expect(sent.status).toBe(200)
+						yield* waitForSession(
+							apiFetch,
+							session.id,
+							({ status, turn }) => status === "idle" && turn === index + 1,
+						)
+					}
+					for (const part of ["one", "two", "three", "four", "five", "six"]) {
+						yield* ask(apiFetch, session.id, `Part ${part}: ${"filler words ".repeat(1200)}`)
+					}
+					expect(yield* post(apiFetch, `${path}/compact`, {})).toMatchObject({
+						status: 200,
+						body: { changed: true },
+					})
+					expect(asked.at(-1)).toContain(
+						"[User]: [image]\n\n[Assistant]: It is a red square.\n\n[User]: And this one?\n[image]",
+					)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("gives a repeated compact with the same Idempotency-Key the first result and pays for one summary", async () => {
 		let summaries = 0
 		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
@@ -187,6 +236,49 @@ describe("Session context", () => {
 					})
 					expect(yield* compact("second")).toEqual(answer)
 					expect(summaries).toBe(2)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("says why the model wrote no summary, and compacts with the same key once it can", async () => {
+		let failure: string | undefined = "400: max_tokens is too large"
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
+			const asked = extractLastUserText(context)
+			const reply = makeAssistantReply(model, null, `Noted: ${asked.slice(0, 40)}`, 4, 2)
+			return Promise.resolve(
+				failure !== undefined && asked.includes("Additional focus:")
+					? { ...reply, content: [], stopReason: "error" as const, errorMessage: failure }
+					: reply,
+			)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const compact = post(
+						apiFetch,
+						`/v1/sessions/${session.id}/compact`,
+						{ instructions: "Keep the color." },
+						{ "idempotency-key": "why" },
+					)
+					for (const part of ["one", "two", "three", "four", "five", "six"]) {
+						yield* ask(apiFetch, session.id, `Part ${part}: ${"filler words ".repeat(1200)}`)
+					}
+					expect(yield* compact).toMatchObject({
+						status: 409,
+						body: { error: { message: expect.stringContaining("max_tokens is too large") } },
+					})
+					failure = "529: Overloaded"
+					expect(yield* compact).toMatchObject({
+						status: 503,
+						body: { error: { message: expect.stringContaining("Compact again.") } },
+					})
+					failure = undefined
+					expect(yield* compact).toMatchObject({ status: 200, body: { changed: true } })
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

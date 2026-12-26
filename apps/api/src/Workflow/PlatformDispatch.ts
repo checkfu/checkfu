@@ -1,16 +1,19 @@
 import {
 	decodePlatformAutomationConfig,
 	decodeGraph,
+	decodeSessionInputs,
 	hasWorkflowTemplateReference,
 } from "@checkfu/domain/Automation"
-import type { AutomationGraph } from "@checkfu/domain/Automation"
+import type { AutomationGraph, AutomationSessionInputs } from "@checkfu/domain/Automation"
 import * as Option from "effect/Option"
 import type { AlarmJobRecord, makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeAutomationListingRow } from "./AutomationArchive.ts"
 import { LISTED } from "@checkfu/domain/Listing"
 import * as Clock from "effect/Clock"
+import type { AutomationDetailsRecord } from "./AutomationRuntimeStore.ts"
 import type { AutomationStore } from "./AutomationStore.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import { agentVersionRef } from "../Tenant/TenantResourceStore.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -84,29 +87,79 @@ export const patchAutomationDetails = (
 		return details
 	})
 
-/** Agents and Environments whose archive must wait for this Automation. */
-const collectAutomationResourceRefs = (
-	agentId: string | null,
-	environmentId: string | null,
+/** What must stay for this Automation, also the Agent versions it is pinned to, whose skills it needs. */
+export const collectAutomationResourceRefs = (
+	{
+		agent_id: agentId,
+		agent_version: agentVersion,
+		agent_profile: agentProfile,
+		environment_id: environmentId,
+		session_inputs_json,
+	}: Pick<
+		AutomationDetailsRecord,
+		"agent_id" | "agent_version" | "agent_profile" | "environment_id" | "session_inputs_json"
+	>,
 	graph: AutomationGraph,
 ) => {
 	const agentIds = new Set<string>()
 	const environmentIds = new Set<string>()
+	const agentVersions = new Set<string>()
+	const artifactIds = new Set<string>()
+	const usedStores = new Set<string>()
+	const readStores = new Set<string>()
+	// A templated ID is resolved, and checked against the workspace, when the step runs.
+	const addStore = (id: string, stores = usedStores) => {
+		if (!hasWorkflowTemplateReference(id)) {
+			stores.add(id)
+		}
+	}
+	const addArtifact = (id: string) => {
+		if (!hasWorkflowTemplateReference(id)) {
+			artifactIds.add(id)
+		}
+	}
+	const addMounts = (resources: AutomationSessionInputs["resources"]) => {
+		for (const resource of resources) {
+			if (resource.type === "memory_store") {
+				addStore(resource.memory_store_id)
+			} else if (resource.type === "artifact" || resource.type === "skill") {
+				addArtifact(resource.artifact_id)
+			}
+		}
+	}
+	addMounts(Option.getOrUndefined(decodeSessionInputs(session_inputs_json))?.resources ?? [])
 	if (agentId !== null && agentId !== "") {
 		agentIds.add(agentId)
+		// A profile keeps the version it points to by itself.
+		if (!agentProfile && agentVersion > 0) {
+			agentVersions.add(agentVersionRef(agentId, agentVersion))
+		}
 	}
 	if (environmentId !== null && environmentId !== "") {
 		environmentIds.add(environmentId)
 	}
 	for (const step of Object.values(graph.nodes)) {
 		const node = step.type === "each" ? step.do : step
-		if (node.type === "agent") {
+		if (node.type === "agent" || node.type === "batch") {
 			if (node.agent?.id !== undefined && node.agent.id !== "") {
 				agentIds.add(node.agent.id)
+				agentVersions.add(agentVersionRef(node.agent.id, node.agent.version))
 			}
 			if (node.environment_id !== undefined && node.environment_id !== "") {
 				environmentIds.add(node.environment_id)
 			}
+			if (node.type === "agent") {
+				addMounts(node.resources ?? [])
+				if (node.criteria?.source !== undefined) {
+					addArtifact(node.criteria.source.artifact_id)
+				}
+			}
+		} else if (node.type === "artifact") {
+			addArtifact(node.artifact_id)
+		} else if (node.type === "memory") {
+			addStore(node.memory_store_id, node.action === "read" ? readStores : usedStores)
+		} else if (node.type === "consolidate") {
+			addStore(node.memory_store_id)
 		} else if (
 			node.type === "sessions" &&
 			node.agent_id !== "" &&
@@ -119,8 +172,32 @@ const collectAutomationResourceRefs = (
 	return {
 		agent_ids: Array.from(agentIds),
 		environment_ids: Array.from(environmentIds),
+		agent_versions: Array.from(agentVersions),
+		artifact_ids: Array.from(artifactIds),
+		memory_stores: [
+			...Array.from(usedStores, (id) => ({ id, read_only: false })),
+			...Array.from(readStores, (id) => ({ id, read_only: true })),
+		],
 	}
 }
+
+type AutomationResourceRefs = ReturnType<typeof collectAutomationResourceRefs>
+
+/** Marks what the saved Automation names too: it may be gone, and an edit of the rest still saves. */
+const claimOf = (refs: AutomationResourceRefs, before?: AutomationResourceRefs) => ({
+	...refs,
+	saved:
+		before === undefined
+			? []
+			: [...before.agent_ids, ...before.environment_ids, ...before.artifact_ids],
+	memory_stores: refs.memory_stores.map((store) => ({
+		...store,
+		saved:
+			before?.memory_stores.some(
+				({ id, read_only }) => id === store.id && (store.read_only || !read_only),
+			) ?? false,
+	})),
+})
 
 /** The durable projection repair is armed before claiming any additional resources. */
 export const REVISION_JOB = "automation_revision"
@@ -167,11 +244,7 @@ export const reconcileRevision = (
 		const { automationId: id, tenantId: workspace } = config
 		const tenant = tenants.forTenant(workspace)
 		const details = store.getDetails()
-		const refs = collectAutomationResourceRefs(
-			details.agent_id,
-			details.environment_id,
-			graphFrom(config.graphJson),
-		)
+		const refs = collectAutomationResourceRefs(details, graphFrom(config.graphJson))
 		const listed = yield* tenant.recordListingRows(
 			[
 				makeAutomationListingRow({
@@ -196,7 +269,7 @@ export const reconcileRevision = (
 		const synced = yield* tenant.claimAutomationResourceRefs({
 			automation_id: id,
 			workspace_id: workspace,
-			...refs,
+			...claimOf(refs, refs),
 			allow_archived: true,
 			epoch,
 		})
@@ -273,11 +346,7 @@ export const createAutomation = (
 			const claimed = yield* tenants.forTenant(workspace).claimAutomationResourceRefs({
 				automation_id: automationId,
 				workspace_id: workspace,
-				...collectAutomationResourceRefs(
-					definition.agent_id,
-					definition.environment_id,
-					graphFrom(definition.graph_json),
-				),
+				...claimOf(collectAutomationResourceRefs(definition, graphFrom(definition.graph_json))),
 			})
 			if (claimed.status !== "ok") {
 				return { kind: "unavailable", claimed } as const
@@ -317,8 +386,10 @@ export const publishRevision = (
 			const { automationId: id, tenantId: workspace } = config
 			const tenant = tenants.forTenant(workspace)
 			yield* armRepair(alarms)
-			const { agent_id, environment_id, graph_json } = input.definition
-			const refs = collectAutomationResourceRefs(agent_id, environment_id, graphFrom(graph_json))
+			const refs = claimOf(
+				collectAutomationResourceRefs(input.definition, graphFrom(input.definition.graph_json)),
+				collectAutomationResourceRefs(store.getDetails(), graphFrom(config.graphJson)),
+			)
 			return yield* Effect.acquireUseRelease(
 				Effect.sync(store.beginPlatformEdit),
 				() =>

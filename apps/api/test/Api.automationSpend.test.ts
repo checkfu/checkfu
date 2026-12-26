@@ -482,18 +482,9 @@ it.each([
 			{
 				metered: true,
 				workflowModelDispatch: (workspace, credential, body) =>
-					Effect.promise(async () => {
-						const { response, listed_price } = await credentials.store.dispatchWorkflowModel(
-							workspace,
-							credential,
-							body,
-						)
-						return {
-							status: response.status,
-							text: await response.text(),
-							...(listed_price === undefined ? {} : { listed_price }),
-						}
-					}),
+					Effect.promise(() =>
+						credentials.store.dispatchWorkflowModel(workspace, credential, body),
+					),
 			},
 		)
 		try {
@@ -578,6 +569,107 @@ it.each([
 								}
 							: { result: "answered" },
 					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						layer.pipe(
+							Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, credentials.registry)),
+						),
+					),
+				),
+			)
+		} finally {
+			credentials.close()
+			await closeAll()
+		}
+	},
+)
+
+it.each([
+	{ answer: "HTTP 429", status: 429, unknown: false },
+	{ answer: "HTTP 503", status: 503, unknown: false },
+	{ answer: "HTTP 504", status: 504, unknown: true },
+	{ answer: "more than it reads", status: 200, bytes: 600 * 1024, unknown: true },
+	{ answer: "text that is not UTF-8", status: 200, bytes: 1, unknown: true },
+])(
+	"counts a model step answered with $answer at an unknown price: $unknown",
+	{ timeout: 60_000 },
+	async ({ status, bytes = 0, unknown }) => {
+		const credentials = makeProviderCredentialTestStore(async (input, init) =>
+			new Request(input, init).method === "POST"
+				? new Response(new Uint8Array(bytes).fill(0xff), { status })
+				: Response.json({ object: "list", data: [] }),
+		)
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (used) => makeAssistantReply(used, null, "ok", 1, 1),
+			{
+				metered: true,
+				workflowModelDispatch: (workspace, credential, body) =>
+					Effect.promise(() =>
+						credentials.store.dispatchWorkflowModel(workspace, credential, body),
+					),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					let keys = 0
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: { ...AUTH_HEADERS, "idempotency-key": `refused-${++keys}` },
+								...(body === undefined ? {} : { body }),
+							})
+							return (yield* Effect.promise(() => response.json())) as A
+						})
+					const credential = yield* call<{ readonly id: string }>(
+						"POST",
+						"/v1/provider_credentials",
+						{ provider: "openai", display_name: "Model", key: "sk-fixture-of-a-workspace" },
+					)
+					const automation = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+						name: "Summarise",
+						start: "summarise",
+						nodes: { summarise: modelNode(credential.id, "Summarise the day.", "done"), ...ends },
+					})
+					const budget = yield* call<{ readonly id: string }>("POST", "/v1/budgets", {
+						name: "Cap",
+						scope_kind: "workspace",
+						metric: "total_spend_micro_usd",
+						window_kind: "lifetime",
+						hard_limit: 1_000_000,
+						action: "block",
+					})
+					const queued = yield* call<RunBody>("POST", `/v1/automations/${automation.id}/run`)
+					const run = yield* call<RunBody>("GET", `/v1/automation_runs/${queued.id}`).pipe(
+						Effect.repeat({
+							while: ({ status: at }) => at === "queued" || at === "running",
+							schedule: Schedule.spaced("50 millis"),
+							times: 40,
+						}),
+					)
+					expect(run).toMatchObject({
+						result: "refused",
+						steps: [
+							{
+								error:
+									status === 200
+										? { type: "workflow_model_incomplete" }
+										: {
+												type: "workflow_model_unavailable",
+												message: expect.stringContaining(`HTTP ${status}`),
+											},
+							},
+							{},
+						],
+					})
+					expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({
+						blocked_by_unpriced_request: unknown,
+						spent_units: 0,
+					})
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(

@@ -29,7 +29,8 @@ import type { CloudflareDecisionInput } from "./CloudflareDecisionGateway.ts"
 
 export const SYSTEM_ONE_KEY_ENV = "TYPESAFE_API_KEY"
 export const SYSTEM_ONE_KEY_MESSAGE = `Set ${SYSTEM_ONE_KEY_ENV} on the deployment or select a saved credential with provider_credential_id.`
-const JUDGMENT_CREDENTIAL_REJECTED = "judgment_credential_rejected"
+/** The model refused the key, or the saved credential is gone. */
+export const JUDGMENT_CREDENTIAL_REJECTED = "judgment_credential_rejected"
 /** The model refused the question itself, so the same question is refused again. */
 export const JUDGMENT_REQUEST_REFUSED = "judgment_request_refused"
 const JUDGMENT_FAILED = "judgment_failed"
@@ -289,11 +290,14 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 			const payload = Option.getOrUndefined(decoded)
 			const result = payload !== undefined && "result" in payload ? payload.result : payload
 			const response = result !== undefined && "result" in result ? result.result : result
-			const invalid = refused(
-				JUDGMENT_FAILED,
-				"The decision model returned an answer that does not fit the question.",
-				false,
-			)
+			const invalid = JudgmentRefused.make({
+				...refused(
+					JUDGMENT_FAILED,
+					"The decision model returned an answer that does not fit the question.",
+					false,
+				),
+				usage: response === undefined ? {} : { input_tokens: response.usage.input_tokens },
+			})
 			if (response === undefined) {
 				return yield* Effect.fail(invalid)
 			}

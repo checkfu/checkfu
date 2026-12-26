@@ -48,6 +48,32 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(help.stdout).toMatch(/^ +runs +List .*runs.*without keeping a session/mu)
 	})
 
+	it("describes no field twice, since readers show only the outer description", () => {
+		const isDescribed = Schema.is(
+			Schema.Struct({
+				description: Schema.String,
+				allOf: Schema.Array(Schema.Struct({ description: Schema.optionalKey(Schema.String) })),
+			}),
+		)
+		const twice: Array<string> = []
+		const visit = (value: Json, path: string): void => {
+			if (typeof value !== "object" || value === null) {
+				return
+			}
+			if (
+				isDescribed(value) &&
+				value.allOf.some((part) => (part.description ?? value.description) !== value.description)
+			) {
+				twice.push(path)
+			}
+			for (const [key, item] of Object.entries<Json>(value)) {
+				visit(item, `${path}/${key}`)
+			}
+		}
+		visit(JSON.parse(openApiJson) as Json, "")
+		expect(twice).toEqual([])
+	})
+
 	it("generates the Automation project mount schema", () => {
 		const automation = generateApplySchemas().find(({ relativePath }) =>
 			relativePath.endsWith("/automation.json"),
@@ -1630,7 +1656,7 @@ describe("Cloudflare Forge pipeline", () => {
 		const cliCommands = generateCliFiles(forge).find((f) => f.path === "Commands.ts")?.content ?? ""
 		expect(cliCommands).toContain('FlagWithDescription("System prompt text (supports @file)")')
 		expect(cliCommands).toContain(
-			'FlagWithDescription("Environment configuration. Omitted networking uses the default policy. (JSON, YAML, or @file)")',
+			`FlagWithDescription("Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead. (JSON, YAML, or @file)")`,
 		)
 		expect(cliCommands).toContain("accepts flags and/or JSON/YAML on stdin")
 		expect(cliCommands).toContain('FlagInt("current-version")')

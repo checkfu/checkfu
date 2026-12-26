@@ -2,7 +2,7 @@ import { FileId } from "@checkfu/domain/File"
 import type { FileMount, MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
 import { decodeSessionOverrides } from "@checkfu/domain/Session"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
-import { FileName } from "@checkfu/sdk/Schemas"
+import { FileName, MAX_SESSION_FILES } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
@@ -77,12 +77,36 @@ const unsafeInName = (character: string) => {
 	return character === "/" || character === "\\" || code < 0x20 || (code >= 0x7f && code <= 0x9f)
 }
 
-/** The attachment's own name when a File can carry it, else one made safe, else `attachment`. */
+/** What a file system takes as one name. */
+const MAX_NAME_BYTES = 255
+const bytesOf = (text: string) => new TextEncoder().encode(text).byteLength
+
+/** The name cut to what a file system takes, with its ending kept. */
+const fitted = (name: string) => {
+	if (bytesOf(name) <= MAX_NAME_BYTES) {
+		return name
+	}
+	const dot = name.lastIndexOf(".")
+	const ending = dot > 0 && bytesOf(name.slice(dot)) <= 32 ? name.slice(dot) : ""
+	let room = MAX_NAME_BYTES - bytesOf(ending)
+	let kept = ""
+	for (const character of name) {
+		room -= bytesOf(character)
+		if (room < 0) {
+			break
+		}
+		kept += character
+	}
+	return kept + ending
+}
+
+/** The attachment's own name when a File and a machine can carry it, else one made safe or shorter, else `attachment`. */
 export const channelFileName = (name: string | null): FileName => {
 	const safe = Array.from(name ?? "", (character) => (unsafeInName(character) ? "_" : character))
 		.join("")
 		.replace(/^\.+/u, "")
-	return isFileName(safe) ? safe : "attachment"
+	const short = fitted(safe)
+	return isFileName(short) ? short : "attachment"
 }
 
 const mediaTypeOf = (value: string | null) =>
@@ -456,6 +480,14 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		)
 		if (mounted !== undefined) {
 			return { line: mountedAttachment(mounted.mount_path, file) }
+		}
+		if (session.resources.filter(({ type }) => type === "file").length >= MAX_SESSION_FILES) {
+			return {
+				line: unreadAttachment(
+					file,
+					`This conversation already holds ${MAX_SESSION_FILES} files. Start a new thread to send more.`,
+				),
+			}
 		}
 		const old = yield* tenants.forTenant(scope.workspaceId).getFile(id)
 		if (old !== null && old.status === "deleted") {

@@ -1,23 +1,24 @@
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button, ButtonLink, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Head, Mount, Router, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { automationZone, firingLabel } from "../automation-firing-label.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
-import { runResult, runSourceLabel } from "../automation-run-label.ts"
+import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
 import {
 	automationRunHistoryAnchor,
 	automationRunPath,
 	workspaceRunHistoryOrigin,
 	automationRunStepAnchor,
 	readAutomationRunNumber,
+	childRunPath,
 } from "../automation-run-path.ts"
 import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
@@ -34,7 +35,7 @@ import {
 	runSessionStopIssue,
 } from "../effect-ui/AutomationRunSessionReads.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
-import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
+import { hrefWith, Navigate, vaultCredentialPath, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey } from "../effect-ui/SessionCache.ts"
 import { signInSearch } from "../return-to.ts"
@@ -42,6 +43,7 @@ import { capturesOutputs } from "../session-capture.ts"
 import { usd } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
+import { isModelKeyError, modelKeysLink } from "./ModelKeyError.ts"
 
 const AutomationRunFiles = Component.lazy("AutomationRunFiles", () =>
 	import("./AutomationRunFiles.ts").then((module) => module.AutomationRunFiles),
@@ -84,6 +86,9 @@ const styles = stylex.create({
 })
 const RunPath = Component.lazy("AutomationRunPathDetails", () =>
 	import("./AutomationRunPath.ts").then(({ AutomationRunPathDetails }) => AutomationRunPathDetails),
+)
+const Rerun = Component.lazy("AutomationRerun", () =>
+	import("./AutomationRerun.ts").then(({ AutomationRerun }) => AutomationRerun),
 )
 const RunKey = { id: Schema.String, run: Schema.Finite }
 const SessionUpdate = Schema.Struct({ ...SessionKey, activity: RunSessionActivity })
@@ -170,6 +175,15 @@ const FocusApprovalReceipt = Mount.make(
 			return Component.noop
 		}),
 )
+
+const refusedByServer = new Set(["http_status_refused", "tool_status_refused"])
+const VaultCredential = Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String })
+const credentialOfStep = (node: unknown) =>
+	Option.getOrUndefined(
+		Schema.decodeUnknownOption(
+			Schema.Union([VaultCredential, Schema.Struct({ credential: VaultCredential })]),
+		)(node).pipe(Option.map((step) => ("credential" in step ? step.credential : step))),
+	)
 
 const recoveryNotes = new Map([
 	["agent_unavailable", "Review the selected Agent before running again."],
@@ -517,6 +531,47 @@ export const AutomationRun = Html.component({
 			const failedTurn = run?.first_turn?.status === "failed" ? run.first_turn.stop_reason : null
 			const failure = failedTurn === null ? null : runSessionStopIssue[failedTurn]
 			const firstTurnError = valueOf(h.queries.firstTurnError) ?? null
+			const cause = run?.error ?? firstTurnError
+			const failedStep = run?.status === "failed" ? run.steps?.at(-1) : undefined
+			const childRun = childRunPath(failedStep?.child_run_id)
+			const credential =
+				failedStep?.error === undefined || !refusedByServer.has(failedStep.error.type)
+					? undefined
+					: credentialOfStep(automation?.workflow.definition.nodes[failedStep.node])
+			const repairs =
+				run === undefined
+					? null
+					: h.div.attrs(sx(styles.status)).children(
+							cause === null || !isModelKeyError(cause.type) ? null : modelKeysLink(h),
+							credential === undefined
+								? null
+								: ButtonLink(
+										h,
+										vaultCredentialPath(credential.vault_id, credential.credential_id),
+										{
+											size: "sm",
+											variant: "outline",
+										},
+									)
+										.attrs({ target: "_blank", rel: "noopener" })
+										.children("Open credential (new tab)"),
+							automation === undefined || automation.status === "archived"
+								? null
+								: Rerun(h, {
+										key: run.id,
+										props: {
+											automation: id,
+											runId: run.id,
+											run: run.run,
+											start: automation.workflow.start,
+										},
+										onEmit: {
+											Queued: ({ run }) => go(runHref(run)),
+											SignIn: () => go(hrefWith("/sign-in", signInSearch(runHref(run.run)))),
+										},
+										fallback: (result) => loadingPart(h, result, "rerun"),
+									}),
+						)
 			const recovery =
 				run?.status === "failed" &&
 				run.error !== null &&
@@ -582,9 +637,11 @@ export const AutomationRun = Html.component({
 								]),
 						...waiting
 							.filter((wait) => !(recorded && sameVisit(answer.answer, wait)))
-							.map((wait) =>
-								h.div.children(
+							.map((wait) => {
+								const missing = missingValues(wait)
+								return h.div.children(
 									wait.message === null ? null : h.p.children(wait.message),
+									missing === null ? null : h.p.children(missing),
 									h.p
 										.attrs(sx(ui.controlHint))
 										.children(
@@ -594,8 +651,8 @@ export const AutomationRun = Html.component({
 									h.div
 										.attrs(sx(styles.status))
 										.children(decide(wait, "approved"), decide(wait, "declined")),
-								),
-							),
+								)
+							}),
 						submitting ? h.p.attr("role", "status").children("Recording decision…") : null,
 					)
 			}
@@ -662,6 +719,7 @@ export const AutomationRun = Html.component({
 									: Callout(h, "error", [
 											h.p.children(run.error.message),
 											showFailedStep(),
+											childRun === undefined ? null : link(childRun, "Open child run"),
 											run.recoverable_step === undefined
 												? null
 												: RunRecovery(h, {
@@ -683,6 +741,17 @@ export const AutomationRun = Html.component({
 																"Review automation",
 															),
 														),
+											repairs,
+										]),
+								failure === null || run.session_id === null || run.error !== null
+									? null
+									: Callout(h, "error", [
+											h.p.children(firstTurnError?.message ?? `First turn: ${failure}.`),
+											link(
+												sessionPath(run.session_id, { from: runHref(run.run), turn: 1 }),
+												"Show failed turn",
+											),
+											repairs,
 										]),
 								valueOf(h.queries.toolOutcome) === true
 									? Callout(h, "info", [
@@ -799,18 +868,6 @@ export const AutomationRun = Html.component({
 													links.version(run.automation_revision, run.run, filter, page),
 													`Revision ${run.automation_revision}`,
 												),
-											])),
-									...(failure === null || run.session_id === null
-										? []
-										: Description(h, "First turn", [
-												link(
-													sessionPath(run.session_id, {
-														from: runHref(run.run),
-														turn: 1,
-													}),
-													failure,
-												),
-												firstTurnError === null ? null : `: ${firstTurnError}`,
 											])),
 									...(session === undefined
 										? []

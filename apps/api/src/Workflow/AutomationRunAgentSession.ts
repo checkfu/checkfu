@@ -19,6 +19,7 @@ import {
 } from "@checkfu/domain/Automation"
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
+import type { AutomationClientService } from "./AutomationClient.ts"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import type { SessionId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -29,6 +30,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import { outliveInterrupt } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -89,12 +91,23 @@ export const stopStepTurn = Effect.fnUntraced(function* (
 			yield* session.cancelPendingInput(inputId)
 		}
 	}
-	const newest = (yield* session.getSnapshot())?.state.turn
-	if (
-		newest !== undefined &&
-		(newest === turn || (yield* startedByStep(session, sessionId, newest)))
-	) {
-		yield* sessionRunner.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
+	// The turn can end as it is stopped, and the step's own revision can start the next one.
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		const newest = (yield* session.getSnapshot())?.state.turn
+		if (
+			newest === undefined ||
+			(newest !== turn && !(yield* startedByStep(session, sessionId, newest)))
+		) {
+			return
+		}
+		const stopped = yield* sessionRunner.sendUserInterrupt({
+			session_id: sessionId,
+			workspace_id: workspaceId,
+			expected_turn: newest,
+		})
+		if (stopped.status !== "not_found") {
+			return
+		}
 	}
 })
 
@@ -132,6 +145,13 @@ const runningLimitReached = (limit: number) => ({
 	message: runningLimitMessage(limit),
 	unrecoverable: false,
 })
+
+/** A turn a step sent, and the Session and Agent version it runs in. */
+export interface SentTurn {
+	readonly session_id: SessionId
+	readonly turn: number
+	readonly agent: { readonly id: string; readonly version: number }
+}
 
 /** A turn the workspace's running-session limit refuses waits for a free slot, up to the step's timeout. */
 export const whenRunningSlotFrees = <A>(
@@ -187,6 +207,21 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 	const sessionRunner = yield* SessionRunner
 	const sessionInputsOpt = yield* Effect.serviceOption(SessionInputs)
 
+	/** The turn of a step's prompt, when its session has it: a run can be cut before it stores that turn. */
+	const sentTurn = Effect.fnUntraced(function* (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+		promptIndex: number,
+	) {
+		if ((yield* sessionRunner.getSession(sessionId, workspaceId)) === null) {
+			return undefined
+		}
+		const run = yield* sessions
+			.forSession(sessionId)
+			.getRunForEvent(submittedSessionEventId(sessionId, `evt_initial_${promptIndex}`))
+		return run?.turn
+	})
+
 	const openAgentSession = Effect.fnUntraced(function* (params: {
 		readonly workspaceId: WorkspaceId
 		readonly automationId: AutomationId
@@ -208,13 +243,10 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		readonly budgeted: boolean
 		/** The run ends here, so it ends as this Session's first turn does. */
 		readonly endsRun?: boolean
+		/** Stores the turn an opened Session has. An interrupt of the step does not come between the send and this. */
+		readonly keepTurn?: (sent: SentTurn) => Effect.Effect<void>
 	}): Effect.fn.Return<
-		| {
-				readonly opened: true
-				readonly session_id: SessionId
-				readonly turn: number
-				readonly agent: { readonly id: string; readonly version: number }
-		  }
+		| ({ readonly opened: true } & SentTurn)
 		| {
 				readonly opened: false
 				readonly error_type: string
@@ -222,22 +254,41 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				readonly unrecoverable: boolean
 		  }
 	> {
-		if (yield* tenants.workspacePaused(params.workspaceId)) {
-			return {
-				opened: false as const,
-				error_type: ERROR_CODES.workspacePaused,
-				message: "The workspace is paused and is not starting new work.",
-				unrecoverable: false,
-			}
-		}
-		const refused = params.budgeted ? yield* refusedByRunBudget(params.rootRunId) : undefined
-		if (refused !== undefined) {
-			return { opened: false as const, ...refused, unrecoverable: false }
-		}
+		const { keepTurn = () => Effect.void } = params
 		const agentId = params.node?.agent?.id ?? (params.details.agent_id || null)
 		const agentVersion =
 			params.node?.agent?.version ??
 			(params.details.agent_version > 0 ? params.details.agent_version : null)
+		const incomingEvent =
+			params.itemPrompt === undefined
+				? Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
+				: undefined
+		const refused = (yield* tenants.workspacePaused(params.workspaceId))
+			? {
+					error_type: ERROR_CODES.workspacePaused,
+					message: "The workspace is paused and is not starting new work.",
+				}
+			: params.budgeted
+				? yield* refusedByRunBudget(params.rootRunId)
+				: undefined
+		if (refused !== undefined) {
+			// An event's own text comes before the prompt, and can have another turn.
+			const turn = yield* sentTurn(
+				params.candidateSessionId,
+				params.workspaceId,
+				incomingEvent === undefined ? 0 : 1,
+			)
+			if (turn === undefined || agentId === null || agentVersion === null) {
+				return { opened: false as const, ...refused, unrecoverable: false }
+			}
+			const kept = {
+				session_id: params.candidateSessionId,
+				turn,
+				agent: { id: agentId, version: agentVersion },
+			}
+			yield* outliveInterrupt(keepTurn(kept))
+			return { opened: true as const, ...kept }
+		}
 		if (agentId === null || agentVersion === null) {
 			return {
 				opened: false as const,
@@ -274,10 +325,6 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			params.itemPrompt === undefined
 				? renderStartingMessage(promptText, context, params.steps)
 				: startingMessage(params.itemPrompt)
-		const incomingEvent =
-			params.itemPrompt === undefined
-				? Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
-				: undefined
 		if (!rendered.ok) {
 			return {
 				opened: false as const,
@@ -358,21 +405,36 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		}
 
 		const startFirstTurn = Effect.fnUntraced(function* () {
+			const kept = (turn: number): SentTurn => ({
+				session_id: sessionId,
+				turn: Math.max(1, turn),
+				agent: { id: agentId, version: agentVersion },
+			})
 			const sent = yield* whenRunningSlotFrees(
-				sessionRunner.sendInitialMessages({
-					session_id: sessionId,
-					workspace_id: params.workspaceId,
-					automationId: params.automationId,
-					messages: [
-						...(incomingEvent === undefined
-							? []
-							: [{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent }]),
-						{ text: rendered.text },
-					],
-					...(params.itemOutputSchema === undefined
-						? {}
-						: { output: { schema: params.itemOutputSchema, retries: 1 } }),
-				}),
+				outliveInterrupt(
+					sessionRunner
+						.sendInitialMessages({
+							session_id: sessionId,
+							workspace_id: params.workspaceId,
+							automationId: params.automationId,
+							messages: [
+								...(incomingEvent === undefined
+									? []
+									: [{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent }]),
+								{ text: rendered.text },
+							],
+							...(params.itemOutputSchema === undefined
+								? {}
+								: { output: { schema: params.itemOutputSchema, retries: 1 } }),
+						})
+						.pipe(
+							Effect.tap((result) =>
+								result.concurrency_limited === undefined && result.refused === undefined
+									? keepTurn(kept(result.turn))
+									: Effect.void,
+							),
+						),
+				),
 				(result) => result.concurrency_limited !== undefined,
 				slotTimeoutSeconds,
 			)
@@ -382,12 +444,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			if (sent.refused !== undefined) {
 				return refusedBy(sent.refused)
 			}
-			return {
-				opened: true as const,
-				session_id: sessionId,
-				turn: Math.max(1, sent.turn),
-				agent: { id: agentId, version: agentVersion },
-			}
+			return { opened: true as const, ...kept(sent.turn) }
 		})
 
 		const sessionInputs = Option.getOrUndefined(sessionInputsOpt)
@@ -660,8 +717,26 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		}
 	})
 
-	return { openAgentSession, readSettledAgentTurn }
+	/**
+	 * Stops a turn that was just stored if its run was cancelled. A cancel marks the run before it looks for
+	 * stored turns, so one of the two finds the turn.
+	 */
+	const stoppedByCancel = Effect.fnUntraced(function* (
+		run: ReturnType<AutomationClientService["forRun"]>,
+		workspaceId: WorkspaceId,
+		sent: SentTurn,
+	) {
+		const { cancel_requested } = yield* run.getDetails()
+		if (cancel_requested) {
+			yield* stopStepTurn(sessions, sessionRunner, workspaceId, sent.session_id, sent.turn).pipe(
+				Effect.ignoreCause,
+			)
+		}
+		return cancel_requested
+	})
+
+	return { openAgentSession, readSettledAgentTurn, stoppedByCancel }
 })
 
-/** The two ways a step reaches the Session of an agent. */
+/** How a step reaches the Session of an agent. */
 export type AgentSessions = Effect.Success<ReturnType<typeof makeAgentSessions>>

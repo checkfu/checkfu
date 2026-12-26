@@ -29,6 +29,7 @@ import {
 import type {
 	FetchInput,
 	FetchInputArgs,
+	FetchResult,
 	JsonOperationId,
 	OperationId,
 	UrlInput,
@@ -38,6 +39,7 @@ import { SdkFetchFlags } from "../src/generated/FetchBindings.ts"
 import * as routes from "../src/generated/FetchRoutes.ts"
 import { SDK_OPERATION_BINDINGS } from "../src/generated/OperationBindings.ts"
 import { isClientEventId } from "../src/IdempotencyKey.ts"
+import type { Secret } from "../src/SecretValue.ts"
 import {
 	MAX_EVENTS_BODY_BYTES,
 	MAX_MESSAGE_TEXT_LENGTH,
@@ -413,6 +415,64 @@ describe("the fetch client", () => {
 		expectTypeOf<
 			Assignable<{ readonly query: { readonly order: "desc" } }, UrlInput<"agents.list">>
 		>().toEqualTypeOf<true>()
+	})
+
+	it("accepts and refuses the same calls as the operation's declaration", () => {
+		const request = createFetchClient({ fetch: async () => Response.json({}) })
+		const accepted = () => [
+			request(agentsList),
+			request(agentsList, { query: { order: "desc", limit: 5, page: undefined } }),
+			request(agentsRetrieve, { path: { agent_id: "a" }, signal: new AbortController().signal }),
+			request(agentsCreate, { body: { name: "A", model: "m" }, idempotencyKey: "k" }),
+			request(automationsRun, { path: { automation_id: "a" } }),
+			request(artifactsVersionsFile, {
+				path: { artifact_id: "a", version: 1 },
+				query: { file: "index.html" },
+			}),
+			operationUrl(agentsList),
+			operationUrl(sessionsEventsStream, {
+				path: { session_id: "s" },
+				query: { after: 1, include: "thinking", "event_deltas[]": ["agent.message"] },
+			}),
+		]
+		expectTypeOf(accepted).toBeFunction()
+		type Agent = { readonly path: { readonly agent_id: string } }
+		type Stream = { readonly path: { readonly session_id: string } }
+		type Artifact = { readonly path: { readonly artifact_id: string; readonly version: number } }
+		expectTypeOf<{
+			noPath: Assignable<[], FetchInputArgs<"agents.retrieve">>
+			otherPathName: Assignable<{ path: { id: string } }, FetchInput<"agents.retrieve">>
+			numberForText: Assignable<{ path: { agent_id: number } }, FetchInput<"agents.retrieve">>
+			otherQueryValue: Assignable<{ query: { order: "newest" } }, FetchInput<"agents.list">>
+			otherQueryName: Assignable<{ query: { sort: string } }, FetchInput<"agents.list">>
+			noRequiredQuery: Assignable<Artifact, FetchInput<"artifacts.versions.file">>
+			noRequiredBody: Assignable<{ idempotencyKey: string }, FetchInput<"agents.create">>
+			secretBody: Assignable<{ body: { name: Secret } }, FetchInput<"agents.create">>
+			streamAsJson: Assignable<"sessions.events.stream", JsonOperationId>
+			textAsPosition: Assignable<
+				Stream & { query: { after: string } },
+				UrlInput<"sessions.events.stream">
+			>
+			refusedPreviewName: Assignable<
+				Stream & { query: { event_deltas: ["agent.message"] } },
+				UrlInput<"sessions.events.stream">
+			>
+			agentPathForStream: Assignable<Agent, UrlInput<"sessions.events.stream">>
+		}>().toEqualTypeOf<{
+			noPath: false
+			otherPathName: false
+			numberForText: false
+			otherQueryValue: false
+			otherQueryName: false
+			noRequiredQuery: false
+			noRequiredBody: false
+			secretBody: false
+			streamAsJson: false
+			textAsPosition: false
+			refusedPreviewName: false
+			agentPathForStream: false
+		}>()
+		expectTypeOf<Awaited<FetchResult<"agents.retrieve">>["name"]>().toEqualTypeOf<string>()
 	})
 
 	it("refuses an undeclared body or query parameter at run time too, before sending", async () => {

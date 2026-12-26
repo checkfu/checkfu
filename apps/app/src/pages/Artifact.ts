@@ -1,5 +1,5 @@
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout } from "@checkfu/ui/controls"
+import { Button } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Head, UiSchema } from "effect/ui"
@@ -7,11 +7,15 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { errorMessage } from "../api.ts"
 import { artifactDetails } from "../artifact-details-api.ts"
 import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { artifactSearch } from "../artifact-search.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
+import {
+	ArchiveFailure,
+	archiveFailureNotice,
+	archiveFailureOf,
+} from "../effect-ui/ArchiveFailure.ts"
 import { GetArtifact, RefreshArtifact } from "../effect-ui/ArtifactData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
@@ -72,7 +76,7 @@ const Message = UiSchema.TaggedEnum({
 	Cancel: {},
 	Delete: {},
 	Deleted: {},
-	DeleteFailed: { error: Schema.String },
+	DeleteFailed: { error: ArchiveFailure },
 })
 type Message = typeof Message.Type
 
@@ -87,7 +91,7 @@ class DeleteArtifact extends Command.Service<DeleteArtifact>()("dashboard/Delete
 				await artifactDetails.delete(id)
 				return Message.Deleted()
 			} catch (error) {
-				return Message.DeleteFailed({ error: errorMessage(error) })
+				return Message.DeleteFailed({ error: archiveFailureOf(error) })
 			}
 		}),
 	)
@@ -100,7 +104,7 @@ const ArtifactDetail = Html.component({
 		confirming: Schema.Boolean,
 		recoveringSession: Schema.Boolean,
 		deleting: Schema.Boolean,
-		error: Schema.NullOr(Schema.String),
+		error: Schema.NullOr(ArchiveFailure),
 	}),
 	message: Message,
 	restore: false,
@@ -212,7 +216,11 @@ const ArtifactDetail = Html.component({
 							cancel: Message.Cancel(),
 						})
 					: null,
-				error === null ? null : Callout(h, "error", [error]),
+				error === null
+					? null
+					: archiveFailureNotice<Message>(h, error, "artifact", (href) =>
+							Message.OpenDraft({ href }),
+						),
 				facts(h, [
 					["Version", `v${version}`],
 					["Created", timeAgo(artifact.created_at)],

@@ -44,6 +44,7 @@ import {
 } from "@checkfu/pi/session-protocol"
 import type {
 	ContextChange,
+	ContextSummaryFailed,
 	PublishedTurn,
 	RunVerification,
 	RunVerifyStep,
@@ -108,6 +109,7 @@ import {
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
+import { parseRunTrigger } from "../Workflow/AutomationRunRecords.ts"
 import type { RunBudgetReport, RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { WorkspaceModelUnset, workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
@@ -396,7 +398,7 @@ export interface SessionRunnerService {
 		| { readonly status: "terminated" }
 		| { readonly status: "running" }
 		| { readonly status: "no_context" }
-		| { readonly status: "unavailable" }
+		| { readonly status: "unavailable"; readonly summary?: ContextSummaryFailed }
 		| { readonly status: "conflict" }
 		| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 	>
@@ -404,6 +406,8 @@ export interface SessionRunnerService {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
 		readonly event_id?: string
+		/** Stops only this turn: when the session is at another one, the answer is `not_found` and nothing is stored. */
+		readonly expected_turn?: number
 		readonly actor?: string
 	}) => Effect.Effect<
 		| { readonly status: "ok"; readonly event: SessionEventRow }
@@ -603,26 +607,22 @@ const resolveAutomationUnattended = (
 		if (automations === undefined) {
 			return fallback
 		}
-		const autoStub = automations.forAutomation(automationRun.automation_id)
-		const [details, config] = yield* Effect.all([
-			autoStub.getDetails().pipe(Effect.catchDefect(() => Effect.succeed(null))),
-			autoStub.getConfig().pipe(Effect.catchDefect(() => Effect.succeed(null))),
-		])
-		const baseInputs =
-			details !== null && details.session_inputs_json !== "" && details.session_inputs_json !== "{}"
-				? Option.getOrElse(
-						decodeSessionInputs(details.session_inputs_json),
-						() => NO_SESSION_INPUTS,
-					)
-				: NO_SESSION_INPUTS
-		let effective = baseInputs
-		if (config !== null && config.graphJson !== "" && automationRun.node !== "") {
-			const graph = Option.getOrUndefined(decodeGraph(config.graphJson))
-			const node = graph?.nodes[automationRun.node]
-			if (node !== undefined && node.type === "agent" && hasAutomationSessionInputs(node)) {
-				effective = overrideAutomationSessionInputs(baseInputs, node)
-			}
+		// The run keeps the settings and steps it started with, whatever was edited since.
+		const run = yield* automations.forRun(automationRun.run_id).getRun()
+		if (run === null) {
+			return fallback
 		}
+		const stored = parseRunTrigger(run.triggerJson)?.session_inputs
+		const baseInputs =
+			stored === undefined
+				? NO_SESSION_INPUTS
+				: Option.getOrElse(decodeSessionInputs(stored), () => NO_SESSION_INPUTS)
+		const graph = Option.getOrUndefined(decodeGraph(run.graphJson))
+		const node = graph?.nodes[automationRun.node]
+		const effective =
+			node?.type === "agent" && hasAutomationSessionInputs(node)
+				? overrideAutomationSessionInputs(baseInputs, node)
+				: baseInputs
 		return {
 			custom_tools: effective.custom_tools === "wait" ? ("wait" as const) : ("refuse" as const),
 			...(effective.approvals === "wait" ? { approvals: "wait" as const } : {}),
@@ -2810,6 +2810,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { result: { status: "not_found" as const }, after: null }
 					}
 					const { state, details } = snapshot
+					if (input.expected_turn !== undefined && state.turn !== input.expected_turn) {
+						return { result: { status: "not_found" as const }, after: null }
+					}
 					const runnerKey =
 						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 					if (runnerKey !== undefined && input.event_id !== undefined) {
@@ -3572,7 +3575,10 @@ const executeChangeContext = (
 		}
 		const runtime = decodeSessionRuntimeJson(details.runtime_json)
 		const changed = yield* deps.turns
-			.changeContext(conversationName(input.session_id, runtime?.generation), input.change)
+			.changeContext(
+				conversationName(input.session_id, runtime?.generation),
+				input.change._tag === "Compact" ? { ...input.change, explains: true } : input.change,
+			)
 			.pipe(Effect.option)
 		if (Option.isNone(changed)) {
 			return { status: "unavailable" as const }
@@ -3583,7 +3589,9 @@ const executeChangeContext = (
 				by: yield* summaryRefusal(deps, input.session_id, snapshot, changed.value),
 			}
 		}
-		return { status: changed.value }
+		return typeof changed.value === "string"
+			? { status: changed.value }
+			: { status: "unavailable" as const, summary: changed.value }
 	})
 
 const executeForkSession = (

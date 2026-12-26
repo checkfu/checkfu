@@ -142,6 +142,15 @@ export const connectionFailureMessage = (
 	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.${mayBeDone ? ` ${MAY_BE_DONE}` : ""}`
 }
 
+/** The line of an unexplained error body to show: the title of a web page, else its first line. */
+export const errorBodyLine = (body: string): string => {
+	const text = body.trim()
+	const line = /^<(?:!doctype|html|head)\b/iu.test(text)
+		? /<title[^>]*>([^<]+)/iu.exec(text)?.[1]?.trim() || "a web page answered instead of the API"
+		: (text.split(/\r?\n/u, 1)[0] ?? text)
+	return line.slice(0, 300)
+}
+
 /** What to say when a request got no answer in time. `method` is undefined when nothing was sent or repeating is safe. */
 export const timeoutMessage = (duration: string, method: string | undefined): string =>
 	`Request timed out after ${duration}.${method !== undefined && isWrite(method) ? ` ${MAY_BE_DONE}` : ""}`
@@ -160,14 +169,24 @@ export const attemptMayBeDone = (error: CheckfuSdkError, method: string | undefi
 	)
 }
 
+const warnMayBeDone = ({ message, cause, transient }: APIConnectionError): APIConnectionError =>
+	new APIConnectionError({
+		message: `${message}${message.endsWith(".") ? "" : "."} ${MAY_BE_DONE}`,
+		cause,
+		transient,
+	})
+
 /** The failure of a request whose earlier attempt may have been done, when its last one was never sent. */
 export const afterUncertainAttempt = (error: CheckfuSdkError): CheckfuSdkError =>
-	error._tag === "APIConnectionError" && wasNeverSent(error)
-		? new APIConnectionError({
-				message: `${error.message} ${MAY_BE_DONE}`,
-				cause: error.cause,
-				transient: error.transient,
-			})
+	error._tag === "APIConnectionError" && wasNeverSent(error) ? warnMayBeDone(error) : error
+
+/** The failure of a request whose good answer could not be read. `method` is undefined when repeating is safe. */
+export const afterUnreadAnswer = (
+	error: CheckfuSdkError,
+	method: string | undefined,
+): CheckfuSdkError =>
+	error._tag === "APIConnectionError" && method !== undefined && isWrite(method)
+		? warnMayBeDone(error)
 		: error
 
 export const isRedirectStatus = (status: number): boolean =>

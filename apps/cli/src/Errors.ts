@@ -2,6 +2,7 @@ import type { ApiError } from "@checkfu/sdk/Api"
 import {
 	apiErrorStatus,
 	isApiErrorEnvelope,
+	isLostConnection,
 	isTransientHttpError,
 	isTransientHttpStatus,
 } from "@checkfu/sdk/Errors"
@@ -11,11 +12,18 @@ import { connectionFailureMessage, MAY_BE_DONE } from "@checkfu/sdk/Transport"
 import * as Data from "effect/Data"
 import * as Sse from "effect/encoding/Sse"
 import * as HttpClientError from "effect/http/HttpClientError"
+import type * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Predicate from "effect/Predicate"
 import * as Runtime from "effect/Runtime"
 import * as Schema from "effect/Schema"
 
-export { apiErrorStatus, isApiErrorEnvelope, isTransientHttpError, isTransientHttpStatus }
+export {
+	apiErrorStatus,
+	isApiErrorEnvelope,
+	isLostConnection,
+	isTransientHttpError,
+	isTransientHttpStatus,
+}
 export type { ApiErrorEnvelope }
 
 export const SUCCESS_EXIT_CODE = 0
@@ -32,7 +40,7 @@ export class CliFailure extends Data.TaggedError("CliFailure")<{
 	readonly message: string
 	readonly exitCode: number
 	/** Set when the server the command used is the likely cause, so its address and key are worth naming. */
-	readonly server?: "address" | "refused_key"
+	readonly server?: "address" | "address_of_write" | "refused_key"
 }> {
 	override readonly [Runtime.errorReported] = false
 	override get [Runtime.errorExitCode](): number {
@@ -145,10 +153,26 @@ export const isGatewayError = (error: unknown): boolean =>
 		error.reason._tag === "EmptyBodyError") &&
 	GATEWAY_STATUS_TEXT.has(error.reason.response.status)
 
+export const isWrite = ({ method }: HttpClientRequest.HttpClientRequest): boolean =>
+	method !== "GET" && method !== "HEAD"
+
+/** Whether a write got a good status with an answer that is not the API's. */
+export const isUnreadWrite = (error: unknown): boolean =>
+	HttpClientError.isHttpClientError(error) &&
+	(error.reason._tag === "DecodeError" || error.reason._tag === "EmptyBodyError") &&
+	!isLostConnection(error.reason) &&
+	error.reason.response.status >= 200 &&
+	error.reason.response.status < 300 &&
+	isWrite(error.reason.request)
+
 const REPEAT_WITH_KEY = "try again with the same --idempotency-key."
 
 /** The failure for an error status whose body says nothing the CLI can read, as a gateway or another site sends. */
-const unexplainedStatus = (method: string, status: number, ownKey: boolean): CliFailure => {
+const unexplainedStatus = (
+	request: HttpClientRequest.HttpClientRequest,
+	status: number,
+	ownKey: boolean,
+): CliFailure => {
 	if (!isTransientHttpStatus(status)) {
 		return aboutServer(
 			httpFailure(status, `The server did not answer like a Checkfu API (HTTP ${status}).`),
@@ -156,7 +180,7 @@ const unexplainedStatus = (method: string, status: number, ownKey: boolean): Cli
 		)
 	}
 	const name = GATEWAY_STATUS_TEXT.get(status)
-	const mayBeDone = method !== "GET" && method !== "HEAD" && status !== 429
+	const mayBeDone = isWrite(request) && status !== 429
 	const next = !mayBeDone ? "; try again." : ownKey ? `; ${REPEAT_WITH_KEY}` : `. ${MAY_BE_DONE}`
 	return httpFailure(
 		status,
@@ -174,13 +198,17 @@ export const isNoAnswer = (error: unknown): boolean =>
 
 /** What to say when a request got no answer. `safeToRepeat` leaves out the warning about a write. */
 export const unansweredMessage = (
-	{ cause, methodAndUrl, request }: HttpClientError.TransportError,
+	{
+		cause,
+		methodAndUrl,
+		request,
+	}: Pick<HttpClientError.TransportError, "cause" | "methodAndUrl" | "request">,
 	safeToRepeat: boolean,
 ): string => {
 	if (!isNoAnswerCause(cause)) {
 		return connectionFailureMessage(cause, methodAndUrl, safeToRepeat)
 	}
-	const mayBeDone = !safeToRepeat && request.method !== "GET" && request.method !== "HEAD"
+	const mayBeDone = !safeToRepeat && isWrite(request)
 	return `The server did not answer within ${cause.waited} (${methodAndUrl}). Check the address and your network.${mayBeDone ? ` ${MAY_BE_DONE}` : ""}`
 }
 
@@ -201,15 +229,27 @@ export const formatClientError = (
 	}
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
-		if (reason._tag === "TransportError") {
+		if (isLostConnection(reason)) {
+			const said = unansweredMessage(reason, ownKey)
 			return new CliFailure({
-				message: `${unansweredMessage(reason, ownKey)}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
+				message: `${said}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
 				exitCode: RETRY_EXIT_CODE,
-				server: "address",
+				...(reason._tag === "TransportError"
+					? { server: said.endsWith(MAY_BE_DONE) ? "address_of_write" : "address" }
+					: {}),
 			})
 		}
 		if ("response" in reason && reason.response.status >= 400) {
-			return unexplainedStatus(reason.request.method, reason.response.status, ownKey)
+			return unexplainedStatus(reason.request, reason.response.status, ownKey)
+		}
+		if (isUnreadWrite(error)) {
+			const why = reason.description === undefined ? "" : `: ${reason.description}`
+			return aboutServer(
+				failure(
+					`The server answered, but not like a Checkfu API (${reason.methodAndUrl}${why}). Check the URL, including its path, and that this CLI is as new as the deployment. ${ownKey ? `Then ${REPEAT_WITH_KEY}` : MAY_BE_DONE}`,
+				),
+				ownKey ? "address" : "address_of_write",
+			)
 		}
 		return failure(error.message)
 	}
