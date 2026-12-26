@@ -32,6 +32,7 @@ import type {
 	HarnessTurnRequest,
 } from "../Harness/TurnContract.ts"
 import {
+	entryById,
 	submissionOf,
 	turnSteers,
 	steerEntries,
@@ -97,13 +98,7 @@ const readAssistantMessage = async (
 	if (conversation === undefined) {
 		return { answer: null, conversation: undefined }
 	}
-	const page = await conversation.entries(
-		{ minEntryId: record.answer, maxEntryId: record.answer },
-		1,
-		undefined,
-		BACKGROUND_CONTEXT,
-	)
-	const entry = page.items[0]
+	const entry = await entryById(conversation, record.answer)
 	const firstMessage = entry?.model?.[0]
 	return { answer: firstMessage?.role === "assistant" ? firstMessage : null, conversation }
 }
@@ -559,13 +554,7 @@ const seededThrough = async (
 	if (seed?.type !== "write" || seed.entry === undefined) {
 		return undefined
 	}
-	const page = await conversation.entries(
-		{ minEntryId: seed.entry, maxEntryId: seed.entry },
-		1,
-		undefined,
-		BACKGROUND_CONTEXT,
-	)
-	const data = page.items[0]?.data
+	const data = (await entryById(conversation, seed.entry))?.data
 	return Predicate.hasProperty(data, "turn") && typeof data.turn === "number"
 		? data.turn
 		: Number.POSITIVE_INFINITY

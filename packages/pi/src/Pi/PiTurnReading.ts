@@ -57,6 +57,20 @@ export interface TurnSnapshot {
 export const submissionOf = (pi: Harness, operationId: string) =>
 	pi.commit((tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, operationId), BACKGROUND_CONTEXT)
 
+/** The conversation's entry `id`, if it has one. */
+export const entryById = async (
+	conversation: Conversation,
+	id: EntryId,
+): Promise<EntryRecord | undefined> => {
+	const page = await conversation.entries(
+		{ minEntryId: id, maxEntryId: id },
+		1,
+		undefined,
+		BACKGROUND_CONTEXT,
+	)
+	return page.items[0]
+}
+
 /** The turn number recorded for `operationId` when it was admitted. */
 export const operationTurn = async (pi: Harness, operationId: string) =>
 	(await pi.snapshot(OperationTurn, operationId, BACKGROUND_CONTEXT))?.turn
@@ -293,7 +307,6 @@ export const readTurnSnapshot = async (
 		if (!skipRootScan) {
 			const visitRootTool = makeEntryVisitor(undefined)
 			const omitIds: Array<EntryId> = [record.entry]
-			let brokeEarly = false
 
 			const steered = await steerEntries(pi, operationId)
 			for await (const entry of turnEntries(conversation, record.entry, upTo, steered)) {
@@ -338,12 +351,11 @@ export const readTurnSnapshot = async (
 					}
 				}
 				if (toolBoundsDone && !collectAssistant && !collectFailed && !collectOmit) {
-					brokeEarly = true
 					break
 				}
 			}
 
-			if (collectOmit && !brokeEarly) {
+			if (collectOmit) {
 				ownEntries = omitIds
 			}
 
@@ -386,13 +398,7 @@ export const readTurnSnapshot = async (
 	let assistantTurn: AssistantTurn | null = null
 	if (collectAssistant) {
 		if (answerEntry === undefined) {
-			const page = await conversation.entries(
-				{ minEntryId: record.answer, maxEntryId: record.answer },
-				1,
-				undefined,
-				BACKGROUND_CONTEXT,
-			)
-			answerEntry = page.items[0]
+			answerEntry = await entryById(conversation, record.answer)
 		}
 		const answer = answerEntry?.model?.[0]
 		if (answer?.role === "assistant") {

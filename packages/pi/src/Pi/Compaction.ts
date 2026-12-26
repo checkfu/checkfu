@@ -20,8 +20,8 @@ import type { Extension, Registry } from "@earendil-works/pi-durable"
 import { truncateText } from "../Protocol/TextBounds.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
-/** Default maximum character length kept for a single transcript item during compaction. */
-const COMPACTION_DEFAULT_MAX_ITEM_CHARS = 8000
+/** Maximum character length kept for a single transcript item during compaction. */
+const COMPACTION_MAX_ITEM_CHARS = 8000
 /** Minimum character floor when iteratively halving an overflowing compaction item. */
 const COMPACTION_MIN_ITEM_CHARS = 512
 /** Fraction of the model context window reserved for the kept recent transcript tail. */
@@ -51,12 +51,8 @@ export const clipCompactionItem = (text: string, maxChars: number): string => {
 	if (text.length <= maxChars) {
 		return text
 	}
-	const limit = Math.max(0, Math.trunc(maxChars))
 	const worstCaseMarkerLen = `\n...[truncated ${text.length} chars]`.length
-	if (limit < worstCaseMarkerLen) {
-		return `\n...[truncated ${text.length} chars]`
-	}
-	const kept = truncateText(text, limit - worstCaseMarkerLen)
+	const kept = truncateText(text, maxChars - worstCaseMarkerLen)
 	const omitted = text.length - kept.length
 	return `${kept}\n...[truncated ${omitted} chars]`
 }
@@ -65,10 +61,8 @@ export const clipCompactionItem = (text: string, maxChars: number): string => {
  * Computes the bounded kept-tail budget in tokens directly from the model's context window:
  * at most 30% of `contextWindowTokens`, hard-capped at `COMPACTION_MAX_TAIL_TOKENS`.
  */
-export const compactionTailBudgetTokens = (contextWindowTokens: number): number => {
-	const safeWindow = Math.max(0, Number.isFinite(contextWindowTokens) ? contextWindowTokens : 0)
-	return Math.min(Math.floor(safeWindow * COMPACTION_TAIL_FRACTION), COMPACTION_MAX_TAIL_TOKENS)
-}
+export const compactionTailBudgetTokens = (contextWindowTokens: number): number =>
+	Math.min(Math.floor(contextWindowTokens * COMPACTION_TAIL_FRACTION), COMPACTION_MAX_TAIL_TOKENS)
 
 /**
  * Computes the per-chunk character budget directly from the model's context window
@@ -76,12 +70,10 @@ export const compactionTailBudgetTokens = (contextWindowTokens: number): number 
  */
 export const maxChunkCharsForWindow = (
 	contextWindowTokens: number,
-	reserveTokens: number = DEFAULT_COMPACTION_POLICY.reserveTokens,
+	reserveTokens: number,
 ): number => {
-	const safeWindow = Math.max(0, Number.isFinite(contextWindowTokens) ? contextWindowTokens : 0)
-	const safeReserve = Math.max(0, Number.isFinite(reserveTokens) ? reserveTokens : 0)
-	const effectiveReserve = Math.min(safeReserve, Math.floor(safeWindow * 0.4))
-	const availableTokens = Math.max(512, safeWindow - effectiveReserve)
+	const effectiveReserve = Math.min(reserveTokens, Math.floor(contextWindowTokens * 0.4))
+	const availableTokens = Math.max(512, contextWindowTokens - effectiveReserve)
 	const chunkTokens = Math.max(512, Math.floor(availableTokens * COMPACTION_CHUNK_WINDOW_FRACTION))
 	return Math.max(COMPACTION_MIN_CHUNK_CHARS, chunkTokens * COMPACTION_CHARS_PER_TOKEN)
 }
@@ -94,10 +86,8 @@ interface CompactionTranscriptEntry {
 
 /** Payload passed to a compaction summarizer callback for one transcript chunk. */
 interface CompactionSummarizeInput {
-	readonly systemPrompt: string
 	readonly previousSummary: string
 	readonly chunk: string
-	readonly items: ReadonlyArray<string>
 }
 
 const formatEntry = (entry: CompactionTranscriptEntry): string =>
@@ -130,17 +120,13 @@ const chunkItems = (
 const foldEntries = async (options: {
 	readonly entries: ReadonlyArray<CompactionTranscriptEntry>
 	readonly initialSummary: string
-	readonly maxItemChars: number
 	readonly maxChunkChars: number
 	readonly summarize: (input: CompactionSummarizeInput) => Promise<string>
-	readonly shouldHalveOnError: (error: unknown) => boolean
 }): Promise<string> => {
-	const effectiveMaxItemChars = Math.max(1, Math.trunc(options.maxItemChars))
-	const effectiveMaxChunkChars = Math.max(1, Math.trunc(options.maxChunkChars))
 	const clipped = options.entries.map((entry) =>
-		clipCompactionItem(formatEntry(entry), effectiveMaxItemChars),
+		clipCompactionItem(formatEntry(entry), COMPACTION_MAX_ITEM_CHARS),
 	)
-	const chunks = chunkItems(clipped, effectiveMaxChunkChars)
+	const chunks = chunkItems(clipped, options.maxChunkChars)
 
 	let summary = options.initialSummary
 
@@ -150,13 +136,11 @@ const foldEntries = async (options: {
 	): Promise<string> => {
 		try {
 			return await options.summarize({
-				systemPrompt: COMPACTION_SYSTEM_PROMPT,
 				previousSummary: currentSummary,
 				chunk: items.join("\n\n"),
-				items,
 			})
 		} catch (error) {
-			if (!options.shouldHalveOnError(error)) {
+			if (!(error instanceof CompactionChunkOverflowError)) {
 				throw error
 			}
 			if (items.length > 1) {
@@ -213,8 +197,7 @@ const registryShortCircuits = new WeakMap<Registry, CompactionShortCircuit>()
 
 const shortCircuitKey = (model: Model<Api>): string => `${model.provider}/${model.id}`
 
-/** Creates an in-memory per-model short-circuit cache for failed compaction attempts. */
-export const createCompactionShortCircuit = (): CompactionShortCircuit => {
+const createCompactionShortCircuit = (): CompactionShortCircuit => {
 	const pending = new Map<string, AssistantMessage>()
 	return {
 		stash: (model, message) => {
@@ -231,17 +214,16 @@ export const createCompactionShortCircuit = (): CompactionShortCircuit => {
 	}
 }
 
-/** Associates a `CompactionShortCircuit` instance with a Pi durable registry. */
-export const bindCompactionShortCircuit = (
-	registry: Registry,
-	shortCircuit: CompactionShortCircuit,
-): void => {
-	registryShortCircuits.set(registry, shortCircuit)
+/** The one `CompactionShortCircuit` of a Pi durable registry, made at the first call. */
+export const compactionShortCircuitFor = (registry: Registry): CompactionShortCircuit => {
+	const existing = registryShortCircuits.get(registry)
+	if (existing !== undefined) {
+		return existing
+	}
+	const created = createCompactionShortCircuit()
+	registryShortCircuits.set(registry, created)
+	return created
 }
-
-/** Looks up the `CompactionShortCircuit` bound to a Pi durable registry, if any. */
-export const compactionShortCircuitFor = (registry: Registry): CompactionShortCircuit | undefined =>
-	registryShortCircuits.get(registry)
 
 const isPiBuiltInCompactionContext = (messages: ReadonlyArray<Message>): boolean => {
 	const first = messages[0]
@@ -260,24 +242,19 @@ const isPiBuiltInCompactionContext = (messages: ReadonlyArray<Message>): boolean
  */
 export const withCompactionShortCircuit = <M extends Models>(
 	models: M,
-	shortCircuit: CompactionShortCircuit | undefined,
-): M => {
-	if (shortCircuit === undefined) {
-		return models
-	}
-	return {
-		...models,
-		completeSimple: (model, context, options) => {
-			if (options?.cacheRetention === "none" && isPiBuiltInCompactionContext(context.messages)) {
-				const stashed = shortCircuit.take(model)
-				if (stashed !== undefined) {
-					return Promise.resolve(stashed)
-				}
+	shortCircuit: CompactionShortCircuit,
+): M => ({
+	...models,
+	completeSimple: (model, context, options) => {
+		if (options?.cacheRetention === "none" && isPiBuiltInCompactionContext(context.messages)) {
+			const stashed = shortCircuit.take(model)
+			if (stashed !== undefined) {
+				return Promise.resolve(stashed)
 			}
-			return models.completeSimple(model, context, options)
-		},
-	}
-}
+		}
+		return models.completeSimple(model, context, options)
+	},
+})
 
 const textOfContent = (
 	content: string | ReadonlyArray<{ readonly type: string; readonly text?: string }>,
@@ -415,18 +392,17 @@ const extractSummaryOrThrow = (message: AssistantMessage): string => {
  *   and halves chunks rejected for context overflow or output length.
  * - Rejects refusals and non-overflow provider errors without halving or storing refusal text.
  */
-export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit): Extension =>
+export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit): Extension =>
 	defineExtension({
 		name: "checkfu-bounded-compaction",
 		hooks: [
 			hook(CompactionTask, {
 				async beforeCompact(compaction, api, context) {
 					const agent = await api.snapshot(AgentDoc, api.conversationId, context)
-					const ref = agent?.model
-					if (ref === undefined) {
+					if (agent?.model === undefined) {
 						return undefined
 					}
-					const model = api.models.getModel(ref.provider, ref.modelId)
+					const model = api.models.getModel(agent.model.provider, agent.model.modelId)
 					if (model === undefined || model.contextWindow <= 0) {
 						return undefined
 					}
@@ -438,21 +414,19 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 					}
 
 					const reserveTokens =
-						agent?.compaction?.reserveTokens ?? DEFAULT_COMPACTION_POLICY.reserveTokens
+						agent.compaction?.reserveTokens ?? DEFAULT_COMPACTION_POLICY.reserveTokens
 					const maxChunkChars = maxChunkCharsForWindow(model.contextWindow, reserveTokens)
 					const maxTokens = Math.min(
 						Math.floor(0.8 * reserveTokens),
 						model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
 					)
-					const thinkingLevel = agent?.thinkingLevel
+					const thinkingLevel = agent.thinkingLevel
 
 					try {
 						const summary = await foldEntries({
 							entries,
 							initialSummary,
-							maxItemChars: COMPACTION_DEFAULT_MAX_ITEM_CHARS,
 							maxChunkChars,
-							shouldHalveOnError: (error) => error instanceof CompactionChunkOverflowError,
 							summarize: async (input) => {
 								const now = api.now()
 								const userText = buildCompactionUserPrompt(input, compaction.instructions)
@@ -461,7 +435,7 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 									messages: [
 										{
 											role: "system",
-											content: input.systemPrompt,
+											content: COMPACTION_SYSTEM_PROMPT,
 											timestamp: now,
 										},
 										{
@@ -498,7 +472,7 @@ export const boundedCompactionExtension = (shortCircuit?: CompactionShortCircuit
 							error instanceof CompactionFatalMessageError ||
 							error instanceof CompactionChunkOverflowError
 						) {
-							shortCircuit?.stash(model, error.assistantMessage)
+							shortCircuit.stash(model, error.assistantMessage)
 							return undefined
 						}
 						throw error
