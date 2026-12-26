@@ -89,6 +89,7 @@ describe("SDK WebhookVerification", () => {
 				retires_on: "2027-01-14",
 				replaced_by: "openai/gpt-6-luna",
 			},
+			{ type: "webhook.disabled", id: "whe_1", reason: "redirect" },
 		]) {
 			const event = await unwrap({ ...data, extra: "ignored" })
 			expect(event.data).toStrictEqual(data)
@@ -99,6 +100,7 @@ describe("SDK WebhookVerification", () => {
 			{ type: "workspace.restored", id: "sess_1", commit_id: "new" },
 			{ ...fork, at_seq: -1 },
 			{ type: "model.retiring", id: "agent_1", model: "openai/gpt-4o" },
+			{ type: "webhook.disabled", id: "whe_1" },
 		]) {
 			await expect(unwrap(data)).rejects.toBeInstanceOf(WebhookVerificationError)
 		}

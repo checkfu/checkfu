@@ -16,6 +16,12 @@ export const WebhookEventData = Schema.Struct({
 	),
 	retires_on: Schema.optionalKey(Schema.String),
 	replaced_by: Schema.optionalKey(Schema.String),
+	reason: Schema.optionalKey(
+		Schema.String.annotate({
+			description:
+				"Why the Webhook was turned off, on webhook.disabled events: redirect or sustained_failure",
+		}),
+	),
 	identity_id: Schema.optionalKey(
 		Schema.String.annotate({
 			description: "The new channel identity, on inbound_channel.identity_created events",

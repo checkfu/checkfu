@@ -125,6 +125,7 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 	}),
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: "15 seconds",
 }) {
 	static readonly layer = this.toLayer(
 		({ page, status, agent, agent_version, title, include_archived }) =>

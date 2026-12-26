@@ -393,6 +393,9 @@ describe("Code Mode MCP", () => {
 		["why is my webhook not sending", "webhooks_listWebhooks"],
 		["turn a webhook back on", "webhooks_resumeWebhook"],
 		["which credential was refused", "sessions_listEvents"],
+		["a/b test", "agents_changeExperiment"],
+		["ab test two prompts of an agent", "agents_changeExperiment"],
+		["split traffic between two versions", "agents_changeExperiment"],
 		["make room in a memory store", "memoryStores_createMemory"],
 	])("lists the endpoint for %s among the first three", async (query, name) => {
 		const { result } = await callServedTool("search", { query, limit: 3 })

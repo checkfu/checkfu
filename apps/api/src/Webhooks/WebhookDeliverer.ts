@@ -26,8 +26,10 @@ import {
 import type {
 	EnqueueWebhookDeliveryInput,
 	ListWebhookDeliveriesQuery,
+	WebhookDeliveryStoreService,
 } from "./WebhookDeliveryStore.ts"
 import type * as WebhookEgressModule from "./WebhookEgress.ts"
+import { makeWebhookOutcomes } from "./WebhookOutcomes.ts"
 import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
 const WEBHOOK_DELIVERER_CLASS = "WebhookDeliverer"
@@ -102,6 +104,11 @@ const RetainedQueue = Context.Reference<(() => RetainedWebhookRows) | undefined>
 	{ defaultValue: () => undefined },
 )
 
+/** The store of every webhook, for an object that queues an event for the others of its workspace. */
+class AllDeliveries extends Context.Service<AllDeliveries, () => WebhookDeliveryStoreService>()(
+	"@checkfu/api/Webhooks/AllDeliveries",
+) {}
+
 const webhookDelivererObject = Effect.map(
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -112,11 +119,33 @@ const webhookDelivererObject = Effect.map(
 		const dispatchGuard = yield* WebhookDispatchGuard
 		const metrics = yield* Metrics
 		const sendAttempt = yield* WebhookAttemptSend
-		return { tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt, metrics }
+		const recordOutcome = yield* makeWebhookOutcomes
+		return {
+			tenants,
+			mac,
+			random,
+			masterKey,
+			requireProxy,
+			dispatchGuard,
+			sendAttempt,
+			metrics,
+			recordOutcome,
+		}
 	}),
-	({ tenants, mac, random, masterKey, requireProxy, dispatchGuard, sendAttempt, metrics }) =>
+	({
+		tenants,
+		mac,
+		random,
+		masterKey,
+		requireProxy,
+		dispatchGuard,
+		sendAttempt,
+		metrics,
+		recordOutcome,
+	}) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
+			const deliveries = yield* AllDeliveries
 			const readRetained = yield* RetainedQueue
 			let cachedEngine:
 				| { readonly id: WebhookId; readonly engine: WebhookDeliveryEngine }
@@ -177,16 +206,7 @@ const webhookDelivererObject = Effect.map(
 							observe: (sample) => metrics.deliveryObserved("webhook", sample),
 							readEndpoint: Effect.map(tenants.getWebhookById(webhookId), toWebhookEndpointState),
 							recordOutcome: (input) =>
-								Effect.map(
-									tenants.recordWebhookOutcomeById({
-										id: webhookId,
-										outcome_id: input.outcome_id,
-										definition_revision: input.definition_revision,
-										outcome: input.outcome,
-										observed_at: input.observed_at,
-									}),
-									toWebhookEndpointState,
-								),
+								Effect.map(recordOutcome(webhookId, input, deliveries()), toWebhookEndpointState),
 							mac,
 							masterKey: masterKey.key,
 							resolveSecret: masterKey.resolveSecret,
@@ -313,10 +333,13 @@ export const makeWebhookDeliveryStoreObjects = (
 			const call = placedObjectCalls<Effect.Success<Effect.Success<typeof webhookDelivererObject>>>(
 				yield* host.declare(
 					WEBHOOK_DELIVERER_CLASS,
-					instance.pipe(Effect.provideServiceEffect(RetainedQueue, retainedRows)),
+					instance.pipe(
+						Effect.provideServiceEffect(RetainedQueue, retainedRows),
+						Effect.provideService(AllDeliveries, () => store),
+					),
 				),
 			)
-			return {
+			const store: WebhookDeliveryStoreService = {
 				enqueue: (webhookId, input) => orStoreError(call(webhookId, "enqueue", webhookId, input)),
 				listDeliveries: (webhookId, query) =>
 					orStoreError(call(webhookId, "listDeliveries", webhookId, query)),
@@ -326,5 +349,6 @@ export const makeWebhookDeliveryStoreObjects = (
 					orStoreError(call(webhookId, "redeliver", webhookId, deliveryId, newDeliveryId)),
 				purge: (webhookId) => orStoreError(call(webhookId, "purge", webhookId)),
 			}
+			return store
 		}),
 	)
