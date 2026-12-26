@@ -241,6 +241,21 @@ it.each([
 						status: "stopped",
 						artifacts: "pending",
 					})
+					const minutesLater = (minutes: number) =>
+						Effect.clockWith((clock) => {
+							const at = () => clock.currentTimeMillisUnsafe() + minutes * 60_000
+							return Effect.provideService(call("GET", `/v1/coding_tasks/${id}`), Clock.Clock, {
+								currentTimeMillisUnsafe: at,
+								currentTimeMillis: Effect.sync(at),
+								currentTimeNanosUnsafe: () => BigInt(at()) * 1_000_000n,
+								currentTimeNanos: Effect.sync(() => BigInt(at()) * 1_000_000n),
+								monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+								monotonicTimeNanos: clock.monotonicTimeNanos,
+								sleep: (duration) => clock.sleep(duration),
+							})
+						})
+					expect(yield* minutesLater(3)).toMatchObject({ artifacts: "pending" })
+					expect(yield* minutesLater(5)).toMatchObject({ artifacts: "none" })
 					saving.resolve()
 					expect(yield* task(({ artifacts }) => artifacts !== "pending")).toMatchObject({
 						status: "stopped",

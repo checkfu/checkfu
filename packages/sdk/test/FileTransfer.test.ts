@@ -460,6 +460,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 				const parts = new Map<number, Uint8Array>()
 				const seen: Array<string> = []
 				let failedOnce = false
+				let started = false
 				let completed: unknown
 				const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 					const request = new Request(input, init)
@@ -475,6 +476,13 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 						parts: 3,
 						uploaded_parts: [...parts.keys()],
 						expires_at: "2026-11-29T00:00:00.000Z",
+					}
+					if (path === "/v1/files/uploads" && !started) {
+						started = true
+						return Response.json(
+							{ error: { type: "api_error", message: "busy" } },
+							{ status: 503, headers: { "retry-after-ms": "0" } },
+						)
 					}
 					if (path === "/v1/files/uploads") {
 						expect(await request.json()).toEqual({
@@ -522,6 +530,7 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 				}
 				expect(await sha256Hex(joined)).toBe(digest)
 				expect(seen.map((line) => line.replace(file.id, "ID"))).toEqual([
+					"POST /v1/files/uploads key=null",
 					"POST /v1/files/uploads key=null",
 					"PUT /v1/files/ID/parts/1 key=null",
 					"PUT /v1/files/ID/parts/2 key=null",
@@ -623,6 +632,34 @@ describe("Uploadable bodies and toFile", () => {
 			await client.close()
 		}
 	})
+
+	it.each([
+		["hello", undefined, "For text, pass new Blob([text])"],
+		[undefined, undefined, "The upload body is missing"],
+		[undefined, "a.txt", "The upload body is missing"],
+		[null, "a.txt", "The upload body is missing"],
+	])(
+		"says what is wrong with the body %j when the filename is %j",
+		async (body, filename, said) => {
+			const { client, seen } = recording()
+			const params = { body, filename } as unknown as UploadFileParams
+			const refused = { _tag: "CheckfuConfigError", message: expect.stringContaining(said) }
+			try {
+				await expect(client.files.upload(params)).rejects.toMatchObject(refused)
+				await expect(toFile(params.body, filename)).rejects.toMatchObject(refused)
+				const failed = await Effect.runPromise(
+					Effect.gen(function* () {
+						const effect = yield* CheckfuClient
+						return yield* Effect.flip(effect.files.upload(params))
+					}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey: "ck_test" }))),
+				)
+				expect(failed).toMatchObject(refused)
+				expect(seen).toEqual([])
+			} finally {
+				await client.close()
+			}
+		},
+	)
 
 	it("infers the filename and type from each kind of body", async () => {
 		const { client, seen } = recording()

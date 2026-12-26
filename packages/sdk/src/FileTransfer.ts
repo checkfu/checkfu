@@ -150,7 +150,7 @@ export class EffectFiles extends EffectFilesResource {
 				const key = yield* resolveCallIdempotencyKey(rt, requestOptions)
 				const filename = params.filename ?? inferFilename(body)
 				if (filename === undefined) {
-					return yield* Effect.fail(missingFilename())
+					return yield* Effect.fail(missingFilename(body))
 				}
 				const content_type = params.content_type ?? inferContentType(body)
 				const bytes = yield* snapshotUploadBytes(body)

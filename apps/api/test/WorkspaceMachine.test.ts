@@ -2112,6 +2112,43 @@ describe("workspace machine", () => {
 		})
 	})
 
+	it.each([
+		{
+			what: "a file over the limit",
+			refusal: {
+				status: 413,
+				code: "too_large",
+				error:
+					'syncer: workspace exceeds storage limits: "workspace/big.bin" is 600000000 bytes, over the 536870912-byte file limit',
+			},
+			told: 'The reason: "workspace/big.bin" is 600000000 bytes, over the 536870912-byte file limit. Delete it or make it smaller',
+		},
+		{
+			what: "a full disk",
+			refusal: {
+				status: 500,
+				code: "internal_error",
+				error: "syncer: write state: no space left on device",
+			},
+			told: "too little free space to save the workspace. Delete files that are not needed",
+		},
+	])("says with the first command that is not saved how to repair $what", async (testCase) => {
+		const { status, ...body } = testCase.refusal
+		const client = makeWorkspaceAgentClient({
+			request: async () => ({ status, body: JSON.stringify({ ok: false, ...body }) }),
+		})
+		const { machine, state } = makeMachine(undefined, {
+			workspaceAgent: () => ({ client: () => client, refName: "refs/heads/main" }),
+		})
+		state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+		const ran = () =>
+			machine.command(["bash", "-c", "make"], { cwd: "/workspace", seconds: 5 }, undefined)
+		expect((await ran()).content).toEqual([
+			{ type: "text", text: expect.stringContaining(testCase.told) },
+		])
+		expect((await ran()).content).toEqual([{ type: "text", text: "built" }])
+	})
+
 	it("warns the model once after a failed save and clears the warning after a successful save", async () => {
 		const textOf = (result: WorkspaceToolResult): string =>
 			result.content[0]?.type === "text" ? result.content[0].text : ""

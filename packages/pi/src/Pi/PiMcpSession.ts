@@ -467,6 +467,9 @@ export const makeSessionMcp = (options: {
 		return saved?.turn === turn ? saved.errors : []
 	}
 
+	const refusedFor = (binding: McpServerBinding, message: string): string =>
+		`${apiOf(binding) === undefined ? "MCP server" : "openapi_toolset"} "${binding.name}": ${message}`
+
 	const listed = async (
 		binding: McpServerBinding,
 		turn: number,
@@ -478,21 +481,25 @@ export const makeSessionMcp = (options: {
 			return (await loaded()).list(binding.name, peerOf(binding), scope)
 		}
 		const { vault_id, credential_id, url } = binding
-		return vault_id === null
-			? { ok: false, kind: "authentication", message: MCP_CREDENTIAL_ENDED }
-			: withMcpDeadline(
-					(deadline) =>
-						options.vaults.list(
-							vault_id,
-							credential_id,
-							url,
-							MAX_TOOL_LIST_BYTES,
-							deadline,
-							...authorizationArgs(generation),
-						),
-					signal,
-					options.listTimeoutMs,
-				)
+		if (vault_id === null) {
+			return { ok: false, kind: "authentication", message: MCP_CREDENTIAL_ENDED }
+		}
+		const outcome = await withMcpDeadline(
+			(deadline) =>
+				options.vaults.list(
+					vault_id,
+					credential_id,
+					url,
+					MAX_TOOL_LIST_BYTES,
+					deadline,
+					...authorizationArgs(generation),
+				),
+			signal,
+			options.listTimeoutMs,
+		)
+		return outcome.ok || outcome.reconnect !== true
+			? outcome
+			: { ...outcome, message: refusedFor(binding, outcome.message) }
 	}
 
 	const list = async (
@@ -789,16 +796,19 @@ export const makeSessionMcp = (options: {
 							API_CALL_TIMEOUT_MS,
 							() => timedOut,
 						)
-		return answer.ok
-			? outcomeOf(operation, answer)
-			: {
-					ok: false,
-					kind: "kind" in answer ? answer.kind : "connection",
-					message:
-						connect !== undefined && "reconnect" in answer && answer.reconnect === true
-							? `${answer.message} ${connectionNeeded(connect, true)}`
-							: answer.message,
-				}
+		if (answer.ok) {
+			return outcomeOf(operation, answer)
+		}
+		const kind = "kind" in answer ? answer.kind : "connection"
+		if (answer.reconnect !== true) {
+			return { ok: false, kind, message: answer.message }
+		}
+		const message = refusedFor(binding, answer.message)
+		return {
+			ok: false,
+			kind,
+			message: connect === undefined ? message : `${message} ${connectionNeeded(connect, true)}`,
+		}
 	}
 
 	const signedCaller = async (
@@ -863,20 +873,24 @@ export const makeSessionMcp = (options: {
 			return (await loaded()).call(binding.name, peerOf(binding), scope, tool, args, continuation)
 		}
 		const { vault_id, credential_id, url } = binding
-		return vault_id === null
-			? { ok: false, kind: "authentication", message: MCP_CREDENTIAL_ENDED }
-			: options.vaults.call(
-					vault_id,
-					credential_id,
-					url,
-					tool,
-					args,
-					signal,
-					generation,
-					idempotencyKey,
-					callerToken,
-					continuation,
-				)
+		if (vault_id === null) {
+			return { ok: false, kind: "authentication", message: MCP_CREDENTIAL_ENDED }
+		}
+		const outcome = await options.vaults.call(
+			vault_id,
+			credential_id,
+			url,
+			tool,
+			args,
+			signal,
+			generation,
+			idempotencyKey,
+			callerToken,
+			continuation,
+		)
+		return "reconnect" in outcome && outcome.reconnect === true
+			? { ...outcome, message: refusedFor(binding, outcome.message) }
+			: outcome
 	}
 
 	const refresh = () => {

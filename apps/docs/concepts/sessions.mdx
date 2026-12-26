@@ -103,7 +103,7 @@ This gives each of your users a recurring message in their own Session without a
 `POST /v1/sessions/{id}/import-history` brings a conversation from elsewhere into a Session that has no turn yet. Each message has a `role` (`user` or `assistant`), text `content`, and an optional `at` time no earlier than the message before it. The messages are written as `user.message` and `agent.message` events marked imported, and the agent's next turn continues from them.
 
 - Up to 1,000 messages a call. Start with `append: false`, then send each next batch with `append: true` and the `cursor` the previous call returned.
-- `summary` (with `append: false`) tells the agent what the conversation was about, ahead of the newest imported messages it keeps in context.
+- `summary` (with `append: false`) tells the agent what the conversation was about, ahead of the newest imported messages it keeps in context: at most 16 exchanges and 32,768 characters. Every imported message stays readable in the events, but the agent does not see the older ones, so give a `summary` for a longer conversation.
 - Repeating a call returns its first answer without importing twice. A call that contradicts what was imported, or comes after the Session's first turn, answers `409`.
 
 ## Keys and idempotency
@@ -295,7 +295,9 @@ Reading the same turn again gives the same trace and span ids. To place a turn i
 
 ### Compact or reset the context
 
-`POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.
+A Session can go on longer than its model's context window. When the context nears the window, Checkfu summarizes the older part by itself, during the running turn, and keeps the newest part word for word. The summary counts in that turn's cost. It does not contain the images of the older part. The `session.status_idle` event that ends the turn then has `context.compacted` set to `true`, and its `context.used_tokens` says how full the context is ([event reference](/reference/events)). What must never be lost belongs in a file or in [memory](/concepts/memory-stores).
+
+`POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable, and neither writes an event of its own. A fork whose `at_seq` is the last event before the change therefore starts from the changed context. To keep the context as it is, fork the Session first.
 
 The summary is a model request. It counts in the session's usage and spend and in the workspace's budgets, but in no session run's cost. In a session that an automation run started, it also counts in that run's budget until the run ends. When one of these budgets or the session's `model_spend_limit_micro_usd` is spent, `compact` answers `429`, names it and sends nothing to the model. A fork that has not run a turn of its own answers `409`: send it a message first.
 
@@ -355,7 +357,7 @@ flowchart LR
 const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
 ```
 
-The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version at that event, Environment, mounts, Vaults, model choice, and spend cap. `overrides` (`model`, `effort`, `system`, `mcp_servers`, `tools`) and `model_spend_limit_micro_usd` change those for the fork alone; what you leave out stays as the source has it. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
+The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted conversation history through the last completed turn, `system.message` context, and the Session's Agent version at that event, Environment, mounts, Vaults, model choice, and spend cap. The `authorization_token` of a mounted repository is not inherited: set one on the fork with [`sessions.resources.update`](/guides/work-on-a-github-repo#rotate-the-token) before its first message, or the agent runs without that repository. `overrides` (`model`, `effort`, `system`, `mcp_servers`, `tools`) and `model_spend_limit_micro_usd` change those for the fork alone; what you leave out stays as the source has it. In-flight or queued turns at `at_seq` appear as `stopped` in the fork, and a turn cut while it ran ends in the fork's events with a `session.status_idle` whose stop reason is `interrupted`. An `at_seq` past the Session's last event answers `400`. Pass `Idempotency-Key` for safe retries.
 
 An [Artifact](/concepts/artifacts) mounted `read_write` becomes `read_only` in a fork whose files can be older than the Artifact, such as a fork from before the latest event. To save a new version, mount the Artifact in a new Session.
 

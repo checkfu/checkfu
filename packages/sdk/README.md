@@ -118,14 +118,22 @@ await Effect.runPromise(
 ### Auto-pagination and response metadata (Effect)
 
 ```ts
-// Stream every historical event across cursor pages:
-const events = yield* Stream.runCollect(
-	client.sessions.events.listStream(session.id, { limit: 50, order: "asc" }),
-)
+import { CheckfuClient } from "@checkfu/sdk/effect"
+import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
 
-// Access HTTP status, headers, and request-id:
-const { data, status, requestId } = yield* client.agents.retrieve(agent.id, undefined, {
-	withResponse: true,
+const program = Effect.gen(function* () {
+	const client = yield* CheckfuClient
+
+	// Stream every historical event across cursor pages:
+	const events = yield* Stream.runCollect(
+		client.sessions.events.listStream(sessionId, { limit: 50, order: "asc" }),
+	)
+
+	// Access HTTP status, headers, and request-id:
+	const { data, status, requestId } = yield* client.agents.retrieve(agentId, undefined, {
+		withResponse: true,
+	})
 })
 ```
 
@@ -148,11 +156,22 @@ A Worker in the same Cloudflare account as a `workers.dev` Checkfu cannot reach 
 ```ts
 import Checkfu from "@checkfu/sdk"
 
-const client = new Checkfu({
-	baseURL: "https://<api-worker>.workers.dev",
-	apiKey: env.CHECKFU_API_KEY,
-	fetch: (input, init) => env.CHECKFU.fetch(input, init),
-})
+interface Env {
+	readonly CHECKFU_API_KEY: string
+	readonly CHECKFU: { readonly fetch: typeof fetch }
+}
+
+export default {
+	async fetch(_request: Request, env: Env): Promise<Response> {
+		const client = new Checkfu({
+			baseURL: "https://<api-worker>.workers.dev",
+			apiKey: env.CHECKFU_API_KEY,
+			fetch: (input, init) => env.CHECKFU.fetch(input, init),
+		})
+		const agents = await client.agents.list({ limit: 10 })
+		return Response.json(agents.data)
+	},
+}
 ```
 
 The binding delivers each request straight to the API Worker; `baseURL` still sets the paths. Links in responses keep their own hosts.
@@ -170,7 +189,7 @@ await client.vaults.credentials.create(vault.id, {
 	display_name: "Reports",
 	auth: {
 		type: "static_secret",
-		token: secret(reportsToken),
+		token: secret(process.env.REPORTS_TOKEN!),
 		scope: { match: "exact", targets: ["https://reports.example.com/mcp"] },
 		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 	},
@@ -237,6 +256,8 @@ Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over t
 
 ## Reconnecting event streams
 
+Once a stream has opened, the client connects again after the network fails, with about a minute of waits between the attempts. An attempt that gets no answer takes up to `openTimeoutMs` itself. The error it then throws names the last event's `seq` and the call that goes on from there. A stream that never opens fails after about eight seconds of waits.
+
 `maxReconnectAttempts` limits consecutive reconnects without progress, including a clean response that closes early. A new cursor or a healthy idle connection resets the limit. A generic stream without a cursor also resets the limit when it delivers an event. Session previews are delivered as they arrive and leave the durable cursor unchanged.
 
 `sessions.events.stream` takes these options:
@@ -245,7 +266,7 @@ Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over t
 | --- | --- | --- |
 | `openTimeoutMs` | 60,000 | How long to wait for the stream to open |
 | `idleTimeoutMs` | 60,000 | How long the stream may go without receiving any bytes; `0` disables it |
-| `maxReconnectAttempts` | 5 | Consecutive reconnects without progress before failing |
+| `maxReconnectAttempts` | 8, or 5 until the stream has opened once | Consecutive reconnects without progress before failing |
 | `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt up to one minute |
 | `healthyIdleDurationMs` | 5,000 | How long an open connection must last to count as progress |
 
@@ -273,7 +294,7 @@ It throws `WebhookVerificationError` on a bad signature, a timestamp older than 
 Archiving a credential returns it with `custody: "erasing"` until storage confirms, then `"erased"`. Archiving a vault returns it with `custody` counts of credentials still `storing`, `held` or `erasing`. Read again to follow progress.
 
 ```ts
-const credential = await client.vaults.credentials.archive(vaultId, credentialId)
+const credential = await client.vaults.credentials.archive(credentialId, { vault_id: vaultId })
 const credentialErased = credential.custody === "erased"
 
 const vault = await client.vaults.archive(otherVaultId)

@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema"
 export const ArtifactFileInfo = Schema.Struct({
 	path: Schema.String,
 	size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	/** The same for the same bytes; an API of before this field leaves it out. */
+	identity: Schema.optionalKey(Schema.String),
 })
 export type ArtifactFileInfo = typeof ArtifactFileInfo.Type
 

@@ -1,44 +1,11 @@
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { afterEach, expect, it } from "vitest"
 import { reads, reasonToSkip } from "../src/Oxlint.ts"
 
 let root = ""
-const git = (...args: ReadonlyArray<string>) =>
-	execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args], {
-		cwd: root,
-		stdio: "ignore",
-	})
-const write = (file: string) => {
-	mkdirSync(dirname(join(root, file)), { recursive: true })
-	writeFileSync(join(root, file), `changed ${file}\n`)
-}
-const commit = (message: string) => {
-	git("add", "--all")
-	git("commit", "--quiet", "--no-verify", "--allow-empty", "--message", message)
-}
-/** Checks out what GitHub checks out for a pull request: its merge into a main that moved on. */
-const pullRequest = (change: () => void) => {
-	repository()
-	git("switch", "--quiet", "--create", "change")
-	change()
-	commit("change")
-	git("switch", "--quiet", "main")
-	write("src/only-on-main.ts")
-	commit("main moves on")
-	git("merge", "--quiet", "--no-ff", "--no-verify", "--message", "merge", "change")
-}
-
-const repository = () => {
-	root = mkdtempSync(join(tmpdir(), "oxlint-"))
-	git("init", "--quiet", "--initial-branch=main")
-	for (const file of ["docs/a-page.mdx", "src/a-file.ts"]) {
-		write(file)
-	}
-	commit("start")
-}
 afterEach(() => {
 	if (root !== "") {
 		rmSync(root, { recursive: true, force: true })
@@ -46,20 +13,37 @@ afterEach(() => {
 	}
 })
 
+const add = (file: string) => `M 644 inline ${file}\ndata 4\nnew\n`
+const remove = (file: string) => `D ${file}\n`
+const commit = (branch: string, mark: number, parents: string, ...changes: ReadonlyArray<string>) =>
+	`commit refs/heads/${branch}\nmark :${mark}\ncommitter test <test@example.com> 0 +0000\ndata 0\n${parents}${changes.join("")}\n`
+
+/** Writes a repository in two git processes, because a busy machine takes long to start each. */
+const repository = (...commits: ReadonlyArray<string>) => {
+	root = mkdtempSync(join(tmpdir(), "oxlint-"))
+	execFileSync("git", ["init", "--quiet", "--initial-branch=main"], { cwd: root })
+	execFileSync("git", ["fast-import", "--quiet"], { cwd: root, input: commits.join("") })
+}
+const start = commit("main", 1, "", add("docs/a-page.mdx"), add("src/a-file.ts"))
+/** What GitHub checks out for a pull request: its merge into a main that moved on. */
+const pullRequest = (...changes: ReadonlyArray<string>) => {
+	repository(
+		start,
+		commit("change", 2, "from :1\n", ...changes),
+		commit("main", 3, "from :1\n", add("src/only-on-main.ts")),
+		commit("main", 4, "from :3\nmerge :2\n", ...changes),
+	)
+}
+
 it("skips on a pull request that changes only files oxlint cannot read, and says why", () => {
-	pullRequest(() => {
-		for (const file of ["README.md", "logo.svg", "client/a_file.py"]) {
-			write(file)
-		}
-		rmSync(join(root, "docs/a-page.mdx"))
-	})
+	pullRequest(add("README.md"), add("logo.svg"), add("client/a_file.py"), remove("docs/a-page.mdx"))
 	expect(reasonToSkip("pull_request", root)).toBe(
 		"it reads none of the 4 changed files (.md, .mdx, .py, .svg)",
 	)
 })
 
 it("always runs outside a pull request", () => {
-	pullRequest(() => write("README.md"))
+	pullRequest(add("README.md"))
 	for (const event of ["push", "merge_group", "workflow_dispatch", "workflow_run", "", undefined]) {
 		expect(reasonToSkip(event, root), event).toBeUndefined()
 	}
@@ -85,12 +69,12 @@ it.each([
 })
 
 it("runs for a deleted code file", () => {
-	pullRequest(() => rmSync(join(root, "src/a-file.ts")))
+	pullRequest(remove("src/a-file.ts"))
 	expect(reasonToSkip("pull_request", root)).toBeUndefined()
 })
 
 it("runs for a code file renamed to a page", () => {
-	pullRequest(() => renameSync(join(root, "src/a-file.ts"), join(root, "src/a-file.md")))
+	pullRequest(remove("src/a-file.ts"), add("src/a-file.md"))
 	expect(reasonToSkip("pull_request", root)).toBeUndefined()
 })
 
@@ -99,14 +83,12 @@ it("runs when nothing changed", () => {
 })
 
 it("runs when this is not a merge commit", () => {
-	repository()
-	write("README.md")
-	commit("a page")
+	repository(start, commit("main", 2, "from :1\n", add("README.md")))
 	expect(reasonToSkip("pull_request", root)).toBeUndefined()
 })
 
 it("runs when the commit to compare with was not fetched", () => {
-	pullRequest(() => write("README.md"))
+	pullRequest(add("README.md"))
 	expect(reasonToSkip("pull_request", root)).toBeDefined()
 	// How git marks a fetch of the newest commit only.
 	copyFileSync(join(root, ".git/refs/heads/main"), join(root, ".git/shallow"))

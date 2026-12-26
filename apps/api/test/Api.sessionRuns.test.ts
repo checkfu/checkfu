@@ -822,7 +822,19 @@ describe("Session runs", () => {
 						})
 					const url = "https://collector.example.com/v1/traces"
 					expect((yield* create("https://127.0.0.1", {})).status).toBe(400)
-					expect((yield* create(url, { Host: "private" })).status).toBe(400)
+					for (const [name, value, message] of [
+						["Host", "private", 'The header "Host" is not allowed. Use Authorization, Api-Key or'],
+						["X-Forwarded-For", "private", 'The header "X-Forwarded-For" is not allowed.'],
+						["X-Api-Key", "a\nb", 'The value of the header "X-Api-Key" must be printable ASCII.'],
+					] as const) {
+						const refused = yield* create(url, { [name]: value })
+						const text = yield* Effect.promise(() => refused.text())
+						expect(refused.status).toBe(400)
+						expect(text).toContain(JSON.stringify(message).slice(1, -1))
+						expect(text).not.toContain("private")
+					}
+					const twice = yield* create(url, { "X-Team": "one", "x-team": "two" })
+					expect(yield* Effect.promise(() => twice.text())).toContain("is given twice.")
 					const response = yield* create(url, { authorization: "Bearer private-key" })
 					expect(response.status).toBe(201)
 					const resource = (yield* Effect.promise(() => response.json())) as { id: string }

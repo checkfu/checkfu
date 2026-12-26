@@ -1349,7 +1349,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(withInvalid.files[1]).toEqual(first.files[0])
 		expect(withInvalid.skipped).toHaveLength(1)
 		expect(withInvalid.skipped[0]?.path).toContain("slash.txt")
-		expect(withInvalid.skipped[0]?.reason).toBe("This path is not allowed.")
+		expect(withInvalid.skipped[0]?.reason).toContain("Rename it to save it.")
 
 		await turn("Remove the invalid name.", 4)
 		const recovered = await outputsAt(session.id, 4)
