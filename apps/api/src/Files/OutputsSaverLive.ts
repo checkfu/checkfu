@@ -256,7 +256,10 @@ export const makeOutputsSaver = Effect.gen(function* () {
 			const resolvedWorkspace =
 				meta !== null && meta.tenantId.length > 0
 					? meta.tenantId
-					: yield* tenants.resolveSessionWorkspace(sessionId)
+					: (yield* tenants.directory.lookupSessionDirectory(sessionId))?.workspace_id
+			if (resolvedWorkspace === undefined) {
+				return yield* new OutputsSuperseded()
+			}
 			const workspaceId = WorkspaceId.make(resolvedWorkspace || DEFAULT_WORKSPACE_ID)
 			for (const file of [...smallWanted.filter(({ path }) => read.has(path)), ...largeWanted]) {
 				const bytes = read.get(file.path)

@@ -118,6 +118,7 @@ export interface HarnessService {
 		readonly replace: boolean
 	}) => Effect.Effect<void, HarnessUnavailable>
 	readonly discardWorkspace: (args: { readonly session_id: SessionId }) => Effect.Effect<void>
+	/** Erases the session's conversations. Its machine goes with `discardWorkspace`. */
 	readonly eraseSession: (args: {
 		readonly session_id: SessionId
 		readonly generation: number

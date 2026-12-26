@@ -221,13 +221,9 @@ describe("Durable session deletion", () => {
 			},
 		}
 
-		// Erasing a session's runtime discards its workspace too.
 		const teardown: SessionTeardownService = {
 			interrupt: () => Effect.void,
-			eraseSession: ({ session_id }) =>
-				Effect.sync(() => {
-					discardedWorkspaces.push(session_id)
-				}),
+			eraseSession: () => Effect.void,
 			discardWorkspace: ({ session_id }) =>
 				Effect.sync(() => {
 					discardedWorkspaces.push(session_id)
@@ -781,10 +777,7 @@ describe("Durable session deletion", () => {
 			repos: repoMem.service,
 			teardown: {
 				interrupt: () => Effect.void,
-				eraseSession: ({ session_id }) =>
-					Effect.sync(() => {
-						discarded.push(session_id)
-					}),
+				eraseSession: () => Effect.void,
 				discardWorkspace: ({ session_id }) =>
 					Effect.sync(() => {
 						discarded.push(session_id)

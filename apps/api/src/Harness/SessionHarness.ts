@@ -1895,21 +1895,15 @@ export const SessionHarnessLive = boundedHarness(
 				)
 			},
 			eraseSession: ({ session_id, generation }) =>
-				Effect.all(
+				Effect.forEach(
 					[
-						Effect.forEach(
-							[
-								conversationName(session_id),
-								...Array.from({ length: generation }, (_, index) =>
-									conversationName(session_id, index + 1),
-								),
-							],
-							(conversation) => withRetry(executor.eraseConversation(conversation)),
-							{ concurrency: 4, discard: true },
+						conversationName(session_id),
+						...Array.from({ length: generation }, (_, index) =>
+							conversationName(session_id, index + 1),
 						),
-						withRetry(workspaces.discardWorkspace(session_id)),
 					],
-					{ concurrency: "unbounded", discard: true },
+					(conversation) => withRetry(executor.eraseConversation(conversation)),
+					{ concurrency: 4, discard: true },
 				).pipe(
 					Effect.tapError((error) =>
 						Effect.logError("Session runtime not erased", session_id, error.cause),

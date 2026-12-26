@@ -66,12 +66,14 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 		string,
 		{ readonly type: string; readonly resource: string; readonly turn: number | undefined }
 	>()
+	const published: Array<string> = []
 	const fanout = (failing: () => boolean): WebhookEvents["Service"] => ({
 		publish: (event) =>
 			Effect.suspend(() => {
 				if (failing()) {
 					return Effect.die(new Error("The webhook fanout is unavailable."))
 				}
+				published.push(event.event_id)
 				webhooks.set(event.event_id, {
 					type: event.event_type,
 					resource: event.resource_id,
@@ -93,6 +95,7 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 		turns: new Set<string>(),
 		workspaces: new Set<string>(),
 		interruptHangs: false,
+		machineReachable: true,
 	}
 	const spillover: SessionSpilloverR2Port = {
 		put: async (key, bytes) => {
@@ -126,11 +129,14 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 				for (let index = 0; index <= generation; index += 1) {
 					remote.conversations.delete(`${session_id}#${index}`)
 				}
-				remote.workspaces.delete(session_id)
 			}),
 		discardWorkspace: ({ session_id }) =>
-			Effect.sync(() => {
+			Effect.suspend(() => {
+				if (!remote.machineReachable) {
+					return Effect.die(new Error("No runner is polling."))
+				}
 				remote.workspaces.delete(session_id)
+				return Effect.void
 			}),
 	}
 
@@ -240,6 +246,7 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 		repos,
 		remote,
 		webhooks,
+		published,
 		boot,
 		drainAlarms,
 		tableRows,
@@ -585,6 +592,7 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			"delete.tenant_listing",
 			"delete.tenant_images",
 			"delete.tenant_directory",
+			"delete.machine",
 			"delete.repo_refs",
 			"delete.r2",
 			"delete.outbox",
@@ -620,6 +628,81 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			},
 		)
 	}
+
+	it("deletes what a session stored while its machine is out of reach, and ends once the machine is gone", async () => {
+		const world = makeWorld()
+		const first = await world.boot()
+		const sessionId = SessionId.make("sesn_machine_offline")
+		const deletion = operations.find(({ name }) => name === "delete")
+		if (deletion === undefined) {
+			throw new Error("There is no delete operation.")
+		}
+		const prepared = await deletion.prepare(world, first, sessionId)
+		killSwitch.reset()
+		world.remote.machineReachable = false
+		await run(deletion.act(first, sessionId))
+		const tenant = world.tenants.service.forTenant(WORKSPACE_ID)
+		const expectOnlyTheMachineLeft = async () => {
+			expect((await run(tenant.getFile(imageOf(sessionId))))?.status).toBe("deleted")
+			expect(listingStatus(world, sessionId)).toBe(DELETED)
+			expect(await directoryOf(world, sessionId)).toBeNull()
+			expect(refsOf(world, prepared.lineageId)).toEqual([KEPT_REF])
+			expect([...world.r2.keys()].filter((key) => key.includes(sessionId))).toEqual([])
+			expect(remoteStateOf(world, sessionId)).toEqual({
+				conversations: [],
+				turns: [],
+				workspaces: [sessionId],
+			})
+		}
+		await expectOnlyTheMachineLeft()
+
+		const second = await world.boot()
+		for (let round = 0; round < 3; round += 1) {
+			world.advance(2 * HOUR_MS)
+			await (second.sessions.forSession(sessionId) as SessionObjectController).fireAlarm(
+				world.now(),
+			)
+			await expectOnlyTheMachineLeft()
+			expect([...world.alarms.keys()]).toContain(sessionId)
+		}
+
+		// The machine's last work comes back after everything else is gone.
+		const id = `file_late_${sessionId}`
+		const reserved = await run(tenant.reserveFile({ id, workspace_id: WORKSPACE_ID }))
+		const late = await run(
+			tenant.createFile({
+				id,
+				workspace_id: WORKSPACE_ID,
+				reservation: reserved.status === "reserved" ? reserved.reservation : 0,
+				filename: "a.txt",
+				content_type: "text/plain",
+				size: 1,
+				sha256: "0".repeat(64),
+				origin_session_id: sessionId,
+				origin_turn: 1,
+				origin_path: "a.txt",
+				expires_in_seconds: 0,
+				internal: false,
+			}),
+		)
+		expect(late.status).toBe("session_deleted")
+		world.r2.set(`${sessionSpilloverPrefix(WORKSPACE_ID, sessionId)}late.json`, new Uint8Array(1))
+		await run(
+			world.repos.service.forLineage(prepared.lineageId).applyFileChanges({
+				refName: `refs/harness-home/${sessionId}`,
+				author: "agent",
+				message: "late",
+				writes: [{ path: "late.txt", bytes: new Uint8Array(1) }],
+			}),
+		)
+
+		world.remote.machineReachable = true
+		const third = await world.boot()
+		await world.drainAlarms(third)
+		await deletion.assertConverged(world, third, sessionId, prepared, undefined)
+		expect(world.published).toHaveLength(new Set(world.published).size)
+	})
+
 	it("keeps the listing of a fork that is sent again while the cut one is being cleaned up", async () => {
 		const world = makeWorld()
 		const first = await world.boot()

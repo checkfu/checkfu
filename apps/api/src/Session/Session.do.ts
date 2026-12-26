@@ -340,8 +340,7 @@ export const makeSessionObjectController = (
 					: {
 							interrupt: ({ session_id, turn }) =>
 								Effect.orDie(workspaces.interruptWorkspace(session_id, { turn })),
-							eraseSession: ({ session_id }) =>
-								Effect.orDie(workspaces.discardWorkspace(session_id)),
+							eraseSession: () => Effect.void,
 							discardWorkspace: ({ session_id }) =>
 								Effect.orDie(workspaces.discardWorkspace(session_id)),
 						}
@@ -631,8 +630,26 @@ export const makeSessionObjectController = (
 				)
 				await runTeardown(options.tenants.directory.deleteSessionDirectory(marker.session_id))
 			}
-			progress = checkpoint({ phase: "refs" })
+			progress = checkpoint({ phase: "machine" })
 		}
+		const removeMachine = async () => {
+			const teardown = await runEffect(getTeardown())
+			if (teardown !== null) {
+				await runTeardown(lifecycleBoundary("delete.machine", sessionId))
+				await runTeardown(teardown.discardWorkspace({ session_id: sessionId }))
+			}
+		}
+		if (progress.phase === "machine") {
+			// A machine out of reach, such as one whose runner is offline, does not keep the rest stored.
+			const removed = await removeMachine().then(
+				() => true,
+				() => false,
+			)
+			progress = checkpoint(removed ? { phase: "refs" } : { phase: "refs", machine: "waits" })
+		}
+		const machineWaits = "machine" in progress && progress.machine === "waits"
+		const checkpointStored = (phase: "spillover" | "cache" | "outbox") =>
+			checkpoint(machineWaits ? { phase, machine: "waits" } : { phase })
 		if (progress.phase === "refs") {
 			if (options.repos !== undefined && marker.lineage_id.length > 0) {
 				const refs = Array.from(
@@ -643,7 +660,7 @@ export const makeSessionObjectController = (
 					await runTeardown(options.repos.forLineage(marker.lineage_id).deleteRefsAndGc(refs))
 				}
 			}
-			progress = checkpoint({ phase: "spillover" })
+			progress = checkpointStored("spillover")
 		}
 		const r2 = options.spillover
 		if (progress.phase === "spillover") {
@@ -663,7 +680,7 @@ export const makeSessionObjectController = (
 				}
 				await r2.deleteMany?.([marker.dep_cache_key])
 			}
-			progress = checkpoint({ phase: "cache" })
+			progress = checkpointStored("cache")
 		}
 		if (progress.phase === "cache") {
 			if (
@@ -672,7 +689,7 @@ export const makeSessionObjectController = (
 			) {
 				return resume()
 			}
-			checkpoint({ phase: "outbox" })
+			checkpointStored("outbox")
 		}
 		await runTeardown(lifecycleBoundary("delete.outbox", sessionId))
 		const drainedAt = options.now?.() ?? Date.now()
@@ -687,6 +704,12 @@ export const makeSessionObjectController = (
 					`${report.remaining} of the session's usage and run records could not be delivered yet, so its deletion waits and retries.`,
 				)
 			}
+			return resume()
+		}
+		if (machineWaits) {
+			await removeMachine()
+			// Again, for what the machine's last work stored and the machine time it reported.
+			checkpoint({ phase: "refs" })
 			return resume()
 		}
 		const tenant = options.tenants?.forTenant(marker.workspace_id)

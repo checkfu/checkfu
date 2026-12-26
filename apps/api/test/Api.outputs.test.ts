@@ -1316,4 +1316,55 @@ describe("A session's outputs", () => {
 				expect(fileStore.objects.size).toBe(0)
 			}),
 		))
+
+	it("stores no output in another workspace when its session is deleted before the save asks for its own", () =>
+		withSessions((apiFetch, { workspaceFiles, fileStore, executorLayer, tenantClient }) =>
+			Effect.gen(function* () {
+				const { id: workspace } = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/workspaces", { name: "Other" }),
+				)
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(apiFetch, {
+						method,
+						path,
+						headers: { ...AUTH_HEADERS, "x-checkfu-workspace": workspace },
+						...(body === undefined ? {} : { body }),
+					})
+				const create = (path: string, body: unknown) =>
+					Effect.flatMap(call("POST", path, body), (res) => json<SessionBody>(res))
+				const agent = yield* create("/v1/agents", { name: "Agent", model: "gpt-4o-mini" })
+				const environment = yield* create("/v1/environments", { name: "Env" })
+				const session = yield* create("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				workspaceFiles(session.id).set(`${OUTPUTS}/a.txt`, "late")
+				const sessions = yield* SessionClient
+				const deletes: Array<number> = []
+				const saver = yield* makeOutputsSaver.pipe(
+					Effect.provide(executorLayer),
+					Effect.provideService(SessionClient, {
+						forSession: (sessionId) => {
+							const inner = sessions.forSession(sessionId)
+							return {
+								...inner,
+								getMeta: () =>
+									Effect.gen(function* () {
+										deletes.push((yield* call("DELETE", `/v1/sessions/${session.id}`)).status)
+										return yield* inner.getMeta()
+									}),
+							}
+						},
+					}),
+				)
+				yield* Effect.exit(saver.save({ session_id: SessionId.make(session.id), turn: 1 }))
+				expect(deletes).toEqual([200])
+				const listed = yield* json<{ data: ReadonlyArray<unknown> }>(
+					yield* request(apiFetch, "GET", "/v1/files"),
+				)
+				expect(listed.data).toEqual([])
+				yield* purgeBytes(tenantClient)
+				expect(fileStore.objects.size).toBe(0)
+			}),
+		))
 })

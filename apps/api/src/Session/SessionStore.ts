@@ -139,7 +139,12 @@ export const SessionDeletionMarkerPayload = Schema.Struct({
 				phase: Schema.Literal("automations"),
 				after: Schema.optionalKey(Schema.Struct({ id: Schema.String, created_at: Schema.Int })),
 			}),
-			Schema.Struct({ phase: Schema.Literals(["tenant", "refs", "spillover", "cache", "outbox"]) }),
+			Schema.Struct({ phase: Schema.Literals(["tenant", "machine"]) }),
+			Schema.Struct({
+				phase: Schema.Literals(["refs", "spillover", "cache", "outbox"]),
+				/** The machine could not be removed yet. The deletion ends once it is. */
+				machine: Schema.optionalKey(Schema.Literal("waits")),
+			}),
 		]),
 	),
 	session_id: Schema.String,

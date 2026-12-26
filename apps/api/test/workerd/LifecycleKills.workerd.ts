@@ -188,6 +188,7 @@ const EXPECTED_BOUNDARIES = {
 		"delete.tenant_listing",
 		"delete.tenant_images",
 		"delete.tenant_directory",
+		"delete.machine",
 		"delete.repo_refs",
 		"delete.r2",
 		"delete.outbox",
