@@ -565,7 +565,7 @@ it.skipIf(!required && !chrome)(
 						)
 						await click("button", "Send")
 						await contains(
-							"Choose an active one for the agent, or for the workspace's default model if the agent uses it, and start a new session.",
+							`Model credential ${editorCredential} is no longer available. Choose an active one for the agent, or for the workspace's default model if the agent uses it, then start a new session or move this one to the new agent version`,
 						)
 						await contains(answer)
 						await waitForSession(session, (state) => state.status === "idle" && state.turn === 3)
