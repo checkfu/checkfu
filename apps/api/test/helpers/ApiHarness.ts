@@ -673,7 +673,10 @@ export const makePiDurableTestLayer = (
 	): Promise<SessionObject> => {
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
-		const models = makeScriptedPiModels(handler, customProviders)
+		const models = makeScriptedPiModels(
+			(...asked) => Promise.race([handler(...asked), closing.promise]),
+			customProviders,
+		)
 		// As on the server, a model is asked only for what the session admits. Only `metered` records it. A test
 		// may hand turns to the executor itself, past the session: that one never started a turn and is not asked.
 		const session = canonicalSessionOf(sessionId) ?? sessionId
@@ -1333,6 +1336,10 @@ export const makePiDurableTestLayer = (
 		},
 	)
 
+	// A conversation closes only after its reply. A test that fails while it holds one would run into
+	// its time limit, and its own error would not be shown.
+	const closing = Promise.withResolvers<never>()
+	closing.promise.catch(() => undefined)
 	const layerObjects = new Set<string>()
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
@@ -1534,6 +1541,7 @@ export const makePiDurableTestLayer = (
 	const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
 
 	const closeAll = async () => {
+		closing.reject(new Error("The test ended before this reply."))
 		tenantClient.close()
 		sessionClientMem.close()
 		automationClient.close()
