@@ -69,7 +69,7 @@ export const EXIT_CODES = [
 	`  ${NOT_FOUND_EXIT_CODE}  Resource not found`,
 	`  ${CONFLICT_EXIT_CODE}  Conflict or precondition failed`,
 	`  ${AUTH_EXIT_CODE}  Authentication or permission denied`,
-	`  ${RETRY_EXIT_CODE}  Transient service or network failure`,
+	`  ${RETRY_EXIT_CODE}  Run still going after a wait (follow it, do not resend), or transient service or network failure`,
 	`  ${INTERRUPTED_EXIT_CODE}  Interrupted`,
 ].join("\n")
 
