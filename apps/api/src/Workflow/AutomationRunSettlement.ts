@@ -7,12 +7,11 @@ import {
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
+	storedRun,
 	withEndedRun,
 } from "./AutomationRunRecords.ts"
-import { AutomationId } from "@checkfu/domain/Automation"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import type { AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -31,21 +30,16 @@ import type {
 import type {
 	ChildRunOutcome,
 	PublicRunStatus,
-	StoredRunTrigger,
+	StoredRun,
 	StoredRunOutcome,
 	StoredRunPosition,
+	StoredRunTrigger,
 } from "./AutomationRunRecords.ts"
 
 const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
-interface EndedRun {
-	readonly runId: string
-	readonly automationId: AutomationId
-	readonly workspaceId: WorkspaceId
-	readonly trigger: StoredRunTrigger
-	readonly createdAt: number
-	readonly isInlineBranch: boolean
+interface EndedRun extends StoredRun {
 	readonly status: AutomationRunFinish["status"]
 	readonly outcome: StoredRunOutcome
 }
@@ -92,14 +86,7 @@ export const makeRunSettlement = ({
 	readonly requestCancel: AutomationRunExecutorService["requestCancel"]
 }) => {
 	const settleRunOutcome = (
-		params: {
-			readonly runId: string
-			readonly automationId: AutomationId
-			readonly workspaceId: WorkspaceId
-			readonly trigger: StoredRunTrigger
-			readonly createdAt: number
-			readonly isInlineBranch: boolean
-		},
+		params: StoredRun,
 		doStatus: AutomationRunFinish["status"],
 		publicStatus: AutomationRunSettlement["public_status"],
 		outcome: StoredRunOutcome,
@@ -319,12 +306,7 @@ export const makeRunSettlement = ({
 			}
 			yield* deliverSettlement(
 				{
-					runId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					trigger,
-					createdAt: meta.createdAt,
-					isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
+					...storedRun(runId, meta, trigger),
 					status: meta.status,
 					outcome,
 				},
