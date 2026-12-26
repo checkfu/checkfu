@@ -2,9 +2,7 @@ import { statSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { exportDeterministicOpenApiJson } from "../src/OpenApiExport.ts"
-import { shareOpenApiSchemas } from "../src/OpenApiShare.ts"
-
-const MAX_PUBLISHED_BYTES = 2_300_000
+import { MAX_PUBLISHED_BYTES, shareOpenApiSchemas } from "../src/OpenApiShare.ts"
 
 const isList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> => Array.isArray(value)
 const isReference = Schema.is(Schema.Struct({ $ref: Schema.String }))

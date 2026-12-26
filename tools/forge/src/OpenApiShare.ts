@@ -25,7 +25,7 @@ const Document = Schema.fromJsonString(
 		[JsonFields],
 	),
 )
-const decodeDocument = Schema.decodeUnknownSync(Document)
+export const decodeDocument = Schema.decodeUnknownSync(Document)
 
 const decodeErrorResponse = Schema.decodeUnknownOption(
 	Schema.Struct({
@@ -55,7 +55,7 @@ const mapObject = (
 const byName = ([left]: readonly [string, unknown], [right]: readonly [string, unknown]) =>
 	left < right ? -1 : 1
 
-const makeShapeOf = () => {
+export const makeShapeOf = () => {
 	const shapes = new WeakMap<object, string>()
 	const shapeOf = (schema: Schema.Json): string => {
 		if (typeof schema !== "object" || schema === null) {
@@ -94,6 +94,20 @@ const asInDocument = (schema: Schema.Json): Schema.Json => {
 							: asInDocument(value),
 				)
 			: read
+}
+
+export const MAX_PUBLISHED_BYTES = 1_500_000
+
+/** Keep operations and component definitions on separate lines for review. */
+const formatDocument = (value: Schema.Json, indent = ""): string => {
+	if (indent.length === 3 || !isObject(value)) {
+		return JSON.stringify(value)
+	}
+	const next = indent + "\t"
+	const entries = Object.entries(value).map(
+		([name, item]) => `${next}${JSON.stringify(name)}: ${formatDocument(item, next)}`,
+	)
+	return entries.length === 0 ? "{}" : `{\n${entries.join(",\n")}\n${indent}}`
 }
 
 /**
@@ -180,5 +194,12 @@ export const shareOpenApiSchemas = (openApiJson: string): string => {
 			...[...shared].filter(([name]) => !Object.hasOwn(declared, name)).toSorted(byName),
 		]),
 	}
-	return `${JSON.stringify({ ...document, paths, components }, null, 2)}\n`
+	const published = formatDocument({ ...document, paths, components }) + "\n"
+	const bytes = Buffer.byteLength(published)
+	if (bytes >= MAX_PUBLISHED_BYTES) {
+		throw new Error(
+			`openapi.json is ${bytes} bytes. Keep it below ${MAX_PUBLISHED_BYTES} bytes by sharing repeated schemas.`,
+		)
+	}
+	return published
 }
