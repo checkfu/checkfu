@@ -460,6 +460,8 @@ it("refuses a create whose workspace is paused before its first turn, and starts
 					settled: true,
 				})
 				expect(yield* create).toEqual(created)
+				yield* pause(call, workspace)
+				expect(yield* create).toEqual(created)
 				expect(yield* runner.getSession(session, workspace)).toMatchObject({
 					status: "idle",
 					turn: 1,
@@ -598,6 +600,18 @@ it.each([
 						expect(text).toContain(`POST /v1/sessions/${opened}/events`)
 						expect(text.includes("with the same Idempotency-Key")).toBe(key !== undefined)
 						expect(text).toContain("second session")
+						if (key !== undefined) {
+							const messageOf = ({ body }: typeof refused) =>
+								Schema.decodeUnknownEffect(
+									Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }),
+								)(body).pipe(
+									Effect.map(({ error }) => error.message),
+									Effect.orDie,
+								)
+							const repeated = yield* ask(key)
+							expect(repeated.status).toBe(refused.status)
+							expect(yield* messageOf(repeated)).toBe(yield* messageOf(refused))
+						}
 					}
 					expect(yield* sessionIds(call, headers)).toHaveLength(known.length + 2)
 					release.resolve()

@@ -80,10 +80,14 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
       prompt: "Write a short status report.",
       wait: true,
     })
-    console.log(run.text ?? run.status)
+    if (run.status === "completed" && run.stop_reason?.type !== "refusal") {
+      console.log(run.text)
+    } else {
+      console.error("No answer:", run.status, run.stop_reason?.type, run.error?.message)
+    }
     ```
 
-    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. A run is one prompt and the work that answers it. `wait: true` holds the request until the run has ended or needs an answer, up to 30 seconds. After that the answer has the run as it stands: read it again with `client.sessions.runs.retrieve(session.id, run.id)`. A run with the status `requires_action` waits for the calls in `run.stop_reason.event_ids`; see [Tools](/concepts/tools). To show progress while the agent works, [stream the Session's events](/guides/resume-a-stream).
+    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. A run is one prompt and the work that answers it. `wait: true` holds the request until the run has ended or needs an answer, up to 30 seconds. After that the answer has the run as it stands: read it again with `client.sessions.runs.retrieve(session.id, run.id)`. A run that failed or was refused does not throw either, so check it before you use its text. A run with the status `requires_action` waits for the calls in `run.stop_reason.event_ids`; see [Tools](/concepts/tools). To show progress while the agent works, [stream the Session's events](/guides/resume-a-stream).
 
   </Step>
 </Steps>
