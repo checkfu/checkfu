@@ -47,7 +47,7 @@ const world = async <A, E>(
 	definition: Parameters<typeof fakeService>[0] = github,
 	credential = "app",
 	origin = "http://localhost",
-	registryOf = (registry: typeof OAuthClientRegistry.Service) => registry,
+	calls: Partial<ReturnType<typeof makeOAuthClientTestStore>["registry"]> = {},
 ) => {
 	const vendor = fakeService(definition, { credentials: {}, oauth: { [credential]: CLIENT } })
 	const sent: Array<Request> = []
@@ -108,7 +108,7 @@ const world = async <A, E>(
 				Effect.scoped,
 				Effect.provide(
 					base.layer.pipe(
-						Layer.provideMerge(Layer.succeed(OAuthClientRegistry, registryOf(store.registry))),
+						Layer.provideMerge(Layer.succeed(OAuthClientRegistry, { ...store.registry, ...calls })),
 					),
 				),
 			),
@@ -366,11 +366,10 @@ describe("Connect page OAuth sign-in", () => {
 			github,
 			"app",
 			"http://localhost",
-			(registry) => ({
-				...registry,
+			{
 				takeConnectSignIn: () =>
 					Effect.die(new RpcCallError({ method: "takeConnectSignIn", cause: lost })),
-			}),
+			},
 		)
 	})
 
