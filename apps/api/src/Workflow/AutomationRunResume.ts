@@ -11,13 +11,10 @@ import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type { AutomationRunExecutorService } from "./AutomationRunExecutorService.ts"
-import type {
-	AutomationDetailsRecord,
-	AutomationRunMeta,
-	RunForkBranchRecord,
-} from "./AutomationStore.ts"
+import type { AutomationRunMeta, RunForkBranchRecord } from "./AutomationStore.ts"
 import {
 	decodeChildRunOutcomeJson,
+	detailsAtStart,
 	parseRunTrigger,
 	parseRunPosition,
 	parseRunProgress,
@@ -25,7 +22,6 @@ import {
 } from "./AutomationRunRecords.ts"
 import type {
 	ChildRunOutcome,
-	StoredRunTrigger,
 	StoredPendingJoin,
 	StoredPendingParallelBranch,
 	StoredRunPosition,
@@ -41,20 +37,6 @@ const priorItemsOf = (join: Extract<StoredPendingJoin, { readonly kind: "each_ch
 					unrecoverable: item.unrecoverable,
 				}),
 	)
-
-/** The Automation as the run's start read it, whatever was edited since. */
-const detailsAtStart = (
-	current: AutomationDetailsRecord,
-	trigger: StoredRunTrigger,
-): AutomationDetailsRecord => ({
-	...current,
-	revision: trigger.automation_revision,
-	agent_id: trigger.agent_id ?? "",
-	agent_version: trigger.agent_version ?? 0,
-	environment_id: trigger.environment_id ?? "",
-	text: trigger.text ?? "",
-	session_inputs_json: trigger.session_inputs ?? "{}",
-})
 
 const childOutcomeToResult = (
 	childRunId: string,
