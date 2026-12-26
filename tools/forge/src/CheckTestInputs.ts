@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import { parseSync, Visitor } from "oxc-parser"
 import { REPO_ROOT } from "./CheckDirectives.ts"
@@ -75,6 +75,19 @@ export const pathsNamed = (file: string, source: string): ReadonlySet<string> =>
 	return new Set(pathsFrom(file, values, (path) => trackedFiles.has(path) || directories.has(path)))
 }
 
+/** The task that runs a test file: the one whose script names it, or else "test". */
+export const taskOf = (
+	file: string,
+	scripts: Readonly<Record<string, string>>,
+	hasTask: (task: string) => boolean,
+) =>
+	Object.keys(scripts).find(
+		(task) =>
+			task.startsWith("test:") &&
+			hasTask(task) &&
+			scripts[task]?.split(" ").includes(basename(file)),
+	) ?? "test"
+
 /** Lists the paths that a package's tests name and that do not make a pull request run them. */
 export const checkTestInputs = (): ReadonlyArray<string> => {
 	const { globalDependencies, tasks } = Schema.decodeSync(Turbo)(read("turbo.json"))
@@ -107,37 +120,47 @@ export const checkTestInputs = (): ReadonlyArray<string> => {
 		if (scripts?.["test"] === undefined) {
 			return []
 		}
-		const always = [
-			...EVERY_TASK,
-			...globalDependencies,
-			...[...reached(name)].map((path) => `${path}/**`),
-			...inputsOf(`${name}#test`),
-		]
-		const files = new Set(
+		const packageInputs = [...reached(name)].map((path) => `${path}/**`)
+		const tests = Map.groupBy(
 			[...trackedFiles].filter(
 				(file) =>
 					file.startsWith(`${directory}/`) &&
 					(/\.test\.tsx?$/u.test(file) || /\/test\/(?!workerd\/).*\.tsx?$/u.test(file)),
 			),
+			(file) => taskOf(file, scripts, (task) => tasks[`${name}#${task}`] !== undefined),
 		)
-		const missing: Array<string> = []
-		for (const file of files) {
-			const inputs = file.startsWith(`${directory}/Docs`)
-				? [...always, ...inputsOf(`${name}#test:docs`)]
-				: always
-			for (const path of pathsNamed(file, read(file))) {
-				// A helper that lies beside the tests, not in a test folder.
-				if (dirname(path) === directory && /\.tsx?$/u.test(path)) {
-					files.add(path)
-				}
-				if (!inputs.some((input) => covers(input, path))) {
-					missing.push(
-						`${file} names ${path}, which is not an input of its test task. Add "${FROM_ROOT}${path}${directories.has(path) ? "/**" : ""}" to "${name}#test" in turbo.json.`,
-					)
+		return [...tests].flatMap(([task, own]) => {
+			const always = [
+				...EVERY_TASK,
+				...globalDependencies,
+				...packageInputs,
+				...inputsOf(`${name}#${task}`),
+			]
+			const files = new Set(own)
+			const missing: Array<string> = []
+			for (const file of files) {
+				const inputs = file.startsWith(`${directory}/Docs`)
+					? [...always, ...inputsOf(`${name}#test:docs`)]
+					: always
+				for (const path of pathsNamed(file, read(file))) {
+					// A helper that lies beside the tests, not in a test folder. A task that names single
+					// files of another package also needs what those files load.
+					if (
+						/\.tsx?$/u.test(path) &&
+						(dirname(path) === directory ||
+							(task !== "test" && !packageInputs.some((input) => covers(input, path))))
+					) {
+						files.add(path)
+					}
+					if (!inputs.some((input) => covers(input, path))) {
+						missing.push(
+							`${file} names ${path}, which is not an input of its test task. Add "${FROM_ROOT}${path}${directories.has(path) ? "/**" : ""}" to "${name}#${task}" in turbo.json.`,
+						)
+					}
 				}
 			}
-		}
-		return missing
+			return missing
+		})
 	})
 }
 

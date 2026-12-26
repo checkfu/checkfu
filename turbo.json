@@ -118,6 +118,18 @@
 				"$TURBO_ROOT$/examples/**"
 			]
 		},
+		"@checkfu/release#test:package": {
+			"dependsOn": ["transit"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/LICENSE",
+				"$TURBO_ROOT$/checkfu.deployment.json",
+				"$TURBO_ROOT$/openapi.json",
+				"$TURBO_ROOT$/apps/app/src/integration-examples.ts",
+				"$TURBO_ROOT$/apps/docs/**"
+			],
+			"cache": false
+		},
 		"@checkfu/release#test": {
 			"dependsOn": ["transit"],
 			"inputs": [

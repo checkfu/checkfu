@@ -141,7 +141,7 @@ const isBrowserFirst = (file: string) => browserFirst.some((prefix) => file.star
 export const groups = {
 	clients: {
 		cwd: "tools/release",
-		script: "test",
+		script: "test:package",
 		filter: "acceptance",
 		files: ["Package.test.ts"],
 	},
