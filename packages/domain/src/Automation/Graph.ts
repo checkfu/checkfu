@@ -1486,7 +1486,7 @@ const WORKFLOW_DEADLINE = {
 const WORKFLOW_BUDGET_EXCEEDED = {
 	error_type: "budget_exceeded",
 	message:
-		"One of the run's requests took a budget's spend to twice its limit, so the run was stopped.",
+		"One of the run's requests took a budget of the workspace to twice its limit, so the run was stopped. Raise the budget's `hard_limit`, pause it or wait for its window to end, then rerun.",
 	unrecoverable: false,
 } as const
 

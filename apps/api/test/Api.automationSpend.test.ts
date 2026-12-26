@@ -233,7 +233,16 @@ it.each([
 							result: "refused",
 							steps: [
 								{ node: "delegate", exit: "out" },
-								{ node: "again", exit: "error", error: { type: "budget_reached" } },
+								{
+									node: "again",
+									exit: "error",
+									error: {
+										type: "budget_reached",
+										message: expect.stringContaining(
+											"Raise `run_budget_micro_usd` on the Automation, then rerun.",
+										),
+									},
+								},
 								{},
 							],
 						})
@@ -340,7 +349,17 @@ it.each([
 					const refused = yield* runOnce(single.body.id)
 					expect(refused).toMatchObject({
 						result: "refused",
-						steps: [{ node: "summarise", exit: "error", error: { type: "budget_reached" } }, {}],
+						steps: [
+							{
+								node: "summarise",
+								exit: "error",
+								error: {
+									type: "budget_reached",
+									message: expect.stringContaining("Raise its `hard_limit`, pause it or wait"),
+								},
+							},
+							{},
+						],
 					})
 					expect(prompts).toHaveLength(3)
 					expect(ledger().totals).toMatchObject({
@@ -411,7 +430,7 @@ it.each([
 						error: {
 							type: "budget_exceeded",
 							message:
-								"One of the run's requests took a budget's spend to twice its limit, so the run was stopped.",
+								"One of the run's requests took a budget of the workspace to twice its limit, so the run was stopped. Raise the budget's `hard_limit`, pause it or wait for its window to end, then rerun.",
 						},
 						steps: [{ node: "costly", exit: "out" }],
 					})

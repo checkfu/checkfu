@@ -7046,6 +7046,7 @@ export type JsonAgentMessageResource = {
 			readonly name: string
 			readonly scope_kind: JsonBudgetScopeKind
 		} | null
+		readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 	}
 	readonly error?: { readonly type: string; readonly message: string } | null
 	readonly warning?: {
@@ -10595,6 +10596,7 @@ export type JsonSessionStatusIdleEvent = {
 			readonly name: string
 			readonly scope_kind: JsonBudgetScopeKind
 		} | null
+		readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 	}
 	readonly cancelled_event_ids?: ReadonlyArray<string>
 	readonly usage?: {
@@ -14909,6 +14911,7 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
@@ -15722,6 +15725,7 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
@@ -17233,6 +17237,7 @@ export interface PromiseOperationTypes {
 								readonly name: string
 								readonly scope_kind: JsonBudgetScopeKind
 							} | null
+							readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 						}
 						readonly cancelled_event_ids?: ReadonlyArray<string>
 						readonly usage?: {
@@ -17837,6 +17842,7 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
@@ -17900,6 +17906,7 @@ export interface PromiseOperationTypes {
 						readonly name: string
 						readonly scope_kind: JsonBudgetScopeKind
 					} | null
+					readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 				}
 				readonly held_by?: JsonStopReason | null
 				readonly text: string | null
@@ -17953,6 +17960,7 @@ export interface PromiseOperationTypes {
 					readonly name: string
 					readonly scope_kind: JsonBudgetScopeKind
 				} | null
+				readonly limit?: "workspace" | "automation_run" | "run" | "session" | "parent_session"
 			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null

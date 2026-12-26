@@ -156,6 +156,20 @@ describe("SessionState functional core (fast-check property suite)", () => {
 		})
 	})
 
+	it("keeps the limit a refusal named when the previous release reports the refusal again", () => {
+		const start = { type: "start_turn", runId: "run_1" } as const
+		const again = { type: "spend_refused", reason: "budget_reached" } as const
+		const turn = reduceSession(initialSessionCoreState(), start).state
+		const refused = reduceSession(turn, { ...again, limit: "run" }).state
+		expect(reduceSession(refused, again).state).toEqual(refused)
+		expect(reduceSession(turn, again).state.spend).not.toHaveProperty("turnSpendLimit")
+		const next = reduceSession(refused, {
+			type: "complete_turn",
+			stopReason: "budget_reached",
+		}).state
+		expect(reduceSession(next, start).state.spend).not.toHaveProperty("turnSpendLimit")
+	})
+
 	it("accepts a request between turns only for a context change", () => {
 		const idle = initialSessionCoreState()
 		const running = reduceSession(idle, { type: "start_turn", runId: "run_1" }).state

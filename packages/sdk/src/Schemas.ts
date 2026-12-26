@@ -4842,17 +4842,23 @@ export type Budget = typeof Budget.Type
 export const BudgetStop = Schema.Struct({
 	reason: Schema.Literals(["limit_reached", "unpriced_request"]).annotate({
 		description:
-			"limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window.",
+			"limit_reached: the spend reached the limit, or left too little for the next request under a run's limit. unpriced_request: a request whose price is not known counts under the limit, so what is left of it is not known.",
 	}),
 	budget: Schema.NullOr(
 		Schema.Struct({ id: BudgetId, name: BudgetName, scope_kind: BudgetScopeKind }),
 	).annotate({
 		description:
-			"The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did.",
+			"The workspace budget that stopped the turn. Null when another limit stopped it, which limit names, or when the budget no longer held once the turn had ended.",
+	}),
+	limit: Schema.optionalKey(
+		Schema.Literals(["workspace", "automation_run", "run", "session", "parent_session"]),
+	).annotate({
+		description:
+			"Which limit stopped the turn. workspace: a budget of the workspace, named in budget. automation_run: the run_budget_micro_usd of the automation run the session works for, or of a run above it. run: the model_spend_limit_micro_usd of this run. session: the session's own model_spend_limit_micro_usd. parent_session: a limit of the session that started this one as a subagent. Older servers omit it.",
 	}),
 }).annotate({
 	description:
-		"Raising the budget's hard_limit or pausing it lets the next turn run; so does the session's own limit, or the window ending.",
+		"What lets the next turn run depends on limit. workspace: raise the budget's hard_limit, pause it or wait for its window to end. session and parent_session: raise that session's limit. run: start another run. automation_run: raise the automation's run_budget_micro_usd and rerun it, because a run keeps the limit it started with.",
 })
 export type BudgetStop = typeof BudgetStop.Type
 

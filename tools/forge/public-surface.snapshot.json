@@ -22452,7 +22452,7 @@
 					"warning"
 				],
 				"required": ["run_id", "session_id", "status", "text", "type"],
-				"schemaHash": "0f399892e4743dc5d2b4ec1ff5014ff3ba556b6aecf2fb6ff05501a12575f552"
+				"schemaHash": "cb4645d7a88c726676595cec6dc3026f6bd3d5d0f4ff07a74a7cfc91dd09a7c5"
 			},
 			"ApiOAuthVaultCredential": {
 				"fields": [
@@ -23464,7 +23464,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "3f3abe321db892de2d894367aa2a6c1eea228a8d0f8ef3e56bd160332b243fb4"
+				"schemaHash": "6ec905fd5f6f7176ed16663298ddd00561bae2436740d571404e48044f45f3f8"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23552,7 +23552,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "6aed6588d62c8daf428ea93d4cea9f34652490812bde6dc54552d3c6a43fa20b"
+				"schemaHash": "52e45fc1674c2bb859c5922e02b77cb3f94c9c9c9f1cbdd437f5162b7059580f"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -23864,7 +23864,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "7e9dab9e91bcd4b3f46b74b383372b23564abc8734949120ddd3f5a3d39d4424"
+				"schemaHash": "469be9e31202d89025220eed50b2a99262ee4c2409730de83a1f5376cb7ed002"
 			},
 			"session.status_queued": {
 				"fields": ["created_at", "id", "position", "processed_at", "reason", "seq", "turn", "type"],
