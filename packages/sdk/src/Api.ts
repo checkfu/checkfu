@@ -1061,7 +1061,7 @@ const omittableBody = Context.make(OmittableBody, true).pipe(
 	})),
 )
 
-/** HTTP API middleware enforcing payload size limits on session, eval set and environment endpoints. */
+/** HTTP API middleware enforcing payload size limits on session, eval set, environment and automation endpoints. */
 export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit>()(
 	"@checkfu/api/SessionBodyLimit",
 ) {}
@@ -11030,7 +11030,8 @@ const Automations = HttpApiGroup.make("automations")
 				},
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
 				"x-checkfu-mcp": { name: "automations_testAutomation", destructive: false },
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("testTools", "/v1/automations/test_tools", {
@@ -11048,7 +11049,8 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "testTools",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testTools" },
 				"x-checkfu-mcp": { name: "automations_testTools", readOnly: true },
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("create", "/v1/automations", {
@@ -11083,7 +11085,8 @@ const Automations = HttpApiGroup.make("automations")
 						},
 					],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/automations", {
@@ -11176,7 +11179,8 @@ const Automations = HttpApiGroup.make("automations")
 						description: "The user message later runs start with, as JSON, YAML, or @file",
 					},
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("retrieveSample", "/v1/automations/:automation_id/sample", {
@@ -11260,7 +11264,8 @@ const Automations = HttpApiGroup.make("automations")
 				"x-checkfu-endpoint": { group: "automations", endpoint: "saveDraft" },
 				"x-checkfu-mcp": { name: "automations_saveDraft", destructive: false },
 				"x-checkfu-idempotent": false,
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("discardDraft", "/v1/automations/:automation_id/draft/discard", {
