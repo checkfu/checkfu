@@ -28,6 +28,12 @@ A bug fix starts with a test that fails without the fix. Put it beside the code 
 
 Run `bun run --cwd tools/release test:webhooks` to diagnose the installed CLI webhook lifecycle against a fresh local API. Only `bun run verify clients` runs the full client qualification and command coverage checks.
 
+## Check recorded client requests
+
+A failure in `tools/release/ClientRequests.test.ts` means a recorded client request no longer matches the current API. Check the route, query, JSON body and any idempotency key before merging. `apps/api/test/Api.clientRequests.test.ts` also runs representative creates and updates through local handlers with fixture IDs and a local model.
+
+Refresh `tools/release/fixtures/client-requests.json` from the client’s synthetic request export. Review the diff for secrets and private text. Fix an incompatible change in the API or release a compatible client before replacing a failing case.
+
 ## Describe a change
 
 - A change people can see gets a release note: a new Markdown file in [`release-notes/`](release-notes). Read the latest few there for the form: a title, what changed and what it was before, and a `Config changes:` line.
