@@ -3754,7 +3754,12 @@ it(
 					status: "succeeded",
 					result: "Child result: Received 42",
 					steps: [
-						{ type: "run", exit: "out", output: { run_id: pending.body.id, status: "succeeded" } },
+						{
+							type: "run",
+							exit: "out",
+							child_run_id: pending.body.id,
+							output: { run_id: pending.body.id, status: "succeeded" },
+						},
 						{ type: "end" },
 					],
 				})
@@ -4896,7 +4901,12 @@ it.each(["parent cancellation", "node timeout"] as const)(
 					expect(timedOut.body).toMatchObject({
 						status: "succeeded",
 						steps: [
-							{ node: "child", exit: "error", error: { type: "workflow_child_timeout" } },
+							{
+								node: "child",
+								exit: "error",
+								child_run_id: waiting.body.id,
+								error: { type: "workflow_child_timeout" },
+							},
 							{ node: "end" },
 						],
 					})

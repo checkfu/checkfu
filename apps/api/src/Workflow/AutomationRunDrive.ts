@@ -102,6 +102,7 @@ export interface ExecuteGraphRunParams {
 	}
 	readonly resumedChild?: {
 		readonly waitId: string
+		readonly runId: string
 		readonly node: string
 		readonly visit: number
 		readonly startedAt: number
