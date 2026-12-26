@@ -565,6 +565,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			'TenantFileReserveResult may now be status="erasing"',
 			'TenantMemoryStoreCreateResult may now be status="erasing"',
 			'TenantVaultCreateResult may now be status="erasing"',
+			"TenantDO.configureMcpEventSubscription answer.subscription may now be null",
 		],
 	},
 	{
