@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+	checkLimitationFixes,
 	evaluatePrPolicy,
 	isGeneratedPath,
 	isKernelPath,
@@ -97,4 +98,12 @@ describe("CheckPrPolicy", () => {
 			{ path: "apps/api/src/New/File.ts", added: 3, deleted: 1 },
 		])
 	})
+})
+
+it("requires an updated row for each limitation the pull request fixes", () => {
+	const diff = "-| LIM-1 | Open |\n+| LIM-1 | Fixed |\n-| LIM-2 | Open |"
+	expect(checkLimitationFixes("Fixes LIM-1. Related to LIM-2.", diff)).toEqual([])
+	expect(checkLimitationFixes("Closes LIM-1. Resolves LIM-2.", diff)).toEqual([
+		{ rule: "limitations", message: "Update the LIM-2 row in docs/LIMITATIONS.md when fixing it." },
+	])
 })
