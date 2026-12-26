@@ -11,11 +11,13 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +40,9 @@ type mockRepoLineageServer struct {
 
 	artificialLag time.Duration
 	corruptBlob   string
+	// onBlobsCheck runs between a commit's scan and its uploads, with the number of the check.
+	onBlobsCheck func(check int)
+	refuseBlobs  bool
 
 	mu            sync.Mutex
 	blobs         map[string][]byte
@@ -163,6 +168,9 @@ func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		m.mu.Lock()
 		m.blobChecks++
+		if m.onBlobsCheck != nil {
+			m.onBlobsCheck(m.blobChecks)
+		}
 		var missing []string
 		for _, sha := range req.SHA256s {
 			if _, ok := m.blobs[sha]; !ok {
@@ -206,6 +214,10 @@ func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if m.refuseBlobs {
+			http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		sum := sha256.Sum256(body)
@@ -639,6 +651,155 @@ func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 		t.Fatalf("restored harness-home state/mem.txt = %q (err=%v)", got, err)
 	}
 }
+
+func TestCommitSavesFilesThatChangeBetweenTheirHashAndTheirUpload(t *testing.T) {
+	ctx := context.Background()
+	const before = "line 1\nline 2\n"
+	// More than one read of the uploading client, so that a wrong length would be seen.
+	long := strings.Repeat("x", 1<<20)
+	for name, tc := range map[string]struct {
+		first  string
+		change func(path string, check int) error
+		// saved is the file's content in the commit; nil when the commit does not hold it.
+		saved  *string
+		checks int
+		fails  bool
+	}{
+		"a log that grows is saved as it was hashed": {
+			first: before,
+			change: func(path string, _ int) error {
+				f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				_, err = f.WriteString("line 3\n")
+				return err
+			},
+			saved:  ptr(before),
+			checks: 1,
+		},
+		"a file rewritten once is saved as it is then": {
+			first: before,
+			change: func(path string, check int) error {
+				if check > 1 {
+					return nil
+				}
+				return os.WriteFile(path, []byte("other 1\nother 2\n"), 0o644)
+			},
+			saved:  ptr("other 1\nother 2\n"),
+			checks: 2,
+		},
+		"a file cut short once is saved as it is then": {
+			first: long,
+			change: func(path string, check int) error {
+				if check > 1 {
+					return nil
+				}
+				return os.Truncate(path, 5)
+			},
+			saved:  ptr("xxxxx"),
+			checks: 2,
+		},
+		"a file removed once is not saved": {
+			first: before,
+			change: func(path string, check int) error {
+				if check > 1 {
+					return nil
+				}
+				return os.Remove(path)
+			},
+			checks: 2,
+		},
+		"a file rewritten at both tries fails the commit": {
+			first: before,
+			change: func(path string, check int) error {
+				return os.WriteFile(path, []byte(fmt.Sprintf("rewritten %d\n", check)), 0o644)
+			},
+			checks: 2,
+			fails:  true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newMockRepoLineageServer(t)
+			ws := t.TempDir()
+			path := filepath.Join(ws, "process.log")
+			for file, content := range map[string]string{path: tc.first, filepath.Join(ws, "keep.txt"): "keep\n"} {
+				if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mock.onBlobsCheck = func(check int) {
+				if err := tc.change(path, check); err != nil {
+					t.Error(err)
+				}
+			}
+			s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+			_, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
+			if (err != nil) != tc.fails {
+				t.Fatalf("Commit error = %v, want failure %v", err, tc.fails)
+			}
+			if mock.blobChecks != tc.checks {
+				t.Errorf("scans = %d, want %d", mock.blobChecks, tc.checks)
+			}
+			if tc.fails {
+				if mock.commitSeq != 0 {
+					t.Errorf("commits = %d, want none", mock.commitSeq)
+				}
+				return
+			}
+			saved := map[string]string{}
+			for _, entry := range mock.refs[DefaultRef].Entries {
+				content := mock.blobs[entry.SHA256]
+				if int64(len(content)) != entry.Size {
+					t.Errorf("%s: size %d, blob has %d bytes", entry.Path, entry.Size, len(content))
+				}
+				saved[entry.Path] = string(content)
+			}
+			want := map[string]string{"keep.txt": "keep\n"}
+			if tc.saved != nil {
+				want["process.log"] = *tc.saved
+			}
+			if !reflect.DeepEqual(saved, want) {
+				t.Errorf("saved %d files %.80q, want %.80q", len(saved), saved, want)
+			}
+
+			// The next commit saves what came later.
+			mock.onBlobsCheck = nil
+			if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+				t.Fatal(err)
+			}
+			now, err := os.ReadFile(path)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			for _, entry := range mock.refs[DefaultRef].Entries {
+				if entry.Path == "process.log" && string(mock.blobs[entry.SHA256]) != string(now) {
+					t.Errorf("the next commit saved %.80q, want %.80q", mock.blobs[entry.SHA256], now)
+				}
+			}
+		})
+	}
+}
+
+func TestCommitDoesNotScanAgainWhenTheStorageRefusesAnUnchangedFile(t *testing.T) {
+	mock := newMockRepoLineageServer(t)
+	mock.refuseBlobs = true
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	_, err := s.Commit(context.Background(), CommitRequest{Ref: DefaultRef, TargetDir: ws})
+	if !errors.Is(err, ErrUpstream) {
+		t.Fatalf("Commit error = %v, want ErrUpstream", err)
+	}
+	if mock.blobChecks != 1 {
+		t.Errorf("scans = %d, want 1", mock.blobChecks)
+	}
+}
+
+func ptr(s string) *string { return &s }
 
 func TestUploadSingleBlobAndCommitDoNotBlockOnFIFO(t *testing.T) {
 	ctx := context.Background()

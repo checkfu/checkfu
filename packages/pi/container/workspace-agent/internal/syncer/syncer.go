@@ -62,6 +62,9 @@ var (
 	// ErrTooLarge indicates a workspace the storage proxy would refuse: a file over the blob limit,
 	// or a tree over the commit or tree limit. Nothing is uploaded; the host saves the workspace another way.
 	ErrTooLarge = errors.New("syncer: workspace exceeds storage limits")
+
+	// errFileChanged indicates that a file no longer holds the bytes its scan hashed.
+	errFileChanged = errors.New("syncer: file changed while it was saved")
 )
 
 // UpstreamError wraps an HTTP status failure from the workspace storage proxy.
@@ -586,8 +589,17 @@ func (s *Syncer) hydrateDir(
 
 // Commit performs an incremental mtime+size scan of req.TargetDir, hashes only dirty files,
 // uploads missing blobs in bounded batches (<=6 concurrent uploads), and records a new commit
-// against RepoLineageDO.
+// against RepoLineageDO. Processes write while it runs: a file that grows is saved as it was hashed,
+// and one rewritten or removed before its upload has the workspace scanned once more.
 func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse, error) {
+	response, err := s.commitOnce(ctx, req)
+	if errors.Is(err, errFileChanged) {
+		return s.commitOnce(ctx, req)
+	}
+	return response, err
+}
+
+func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest) (*CommitResponse, error) {
 	baseURL, err := validateEndpoint(s.repoEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
@@ -1133,13 +1145,32 @@ func (s *Syncer) uploadSingleBlob(
 	// swapped in between Lstat and Open never block while holding server locks.
 	f, finfo, err := safefs.OpenRegularNoBlock(root, entry.Path)
 	if err != nil {
-		if errors.Is(err, safefs.ErrNotRegular) {
-			return false, fmt.Errorf("syncer: %q is not a regular file: %w", entry.Path, err)
+		if errors.Is(err, safefs.ErrNotRegular) || errors.Is(err, fs.ErrNotExist) {
+			return false, fmt.Errorf("%w: open %q for upload: %w", errFileChanged, entry.Path, err)
 		}
 		return false, fmt.Errorf("syncer: open %q for upload: %w", entry.Path, err)
 	}
 	defer f.Close()
-	return s.putBlob(ctx, baseURL, entry, f, finfo.Size())
+	if finfo.Size() < entry.Size {
+		return false, fmt.Errorf("%w: %q has %d bytes of %d", errFileChanged, entry.Path, finfo.Size(), entry.Size)
+	}
+	// Only the bytes that were hashed: a log can have grown since.
+	uploaded, err := s.putBlob(ctx, baseURL, entry, io.LimitReader(f, entry.Size), entry.Size)
+	if err != nil && ctx.Err() == nil && !holdsHashedBytes(root, entry) {
+		return false, fmt.Errorf("%w: %q: %w", errFileChanged, entry.Path, err)
+	}
+	return uploaded, err
+}
+
+// holdsHashedBytes reports whether a file still starts with the bytes its scan hashed.
+func holdsHashedBytes(root *os.Root, entry scanner.IndexEntry) bool {
+	f, _, err := safefs.OpenRegularNoBlock(root, entry.Path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	digest, _, err := scanner.HashReader(io.LimitReader(f, entry.Size))
+	return err == nil && digest == entry.SHA256
 }
 
 func (s *Syncer) putBlob(

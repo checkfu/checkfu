@@ -180,6 +180,8 @@ marked() {
 }
 for signal in STOP STOP KILL; do for pid in $(marked); do kill -"$signal" "$pid" 2>/dev/null; done; done
 sleep 0.2`
+// Processes go on writing during a checkpoint. GNU tar then exits 1, also for a file cut short, which it
+// fills with zeros: only a file that grew, was rewritten or is gone leaves an archive worth keeping.
 const SAVE = `directory=$1; staging=$2; bytes=$3
 mkdir -p -- "$directory" "$staging" || exit 1
 paths=("\${directory#/}"); shift 3
@@ -187,8 +189,10 @@ for extra; do
 	[ -e "$extra" ] || [ -L "$extra" ] || mkdir -p -- "$extra" || exit 1
 	paths+=("\${extra#/}")
 done
-tar -c -C / -- "\${paths[@]}" | zstd -q -1 | split -b "$bytes" -a 6 -d - "$staging/"
+LC_ALL=C tar -c -C / -- "\${paths[@]}" 2>"$staging/.tar" | zstd -q -1 | split -b "$bytes" -a 6 -d - "$staging/"
 codes=("\${PIPESTATUS[@]}")
+cat "$staging/.tar" >&2
+if [ "\${codes[0]}" -eq 1 ] && [ "$running" = 1 ] && [ -s "$staging/.tar" ] && ! grep -qvF -e ": file changed as we read it" -e ": File removed before we read it" -e ": socket ignored" "$staging/.tar"; then codes[0]=0; fi
 [ "\${#codes[@]}" -eq 3 ] && [ "\${codes[0]}" -eq 0 ] && [ "\${codes[1]}" -eq 0 ] && [ "\${codes[2]}" -eq 0 ] || exit 1
 ls "$staging" | wc -l`
 const ARCHIVE_MS = 15 * 60 * 1000
@@ -264,8 +268,10 @@ export async function* archiveOf(
 	const script =
 		mode === "sleep"
 			? `${STOP_COMMANDS}
+running=0
 ${SAVE}`
-			: SAVE
+			: `running=1
+${SAVE}`
 	try {
 		signal?.throwIfAborted()
 		const saved = await run(
