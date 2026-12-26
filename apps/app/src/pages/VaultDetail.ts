@@ -117,6 +117,7 @@ function oauthServer(credential: Credential, writable: boolean) {
 }
 
 const sendRule = ({ auth: { send } }: Credential) => {
+	const { type } = send
 	if (send.type === "header") {
 		return `${send.name}: ${send.value}`
 	}
@@ -134,7 +135,11 @@ const sendRule = ({ auth: { send } }: Credential) => {
 	if (send.type === "client_credentials") {
 		return `Access token from ${send.token_url} (client_credentials)`
 	}
-	return `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
+	if (send.type === "basic") {
+		return `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
+	}
+	// A server newer than this page can answer with a form it does not know.
+	return type
 }
 
 function InspectConnection(
