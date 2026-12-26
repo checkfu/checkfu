@@ -587,5 +587,21 @@
 			"pending_ids": [],
 			"tool_runs": []
 		}
+	},
+	{
+		"name": "does not report an earlier turn's interrupt when the session is archived",
+		"events": [
+			{ "type": "user.message_steered", "steered_event_id": "msg_2", "turn": 2 },
+			{ "type": "session.status_running", "turn": 2 },
+			{ "type": "user.message_requeued", "requeued_event_id": "msg_2", "turn": 3 },
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": { "type": "end_turn" },
+				"interrupted": true
+			},
+			{ "type": "session.archived" }
+		],
+		"result": { "text": "", "stop_reason": "archived", "pending_ids": [], "tool_runs": [] }
 	}
 ]

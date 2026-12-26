@@ -236,7 +236,6 @@ const previousTenants = (client: TenantClient["Service"]): TenantClient["Service
 				),
 			createWorkspaceBudget: (input) =>
 				Effect.map(object.createWorkspaceBudget(input), (created) => without(created, "created")),
-			getFiles: () => Effect.die(new ObjectUpdating({ method: "getFiles" })),
 			listEvalRuns: (workspaceId, evalSetId, { suggestion: _, ...options }) =>
 				object.listEvalRuns(workspaceId, evalSetId, options),
 			updateEvalSet: (input) =>

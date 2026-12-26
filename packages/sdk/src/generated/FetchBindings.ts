@@ -3094,7 +3094,7 @@ export class InboundChannelsResource {
 	/** Bind an agent to an incoming channel */
 	create(
 		params: PromiseOperationTypes["inboundChannels.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["inboundChannels.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
@@ -3102,7 +3102,8 @@ export class InboundChannelsResource {
 				id: "inboundChannels.create",
 				method: "POST",
 				path: "/v1/inbound_channels",
-				safety: "pre-commit-only",
+				safety: "idempotency-key-gated",
+				key: "optional",
 			},
 			{ body: params },
 			options,

@@ -2,7 +2,6 @@ import { inboundChannelsRevoke, inboundChannelsUpdate } from "@checkfu/sdk/fetch
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, ButtonLink, Callout } from "@checkfu/ui/controls"
-import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -17,7 +16,6 @@ import {
 	channelEntryArgs,
 	GetAgentChannel,
 	GetChannelEntry,
-	LatestDeliveryFailure,
 	ListAgentChannels,
 	WatchFirstMessage,
 } from "../effect-ui/ChannelData.ts"
@@ -30,6 +28,10 @@ import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const FinishChannel = Component.lazy("FinishChannel", () =>
 	import("./FinishChannel.ts").then(({ FinishChannel }) => FinishChannel),
+)
+
+const ChannelEvents = Component.lazy("ChannelEvents", () =>
+	import("./ChannelEvents.ts").then(({ ChannelEvents }) => ChannelEvents),
 )
 
 const ChannelPairing = Component.lazy("ChannelPairing", () =>
@@ -149,15 +151,6 @@ export const ChannelDetail = Html.component({
 				return channel === undefined ? undefined : channelEntryArgs(channel.type)
 			},
 		},
-		failure: {
-			query: LatestDeliveryFailure,
-			args: ({ props, queries }) => {
-				const channel = valueOf(queries.channel)
-				return channel === undefined || channel.registration?.status === "pending"
-					? undefined
-					: { id: props.id }
-			},
-		},
 		first: {
 			query: WatchFirstMessage,
 			args: ({ props, model, queries }) => {
@@ -219,16 +212,55 @@ export const ChannelDetail = Html.component({
 			}
 			const steps = fillSteps(channel.setup?.steps ?? [], channel.receiver_url)
 			const found = valueOf(h.queries.first)
+			const received = found !== undefined && found !== null
 			const registration = registrationLabel(channel.registration?.status, vendor, {
 				stepsLeft: steps.length > 0,
-				received: found !== undefined && found !== null,
+				received,
 			})
-			const failure = valueOf(h.queries.failure)
 			const values = Object.entries(channel.setup?.values ?? {}).filter(
 				([key]) => key !== "receiver_url",
 			)
 			const manifest = channel.setup?.manifest
 			const pending = channel.registration?.status === "pending"
+			const setupSteps = [
+				manifest === undefined
+					? null
+					: h.div.attrs(sx(styles.row)).children(
+							manifest.create_url === undefined
+								? null
+								: ButtonLink(h, manifest.create_url, { size: "sm" })
+										.attrs({ target: "_blank", rel: "noopener noreferrer" })
+										.children(`Open in ${vendor}`),
+							h.span.attrs(sx(ui.hint)).children("App manifest"),
+							CopyButton(h, {
+								key: "manifest",
+								props: { value: manifest.body, label: "Copy app manifest" },
+							}),
+						),
+				manifest === undefined
+					? null
+					: h.details.children(
+							h.summary.attrs(sx(ui.hint)).children("Show the app manifest"),
+							h.pre.attrs(sx(ui.codeSmall, styles.manifest)).children(manifest.body),
+						),
+				h.ol
+					.attrs(sx(styles.steps, ui.body))
+					.children(steps.map((step, index) => h.li.key(String(index)).children(step))),
+				values.length === 0
+					? null
+					: DescriptionList(
+							h,
+							values.flatMap(([key, value]) =>
+								Description(h, key, [
+									h.code.attrs(sx(ui.codeSmall, styles.code)).children(value),
+									CopyButton(h, {
+										key: `value-${key}`,
+										props: { value, label: `Copy ${key}` },
+									}),
+								]),
+							),
+						),
+			]
 			return h.section.attrs(sx(styles.page)).children(
 				PageHeader(h, {
 					title: `${vendor} channel`,
@@ -263,12 +295,14 @@ export const ChannelDetail = Html.component({
 				pending
 					? pendingSetup(h, channel, vendor, valueOf(h.queries.entry)?.channel?.credential)
 					: firstMessage(h, model, found, errorOf(h.queries.first)?.message),
-				failure === undefined || failure === null
+				pending
 					? null
-					: Callout(h, "error", [
-							`The last delivery failed${failure.why === undefined ? "" : `: ${failure.why}`}. `,
-							h.time.attr("datetime", failure.created_at).children(timeAgo(failure.created_at)),
-						]),
+					: ChannelEvents(h, {
+							// The first message brings the first events with it.
+							key: received ? "events-received" : "events",
+							props: { id: channel.id },
+							fallback: (result) => loadingPart(h, result, "events"),
+						}),
 				pending ? null : agentUpdates(h, channel, model.busy || model.confirm),
 				channel.receiver_url === undefined
 					? null
@@ -288,49 +322,21 @@ export const ChannelDetail = Html.component({
 						? h.p
 								.attrs(sx(ui.hint))
 								.children(`Nothing is left to do at ${vendor}. Message the bot to try it.`)
-						: h.div.attrs({ "aria-labelledby": "channel-steps", ...sx(styles.panel) }).children(
-								h.h2
-									.attr("id", "channel-steps")
-									.attrs(sx(ui.label))
-									.children(`Still to do at ${vendor}`),
-								manifest === undefined
-									? null
-									: h.div.attrs(sx(styles.row)).children(
-											manifest.create_url === undefined
-												? null
-												: ButtonLink(h, manifest.create_url, { size: "sm" })
-														.attrs({ target: "_blank", rel: "noopener noreferrer" })
-														.children(`Open in ${vendor}`),
-											h.span.attrs(sx(ui.hint)).children("App manifest"),
-											CopyButton(h, {
-												key: "manifest",
-												props: { value: manifest.body, label: "Copy app manifest" },
-											}),
-										),
-								manifest === undefined
-									? null
-									: h.details.children(
-											h.summary.attrs(sx(ui.hint)).children("Show the app manifest"),
-											h.pre.attrs(sx(ui.codeSmall, styles.manifest)).children(manifest.body),
-										),
-								h.ol
-									.attrs(sx(styles.steps, ui.body))
-									.children(steps.map((step, index) => h.li.key(String(index)).children(step))),
-								values.length === 0
-									? null
-									: DescriptionList(
-											h,
-											values.flatMap(([key, value]) =>
-												Description(h, key, [
-													h.code.attrs(sx(ui.codeSmall, styles.code)).children(value),
-													CopyButton(h, {
-														key: `value-${key}`,
-														props: { value, label: `Copy ${key}` },
-													}),
-												]),
-											),
-										),
-							),
+						: received
+							? // A message proves the connection, not that every step was done, so the list stays at hand.
+								h.details.children(
+									h.summary.attrs(sx(ui.hint)).children(`Setup steps at ${vendor}`),
+									h.div.attrs(sx(styles.panel)).children(...setupSteps),
+								)
+							: h.div
+									.attrs({ "aria-labelledby": "channel-steps", ...sx(styles.panel) })
+									.children(
+										h.h2
+											.attr("id", "channel-steps")
+											.attrs(sx(ui.label))
+											.children(`Still to do at ${vendor}`),
+										...setupSteps,
+									),
 				!pending && !channel.own_vaults && valueOf(h.queries.entry)?.channel?.pairing_codes === true
 					? ChannelPairing(h, {
 							key: `pairing-${channel.id}`,
@@ -345,7 +351,6 @@ export const ChannelDetail = Html.component({
 		Component.provide([
 			GetAgentChannel.layer,
 			GetChannelEntry.layer,
-			LatestDeliveryFailure.layer,
 			WatchFirstMessage.layer,
 			ReloadChannel.layer,
 			RevokeChannel.layer,

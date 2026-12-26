@@ -3,14 +3,13 @@ import {
 	catalogEntriesRetrieve,
 	inboundChannelsList,
 	inboundChannelsListConversations,
-	inboundChannelsListEvents,
 	inboundChannelsRetrieve,
 } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest, isSignedOut } from "../api.ts"
-import { ChannelEntry, channelEntry, channelEventReasons } from "../channel-setup.ts"
+import { ChannelEntry, channelEntry } from "../channel-setup.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { valueOf } from "./query-result.ts"
 
@@ -288,37 +287,6 @@ export class WatchFirstMessage extends Query.Service<WatchFirstMessage>()(
 				return first === undefined
 					? null
 					: { session_id: first.session_id, last_activity_at: String(first.last_activity_at) }
-			},
-			catch: collectionError,
-		}),
-	)
-}
-
-const FAILURE_LOOKBACK = 20
-const DeliveryFailure = Schema.NullOr(
-	Schema.Struct({ why: Schema.optionalKey(Schema.String), created_at: Schema.String }),
-)
-
-/** The channel's newest reply or failure, when it is a failure: a later reply clears it. */
-export class LatestDeliveryFailure extends Query.Service<LatestDeliveryFailure>()(
-	"dashboard/LatestChannelDeliveryFailure",
-	{ args: { id: Schema.String }, success: DeliveryFailure, error: CollectionError, staleTime: 0 },
-) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const { data } = await apiRequest(inboundChannelsListEvents, {
-					path: { channel_id: id },
-					query: { limit: FAILURE_LOOKBACK },
-					signal,
-				})
-				const latest = data.find(({ outcome }) => outcome === "replied" || outcome === "failed")
-				return latest?.outcome === "failed"
-					? {
-							...(latest.reason === undefined ? {} : { why: channelEventReasons[latest.reason] }),
-							created_at: String(latest.created_at),
-						}
-					: null
 			},
 			catch: collectionError,
 		}),

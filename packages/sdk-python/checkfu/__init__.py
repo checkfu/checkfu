@@ -501,11 +501,11 @@ class _LocalTurn:
         elif kind == "user.custom_tool_result":
             self._answered.add(event["custom_tool_use_id"])
         elif kind == "session.status_idle":
-            self._interrupted = event.get("interrupted", False)
-            return self._idle(event["stop_reason"])
+            return self._idle(event)
         return {}
 
-    def _idle(self, reason):
+    def _idle(self, event):
+        reason = event["stop_reason"]
         if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
             self._turn, self._requeued, self._text = self._requeued, None, ""
             return {}
@@ -515,6 +515,7 @@ class _LocalTurn:
         others = tuple(call for call in waiting if call not in mine)
         if reason["type"] != "requires_action" or others:
             self._stopped = reason["type"], others
+            self._interrupted = event.get("interrupted", False)
         return {call: (self._tools[event["name"]], event["input"]) for call, event in mine.items()}
 
     def answer(self, call, outcome):
