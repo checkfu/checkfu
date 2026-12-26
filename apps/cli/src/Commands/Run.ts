@@ -444,7 +444,15 @@ const executeRun = (
 				.getRun({ params: { session_id: sessionId, run_id: run.id } })
 				.pipe(
 					Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
-					Effect.mapError(failed),
+					Effect.mapError((error) =>
+						isApiErrorEnvelope(error) &&
+						"resource_id" in error.error &&
+						error.error.resource_id === run.id
+							? failure(
+									`The message was taken back or dropped from the queue of session ${sessionId} before its run started, so there is no run. To run it, send the prompt again.`,
+								)
+							: failed(error),
+					),
 				)
 			if (polled !== null) {
 				run = polled

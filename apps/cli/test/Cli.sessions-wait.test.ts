@@ -153,6 +153,117 @@ describe("checkfu sessions wait", () => {
 	)
 
 	it.live(
+		"fails, as run does, when the message it waited for was taken back, and not when a turn ended after that",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const started = yield* Deferred.make<void>()
+					const gate = yield* Deferred.make<void>()
+					const cli = yield* makeTestServer({
+						generate: (args) =>
+							Effect.gen(function* () {
+								if (args.input.includes("slow")) {
+									yield* Deferred.succeed(started, undefined)
+									yield* Deferred.await(gate)
+								}
+								return reply(`Done: ${args.input.join(" | ")}`)
+							}),
+					})
+					const run = (...args: ReadonlyArray<string>) =>
+						Effect.tap(cli.run(args, { env }), ({ exitCode, stderr }) =>
+							Effect.sync(() => expect(exitCode, stderr).toBe(0)),
+						)
+					const queue = (id: string, text: string) =>
+						run(
+							"sessions:events",
+							"send",
+							"--session-id",
+							id,
+							"--event",
+							JSON.stringify({
+								type: "user.message",
+								admission: "queue",
+								content: [{ type: "text", text }],
+							}),
+						)
+					const takeBack = (id: string) =>
+						Effect.gen(function* () {
+							const { stdout } = yield* run("sessions:inputs", "list", "--session-id", id)
+							const input = (JSON.parse(stdout) as { readonly data: ReadonlyArray<{ id: string }> })
+								.data[0]?.id
+							yield* run("sessions:inputs", "cancel", "--session-id", id, "--input-id", input ?? "")
+						})
+					const wait = (id: string) =>
+						cli.run(["sessions", "wait", "--session-id", id, "--timeout", "20"], { env })
+
+					const id = sessionOf((yield* run("run", "first")).stdout)
+					const slow = yield* Effect.forkChild(run("run", "slow"))
+					yield* Deferred.await(started)
+					const limits = (max_running_sessions: number) =>
+						run(
+							"workspaces",
+							"update",
+							"--workspace-id",
+							DEFAULT_WORKSPACE_ID,
+							"--limits",
+							JSON.stringify({ max_running_sessions }),
+						)
+					yield* limits(1)
+					yield* queue(id, "second")
+					yield* takeBack(id)
+					const taken = yield* wait(id)
+					expect(taken.stdout).toBe("")
+					expect(taken.errorMessage).toContain("was taken back before its run started")
+					expect(taken.exitCode).toBe(FAILURE_EXIT_CODE)
+
+					const { stdout } = yield* run("sessions", "list", "--limit", "1")
+					const busy = (JSON.parse(stdout) as { readonly data: ReadonlyArray<{ id: string }> })
+						.data[0]?.id
+					if (busy === undefined || busy === id) {
+						throw new Error("The slow run opened no session of its own.")
+					}
+					const queued = yield* Deferred.make<void>()
+					const behind = yield* Effect.forkChild(
+						cli.run(["run", "--session", busy, "behind"], {
+							env,
+							// The first call answers at once, so the command polls the run that waits.
+							interceptFetch: async (next, request) => {
+								if (request.method !== "POST") {
+									return next(request)
+								}
+								const answer = await next(
+									new Request(request, {
+										method: "POST",
+										body: JSON.stringify({ ...(await request.json()), timeout_ms: 100 }),
+									}),
+								)
+								Deferred.doneUnsafe(queued, Effect.void)
+								return answer
+							},
+						}),
+					)
+					yield* Deferred.await(queued)
+					yield* takeBack(busy)
+					const gone = yield* Fiber.join(behind)
+					expect(gone.errorMessage).toContain("was taken back or dropped from the queue")
+					expect(gone.exitCode).toBe(FAILURE_EXIT_CODE)
+
+					yield* Deferred.succeed(gate, undefined)
+					yield* Fiber.join(slow)
+					const ended = yield* wait(busy)
+					expect(ended.exitCode, ended.stderr).toBe(0)
+					expect(JSON.parse(ended.stdout)).toMatchObject({ turn: 1, text: "Done: slow" })
+					yield* limits(5)
+					yield* run("run", "--session", id, "again")
+					const later = yield* wait(id)
+					expect(later.exitCode, later.stderr).toBe(0)
+					expect(JSON.parse(later.stdout)).toMatchObject({ text: "Done: again" })
+				}),
+			),
+		20_000,
+	)
+
+	it.live(
 		"fails when the message it waited for was dropped from the queue",
 		() =>
 			Effect.scoped(
