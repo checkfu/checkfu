@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { createHmac, randomBytes } from "node:crypto"
 import { expect, it } from "vitest"
+import "../../api/test/workerd/FailureOutput.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
 import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
