@@ -24,9 +24,7 @@ export const apiErrorStatus = (error: ApiErrorEnvelope): number =>
 	statusOfApiErrorType(error.error.type)
 
 /** A request that lost its connection: before an answer, or while the body of a good one was read. */
-export const isLostConnection = (
-	reason: HttpClientError.HttpClientErrorReason,
-): reason is HttpClientError.TransportError | HttpClientError.DecodeError =>
+export const isLostConnection = (reason: HttpClientError.HttpClientErrorReason): boolean =>
 	reason._tag === "TransportError" ||
 	(reason._tag === "DecodeError" &&
 		reason.cause !== undefined &&
