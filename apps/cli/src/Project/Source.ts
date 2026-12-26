@@ -155,6 +155,8 @@ const wrongKind = (
 			: `${referencedBy} must name a file of type ${expected}, but ${key} is of type ${found}.`,
 	)
 
+const kindOfFolder = (folder: string) => projectKinds.find((kind) => directories[kind] === folder)
+
 export const readSource = (
 	file: string,
 	key: string,
@@ -167,12 +169,17 @@ export const readSource = (
 		const named = selection !== "discovered"
 		const markdown = markdownExtension.test(file)
 		const filename = path.basename(file, path.extname(file)).toLowerCase()
-		const directory = path.basename(path.dirname(file))
 		const located =
-			projectKinds.find((kind) => directories[kind] === directory) ??
+			kindOfFolder(path.basename(path.dirname(file))) ??
 			projectKinds.find(
 				(kind) => filename === kind || new RegExp(`^${kind}[-_.].+`, "u").test(filename),
-			)
+			) ??
+			key
+				.split("/")
+				.slice(0, -1)
+				.reverse()
+				.map(kindOfFolder)
+				.find((kind) => kind !== undefined)
 		if (!sourceExtension.test(file)) {
 			return yield* usageError(
 				`${key}: expected a .yaml, .yml, .json, .md or .markdown resource file.`,
@@ -250,6 +257,76 @@ export const readSource = (
 		return { key, kind, body: filled } satisfies Source
 	})
 
+/** A file that discovery left out although it may be a resource. Without a body, it could not be read. */
+export interface SkippedSource {
+	readonly key: string
+	readonly body: Schema.JsonObject | undefined
+}
+
+const skippedSource = (file: string, key: string) =>
+	Effect.gen(function* () {
+		const markdown = markdownExtension.test(file)
+		const parsed = yield* Effect.result(
+			Effect.flatMap(resolveTextOrFile(`@${file}`, maxProjectSourceBytes), (text) =>
+				withSourceError(key, () => parseProjectDocument(text, markdown ? "markdown" : "mapping")),
+			),
+		)
+		if (parsed._tag === "Failure") {
+			return { key, body: undefined } satisfies SkippedSource
+		}
+		const { body, hasFrontmatter, isJsonSchema } = parsed.success
+		return isJsonSchema || (markdown && !hasFrontmatter)
+			? undefined
+			: ({ key, body } satisfies SkippedSource)
+	})
+
+/** The fields that together tell a kind. A lone name also fits other files, so those kinds allow no foreign field. */
+const tellingFields = {
+	agent: [["name", "model"]],
+	environment: [["name"]],
+	memory_store: [["name"]],
+	vault: [["display_name"]],
+	automation: [
+		["name", "nodes"],
+		["name", "initial_events"],
+	],
+	webhook: [["url", "event_types"]],
+	budget: [["name", "hard_limit"]],
+	channel: [["channel", "token_env"]],
+} as const satisfies Readonly<Record<ProjectKind, ReadonlyArray<ReadonlyArray<string>>>>
+
+const knownFields: Partial<Record<ProjectKind, ReadonlySet<string>>> = {
+	environment: new Set(Object.keys(CreateEnvironmentBody.fields)),
+	memory_store: new Set(Object.keys(CreateMemoryStoreBody.fields)),
+	vault: new Set(Object.keys(CreateVaultBody.fields)),
+}
+
+const looksLikeKind = (kind: ProjectKind, body: Schema.JsonObject) =>
+	tellingFields[kind].some((fields) => fields.every((field) => Object.hasOwn(body, field))) &&
+	Object.keys(body).every((field) => knownFields[kind]?.has(field) ?? true)
+
+const folderStem = (name: string) =>
+	name
+		.toLowerCase()
+		.replaceAll(/[^a-z]/gu, "")
+		.replace(/s$/u, "")
+const folderStems = new Set(projectKinds.map(folderStem))
+const keyFolder = (key: string) => key.split("/").at(-2) ?? ""
+const keyFile = (key: string) => key.split("/").at(-1)
+
+/** Whether a skipped file was probably meant as a resource: by its folder's name, or by its fields. */
+export const probablyResource = ({ key, body }: SkippedSource) =>
+	folderStems.has(folderStem(keyFolder(key))) ||
+	(body !== undefined &&
+		projectKinds.some(
+			(kind) => kind !== "environment" && kind !== "memory_store" && looksLikeKind(kind, body),
+		))
+
+/** Whether a skipped file may be the tracked file that is missing, moved to a folder that names no kind. */
+export const mayBeMoved = (skipped: SkippedSource, missing: string, kind: ProjectKind) =>
+	keyFile(skipped.key) === keyFile(missing) ||
+	(skipped.body !== undefined && looksLikeKind(kind, skipped.body))
+
 export const fileType = (file: string) =>
 	Effect.flatMap(FileSystem.FileSystem, (fs) =>
 		fs.lstat(file).pipe(
@@ -288,7 +365,11 @@ function* discover(
 		const file = path.join(directory, name)
 		const entryType = type === "Unknown" ? yield* fileType(file) : type
 		if (entryType === "Directory") {
-			if ((yield* fileType(path.join(file, projectLockfileName))) === undefined) {
+			// A nested project has its own lock file, and a Skill's files belong to the Skill.
+			if (
+				(yield* fileType(path.join(file, projectLockfileName))) === undefined &&
+				(yield* fileType(path.join(file, "SKILL.md"))) === undefined
+			) {
 				files.push(...(yield* Effect.gen(() => discover(file, lockFile))))
 			}
 		} else if (entryType === "File" && file !== lockFile && sourceExtension.test(name)) {
@@ -831,6 +912,7 @@ export const loadProject = (
 		const resources = new Map<string, ProjectResource>()
 		const channels = new Map<string, ProjectChannel>()
 		const missing = new Set<string>()
+		const skipped: Array<SkippedSource> = []
 		const rootPath = yield* fs
 			.realPath(root)
 			.pipe(
@@ -991,6 +1073,10 @@ export const loadProject = (
 			yield* checkBoundary(file, false)
 			const source = yield* readSource(file, key, selection, expected, referencedBy)
 			if (source === undefined) {
+				const left = selection === "discovered" ? yield* skippedSource(file, key) : undefined
+				if (left !== undefined) {
+					skipped.push(left)
+				}
 				return
 			}
 			if (source.kind === "channel") {
@@ -1207,5 +1293,6 @@ export const loadProject = (
 			resources: Array.from(resources.values()),
 			channels: Array.from(channels.values()),
 			missing,
+			skipped,
 		}
 	})
