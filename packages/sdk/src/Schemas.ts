@@ -2045,6 +2045,16 @@ export const MachineTime = Schema.Struct({
 	),
 })
 
+const AnswerDeadline = Schema.optionalKey(
+	Schema.DateTimeUtc.pipe(
+		// An annotation on the time itself does not reach the OpenAPI document.
+		Schema.annotateKey({
+			description:
+				"When a call that waits for an answer stops waiting. From this time it takes none, and the turn goes on without it. Fixed when the call starts to wait. Absent when the agent sets no requires_action_timeout_seconds: the call then waits until it is answered or the turn ends.",
+		}),
+	),
+)
+
 /** A Skill or memory store a session lost when it moved to another version of its Agent. */
 export const SessionRemovedResource = Schema.Union([
 	Schema.Struct({
@@ -2174,6 +2184,7 @@ export const SessionEventFields = {
 					"With evaluated_permission ask: one line a person reads before approving, such as the command bash will run or the file write will change, at most 200 characters. A tool without a summary of its own shows its input. Absent when there is no input to show.",
 			}),
 		),
+		expires_at: AnswerDeadline,
 		...ToolDisplay.fields,
 		truncated: Schema.optionalKey(Schema.Literal(true)),
 		subagent_id: SubagentId,
@@ -2202,6 +2213,7 @@ export const SessionEventFields = {
 					"Set when a call to this MCP server's tool waits for the person's input (elicitation). `input.input_requests` holds the server's requests, and the answer is a user.custom_tool_result whose text is the JSON elicitation result.",
 			}),
 		),
+		expires_at: AnswerDeadline,
 		subagent_id: SubagentId,
 	},
 	"agent.thinking": {

@@ -891,7 +891,7 @@ export const SessionHarnessLive = boundedHarness(
 							args.actionTimeoutSeconds === undefined
 								? undefined
 								: (yield* Clock.currentTimeMillis) + args.actionTimeoutSeconds * 1000
-						yield* retryRecording(
+						const { expires_at } = yield* retryRecording(
 							stub.putToolConfirmation({
 								id: confirmationId,
 								turn: args.turn,
@@ -929,6 +929,7 @@ export const SessionHarnessLive = boundedHarness(
 									input: call.input,
 									...(kind === "confirmation" ? { evaluated_permission: "ask" as const } : {}),
 									...(summary === null ? {} : { approval_summary: summary }),
+									...(expires_at === null ? {} : { expires_at }),
 									// A custom tool waits on no server; an MCP call waits on its server for a confirmation or the person's input.
 									...(call.mcp_server_name === undefined ||
 									(kind === "custom_tool" && call.mcp_server_name === "")
