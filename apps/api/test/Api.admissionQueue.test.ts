@@ -411,7 +411,7 @@ it(
 	},
 )
 
-it.each(["taken back", "dropped from the queue"] as const)(
+it.each(["taken back", "dropped from the queue", "dropped after an earlier turn"] as const)(
 	"ends a wait as soon as its message is %s, and says so",
 	{ timeout: 60_000 },
 	async (end) => {
@@ -419,6 +419,13 @@ it.each(["taken back", "dropped from the queue"] as const)(
 		await inWorld(model.handler, (call, hosted) =>
 			Effect.gen(function* () {
 				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				const earlier = end === "dropped after an earlier turn" ? ["zero"] : []
+				for (const text of earlier) {
+					model.release(text)
+					yield* call("POST", `/v1/sessions/${second}/events`, { events: [message(text)] })
+					yield* waitFor(call, second, "idle", 1)
+					yield* tick(hosted, [second])
+				}
 				yield* call("POST", `/v1/sessions/${first}/events`, { events: [message("one")] })
 				yield* waitFor(call, first, "running", 1)
 				const session = end === "taken back" ? first : second
@@ -443,7 +450,7 @@ it.each(["taken back", "dropped from the queue"] as const)(
 					yield* Effect.promise(() =>
 						hosted.sessionClient
 							.controllerFor(session)
-							.fireAlarm(queuedAt + ADMISSION_WAIT_MS + 60_000),
+							.fireAlarm(Math.max(queuedAt, alarmClock) + ADMISSION_WAIT_MS + 60_000),
 					)
 				}
 				const [took, answer] = yield* Fiber.join(waiting)
@@ -456,7 +463,7 @@ it.each(["taken back", "dropped from the queue"] as const)(
 					},
 				})
 				expect(Duration.toMillis(took)).toBeLessThan(5000)
-				expect(model.asked).toEqual(["one"])
+				expect(model.asked).toEqual([...earlier, "one"])
 			}).pipe(Effect.ensuring(Effect.sync(model.releaseAll))),
 		)
 	},

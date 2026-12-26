@@ -1784,33 +1784,62 @@ const DROPPED_MESSAGE =
 const CANCELLED_MESSAGE =
 	"The message was taken back before its run started, so there is no run. Send it again as a new message."
 
-/** Ends once a message that waits in a session has left its queue without a turn. */
-const messageLeft = (
+/**
+ * Waits as `waitForTurnSettlement` does, and also ends once a message left the session's queue without a turn.
+ * One subscription serves both, because a session has a limited number of them.
+ */
+const waitForQueuedRun = Effect.fnUntraced(function* (
+	runner: SessionRunner["Service"],
 	eventBus: SessionEventBus["Service"],
 	stub: ReturnType<SessionClient["Service"]["forSession"]>,
-	sessionId: string,
-	eventId: string,
-) =>
-	Effect.acquireUseRelease(
+	message: { readonly sessionId: string; readonly eventId: string },
+	turn: number,
+	left: Duration.Duration,
+) {
+	const { sessionId, eventId } = message
+	const settlement = Effect.as(
+		runner.waitForTurnSettlement(sessionId, turn, left),
+		"settled" as const,
+	)
+	const dropped = submittedSessionEventId(sessionId, "admission-timeout:")
+	return yield* Effect.acquireUseRelease(
 		eventBus.open(sessionId),
 		({ stream }) =>
 			Effect.gen(function* () {
-				// It can have left just before this began to listen.
-				if ((yield* stub.getRunForEvent(eventId)) !== null) {
-					yield* stream.pipe(
-						Stream.filter(
-							(event) =>
-								event.eventId === `${eventId}_cancelled` ||
-								(event.type === "session.error" && event.turn === 0),
-						),
-						Stream.runHead,
-						// A stream that closed says nothing about the message.
-						Effect.flatMap((event) => (Option.isNone(event) ? Effect.never : Effect.void)),
-					)
+				// Either can have happened just before this began to listen.
+				const state = (yield* stub.getSnapshot())?.state
+				if (
+					state === undefined ||
+					state.status === "terminated" ||
+					(state.status === "idle" && state.turn >= turn)
+				) {
+					return "settled" as const
 				}
+				if ((yield* stub.getRunForEvent(eventId)) === null) {
+					return "left" as const
+				}
+				const seen = yield* stream.pipe(
+					Stream.map((event) =>
+						event.eventId === `${eventId}_cancelled` || event.eventId.startsWith(dropped)
+							? ("left" as const)
+							: event.type === "session.status_terminated" ||
+								  (event.type === "session.status_idle" && event.turn >= turn)
+								? ("settled" as const)
+								: null,
+					),
+					Stream.filter((end) => end !== null),
+					Stream.runHead,
+				)
+				// A stream that closed says nothing about the message.
+				return Option.isSome(seen) ? seen.value : yield* settlement
 			}),
 		({ close }) => close,
-	).pipe(Effect.catch(() => Effect.never))
+	).pipe(
+		Effect.catch(() => settlement),
+		Effect.timeoutOption(left),
+		Effect.map(Option.getOrElse(() => "settled" as const)),
+	)
+})
 
 /** Sends a prompt to a session and reads its run, held until the run settles when a wait is given. */
 export const runSessionPrompt = Effect.fnUntraced(function* (
@@ -1895,16 +1924,21 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 			}
 			// Each turn before the run's own decides whether the next one starts by itself.
 			const turn = Math.min(run.turn, state.status === "running" ? state.turn : state.turn + 1)
-			const settlement = Effect.as(
-				runner.waitForTurnSettlement(sessionId, turn, Duration.millis(left)),
-				turn === run.turn ? found : "",
-			)
-			waited = yield* run.status === "queued"
-				? Effect.raceFirst(
-						settlement,
-						Effect.as(messageLeft(eventBus, stub, sessionId, eventId), ""),
-					)
-				: settlement
+			const end =
+				run.status === "queued"
+					? yield* waitForQueuedRun(
+							runner,
+							eventBus,
+							stub,
+							{ sessionId, eventId },
+							turn,
+							Duration.millis(left),
+						)
+					: yield* Effect.as(
+							runner.waitForTurnSettlement(sessionId, turn, Duration.millis(left)),
+							"settled" as const,
+						)
+			waited = end === "settled" && turn === run.turn ? found : ""
 		}
 		if (input.stopAfterWait === true && run !== null && isGoing(run)) {
 			const stopping = yield* runner.sendUserInterrupt({
