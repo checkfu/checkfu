@@ -2048,6 +2048,13 @@ const SessionRunWarning = Schema.optionalKey(
 	}),
 )
 
+const SessionRunBudgetStop = Schema.optionalKey(
+	BudgetStop.annotate({
+		description:
+			"The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run.",
+	}),
+)
+
 /** Schema for one tool call in a session run's summary. */
 export const SessionRunToolCall = Schema.Struct({
 	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
@@ -2093,6 +2100,7 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated. For a failed run, error holds the reason.",
 	}),
+	budget_stop: SessionRunBudgetStop,
 	held_by: Schema.optionalKey(
 		Schema.NullOr(StopReason).annotate({
 			description:
@@ -2395,6 +2403,13 @@ export const AgentMessageResource = Schema.Struct({
 	text: Schema.NullOr(Schema.String).annotate({
 		description: "The last message the agent wrote in the run, or null when it wrote none.",
 	}),
+	stop_reason: Schema.optionalKey(
+		SessionRunResource.fields.stop_reason.annotate({
+			description:
+				"Why the run stopped or what it waits for, as on the run. Null after a normal reply, and while the run is queued or running.",
+		}),
+	),
+	budget_stop: SessionRunBudgetStop,
 	error: Schema.optionalKey(
 		Schema.NullOr(SessionRunError).annotate({ description: "The error that ended a failed run." }),
 	),

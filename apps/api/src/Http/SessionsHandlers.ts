@@ -1654,6 +1654,7 @@ const serializeSessionRun = (
 		status,
 		actor: run.actor ?? null,
 		stop_reason: idle?.stop_reason ?? null,
+		...(idle?.budget_stop === undefined ? {} : { budget_stop: idle.budget_stop }),
 		held_by: run.heldBy === undefined ? null : { type: run.heldBy },
 		text:
 			message?.type === "agent.message"
@@ -5756,6 +5757,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						run_id: run.id,
 						status: run.status,
 						text: run.text,
+						stop_reason:
+							run.status === "completed" && run.stop_reason?.type === "end_turn"
+								? null
+								: run.stop_reason,
+						...(run.budget_stop === undefined ? {} : { budget_stop: run.budget_stop }),
 						error: run.error,
 						warning: run.warning ?? null,
 					}
