@@ -2666,7 +2666,11 @@ export const EvalCaseResult = Schema.Struct({
 	}),
 	passed: Schema.NullOr(Schema.Boolean).annotate({
 		description:
-			"True when the run completed and every grader passed. Null while the run is queued or running.",
+			"True when the run completed and every grader passed. Null while the run is queued or running, or a grader is still to answer.",
+	}),
+	waiting_reason: Schema.optionalKey(Schema.String).annotate({
+		description:
+			"Why passed is still null: what kept a grader from answering when it was last asked, such as a refused key or a spent budget, or that the workspace is paused or archived. Left out otherwise.",
 	}),
 	grades: Schema.Array(EvalGrade),
 	text: Schema.NullOr(Schema.String).annotate({ description: "The agent's final reply." }),
