@@ -3867,7 +3867,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. */
+	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it. */
 	delete(
 		artifactId: PathParam<"artifacts", "delete", "artifact_id">,
 		options: WithResponseRequestOptions<never>,

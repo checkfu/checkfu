@@ -12442,12 +12442,12 @@ const Artifacts = HttpApiGroup.make("artifacts")
 		HttpApiEndpoint.delete("delete", "/v1/artifacts/:artifact_id", {
 			params: artifactParams,
 			success: ArtifactDeleted,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete an artifact")
 			.annotate(
 				OpenApi.Description,
-				"Permanently delete an artifact and every version of its files, and send an artifact.deleted event.",
+				"Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
