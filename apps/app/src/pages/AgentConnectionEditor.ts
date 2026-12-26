@@ -34,6 +34,7 @@ export const AgentConnectionEditor = Html.component({
 	props: Schema.Struct({
 		current: Schema.NullOr(Agent),
 		connection: Schema.optionalKey(Schema.String),
+		returnTo: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Boolean,
 	message: Message,
@@ -56,7 +57,7 @@ export const AgentConnectionEditor = Html.component({
 			return message._tag === "Edit" ? true : $.emit(message)
 		},
 		view: (h, editing) => {
-			const { current, connection } = h.props
+			const { current, connection, returnTo } = h.props
 			const query = h.queries.account
 			const account = valueOf(query)
 			const error = errorOf(query)
@@ -126,6 +127,7 @@ export const AgentConnectionEditor = Html.component({
 				AgentForm(h, {
 					props: {
 						current,
+						...(returnTo === undefined ? {} : { returnTo }),
 						...(prepared === undefined || "error" in prepared
 							? {}
 							: {
@@ -136,11 +138,10 @@ export const AgentConnectionEditor = Html.component({
 								}),
 					},
 					onEmit: {
-						Saved: Message.Saved,
+						Finished: () => Message.Finished(),
 						Cancelled: () => Message.Cancelled(),
 						ChangedCreate: Message.ChangedCreate,
 						ChangedEdit: Message.ChangedEdit,
-						ReviewNavigation: Message.ReviewNavigation,
 					},
 				}),
 			)

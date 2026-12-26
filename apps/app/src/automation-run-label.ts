@@ -38,6 +38,10 @@ export const runResult = ({
 	return runBadges[automationRunOutcome({ status, first_turn })]
 }
 
+/** What an approval's message is missing, for the person who answers it. */
+export const missingValues = (wait: { readonly absent_references?: ReadonlyArray<string> }) =>
+	wait.absent_references === undefined ? null : `No value for ${wait.absent_references.join(", ")}`
+
 const runTriggerLabels = {
 	manual: "On request",
 	platform: "Platform event",

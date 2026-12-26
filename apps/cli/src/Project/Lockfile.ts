@@ -94,7 +94,7 @@ export const readLockfile = (file: string) =>
 			Effect.mapError((error) =>
 				usageError(
 					/^<{7} /mu.test(contents)
-						? `${file}: git left conflict markers in the lockfile. Remove the marker lines and keep the entries of both sides, or the next apply creates the lost ones again. For a file that both sides list, keep the entry of the last apply.`
+						? `${file}: git left conflict markers in the lockfile. Remove the marker lines and keep the entries of both sides, with a comma between them, or the next apply creates the lost ones again. For a file that both sides list, keep the entry of the last apply.`
 						: `${file}: invalid lockfile for this version of Checkfu. ${requestSchemaMessage(error)}\nIf a newer CLI wrote it, update this one. If not, restore it from version control; without a copy, \`${COMMAND} export <new folder>\` writes the workspace's files with a new lockfile.`,
 				),
 			),

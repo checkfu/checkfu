@@ -139,7 +139,12 @@ export default defineConfig({
 								},
 								{
 									name: "workspace-form",
-									test: /[/\\](?:WorkspaceCredentials|WorkspaceSelections|resource-mount-errors|workspace-mount-status|session-resources|session-machine-choices|workspace-machine|attachment-recovery)\.ts$/u,
+									test: /[/\\](?:WorkspaceCredentials|WorkspaceRules|WorkspaceSelections|new-resource|attachment-recovery)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
+								{
+									name: "workspace-rules",
+									test: /[/\\](?:workspace-rules|resource-mount-errors|workspace-mount-status|session-resources|session-machine-choices|workspace-machine)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

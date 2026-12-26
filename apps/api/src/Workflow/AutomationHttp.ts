@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { unavailableInStep } from "./WorkflowResourceAccess.ts"
+import { reconnectInStep, unavailableInStep } from "./WorkflowResourceAccess.ts"
 import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "@checkfu/pi/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import {
@@ -115,10 +115,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 				answer = decoded.value
 				if (!answer.ok && answer.reconnect === true) {
 					return yield* Effect.fail(
-						refuse(
-							"http_credential_reconnect_required",
-							`Credential ${credential_id} needs to be reconnected: its sign-in no longer works. Sign in again or replace its tokens, then run again.`,
-						),
+						refuse("http_credential_reconnect_required", reconnectInStep(credential_id)),
 					)
 				}
 			} else {
@@ -147,7 +144,11 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 			}
 			if (!answer.ok) {
 				return yield* Effect.fail(
-					answer.too_large === true ? oversized(request.method) : networkFailure,
+					answer.too_large === true
+						? oversized(request.method)
+						: answer.no_effect === true
+							? WorkflowHttpRefused.make({ ...networkFailure, message: answer.message })
+							: networkFailure,
 				)
 			}
 			if (answer.status < 200 || answer.status >= 300) {

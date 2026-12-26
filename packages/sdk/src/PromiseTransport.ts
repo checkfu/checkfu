@@ -19,6 +19,7 @@ import { durationMillis, formatMillis } from "./TimeoutInput.ts"
 import type { DurationInput } from "./TimeoutInput.ts"
 import {
 	afterUncertainAttempt,
+	afterUnreadAnswer,
 	attemptMayBeDone,
 	computeRetryDelayMs,
 	connectionFailureMessage,
@@ -651,7 +652,7 @@ export const sendRequest = async <A>(
 				throw error.error
 			}
 			throw isCheckfuError(error)
-				? error
+				? afterUnreadAnswer(error, uncertainMethod)
 				: new APIConnectionError({
 						message: connectionFailureMessage(error, describe, callerKeyed),
 						cause: error,

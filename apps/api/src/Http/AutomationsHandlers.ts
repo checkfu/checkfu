@@ -152,6 +152,7 @@ import {
 	queuedRun,
 	retainedRunDelivery,
 	runNumbers,
+	runWait,
 } from "./AutomationResources.ts"
 import type { AutomationRecordData } from "./AutomationResources.ts"
 import {
@@ -445,6 +446,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* rejectUnavailableReference(404, `Memory store ${claimed.id} not found.`)
 				case "memory_store_archived":
 					return yield* rejectUnavailableReference(409, `Memory store ${claimed.id} is archived.`)
+				case "artifact_not_found":
+					return yield* rejectUnavailableReference(404, `Artifact ${claimed.id} not found.`)
 			}
 		})
 
@@ -517,6 +520,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
 			]
 			yield* requireMountScopes(resources)
+			if (
+				nodes.some(([, node]) => {
+					const step = node.type === "each" ? node.do : node
+					return step.type === "artifact" && step.action === "save"
+				})
+			) {
+				yield* requireScope(
+					"artifacts:write",
+					"Saving an Artifact version in a workflow step needs artifacts:write.",
+				)
+			}
 			yield* Effect.forEach(
 				resources,
 				(resource) =>
@@ -679,13 +693,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (wait !== null) {
 					waits.push({
 						branch_id: branchId,
-						node: wait.node,
-						kind: wait.kind,
-						message: wait.message,
-						...(wait.visit === undefined ? {} : { visit: wait.visit }),
-						expires_at: DateTime.makeUnsafe(
-							automationWaitDeadline(wait.deadline_at, pos.execution_deadline),
-						),
+						...runWait(wait, pos.execution_deadline),
 					})
 				}
 				pending.push(...(pos.branch_ids ?? []).toReversed())
@@ -1397,17 +1405,40 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					)
 		})
 
+		const writeDraft = Effect.fnUntraced(function* (
+			id: AutomationId,
+			{ workspace_id, details, stub, record }: Effect.Success<ReturnType<typeof loadDraft>>,
+			{ revision, base_revision }: RestoreAutomationDraftBody | SaveAutomationDraftBody,
+			definition: AutomationDraftDefinition,
+			source_revision: number | undefined,
+		) {
+			const graph = yield* validateDraftReferences(id, definition, workspace_id)
+			yield* requireJudgment(graph, workspace_id)
+			const envelope: StoredDraftEnvelope = {
+				status: "saved",
+				revision: revision + 1,
+				base_revision,
+				...(source_revision === undefined ? {} : { source_revision }),
+				definition,
+			}
+			const changed = yield* stub.changeDraft({
+				workspace: workspace_id,
+				revision: details.revision,
+				expected: record,
+				base: base_revision,
+				next: JSON.stringify(envelope),
+			})
+			return changed
+				? savedDraft(id, envelope.revision, base_revision, definition, source_revision)
+				: yield* draftChanged
+		})
+
 		const saveDraft = Effect.fnUntraced(function* (
 			id: AutomationId,
 			payload: SaveAutomationDraftBody,
 		) {
-			const {
-				workspace_id,
-				details,
-				stub,
-				record,
-				draft: existing,
-			} = yield* loadDraft(id, payload.revision)
+			const loaded = yield* loadDraft(id, payload.revision)
+			const { workspace_id, details } = loaded
 			yield* requireCurrentBase(payload.base_revision, details.revision)
 			const document = payload.definition
 			const selected = document.agent === undefined ? null : yield* agentOf(document.agent)
@@ -1449,42 +1480,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					? {}
 					: { polling: encodeAutomationPolling(document.polling) }),
 			}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, requestSchemaMessage(error))))
-			const validated = yield* validateDraftReferences(id, definition, workspace_id)
-			yield* requireJudgment(validated, workspace_id)
-			const nextRevision = payload.revision + 1
-			const sourceRevision = existing.status === "saved" ? existing.source_revision : undefined
-			const envelope: StoredDraftEnvelope = {
-				status: "saved",
-				revision: nextRevision,
-				base_revision: payload.base_revision,
-				...(sourceRevision === undefined ? {} : { source_revision: sourceRevision }),
+			const { draft } = loaded
+			return yield* writeDraft(
+				id,
+				loaded,
+				payload,
 				definition,
-			}
-			if (
-				!(yield* stub.changeDraft({
-					workspace: workspace_id,
-					revision: details.revision,
-					expected: record,
-					base: payload.base_revision,
-					next: JSON.stringify(envelope),
-				}))
-			) {
-				return yield* draftChanged
-			}
-			return savedDraft(id, nextRevision, payload.base_revision, definition, sourceRevision)
+				draft.status === "saved" ? draft.source_revision : undefined,
+			)
 		})
 
 		const restoreDraft = Effect.fnUntraced(function* (
 			id: AutomationId,
 			payload: RestoreAutomationDraftBody,
 		) {
-			const {
-				workspace_id,
-				details,
-				stub,
-				record,
-				draft: existing,
-			} = yield* loadDraft(id, payload.revision)
+			const loaded = yield* loadDraft(id, payload.revision)
+			const { details, stub, draft: existing } = loaded
 			if (existing.status === "saved") {
 				return yield* rejectUnavailableReference(
 					409,
@@ -1503,28 +1514,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(404, `Automation ${id} version ${payload.source_revision} not found.`)
 			}
 			const definition = draftDefinitionOfVersion(version)
-			const graph = yield* validateDraftReferences(id, definition, workspace_id)
-			yield* requireJudgment(graph, workspace_id)
-			const nextRevision = payload.revision + 1
-			const envelope: StoredDraftEnvelope = {
-				status: "saved",
-				revision: nextRevision,
-				base_revision: payload.base_revision,
-				source_revision: version.version,
-				definition,
-			}
-			if (
-				!(yield* stub.changeDraft({
-					workspace: workspace_id,
-					revision: details.revision,
-					expected: record,
-					base: payload.base_revision,
-					next: JSON.stringify(envelope),
-				}))
-			) {
-				return yield* draftChanged
-			}
-			return savedDraft(id, nextRevision, payload.base_revision, definition, version.version)
+			return yield* writeDraft(id, loaded, payload, definition, version.version)
 		})
 
 		const discardDraft = Effect.fnUntraced(function* (id: AutomationId, revision: number) {

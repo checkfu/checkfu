@@ -294,7 +294,9 @@ def _settle(outcome, request, repeatable, unknown):
         return outcome
     except (APIError, httpx.TransportError) as error:
         key = request.get("headers", {}).get("Idempotency-Key")
-        if unknown and key is not None:
+        # Only the body says that a refused batch of events was taken in part.
+        lost = isinstance(outcome, httpx.Response) and _BODY_LOST in outcome.extensions
+        if (unknown or lost) and key is not None:
             error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
         elif unknown and not repeatable:
             error.add_note("The server may have made this change. Check before you send it again.")
@@ -311,6 +313,14 @@ def _upload_source(data):
     size = data.seek(0, os.SEEK_END) - start
     data.seek(start)
     return data, start, size
+
+
+def _put_back(file, start, error):
+    try:
+        file.seek(start)
+    except (OSError, ValueError) as unmoved:
+        if not getattr(file, "closed", False):
+            error.add_note(f"The file is no longer where it stood: {unmoved}. Open it again before the next upload.")
 
 
 def _upload_parts(upload, file, size, digest):
@@ -337,6 +347,24 @@ def _buffer(data, wanted):
         return bytes(memoryview(data))
     except TypeError:
         raise TypeError(f"{wanted}, not {type(data).__name__}") from None
+
+
+# An error's status already says what happened, so its body gets little time.
+_ERROR_BODY_SECONDS = 2
+_BODY_LOST = "checkfu.body_lost"
+
+
+def _hurry(response, seconds):
+    timeout = response.request.extensions.setdefault("timeout", {})
+    timeout["read"] = min(timeout.get("read") or seconds, seconds)
+
+
+def _without_body(response):
+    """An error whose body did not arrive."""
+    headers = {name: value for name, value in response.headers.items() if name != "content-encoding"}
+    return httpx.Response(
+        response.status_code, headers=headers, content=b"", request=response.request, extensions={_BODY_LOST: True}
+    )
 
 
 def _check_stream(response):
@@ -376,6 +404,8 @@ class _Events:
             self.data.append(line[5:].removeprefix(" "))
 
 
+# The server sends a comment every 15 seconds, so a longer silence is a lost connection.
+_STREAM_SILENCE_SECONDS = 60
 _MAX_RECONNECTS = 5
 _HEALTHY_SECONDS = 5
 
@@ -710,11 +740,23 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
     def close(self) -> None:
         self._http.close()
 
+    def _read(self, response):
+        if response.is_success:
+            response.read()
+            return response
+        _hurry(response, _ERROR_BODY_SECONDS)
+        try:
+            response.read()
+        except httpx.TransportError:
+            return _without_body(response)
+        return response
+
     def _send(self, request, repeatable=True):
         unknown = False
         for attempt in count():
             try:
-                outcome = self._http.request(**request)
+                with self._http.stream(**request) as response:
+                    outcome = self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             unknown = unknown or _uncertain(outcome)
@@ -786,8 +828,8 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 self._send(part).stream = None
             return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
-        except BaseException:
-            file.seek(start)
+        except BaseException as error:
+            _put_back(file, start, error)
             raise
 
     def _download(self, *args, **kwargs):
@@ -803,13 +845,13 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                         return
                     if response.is_success:
                         _check_stream(response)
+                        _hurry(response, _STREAM_SILENCE_SECONDS)
                         for chunk in response.iter_bytes():
                             yield from follower.feed(chunk)
                             if follower.ended:
                                 return
                     else:
-                        response.read()
-                        outcome = response
+                        outcome = self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             time.sleep(follower.wait(outcome))
@@ -830,11 +872,23 @@ class AsyncCheckfu(
     async def aclose(self) -> None:
         await self._http.aclose()
 
+    async def _read(self, response):
+        if response.is_success:
+            await response.aread()
+            return response
+        _hurry(response, _ERROR_BODY_SECONDS)
+        try:
+            await response.aread()
+        except httpx.TransportError:
+            return _without_body(response)
+        return response
+
     async def _send(self, request, repeatable=True):
         unknown = False
         for attempt in count():
             try:
-                outcome = await self._http.request(**request)
+                async with self._http.stream(**request) as response:
+                    outcome = await self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             unknown = unknown or _uncertain(outcome)
@@ -899,8 +953,8 @@ class AsyncCheckfu(
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 (await self._send(part)).stream = None
             return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
-        except BaseException:
-            file.seek(start)
+        except BaseException as error:
+            _put_back(file, start, error)
             raise
 
     async def _download(self, *args, **kwargs):
@@ -916,14 +970,14 @@ class AsyncCheckfu(
                         return
                     if response.is_success:
                         _check_stream(response)
+                        _hurry(response, _STREAM_SILENCE_SECONDS)
                         async for chunk in response.aiter_bytes():
                             for event in follower.feed(chunk):
                                 yield event
                             if follower.ended:
                                 return
                     else:
-                        await response.aread()
-                        outcome = response
+                        outcome = await self._read(response)
             except httpx.TransportError as error:
                 outcome = error
             await asyncio.sleep(follower.wait(outcome))

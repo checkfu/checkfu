@@ -66,6 +66,23 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"Only a connect link sends `connect`, and only then can the answer be `same_service` or `channel_credential`. A tenant on the previous release ignores these fields: it adds a credential and keeps no service with it, or keeps the row's earlier refresh settings until the next connect. It never replaces the credential of another service.",
+		changes: [
+			'TenantCredentialCreateResult may now be status="channel_credential"',
+			'TenantCredentialCreateResult may now be status="same_service"',
+			"TenantDO.createCredential argument 1.catalog is new and optional",
+			"TenantDO.createCredential argument 1.connect is new and optional",
+			"TenantDO.rotateCredential argument 1.auth_json is new and optional",
+			"TenantDO.rotateCredential argument 1.catalog is new and optional",
+		],
+	},
+	{
+		reason:
+			"It only picks the text of an ended sign-in. The previous release ignores it and names the API alone.",
+		changes: ["SuppliedOAuthGrant.connect_link is new and optional"],
+	},
+	{
 		reason: "A call without files sends none.",
 		changes: [
 			"ApiWorker.sessionChannelMessage.args[4] is new",
@@ -227,6 +244,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.claimedEvalRun is new",
 			"TenantDO.confirmBytePurge is new",
 			"TenantDO.confirmSessionCleanup is new",
+			"TenantDO.deleteUnusedArtifact is new",
+			"TenantDO.skillUsers is new",
 			"TenantDO.deleteEvalSet is new",
 			"TenantDO.deleteMemoryStorePage is new",
 			"TenantDO.deleteSessionImages is new",
@@ -328,6 +347,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantAuditChainChronologicalOptions.resource_id is new and optional",
 			"TenantAuditChainChronologicalOptions.to_ms is new and optional",
 			"TenantDO.archiveMemoryStoreV2 argument 1.for_deletion is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.agent_versions is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.artifact_ids is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.epoch is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.memory_stores is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.reserve is new and optional",
@@ -411,6 +432,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"A value the previous release's object leaves out. The reader takes a missing one as unset.",
 		changes: [
+			"McpListOutcome.reconnect is new and optional",
 			"SessionDO.getModelRequest answer.cache_read_tokens is new",
 			"SessionDO.getModelRequest answer.cache_write_1h_tokens is new",
 			"SessionDO.getModelRequest answer.cache_write_5m_tokens is new",
@@ -435,6 +457,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"The previous release answers nothing here, and the caller takes that as its old meaning.",
 		changes: [
 			"AutomationDO.releaseRun answer was void, is boolean",
+			'GrantCommand.type may now be "standing"',
 			"TenantDO.recordListingRows answer was void, is boolean",
 		],
 	},
@@ -503,6 +526,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			'AutomationDO.releaseRun argument 2 may now be "unstarted"',
 			'ModelStopReason.type may now be "tool_limit"',
 			'RunnerSendUserMessageInput.admission may now be "workspace_default"',
+			'TenantAutomationResourceClaimResult may now be status="artifact_not_found"',
 			'TenantAutomationResourceClaimResult may now be status="memory_store_archived"',
 			'TenantAutomationResourceClaimResult may now be status="memory_store_not_found"',
 			'TenantAutomationResourceClaimResult may now be status="stale"',

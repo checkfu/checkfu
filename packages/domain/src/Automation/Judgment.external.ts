@@ -17,6 +17,8 @@ export const JudgmentRefused = Schema.TaggedStruct("JudgmentRefused", {
 	error_type: ErrorType,
 	message: ErrorMessage,
 	unrecoverable: Schema.Boolean,
+	/** Present when the decision model answered, so the question was billed: empty when the tokens it read are not known. */
+	usage: Schema.optionalKey(Schema.Struct({ input_tokens: Schema.optionalKey(NonNegativeInt) })),
 })
 export type JudgmentRefused = typeof JudgmentRefused.Type
 

@@ -10,7 +10,7 @@ import {
 	PROVIDER_CREDENTIAL_REGISTRY,
 } from "./ProviderCredentialRegistry.ts"
 import type { StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
-import { makeProviderCredentials } from "./ProviderCredentials.ts"
+import { makeProviderCredentials, MAX_UPSTREAM_DISPATCH_BODY_BYTES } from "./ProviderCredentials.ts"
 import { OAUTH_CLIENT_REGISTRY } from "./OAuthClientRegistry.ts"
 import { CALLER_SIGNING_KEYS, makeCallerSigning } from "./CallerSigning.ts"
 import type { ConnectSignIn, OAuthClientChange, OAuthClientInput } from "./OAuthClientRegistry.ts"
@@ -63,8 +63,6 @@ import type {
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
-
-const MAX_UPSTREAM_DISPATCH_BODY_BYTES = 512 * 1024
 
 export const dispatchConnectionFetch = (
 	request: Request,
@@ -401,36 +399,7 @@ const makeConnection = connectionInit.pipe(
 			deleteProviderCredential: (id: ProviderCredentialId, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().remove(id, workspaceId)),
 			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>
-				Effect.promise(async () => {
-					const { response, outcome_unconfirmed, listed_price } =
-						await providers().dispatchWorkflowModel(workspaceId, id, body)
-					if (!response.ok) {
-						await response.body?.cancel().catch(() => undefined)
-						return {
-							status: response.status,
-							text: "",
-							...(outcome_unconfirmed === true ? { outcome_unconfirmed } : {}),
-						}
-					}
-					const read = await readBoundedBodyResult({
-						body: response.body,
-						contentLength: response.headers.get("content-length"),
-						maximumBytes: MAX_UPSTREAM_DISPATCH_BODY_BYTES,
-					})
-					return read.ok
-						? {
-								status: 200,
-								text: read.body,
-								...(listed_price === undefined ? {} : { listed_price }),
-							}
-						: {
-								status: 502,
-								text: "",
-								...(read.reason === "read_failed" || read.reason === "aborted"
-									? { outcome_unconfirmed: true as const }
-									: {}),
-							}
-				}),
+				Effect.promise(() => providers().dispatchWorkflowModel(workspaceId, id, body)),
 			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
 				Effect.promise(async () => {
 					const response = await providers().dispatchJudgment(id, body)
@@ -443,7 +412,14 @@ const makeConnection = connectionInit.pipe(
 						contentLength: response.headers.get("content-length"),
 						maximumBytes: MAX_UPSTREAM_DISPATCH_BODY_BYTES,
 					})
-					return read.ok ? { status: 200, text: read.body } : { status: 502, text: "" }
+					if (read.ok) {
+						return { status: 200, text: read.body }
+					}
+					// The provider bills an answer that is too large or not text. A 502 has the question asked again.
+					return {
+						status: read.reason === "read_failed" || read.reason === "aborted" ? 502 : 200,
+						text: "",
+					}
 				}),
 			listOAuthClients: (
 				workspaceId: WorkspaceId,
