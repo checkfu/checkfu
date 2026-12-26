@@ -1,6 +1,7 @@
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { accumulateSessionEvent } from "@checkfu/sdk/client"
 import { describe, expect, it } from "vitest"
+import { vaultCredentialPath } from "../src/effect-ui/Navigation.ts"
 import { ReadSessionHistory } from "../src/effect-ui/SessionData.ts"
 import { renderTranscript } from "./render-transcript.ts"
 
@@ -152,6 +153,56 @@ describe("transcript view", () => {
 		expect(text).toContain("Moved from version 3 to version 2 of the agent.")
 		expect(text.match(/No longer mounted/gu)).toHaveLength(1)
 	})
+	it("opens the bound account from a failed call, and from no other", async () => {
+		const at = { created_at: "2026-11-24T00:00:00.000Z", processed_at: "2026-11-24T00:00:00.000Z" }
+		const called = (
+			seq: number,
+			server: string,
+			outcome: { readonly is_error: boolean; readonly rejected?: "denied" },
+		): ReadonlyArray<JsonSessionEvent> => [
+			{
+				...at,
+				id: `evt_${seq}`,
+				seq,
+				type: "agent.mcp_tool_use",
+				tool_use_id: `call_${seq}`,
+				name: "lookup",
+				mcp_server_name: server,
+				input: {},
+				evaluated_permission: "allow",
+			},
+			{
+				...at,
+				id: `evt_${seq + 1}`,
+				seq: seq + 1,
+				type: "agent.mcp_tool_result",
+				tool_use_id: `call_${seq}`,
+				content: [{ type: "text", text: "answer" }],
+				...outcome,
+			},
+		]
+		const accounts = ["docs", "billing", "wiki"].map((mcp_server_name) => ({
+			mcp_server_name,
+			credential_id: `vcrd_${mcp_server_name}`,
+			vault_id: "vlt_1",
+		}))
+		const withoutVault = { mcp_server_name: "older", credential_id: "vcrd_older" }
+		const html = await renderTranscript(
+			[
+				...called(1, "docs", { is_error: true }),
+				...called(3, "billing", { is_error: false }),
+				...called(5, "wiki", { is_error: true, rejected: "denied" }),
+				...called(7, "public", { is_error: true }),
+				...called(9, "older", { is_error: true }),
+			],
+			{ accounts: [...accounts, withoutVault] },
+		)
+		expect([...html.matchAll(/href="(\/vaults\/[^"]+)"/gu)].map((match) => match[1])).toEqual([
+			vaultCredentialPath("vlt_1", "vcrd_docs"),
+		])
+		expect(html).toContain("Open current account in Vault (new tab) for docs")
+	})
+
 	it("marks only the replies reported as incomplete", async () => {
 		const html = await renderTranscript([reply(1, false), reply(2, true)])
 		expect(html.match(/This reply is incomplete\./gu)).toHaveLength(1)

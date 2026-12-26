@@ -21,6 +21,7 @@ import type { AskUserQuestion } from "../tool-answers.ts"
 import { TOOL_REJECTIONS } from "../tool-calls.ts"
 import type { ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import type { AnswerView } from "./SessionTranscript.ts"
+import { VaultAccount, VaultAccountLink } from "./VaultAccountLink.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
@@ -373,6 +374,7 @@ function toolCard<M>(
 	location: typeof Location.Type | undefined,
 	reviewRequest: number | undefined,
 	submittedHere: boolean,
+	account: typeof VaultAccount.Type | undefined,
 ) {
 	const status =
 		call.outcome?.unconfirmed === true
@@ -497,6 +499,12 @@ function toolCard<M>(
 								outcome.text || "(empty)",
 								outcome.truncated,
 							),
+					account === undefined ||
+						call.server === undefined ||
+						outcome?.isError !== true ||
+						outcome.rejected !== undefined
+						? null
+						: h.div.children(VaultAccountLink(h, call.server, account)),
 					outcome?.subagentSessionId === undefined
 						? null
 						: h.p.children(
@@ -543,6 +551,7 @@ export const SessionToolCall = Html.component({
 		location: Schema.optionalKey(Location),
 		elapsed: Schema.NullOr(Schema.Finite),
 		answer: Schema.NullOr(Answer),
+		account: Schema.optionalKey(VaultAccount),
 	}),
 	model: Schema.Boolean,
 	message: Interaction,
@@ -582,5 +591,6 @@ export const SessionToolCall = Html.component({
 			h.props.location,
 			h.props.reviewRequest,
 			submittedHere,
+			h.props.account,
 		),
 })
