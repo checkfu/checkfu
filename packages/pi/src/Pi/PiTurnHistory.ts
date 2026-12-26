@@ -664,7 +664,9 @@ export const changePiContext = (
 			const settled = await admitted.pi.waitForTask(admitted.task, BACKGROUND_CONTEXT)
 			const outcome = settled.state.outcome
 			const failure =
-				outcome.status === "failed" ? storedSummaryFailure(outcome.error.message) : undefined
+				outcome.status === "failed" && change._tag === "Compact" && change.explains === true
+					? storedSummaryFailure(outcome.error.message)
+					: undefined
 			if (failure !== undefined) {
 				return {
 					_tag: "SummaryFailed" as const,

@@ -3573,7 +3573,10 @@ const executeChangeContext = (
 		}
 		const runtime = decodeSessionRuntimeJson(details.runtime_json)
 		const changed = yield* deps.turns
-			.changeContext(conversationName(input.session_id, runtime?.generation), input.change)
+			.changeContext(
+				conversationName(input.session_id, runtime?.generation),
+				input.change._tag === "Compact" ? { ...input.change, explains: true } : input.change,
+			)
 			.pipe(Effect.option)
 		if (Option.isNone(changed)) {
 			return { status: "unavailable" as const }

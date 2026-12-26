@@ -111,6 +111,7 @@ const runCompactingTurns = async (
 		effort,
 		more = 0,
 		moreModelId = modelId,
+		explains = true,
 		compact = false,
 	}: {
 		provider?: string
@@ -118,6 +119,7 @@ const runCompactingTurns = async (
 		effort?: "low" | "high"
 		more?: number
 		moreModelId?: string
+		explains?: boolean
 		compact?: boolean
 	} = {},
 ) => {
@@ -249,7 +251,12 @@ const runCompactingTurns = async (
 			outcomes.push(await run(turn, "Go on.", moreModelId))
 		}
 		const compacted = compact
-			? await Effect.runPromiseExit(changePiContext(backend, { _tag: "Compact" }))
+			? await Effect.runPromiseExit(
+					changePiContext(backend, {
+						_tag: "Compact",
+						...(explains ? { explains: true } : {}),
+					}),
+				)
 			: undefined
 		return { last, outcomes, compacted, compactionCalls }
 	} finally {
@@ -536,6 +543,14 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 			})
 		},
 	)
+
+	it("fails a compact without its reason for a caller that does not ask for one", async () => {
+		const { compacted } = await runCompactingTurns(() => ({ cutOff: true }), {
+			compact: true,
+			explains: false,
+		})
+		expect(compacted?._tag).toBe("Failure")
+	})
 
 	it("answers the next message once the session is on another model, as the error says", async () => {
 		const { outcomes, compactionCalls } = await runCompactingTurns(

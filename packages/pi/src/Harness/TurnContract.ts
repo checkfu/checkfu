@@ -165,6 +165,8 @@ export const ContextChange = Schema.Union([
 		instructions: Schema.optionalKey(
 			Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
 		),
+		/** The caller reads `SummaryFailed`. A Session object still on the previous release does not, and leaves this out. */
+		explains: Schema.optionalKey(Schema.Literal(true)),
 	}),
 	Schema.TaggedStruct("Reset", {
 		summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH))),

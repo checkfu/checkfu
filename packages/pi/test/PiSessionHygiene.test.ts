@@ -755,7 +755,11 @@ describe("PiSession turn setup", () => {
 				}
 				const turns = begun.length
 				const change = await Effect.runPromise(
-					session.changeContext({ _tag: "Compact", instructions: "Keep the color." }),
+					session.changeContext({
+						_tag: "Compact",
+						instructions: "Keep the color.",
+						explains: true,
+					}),
 				)
 				expect(change).toMatchObject({
 					_tag: "SummaryFailed",

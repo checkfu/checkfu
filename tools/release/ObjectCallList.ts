@@ -569,6 +569,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"Answered only to a compact that asks for it with `explains`, which the previous release never sends.",
+		changes: ["ContextChangeResult may now be ContextSummaryFailed"],
+	},
+	{
 		reason: "The value is only a key.",
 		changes: ["WorkspaceTaskId is no longer `native-step:${string}`"],
 	},
