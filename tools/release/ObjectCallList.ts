@@ -66,6 +66,15 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"Only a connect link sends `unless_same_service`, and only then can the answer be `same_service`. A tenant on the previous release ignores both fields: it adds a credential, or keeps the row's earlier refresh settings until the next connect. The secret itself is replaced either way.",
+		changes: [
+			'TenantCredentialCreateResult may now be status="same_service"',
+			"TenantDO.createCredential argument 1.unless_same_service is new and optional",
+			"TenantDO.rotateCredential argument 1.auth_json is new and optional",
+		],
+	},
+	{
 		reason: "A call without files sends none.",
 		changes: [
 			"ApiWorker.sessionChannelMessage.args[4] is new",
