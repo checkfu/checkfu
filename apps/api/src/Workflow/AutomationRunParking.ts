@@ -137,11 +137,9 @@ export const makeParkingSteps =
 					nodeId: id,
 					kind: request.kind,
 					deadlineAt,
-					announce: !params.isInlineBranch,
+					announce: true,
 				})
-				if (!params.isInlineBranch) {
-					yield* tellWait(params, waitId)
-				}
+				yield* tellWait(params, waitId)
 				progress.parkedForWait = true
 				return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 			}),

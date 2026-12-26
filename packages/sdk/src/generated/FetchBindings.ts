@@ -1009,7 +1009,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step. */
+	/** Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. Answer before the wait's expires_at: after it the run goes on without an answer. The first answer counts. Sending the same answer again succeeds until the run waits again; any other or later answer gets a 409 that says how the wait ended. A response from an earlier approval cannot affect a later step. */
 	resolveApproval(
 		automationRunId: PromiseOperationTypes["automationRuns.resolveApproval"]["path"]["automation_run_id"],
 		params: PromiseOperationTypes["automationRuns.resolveApproval"]["body"],

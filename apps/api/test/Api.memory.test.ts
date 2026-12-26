@@ -1103,7 +1103,7 @@ describe("Memory stores in a session", () => {
 					expect(yield* normal.memoryMounts(empty.id)).toEqual([])
 					expect(reads).toEqual([])
 					expect(yield* normal.memoryMounts(single.id)).toEqual([
-						{ name: "team-notes", access: "read_write" },
+						{ name: "team-notes", id: store.id, access: "read_write" },
 					])
 					expect(reads).toEqual([store.id])
 
@@ -1169,8 +1169,9 @@ describe("Memory stores in a session", () => {
 					expect(reads.toSorted()).toEqual(stores.map(({ id }) => id).toSorted())
 					expect(completed).toEqual(reversed.map(({ id }) => id))
 					expect(mounts).toEqual(
-						stores.map(({ name }, index) => ({
+						stores.map(({ id, name }, index) => ({
 							name: index === 0 ? "team-notes" : name,
+							id,
 							access: index >= 1 && index <= 3 ? "read_only" : "read_write",
 						})),
 					)

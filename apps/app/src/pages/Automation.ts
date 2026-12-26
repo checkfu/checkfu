@@ -1261,6 +1261,7 @@ export const Automation = Html.component({
 												startDraft: model.draftWorkflow,
 												prompt: messageOf(automation),
 												agent: automation.agent,
+												environment: automation.environment_id,
 												workflow: automation.workflow,
 												runs: runs?.items.map(({ id, run }) => ({ id, run })) ?? [],
 											},

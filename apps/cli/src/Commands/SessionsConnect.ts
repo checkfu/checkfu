@@ -7,6 +7,7 @@ import {
 	outstandingCalls,
 } from "@checkfu/sdk/SessionFold"
 import type { SessionFold, SessionFoldRetention } from "@checkfu/sdk/SessionFold"
+import { MAY_BE_DONE } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -137,7 +138,7 @@ const formatUnconfirmedSendError = (
 	if (!hadUnconfirmedAttempt && !isUnconfirmedSendError(err)) {
 		return formatted
 	}
-	const message = `${formatted.message} (delivery unconfirmed; retry safely with Idempotency-Key: ${idempotencyKey})`
+	const message = `${formatted.message.replace(` ${MAY_BE_DONE}`, "")} (delivery unconfirmed; retry safely with Idempotency-Key: ${idempotencyKey})`
 	const reason = HttpClientError.isHttpClientError(err) ? err.reason : undefined
 	if (
 		Schema.isSchemaError(err) ||
