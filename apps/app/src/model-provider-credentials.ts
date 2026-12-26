@@ -1,3 +1,4 @@
+import { pageCursor } from "./page-cursor.ts"
 import type { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { Schema } from "effect"
 import { distinctOptionLabels } from "./option-labels.ts"
@@ -99,10 +100,11 @@ export async function listProviderCredentials(
 ): Promise<ReadonlyArray<CredentialChoice>> {
 	const credentials: Array<CredentialChoice> = []
 	let page: string | null = null
+	const advance = pageCursor()
 	do {
 		const next = await readPage(page, signal)
 		credentials.push(...next.data)
-		page = next.next_page
+		page = advance(next.next_page)
 	} while (page !== null)
 	return credentials
 }

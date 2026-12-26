@@ -1,3 +1,4 @@
+import { pageCursor } from "../page-cursor.ts"
 import { Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -26,6 +27,7 @@ class AutomationsUsingVault extends Query.Service<AutomationsUsingVault>()(
 			try: async (signal) => {
 				const using: Array<{ readonly id: string; readonly name: string }> = []
 				let page: string | null = null
+				const advance = pageCursor()
 				do {
 					const found: Awaited<ReturnType<typeof automationPage>> = await automationPage(
 						page,
@@ -37,7 +39,7 @@ class AutomationsUsingVault extends Query.Service<AutomationsUsingVault>()(
 							using.push({ id: automation.id, name: automation.name })
 						}
 					}
-					page = found.next_page
+					page = advance(found.next_page)
 				} while (page !== null)
 				return using
 			},
