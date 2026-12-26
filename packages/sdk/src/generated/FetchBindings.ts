@@ -7494,14 +7494,9 @@ export type JsonAutomationHttpNode = {
 		readonly refused?: string | null
 	}
 }
-export type JsonWorkflowToolUrl = string
 export type JsonAutomationToolTarget =
-	| { readonly type: "mcp"; readonly url: JsonWorkflowToolUrl; readonly name: string }
-	| {
-			readonly type: "openapi"
-			readonly url: JsonWorkflowToolUrl
-			readonly operation: JsonOpenApiOperation
-	  }
+	| { readonly type: "mcp"; readonly url: string; readonly name: string }
+	| { readonly type: "openapi"; readonly url: string; readonly operation: JsonOpenApiOperation }
 export type JsonAutomationArgumentType =
 	| "array"
 	| "boolean"
@@ -8106,7 +8101,6 @@ export type JsonAutomationHttpNodeInput = {
 		readonly refused?: string | null | undefined
 	}
 }
-export type JsonWorkflowToolUrlInput = string
 export type JsonOpenApiOperationInput = {
 	readonly name: string
 	readonly description: string
@@ -8119,10 +8113,10 @@ export type JsonOpenApiOperationInput = {
 	readonly effect?: "read" | "write" | "destructive" | undefined
 }
 export type JsonAutomationToolTargetInput =
-	| { readonly type: "mcp"; readonly url: JsonWorkflowToolUrlInput; readonly name: string }
+	| { readonly type: "mcp"; readonly url: string; readonly name: string }
 	| {
 			readonly type: "openapi"
-			readonly url: JsonWorkflowToolUrlInput
+			readonly url: string
 			readonly operation: JsonOpenApiOperationInput
 	  }
 export type JsonAutomationArgumentTypeInput =

@@ -1,5 +1,6 @@
 import { formatIssue } from "./RequestFields.ts"
 import { RELEASE_VERSION } from "./ServerVersion.ts"
+import { hasPublicHost } from "./WebhookUrl.ts"
 import { MemberRole } from "./SchemaPrimitives.ts"
 import { RunGoalConfig } from "./RunGoal.ts"
 import * as Context from "effect/Context"
@@ -306,6 +307,7 @@ import {
 	SUBAGENT_TOOL_NAMES,
 	CustomTool,
 	CustomToolName,
+	CustomToolUrl,
 	McpToolset,
 	MAX_CUSTOM_TOOLS,
 	MAX_OPENAPI_TOOLSETS,
@@ -816,6 +818,7 @@ const McpToolsetInput = Schema.Struct({
 
 const CustomToolInput = Schema.Struct({
 	...CustomTool.fields,
+	url: Schema.optionalKey(CustomToolUrl),
 	name: CustomToolName.check(
 		Schema.makeFilter(
 			(name) =>
@@ -930,9 +933,23 @@ const OpenApiToolsetInputs = [
 			),
 		),
 		...Struct.omit(OpenApiToolset.fields, ["operations"]),
+		base_url: OpenApiBaseUrl,
 		name: OpenApiName,
 		configs: openApiConfigs,
-	}),
+	}).check(
+		Schema.makeFilter(({ source, sign_in }) => {
+			const addresses = [
+				[["source", "base_url"], source?.base_url],
+				[
+					["source", "document_url"],
+					source !== undefined && "document_url" in source ? source.document_url : undefined,
+				],
+				[["sign_in", "base_url"], sign_in?.base_url],
+			] as const
+			const found = addresses.find(([, url]) => url !== undefined && !hasPublicHost(url))
+			return found && { path: found[0], issue: "Use a public HTTPS address." }
+		}),
+	),
 	Schema.Struct({
 		document: Schema.JsonObject.annotate({
 			description:
@@ -3223,6 +3240,66 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 	Schema.isMaxLength(1),
 )
 
+const toolTargetsOf = (
+	node: AutomationNodes[string],
+): ReadonlyArray<readonly [path: ReadonlyArray<string>, url: string]> => {
+	const [action, at] = node.type === "each" ? [node.do, ["do"]] : [node, []]
+	switch (action.type) {
+		case "tool":
+			return [[[...at, "target", "url"], action.target.url]]
+		case "code":
+			return Object.entries(action.tools ?? {}).map(([name, { target }]) => [
+				[...at, "tools", name, "target", "url"],
+				target.url,
+			])
+		default:
+			return []
+	}
+}
+
+const PUBLIC_SERVER = "Use a public HTTPS address for the tool's server."
+const PUBLIC_FEED = "Use a public HTTPS address for the polled feed."
+
+const connectionHostProblem = (connections: Readonly<Record<string, string>>) => {
+	const found = Object.entries(connections).find(([, url]) => !hasPublicHost(url))
+	return found === undefined ? undefined : { path: [found[0]], issue: PUBLIC_SERVER }
+}
+
+const nodeHostProblem = (nodes: AutomationNodes) => {
+	for (const [name, node] of Object.entries(nodes)) {
+		for (const [path, url] of toolTargetsOf(node)) {
+			if (!url.startsWith("connection:") && !hasPublicHost(url)) {
+				return { path: [name, ...path], issue: PUBLIC_SERVER }
+			}
+		}
+	}
+	return undefined
+}
+
+const pollingHostProblem = (polling: AutomationPolling | null) =>
+	polling === null || !("url" in polling) || hasPublicHost(polling.url)
+		? undefined
+		: { path: ["url"], issue: PUBLIC_FEED }
+
+/** The addresses a definition sends. One already stored is read whatever its host, so only requests ask this. */
+const definitionHostProblem = (definition: {
+	readonly connections?: Readonly<Record<string, string>>
+	readonly nodes?: AutomationNodes
+	readonly polling?: AutomationPolling | null
+}) => {
+	const problems = [
+		["connections", connectionHostProblem(definition.connections ?? {})],
+		["nodes", nodeHostProblem(definition.nodes ?? {})],
+		["polling", pollingHostProblem(definition.polling ?? null)],
+	] as const
+	for (const [field, problem] of problems) {
+		if (problem !== undefined) {
+			return { path: [field, ...problem.path], issue: problem.issue }
+		}
+	}
+	return undefined
+}
+
 const automationGraphFields = {
 	connections: Schema.optionalKey(AutomationConnections),
 	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
@@ -3290,7 +3367,7 @@ export const CreateAutomationBody = Schema.Struct({
 	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
-})
+}).check(Schema.makeFilter(definitionHostProblem))
 /** Decoded request body type for creating a new automation workflow. */
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
@@ -3365,6 +3442,10 @@ export const SaveAutomationDraftBody = Schema.Struct({
 					issue: "Expected a name without line breaks or other control characters",
 				},
 	),
+	Schema.makeFilter(({ definition }) => {
+		const problem = definitionHostProblem(definition)
+		return problem && { path: ["definition", ...problem.path], issue: problem.issue }
+	}),
 )
 /** Decoded request body type for saving an automation draft revision. */
 export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
@@ -3489,7 +3570,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	),
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
-})
+}).check(Schema.makeFilter(definitionHostProblem))
 /** Decoded request body type for updating an automation. */
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
@@ -4628,7 +4709,7 @@ export const TestAutomationBody = Schema.Struct({
 		description:
 			"Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at.",
 	}),
-})
+}).check(Schema.makeFilter(definitionHostProblem))
 /** Decoded request body type for dry-running or previewing an automation. */
 export type TestAutomationBody = typeof TestAutomationBody.Type
 
@@ -11034,7 +11115,7 @@ const Automations = HttpApiGroup.make("automations")
 	)
 	.add(
 		HttpApiEndpoint.post("testTools", "/v1/automations/test_tools", {
-			payload: Schema.Struct(automationGraphFields),
+			payload: Schema.Struct(automationGraphFields).check(Schema.makeFilter(definitionHostProblem)),
 			success: AutomationToolReadiness,
 			error: BodyErrors,
 		})
