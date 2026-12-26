@@ -278,11 +278,14 @@ export const makeChannelReplies = (given: {
 		yield* forget.schedule(key, { after: "2 days", payload: key })
 	})
 
-	// A message the turn ended without reading was moved to a later turn, which answers it there.
+	/** Stores a taken message and the wait for its reply, also inside the caller's transaction. */
+	const owe = (taken: Admitted) => Effect.andThen(awaitReply(taken.wait), keepSent(taken))
+
+	// A message the turn ended without reading was moved to a later turn, and one that a person steered to the
+	// running turn. The turn it is in now answers it, and is followed in the same way.
 	const followMoved = Effect.fnUntraced(function* (job: ReplyJob) {
-		const sent = yield* storage.list<SentMessage>({
-			prefix: sentPrefix(job.session, job.turn),
-		})
+		const prefix = sentPrefix(job.session, job.turn)
+		const sent = yield* storage.list<SentMessage>({ prefix })
 		if (sent.size === 0) {
 			return
 		}
@@ -290,17 +293,18 @@ export const makeChannelReplies = (given: {
 			job.session,
 			[...sent.values()].map(({ seq }) => seq),
 		)
-		for (const [key, { seq, ...from }] of sent) {
+		for (const [key, message] of sent) {
+			const { seq, ...from } = message
 			const turn = turns.get(seq)
 			yield* storage.transaction(
 				Effect.gen(function* () {
-					if (turn !== undefined && turn > job.turn) {
-						yield* awaitReply({
-							session: job.session,
-							thread: job.thread,
-							turn,
-							state: "pending",
-							...from,
+					// A message that was dropped is in turn 0.
+					if (turn !== undefined && turn > 0 && turn !== job.turn) {
+						const { session, thread } = job
+						yield* owe({
+							wait: { session, thread, turn, state: "pending", ...from },
+							id: key.slice(prefix.length),
+							sent: message,
 						})
 					}
 					yield* storage.delete(key)
@@ -456,8 +460,7 @@ export const makeChannelReplies = (given: {
 
 	return {
 		placed,
-		/** Stores a taken message and the wait for its reply, also inside the caller's transaction. */
-		owe: (taken: Admitted) => Effect.andThen(awaitReply(taken.wait), keepSent(taken)),
+		owe,
 		/** Looks for a turn's end soon, after a person let it go on. */
 		resume: Effect.fnUntraced(function* (session: SessionId, turn: number) {
 			const waiting = replyKey(session, turn)

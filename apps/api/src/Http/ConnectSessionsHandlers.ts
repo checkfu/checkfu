@@ -6,6 +6,7 @@ import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Base64 from "effect/encoding/Base64"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
@@ -15,7 +16,9 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { readConnectToken } from "../Connection/ConnectToken.ts"
+import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
+import type { ConnectSignInOutcome } from "../Connection/OAuthClientRegistry.ts"
 import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi, CreateCatalogCredentialBody, CreateCredentialBody, statusOf } from "./Api.ts"
@@ -332,7 +335,18 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			}
 			const destination = { service: attempt.service, vault_id: state.vault_id }
 			const failed = returnToApp(attempt.return_url, "failed", destination)
+			// The page's answer never waits for this record or fails with it.
+			const record = (outcome: ConnectSignInOutcome) =>
+				Effect.gen(function* () {
+					const written = yield* registry
+						.recordConnectSignIn(attempt.workspace_id, attempt.oauth_client_id, outcome)
+						.pipe(Effect.ignoreCause, Effect.forkDetach({ startImmediately: true }))
+					yield* retainInWorkerContext(Effect.asVoid(Fiber.await(written)))
+				})
 			if (denial !== null) {
+				if (denial !== "access_denied") {
+					yield* record({ failure: "authorization_refused", updated_at: null })
+				}
 				const target =
 					denial === "access_denied"
 						? returnToApp(attempt.return_url, "cancelled", destination)
@@ -367,12 +381,15 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						},
 						{ fetch: network, now: () => now },
 					),
-				catch: () => "exchange_failed" as const,
-			}).pipe(Effect.option)
-			if (Option.isNone(tokens)) {
+				catch: (error) =>
+					connect.isExchangeFailed(error) ? error.reason : ("unusable_answer" as const),
+			}).pipe(Effect.result)
+			const { updated_at } = found.client
+			if (Result.isFailure(tokens)) {
+				yield* record({ failure: tokens.failure, updated_at })
 				return page(502, signInDenied, failed)
 			}
-			const { access_token, refresh_token, expires_at } = tokens.value
+			const { access_token, refresh_token, expires_at } = tokens.success
 			const auth = connect.connectClientAuth(signIn, found.client_secret)
 			const body = decodeOAuthCredentialBody({
 				display_name: signIn.name,
@@ -396,8 +413,10 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				},
 			})
 			if (Option.isNone(body)) {
+				yield* record({ failure: "unusable_answer", updated_at })
 				return page(502, signInDenied, failed)
 			}
+			yield* record({ failure: null, updated_at })
 			const saved = yield* credentials
 				.connect(attempt.workspace_id, state.vault_id, body.value, {
 					service: attempt.service,

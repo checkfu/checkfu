@@ -119,6 +119,7 @@ describe("MCP tool projection", () => {
 			"environments_deleteRunnerKey",
 			"evalSets_delete",
 			"files_completeUpload",
+			"files_createUpload",
 			"files_deleteFile",
 			"inbound_bindings_revokeMcpEventSubscription",
 			"memoryStores_archiveMemoryStore",

@@ -1,4 +1,5 @@
 import { dashboardSessionData } from "./DashboardSessionData.ts"
+import { CallerReadsVaults } from "../Connection/VaultReader.ts"
 import type { ApiCalls } from "../ApiCalls.ts"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Base64Url from "effect/encoding/Base64Url"
@@ -559,6 +560,7 @@ const authenticationLayer = <R>(
 						yield* admit(endpoint, group, "root_key")
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "root"),
+							Effect.provideService(CallerReadsVaults, true),
 							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
 							Effect.provideService(AuditActor, grant?.session.id ?? ROOT_ACTOR),
 							Effect.provideService(CallerSignIn, grant?.signIn ?? null),
@@ -595,6 +597,10 @@ const authenticationLayer = <R>(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
 						Effect.provideService(CallerScopes, named),
+						Effect.provideService(
+							CallerReadsVaults,
+							named.scopes === null || named.scopes.includes("vaults:read"),
+						),
 						Effect.provideService(ActingMember, named.memberId ?? null),
 						Effect.provideService(CallerSignIn, grant?.signIn ?? null),
 						Effect.provideService(AuditActor, named.memberId ?? named.keyId),

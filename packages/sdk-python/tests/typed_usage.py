@@ -47,7 +47,7 @@ async def main() -> None:
         print(first["id"], second["data"])
         assert_type(await client.sessions.workspace.download("sess_1", params={"path": "/a"}), bytes)
         assert_type(await client.run_with_local_tools("sess_1", "Hello.", {}), LocalToolsResult)
-        async with aclosing(client.sessions.events.stream("sess_1")) as events:
+        async with aclosing(client.sessions.events.stream("sess_1", max_reconnect_attempts=0)) as events:
             async for event in events:
                 print(event["type"])
         print([item["id"] async for item in client.pages(client.agents.list)])

@@ -2084,7 +2084,7 @@ export const SDK_OPERATION_BINDINGS = [
 		queryParams: [],
 		requiredQueryParams: [],
 		kind: "unary",
-		retrySafety: "pre-commit-only",
+		retrySafety: "idempotent",
 		supportsIdempotencyKey: false,
 		requiresIdempotencyKey: false,
 		hasBody: true,

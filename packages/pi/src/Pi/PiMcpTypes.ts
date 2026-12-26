@@ -65,6 +65,8 @@ export const McpFailure = Schema.Struct({
 	interrupted: Schema.optionalKey(Schema.Boolean),
 	busy: Schema.optionalKey(Schema.Boolean),
 	unconfirmed: Schema.optionalKey(Schema.Literal(true)),
+	/** The credential's sign-in no longer works: only a person can renew it. */
+	reconnect: Schema.optionalKey(Schema.Literal(true)),
 })
 /** Decoded failure payload from an MCP discovery or tool-call operation. */
 export type McpFailure = typeof McpFailure.Type
@@ -107,8 +109,6 @@ export const McpListOutcome = Schema.Union([
 	McpFailure.mapFields((fields) => ({
 		...fields,
 		credentialEnded: Schema.optionalKey(Schema.Literal(true)),
-		/** The credential's sign-in no longer works: only a person can renew it. */
-		reconnect: Schema.optionalKey(Schema.Literal(true)),
 	})),
 ])
 /** Decoded outcome of an MCP tool-listing operation. */

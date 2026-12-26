@@ -60,6 +60,10 @@ on:
           - crash-recovery
           - sandboxes
           - workerd-rest
+      more_groups:
+        description: Further groups for the same commit and packages, separated by spaces
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -67,8 +71,9 @@ permissions:
 env:
   VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
 
+# Runs of `all` wait for each other here. A chosen group waits for the same group in its own job.
 concurrency:
-  group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
+  group: candidate-${{ github.actor }}-${{ inputs.group == 'all' && 'all' || github.run_id }}
   cancel-in-progress: false
   queue: max
 
@@ -82,6 +87,7 @@ jobs:
       artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     env:
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}
+      MORE_GROUPS: ${{ inputs.more_groups }}
       DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
       UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
     steps:
@@ -114,8 +120,12 @@ jobs:
             if (predecessor && (!tag || !RELEASE_TAG.test(predecessor) || predecessor === tag)) {
               throw new Error("Use a distinct stable predecessor tag with a deployment bundle.")
             }
-            const selected = group === "all" ? groupNames : groupNames.filter((name) => name === group)
-            if (selected.length === 0) throw new Error("No matching verification group")
+            const more = (process.env.MORE_GROUPS ?? "").split(/\s+/u).filter((name) => name !== "")
+            if (group === "all" && more.length > 0) throw new Error("Group all has every group already.")
+            const asked = group === "all" ? groupNames : [group, ...more]
+            const unknown = asked.filter((name) => !groupNames.includes(name))
+            if (unknown.length > 0) throw new Error("No verification group is named " + unknown.join(", "))
+            const selected = groupNames.filter((name) => asked.includes(name))
             // Each Workerd group gets its time on main and ten minutes for a cold image cache.
             const ci = Bun.YAML.parse(readFileSync(".github/workflows/ci.yml", "utf8"))
             const legs = ci.jobs["workerd-tests"].strategy.matrix.leg
@@ -159,6 +169,10 @@ jobs:
     runs-on: ubuntu-26.04
     # Keep time for cold dependency setup outside the journey limit.
     timeout-minutes: ${{ matrix.jobTimeout || 40 }}
+    concurrency:
+      group: candidate-${{ github.actor }}-${{ inputs.group == 'all' && github.run_id || 'group' }}-${{ matrix.group }}
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:

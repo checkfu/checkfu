@@ -12,7 +12,7 @@ import type {
 	TurnInterrupted,
 	TurnOutput,
 } from "@checkfu/pi/session-protocol"
-export { ModelStopReason, TurnFailed, TurnInterrupted } from "@checkfu/pi/session-protocol"
+export { TurnFailed, TurnInterrupted } from "@checkfu/pi/session-protocol"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -167,7 +167,7 @@ export const clampHarnessReply = (reply: HarnessReply): Effect.Effect<HarnessRep
 	})
 }
 
-export const clampTurnFailure = (err: TurnFailed): TurnFailed => ({
+const clampTurnFailure = (err: TurnFailed): TurnFailed => ({
 	...err,
 	error_type: clampText(err.error_type, MAX_ERROR_TYPE_LENGTH, "provider_error"),
 	message: clampText(err.message, MAX_ERROR_MESSAGE_LENGTH, "Model provider failed."),

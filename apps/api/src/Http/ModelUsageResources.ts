@@ -67,7 +67,10 @@ export const modelUsageResource = (
 	const pricing = parsePricing(state.pricing_json)
 	const settled = state.status !== "started"
 	const cancelled = state.status === "failed"
-	const usageReported = state.input_tokens + state.output_tokens + state.total_tokens > 0
+	// A price without tokens is the provider's own total, or the 0 of a request that it refused and charges nothing for.
+	const usageKnown =
+		state.input_tokens + state.output_tokens + state.total_tokens > 0 ||
+		(state.priced && !state.cost_reported)
 	return {
 		type: "model_request_usage",
 		id: state.request_id,
@@ -80,7 +83,7 @@ export const modelUsageResource = (
 		started_at: DateTime.makeUnsafe(state.started_at),
 		settled_at: settled && state.settled_at !== null ? DateTime.makeUnsafe(state.settled_at) : null,
 		pricing,
-		usage: cancelled || (settled && usageReported) ? tokens(state) : null,
+		usage: cancelled || (settled && usageKnown) ? tokens(state) : null,
 		cost: cancelled
 			? { type: "cancelled_before_dispatch", micro_usd: 0 }
 			: settled && state.priced

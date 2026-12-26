@@ -1,4 +1,3 @@
-import { sameCredentialTypeAndScope, sameStoredAuth } from "@checkfu/domain/Vault"
 import {
 	rowNullableNumber,
 	rowNullableString,
@@ -8,6 +7,7 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { sameCredentialTypeAndScope, sameStoredAuth } from "./StoredCredentialAuth.ts"
 import { addAfterRow, clampPageLimit, nextRowCursor } from "./TenantPages.ts"
 
 const RECEIPT_TIMEOUT_MS = 30_000

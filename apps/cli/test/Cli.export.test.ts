@@ -30,6 +30,77 @@ const rows = (result: CliRunResult) => {
 const secret = "s3cret-token-never-in-a-file"
 
 describe("checkfu export (KIR-876)", () => {
+	it("names what arrives empty or active and which files hold variable values, and stays quiet without them", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const options = { fileSystem: NodeFileSystem.layer }
+					const create = (args: ReadonlyArray<string>, body: Schema.JsonObject) =>
+						cli.run([...args, "create"], { stdin: JSON.stringify(body) }).pipe(
+							Effect.map((result) => {
+								expect(result.exitCode, result.stderr).toBe(0)
+								return result
+							}),
+						)
+					const notes = (args: ReadonlyArray<string> = []) =>
+						Effect.gen(function* () {
+							const target = yield* fs.makeTempDirectoryScoped()
+							const { exitCode, stderr } = yield* cli.run(["export", target, ...args], options)
+							expect(exitCode, stderr).toBe(0)
+							return stderr
+						})
+					yield* create(["environments"], { name: "Plain", config: { type: "cloud" } })
+					expect(yield* notes()).not.toMatch(/without their|variable/u)
+
+					yield* create(["memory-stores"], { name: "Customer notes", description: "VIPs" })
+					yield* create(["vaults"], { display_name: "Shop keys" })
+					const office = yield* create(["environments"], {
+						name: "Office",
+						config: {
+							type: "cloud",
+							env: { REGION: "value-of-region" },
+							setup: {
+								steps: [{ command: "make", env: { MODE: "value-of-mode" } }],
+							},
+						},
+					})
+					const agent = yield* create(["agents"], { name: "Helper", model: "fixture-model" })
+					const nightly = yield* create(["automations"], {
+						name: "Nightly report",
+						agent: JSON.parse(agent.stdout).id,
+						environment_id: JSON.parse(office.stdout).id,
+						schedule: { type: "cron", expression: "0 2 * * *", timezone: "UTC" },
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
+						],
+					})
+					expect(yield* notes()).not.toContain("Paused Automations")
+					const paused = yield* cli.run([
+						"automations",
+						"pause",
+						"--automation-id",
+						JSON.parse(nightly.stdout).id,
+					])
+					expect(paused.exitCode, paused.stderr).toBe(0)
+					const all = yield* notes()
+					expect(all).toContain("Memory Stores are written without their memories: Customer notes.")
+					expect(all).toContain("checkfu memory-stores:memories create")
+					expect(all).toContain("Vaults are written without their credentials: Shop keys.")
+					expect(all).toContain("checkfu vaults:credentials create")
+					expect(all).toContain("./environments/office.yaml (REGION, MODE)")
+					expect(all).toContain("Paused Automations are written without the pause: Nightly report.")
+					expect(all).toContain("creates them active")
+					expect(all).not.toContain("plain.yaml")
+					expect(all).not.toContain("value-of-")
+					const vaults = yield* notes(["--include", "vaults"])
+					expect(vaults).toContain("Shop keys")
+					expect(vaults).not.toContain("Customer notes")
+				}),
+			).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+		))
+
 	it("writes the files and lockfile apply reads: unchanged on the same workspace, a create each on an empty one, no secret", () =>
 		Effect.runPromise(
 			Effect.scoped(

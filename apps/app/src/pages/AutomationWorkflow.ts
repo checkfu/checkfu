@@ -54,7 +54,7 @@ import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
-import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { focusIsFree, FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -123,6 +123,7 @@ import {
 	removeEmptyParallelPath,
 	replaceWorkflowExit,
 } from "./WorkflowInsertion.ts"
+import { AgentLookup, FindAgentVersion, WorkflowStepSetup } from "./WorkflowStepSetup.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
 import {
@@ -264,6 +265,7 @@ const SamplePin = Component.lazy("WorkflowSamplePin", () =>
 	import("./WorkflowSamplePin.ts").then(({ WorkflowSamplePin }) => WorkflowSamplePin),
 )
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
+const Problem = Html.ref("AutomationWorkflow.problem", "div")
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
 const RemoveStepButton = Html.ref("AutomationWorkflow.removeStep", "button")
 const RemovalHeading = Html.ref("AutomationWorkflow.removalHeading", "h4")
@@ -409,6 +411,10 @@ const Message = UiSchema.TaggedEnum({
 	StepTimeout: { id: Schema.String, value: Schema.String },
 	FocusStepTimeout: { id: Schema.String },
 	FocusStepConfiguration: { id: Schema.String },
+	ChooseAgent: { step: Schema.String, id: Schema.String },
+	AgentFound: { step: Schema.String, id: Schema.String, version: Schema.Finite },
+	AgentNotFound: { step: Schema.String, id: Schema.String, error: Schema.String },
+	OpenAgentStep: { id: Schema.String },
 	FocusActionGuard: { id: Schema.String },
 	ScriptSource: { id: Schema.String, value: Schema.String },
 	FocusScriptSource: { id: Schema.String },
@@ -494,6 +500,58 @@ function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof Ht
 		}
 	}
 	return undefined
+}
+
+const isDefaultGraph = (graph: Graph) =>
+	canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
+
+/** The empty field that a refused save names, and its step. The starting message has none. */
+const refusedField = (
+	error: string | null,
+	graph: Graph,
+	defaults: {
+		readonly agent: unknown
+		readonly environment: string | null
+		readonly prompt: string
+	},
+) => {
+	if (defaults.prompt === "" && error?.includes("initial_events[0]") === true) {
+		return { id: undefined, field: "workflow-prompt" }
+	}
+	for (const [id, node] of Object.entries(graph.nodes)) {
+		if (node.type !== "agent" || error?.includes(`${id}: `) !== true) {
+			continue
+		}
+		if (node.agent === undefined && defaults.agent === null) {
+			return { id, field: "workspace-agent" }
+		}
+		if (node.environment_id === undefined && defaults.environment === null) {
+			return { id, field: "workspace-environment" }
+		}
+		if (node.prompt === undefined && defaults.prompt === "") {
+			// The one-step default graph has no step form: its task is the starting message.
+			return { id, field: isDefaultGraph(graph) ? "workflow-prompt" : `workflow-${id}-prompt` }
+		}
+	}
+	return undefined
+}
+
+/** Runs once the refused step is on the page, unless the person has moved to another control. */
+class FocusRefusedField extends Command.Service<FocusRefusedField>()(
+	"dashboard/FocusRefusedWorkflowField",
+	{ args: { field: Schema.String } },
+) {
+	static readonly layer = this.toLayer(({ field }) =>
+		Effect.callback<void>((resume) => {
+			const frame = requestAnimationFrame(() => {
+				if (focusIsFree(document)) {
+					document.getElementById(field)?.focus()
+				}
+				resume(Effect.void)
+			})
+			return Effect.sync(() => cancelAnimationFrame(frame))
+		}),
+	)
 }
 
 const incompleteStepId = (drafts: Readonly<Record<string, ConfiguredStepDraft>>, parent: string) =>
@@ -1615,6 +1673,8 @@ function agentFields(
 	id: string,
 	node: AgentStep,
 	defaultAgent: typeof WorkflowAgentIdentity.Type | null,
+	defaultEnvironment: string | null,
+	lookup: typeof AgentLookup.Type | null,
 	targets: ReadonlyArray<string>,
 	invalidTimeout: string | undefined,
 	busy: boolean,
@@ -1631,17 +1691,54 @@ function agentFields(
 			.on("click", Message.AgentWait({ id, wait }))
 			.children(label)
 	const agent = node.agent ?? defaultAgent
+	const setup = (kind: "agent" | "environment", selected: string, version?: number) =>
+		WorkflowStepSetup(h, {
+			key: `${id}:${kind}`,
+			props: {
+				kind,
+				selected,
+				busy,
+				lookup: kind === "agent" ? lookup : null,
+				...(version === undefined ? {} : { version }),
+			},
+			onEmit: {
+				Agent: ({ id: chosen }) => Message.ChooseAgent({ step: id, id: chosen }),
+				Environment: ({ id: chosen }) => update({ ...node, environment_id: chosen }),
+			},
+		})
+	const backToDefault = (label: string, saved: AgentStep) =>
+		Button(h, { size: "sm", variant: "outline" })
+			.disabled(busy)
+			.on("click", update(saved))
+			.children(label)
+	const { agent: ownAgent, ...withoutAgent } = node
+	const { environment_id: ownEnvironment, ...withoutEnvironment } = node
 	return [
-		h.div
-			.attrs(sx(styles.row))
-			.children(
-				h.span
-					.attrs(sx(ui.label))
-					.children(node.agent === undefined ? "Workflow Agent" : "Pinned Agent"),
-				agent === null
-					? "Choose an Agent"
-					: WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
-			),
+		agent === null
+			? null
+			: h.div
+					.attrs(sx(styles.row))
+					.children(
+						h.span
+							.attrs(sx(ui.label))
+							.children(node.agent === undefined ? "Workflow Agent" : "Pinned Agent"),
+						WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
+					),
+		defaultAgent === null || node.agent !== undefined
+			? setup("agent", node.agent?.id ?? "", node.agent?.version)
+			: null,
+		defaultAgent !== null && ownAgent !== undefined
+			? backToDefault("Use the Automation's Agent", withoutAgent)
+			: null,
+		defaultEnvironment === null || node.environment_id !== undefined
+			? setup("environment", node.environment_id ?? "")
+			: null,
+		defaultEnvironment !== null && ownEnvironment !== undefined
+			? backToDefault("Use the Automation's Environment", withoutEnvironment)
+			: null,
+		defaultEnvironment !== null && ownEnvironment === undefined
+			? h.p.attrs(sx(ui.controlHint)).children("Runs in the Automation's Environment.")
+			: null,
 		Field(
 			h,
 			{
@@ -1792,6 +1889,7 @@ const WorkflowEditorModel = Schema.Struct({
 	invalidScripts: Schema.Record(Schema.String, Schema.String),
 	httpDrafts: Schema.Record(Schema.String, HttpDraft),
 	configuredDrafts: Schema.Record(Schema.String, ConfiguredStepDraft),
+	agentLookups: Schema.Record(Schema.String, AgentLookup),
 	newStep: Schema.NullOr(ConfiguredStepDraft),
 	guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 	decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
@@ -1833,6 +1931,7 @@ const hasWorkflowChanges = (model: typeof WorkflowEditorModel.Type, automationId
 	invalidHttpStep(model.graph, model.httpDrafts) !== undefined ||
 	incompleteStepId(model.configuredDrafts, automationId) !== undefined ||
 	model.newStep !== null ||
+	Object.keys(model.agentLookups).length > 0 ||
 	invalidActionGuard(model.guardDrafts) !== undefined ||
 	Object.values(model.criterionDrafts).some(hasCriterionDraft) ||
 	invalidDecisionConfidence(model.graph, model.decisionConfidenceDrafts) !== undefined
@@ -1845,6 +1944,7 @@ const AutomationWorkflow = Html.component({
 		revision: Schema.Finite,
 		prompt: Schema.String,
 		agent: Schema.NullOr(WorkflowAgentIdentity),
+		environment: Schema.NullOr(Schema.String),
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,
@@ -1876,7 +1976,8 @@ const AutomationWorkflow = Html.component({
 		init: ($) => {
 			const { props } = $
 			const editor = $.set({
-				map: props.map,
+				// The list of steps has no room for the Agent and environment that a step then has to name.
+				map: props.map || props.agent === null || props.environment === null,
 				selected: props.selected,
 				graph: props.graph,
 				invalidTimeouts: {},
@@ -1884,6 +1985,7 @@ const AutomationWorkflow = Html.component({
 				invalidScripts: {},
 				httpDrafts: {},
 				configuredDrafts: {},
+				agentLookups: {},
 				newStep: null,
 				guardDrafts: {},
 				decisionConfidenceDrafts: {},
@@ -1950,6 +2052,7 @@ const AutomationWorkflow = Html.component({
 					invalidScripts: {},
 					httpDrafts: {},
 					configuredDrafts: {},
+					agentLookups: {},
 					newStep: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
@@ -2181,8 +2284,12 @@ const AutomationWorkflow = Html.component({
 				if ($.model.busy) {
 					return $.model
 				}
+				const before = $.model.graph.nodes[id]
+				const sameAgent =
+					before?.type === "agent" && node.type === "agent" && before.agent === node.agent
 				const updated = $.evolve({
 					graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: node } },
+					agentLookups: sameAgent ? $.model.agentLookups : withoutStep($.model.agentLookups, id),
 					map: $.model.map || focus !== undefined,
 					preview: null,
 					toolCheck: null,
@@ -2205,6 +2312,45 @@ const AutomationWorkflow = Html.component({
 			FocusStepTimeout: ($, { id }) =>
 				$.evolve({ selected: id }).run(
 					HtmlCommand.focus(StepTimeoutInput.at(id), () => Component.noop),
+				),
+			ChooseAgent: ($, { step, id }) =>
+				$.model.busy
+					? $.model
+					: $.evolve({
+							agentLookups: { ...$.model.agentLookups, [step]: { id, error: null } },
+						}).run(
+							FindAgentVersion.make({ id }).pipe(
+								Command.map((answer) =>
+									answer._tag === "Found"
+										? Message.AgentFound({ step, id, version: answer.version })
+										: Message.AgentNotFound({ step, id, error: answer.error }),
+								),
+							),
+						),
+			AgentFound: ($, { step, id, version }) => {
+				const node = $.model.graph.nodes[step]
+				if ($.model.agentLookups[step]?.id !== id || node?.type !== "agent") {
+					return $.model
+				}
+				const agent = { type: "agent" as const, id, version }
+				return $.evolve({
+					agentLookups: withoutStep($.model.agentLookups, step),
+					graph: {
+						...$.model.graph,
+						nodes: { ...$.model.graph.nodes, [step]: { ...node, agent } },
+					},
+					preview: null,
+					toolCheck: null,
+				})
+			},
+			AgentNotFound: ($, { step, id, error }) =>
+				$.model.agentLookups[step]?.id === id
+					? $.evolve({ agentLookups: { ...$.model.agentLookups, [step]: { id, error } } })
+					: $.model,
+			OpenAgentStep: ($, { id }) =>
+				$.evolve({ selected: id, map: true, removalReview: null }).run(
+					revealWorkflowCard(id),
+					FocusRefusedField.make({ field: "workspace-agent" }),
 				),
 			FocusStepConfiguration: ($, { id }) =>
 				$.evolve({ selected: id, removalReview: null }).run(
@@ -2549,6 +2695,7 @@ const AutomationWorkflow = Html.component({
 					invalidScripts: withoutStep(invalidScripts, id),
 					httpDrafts: withoutStep($.model.httpDrafts, id),
 					configuredDrafts: withoutStep($.model.configuredDrafts, id),
+					agentLookups: withoutStep($.model.agentLookups, id),
 					guardDrafts: withoutStep($.model.guardDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
@@ -2576,6 +2723,7 @@ const AutomationWorkflow = Html.component({
 			Submit: ($, { action, item }) => {
 				if (
 					$.model.busy ||
+					Object.keys($.model.agentLookups).length > 0 ||
 					Object.keys($.model.invalidTimeouts).length > 0 ||
 					Object.keys($.model.invalidWaitSignals).length > 0 ||
 					Object.keys($.model.invalidScripts).length > 0 ||
@@ -2684,6 +2832,7 @@ const AutomationWorkflow = Html.component({
 					invalidScripts: {},
 					httpDrafts: {},
 					configuredDrafts: {},
+					agentLookups: {},
 					newStep: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
@@ -2712,9 +2861,26 @@ const AutomationWorkflow = Html.component({
 				),
 			ReviewSave: ($, { resource, scope }) =>
 				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
-			SaveFailed: ($, { error, scope, recovery }) =>
-				$.evolve({ busy: false, error, saveScope: scope, saveRecovery: recovery }),
-			Failed: ($, { error }) => $.evolve({ busy: false, error }),
+			SaveFailed: ($, { error, scope, recovery }) => {
+				const failed = { busy: false, error, saveScope: scope, saveRecovery: recovery }
+				const { agent, environment } = $.props
+				const refused = refusedField(error, $.model.graph, {
+					agent,
+					environment,
+					prompt: $.model.prompt,
+				})
+				if (refused === undefined) {
+					return $.evolve(failed).run(focusWhenLost(Problem))
+				}
+				const focus = FocusRefusedField.make({ field: refused.field })
+				return refused.id === undefined
+					? $.evolve(failed).run(focus)
+					: $.evolve({ ...failed, selected: refused.id, map: true, removalReview: null }).run(
+							revealWorkflowCard(refused.id),
+							focus,
+						)
+			},
+			Failed: ($, { error }) => $.evolve({ busy: false, error }).run(focusWhenLost(Problem)),
 		},
 		view: (h, model) => {
 			const graph = model.graph
@@ -2782,8 +2948,9 @@ const AutomationWorkflow = Html.component({
 							Object.values(step.tools ?? {}).some(({ target }) => target.type === "mcp")
 			})
 			const order = simpleChain(graph)
-			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
-			const showMap = order === null || (model.map && !defaultGraph)
+			const defaultGraph = isDefaultGraph(graph)
+			const lacksDefault = h.props.agent === null || h.props.environment === null
+			const showMap = order === null || (model.map && (!defaultGraph || lacksDefault))
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
 			const placements = stepPlacements(graph, selected, showMap, model.stepInsertKind)
@@ -2813,8 +2980,10 @@ const AutomationWorkflow = Html.component({
 			const newStep =
 				model.newStep === null ? undefined : configuredNodeOf(model.newStep, h.props.id)
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
+			const agentLookup = Object.entries(model.agentLookups)[0]
 			const submitDisabled =
 				model.busy ||
+				agentLookup !== undefined ||
 				invalidTimeout !== undefined ||
 				invalidWaitSignal !== undefined ||
 				invalidScript !== undefined ||
@@ -3171,6 +3340,8 @@ const AutomationWorkflow = Html.component({
 						id,
 						node,
 						h.props.agent,
+						h.props.environment,
+						model.agentLookups[id] ?? null,
 						forwardDestinations(graph, id),
 						model.invalidTimeouts[id],
 						model.busy,
@@ -3483,15 +3654,6 @@ const AutomationWorkflow = Html.component({
 							? null
 							: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
 					),
-					model.saveRecovery === "signed-out"
-						? Callout(h, "error", [
-								h.p.children("Your session expired. Sign in again, then retry the workflow save."),
-								h.a
-									.attrs({ href: "/sign-in", target: "_blank", rel: "noopener", ...sx(ui.link) })
-									.children("Sign in (new tab)"),
-							])
-						: null,
-					model.error === null ? null : Callout(h, "error", [model.error]),
 					missingConnection === undefined ? null : Callout(h, "error", [missingConnection]),
 					invalidTimeout === undefined || invalidTimeout === selected
 						? null
@@ -3531,6 +3693,14 @@ const AutomationWorkflow = Html.component({
 									`Open ${incompleteStep} settings`,
 									Message.FocusStepConfiguration({ id: incompleteStep }),
 								),
+							]),
+					agentLookup === undefined ||
+						agentLookup[1].error === null ||
+						(showMap && agentLookup[0] === selected)
+						? null
+						: Callout(h, "error", [
+								"The chosen Agent could not be read. Try again or choose another before saving or testing. ",
+								button(`Open ${agentLookup[0]}`, Message.OpenAgentStep({ id: agentLookup[0] })),
 							]),
 					invalidGuard === undefined || invalidGuard === selected
 						? null
@@ -3830,6 +4000,29 @@ const AutomationWorkflow = Html.component({
 										: undefined,
 								)
 							: null,
+						model.saveRecovery !== "signed-out" && model.error === null
+							? null
+							: h.div
+									.ref(Problem)
+									.attr("tabindex", "-1")
+									.children(
+										model.saveRecovery === "signed-out"
+											? Callout(h, "error", [
+													h.p.children(
+														"Your session expired. Sign in again, then retry the workflow save.",
+													),
+													h.a
+														.attrs({
+															href: "/sign-in",
+															target: "_blank",
+															rel: "noopener",
+															...sx(ui.link),
+														})
+														.children("Sign in (new tab)"),
+												])
+											: null,
+										model.error === null ? null : Callout(h, "error", [model.error]),
+									),
 						h.div.attrs(sx(styles.row)).children(
 							model.source === null
 								? button(
@@ -3883,7 +4076,11 @@ const AutomationWorkflow = Html.component({
 									keepEditing: Message.KeepEditing(),
 									confirm: Message.Discard(),
 								}),
-						model.busy ? h.p.attr("role", "status").children("Working…") : null,
+						model.busy
+							? h.p.attr("role", "status").children("Working…")
+							: agentLookup?.[1].error === null
+								? h.p.attr("role", "status").children("Checking the chosen Agent…")
+								: null,
 						model.toolCheck === null
 							? null
 							: model.toolCheck.problems.length === 0
@@ -3979,6 +4176,8 @@ const AutomationWorkflow = Html.component({
 	.pipe(
 		Component.provide([
 			Submit.layer,
+			FocusRefusedField.layer,
+			FindAgentVersion.layer,
 			Load.layer,
 			PlanRemoval.layer,
 			AgentCredentials.layer,
@@ -3996,6 +4195,7 @@ export const AutomationWorkflowEditor = Html.component({
 		revision: Schema.Finite,
 		prompt: Schema.String,
 		agent: Schema.NullOr(WorkflowAgentIdentity),
+		environment: Schema.NullOr(Schema.String),
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,

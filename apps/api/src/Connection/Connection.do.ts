@@ -13,7 +13,12 @@ import type { StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
 import { makeProviderCredentials, MAX_UPSTREAM_DISPATCH_BODY_BYTES } from "./ProviderCredentials.ts"
 import { OAUTH_CLIENT_REGISTRY } from "./OAuthClientRegistry.ts"
 import { CALLER_SIGNING_KEYS, makeCallerSigning } from "./CallerSigning.ts"
-import type { ConnectSignIn, OAuthClientChange, OAuthClientInput } from "./OAuthClientRegistry.ts"
+import type {
+	ConnectSignIn,
+	ConnectSignInOutcome,
+	OAuthClientChange,
+	OAuthClientInput,
+} from "./OAuthClientRegistry.ts"
 import { makeConnectSignIns, makeOAuthClients } from "./OAuthClients.ts"
 import type { ProviderCredentialChange } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -217,6 +222,19 @@ const makeConnection = connectionInit.pipe(
 				now: Date.now,
 				live: async (credentialId) => (await credentialAccess(credentialId)) === "held",
 				retain: (promise) => state.raw.waitUntil(promise),
+				clientSecrets: async (credentialId, { client_id, token_endpoint }) => {
+					const vaultId = state.raw.id.name
+					return vaultId === undefined
+						? []
+						: run(
+								ownerApi.currentOAuthClientSecrets(
+									vaultId,
+									credentialId,
+									client_id,
+									token_endpoint,
+								),
+							)
+				},
 				notify: async (credentialId, epoch, reason) => {
 					const vaultId = state.raw.id.name
 					return (
@@ -441,6 +459,11 @@ const makeConnection = connectionInit.pipe(
 				Effect.sync(() => oauthClients().remove(workspaceId, id)),
 			oauthClientForService: (workspaceId: WorkspaceId, service: string) =>
 				Effect.sync(() => oauthClients().forService(workspaceId, service)),
+			recordConnectSignIn: (
+				workspaceId: WorkspaceId,
+				id: OAuthClientId,
+				outcome: ConnectSignInOutcome,
+			) => Effect.sync(() => oauthClients().recordSignIn(workspaceId, id, outcome)),
 			beginConnectSignIn: (attempt: ConnectSignIn) =>
 				Effect.sync(() => !openCustody().sealed() && signIns().begin(attempt)),
 			takeConnectSignIn: (id: string, nonce: string) =>

@@ -615,7 +615,7 @@ const PROMPT_TOKEN = "a"
 /** A call waiting on a person, as the session lists it. */
 type ApprovalAsk = Pick<
 	SessionToolConfirmationRecord,
-	"tool_use_id" | "tool_name" | "server_name" | "input_json"
+	"tool_use_id" | "tool_name" | "server_name" | "input_json" | "expires_at"
 >
 const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const inputOf = (json: string): Schema.Json => Option.getOrNull(decodeInput(json))
@@ -627,15 +627,26 @@ const summaryOf = (pending: ApprovalAsk) =>
 		server: pending.server_name,
 		input: inputOf(pending.input_json),
 	})
-const actionPrompt = (pending: ApprovalAsk) => {
+const answerTime = new Intl.DateTimeFormat("en-GB", {
+	timeZone: "UTC",
+	day: "numeric",
+	month: "short",
+	hour: "2-digit",
+	minute: "2-digit",
+})
+/** The moment a request ends, cut to the minute. A message can arrive late or twice, so it names no time that is left. */
+const answerBy = (until: number) => `Answer by ${answerTime.format(until)} UTC.`
+const actionPrompt = (pending: ApprovalAsk, buttonsEnd: number) => {
 	const summary = summaryOf(pending)
-	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${TYPED_ANSWER_CANCELS}`
+	const until = Math.min(buttonsEnd, pending.expires_at ?? buttonsEnd)
+	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${answerBy(until)} ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
 }
 /** The request with its two buttons; null where the vendor's limits do not hold them. */
 const approvalButtons = (
 	pending: ApprovalAsk,
 	token: string,
+	buttonsEnd: number,
 	{ maxActions, maxId, maxText }: ChannelActionLimits,
 ): ChannelActionMessage | null => {
 	const actions = [
@@ -643,7 +654,7 @@ const approvalButtons = (
 		{ id: `${DENY}:${token}`, label: "Deny", style: "danger" as const },
 	]
 	return actions.length <= maxActions && actions.every(({ id }) => utf8Bytes(id) <= maxId)
-		? { text: truncateText(actionPrompt(pending), maxText), actions }
+		? { text: truncateText(actionPrompt(pending, buttonsEnd), maxText), actions }
 		: null
 }
 /** The characters MCP gives a tool's name. A server can send any others, and a platform may read those as markup. */
@@ -680,8 +691,11 @@ const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAdd
 	...(base === undefined ? {} : { base }),
 })
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
-const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
-	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it. ${TYPED_ANSWER_CANCELS}`
+const approvalNotice = (calls: ReadonlyArray<ApprovalAsk>, only?: ApprovalAsk) => {
+	const tools = [...new Set(calls.map(({ tool_name }) => tool_name))].slice(0, 5).join(", ")
+	const ends = calls.flatMap(({ expires_at }) => expires_at ?? [])
+	const until = ends.length === 0 ? "" : ` ${answerBy(Math.min(...ends))}`
+	const notice = `I need approval to use ${tools} before I can continue. Someone with access to this workspace can approve or deny it.${until} ${TYPED_ANSWER_CANCELS}`
 	const summary = only === undefined ? null : summaryOf(only)
 	return summary === null ? notice : `${notice}\n${summary}`
 }
@@ -1119,6 +1133,7 @@ const channelObject = Effect.gen(function* () {
 			let reply: { readonly text: string; readonly failed: boolean } | undefined
 			let pendingReply: string | undefined
 			let settled: "requires_action" | "stopped" | "silent" | undefined
+			let left = false
 			yield* readEvents(
 				sessionId,
 				{
@@ -1128,6 +1143,8 @@ const channelObject = Effect.gen(function* () {
 						"session.status_running",
 						"session.status_idle",
 						"session.status_terminated",
+						"user.message_cancelled",
+						"user.message_steered",
 					],
 				},
 				(event) => {
@@ -1143,8 +1160,14 @@ const channelObject = Effect.gen(function* () {
 								MAX_MESSAGE_TEXT_LENGTH,
 							)
 						}
+					} else if (
+						event.type === "user.message_cancelled" ||
+						event.type === "user.message_steered"
+					) {
+						left = true
 					} else if (event.type === "session.status_running") {
 						settled = undefined
+						left = false
 					} else if (event.type === "session.status_terminated") {
 						settled = "stopped"
 					} else if (event.type === "session.status_idle") {
@@ -1174,6 +1197,16 @@ const channelObject = Effect.gen(function* () {
 			)
 			if (reply !== undefined) {
 				return { type: "reply", ...reply } as const
+			}
+			if (settled === undefined && left) {
+				// A turn that every message left before it began never runs.
+				let holds = false
+				yield* readEvents(
+					sessionId,
+					{ turn: targetTurn, types: ["user.message"] },
+					(event) => (holds = event.turn === targetTurn),
+				)
+				return holds ? undefined : ({ type: "silent" } as const)
 			}
 			return settled === undefined
 				? undefined
@@ -2162,16 +2195,13 @@ const channelObject = Effect.gen(function* () {
 						const buttons =
 							token === undefined || call === undefined || limits === null
 								? null
-								: approvalButtons(call, token, limits)
+								: approvalButtons(call, token, job.receivedAt + REPLY_MS, limits)
 						return token === undefined
 							? sendPart(
 									owned,
 									route,
 									job,
-									approvalNotice(
-										calls.map(({ tool_name }) => tool_name),
-										limits === null ? undefined : call,
-									),
+									approvalNotice(calls, limits === null ? undefined : call),
 									`${callId}:text`,
 									limits === null ? scope : [...scope, "text"],
 									true,

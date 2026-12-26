@@ -4,22 +4,22 @@ import { Effect, Option, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import type { Agent } from "./AgentReads.ts"
 import { CatalogChanged, CollectionError, collectionError } from "./Collection.ts"
+import { AutomationMounts, MountAccess } from "./mount-schemas.ts"
 
 export const addKinds = ["github_repository", "memory_store", "artifact", "skill"] as const
 export const AddKind = Schema.Literals(addKinds)
 export type AddKind = typeof AddKind.Type
 
-const Access = Schema.Literals(["read_write", "read_only"])
 const DraftFields = {
 	github_repository: {
 		url: Schema.String,
 		token: Schema.String,
 		checkout: Schema.String,
 		checkoutKind: Schema.Literals(["default", "branch", "commit", "pull_request"]),
-		access: Access,
+		access: MountAccess,
 		mountPath: Schema.String,
 	},
-	memory_store: { memoryStoreId: Schema.String, access: Access, instructions: Schema.String },
+	memory_store: { memoryStoreId: Schema.String, access: MountAccess, instructions: Schema.String },
 	artifact: {
 		artifactId: Schema.String,
 		version: Schema.String,
@@ -37,38 +37,6 @@ const ResourceDraft = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("file"), ...DraftFields.file }),
 ])
 
-const RepositoryCheckout = Schema.Union([
-	Schema.Struct({ type: Schema.Literal("branch"), name: Schema.String }),
-	Schema.Struct({ type: Schema.Literal("commit"), sha: Schema.String }),
-	Schema.Struct({ type: Schema.Literal("pull_request"), number: Schema.Finite }),
-])
-export const AutomationMounts = [
-	Schema.Struct({
-		type: Schema.Literal("github_repository"),
-		url: Schema.String,
-		access: Schema.optionalKey(Access),
-		mount_path: Schema.optionalKey(Schema.String),
-		checkout: Schema.optionalKey(Schema.NullOr(RepositoryCheckout)),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("memory_store"),
-		memory_store_id: Schema.String,
-		access: Schema.optionalKey(Access),
-		instructions: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("artifact"),
-		artifact_id: Schema.String,
-		version: Schema.optionalKey(Schema.Finite),
-		access: Schema.optionalKey(Access),
-		mount_path: Schema.optionalKey(Schema.String),
-	}),
-	Schema.Struct({
-		type: Schema.Literal("skill"),
-		artifact_id: Schema.String,
-		version: Schema.optionalKey(Schema.Finite),
-	}),
-] as const
 const AutomationResource = Schema.Union([
 	...AutomationMounts,
 	Schema.Struct({

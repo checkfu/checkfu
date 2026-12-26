@@ -1,5 +1,6 @@
 import * as Predicate from "effect/Predicate"
-import type * as Schema from "effect/Schema"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import * as SchemaIssue from "effect/SchemaIssue"
 import { fieldPath } from "./FieldPath.ts"
@@ -46,6 +47,16 @@ const hintFor = (ast: SchemaAST.AST, key: string) => {
 	return names.length > 0 && names.length <= MAX_LISTED_FIELDS
 		? ` Expected ${names.length === 1 ? "" : "one of "}${names.map((name) => JSON.stringify(name)).join(", ")}.`
 		: ""
+}
+
+/** Why a record whose keys follow a rule does not take this one. */
+const keyRefusal = (ast: SchemaAST.AST, key: string): string | undefined => {
+	const [signature, ...others] = SchemaAST.isObjects(ast) ? ast.indexSignatures : []
+	if (signature === undefined || others.length > 0) {
+		return undefined
+	}
+	const decoded = Schema.decodeResult(Schema.make<Schema.Codec<string>>(signature.parameter))(key)
+	return Result.isFailure(decoded) ? formatIssue(decoded.failure.issue) : undefined
 }
 
 /** The members of a union, also of one inside it, without `null`. */
@@ -150,8 +161,9 @@ const fieldMessage = (
 			const tag =
 				issue._tag === "AnyOf" && issue.issues.length === 0 ? discriminator(issue.ast) : undefined
 			if (tag !== undefined) {
+				const advice = issue.ast.annotations?.["otherKind"]
 				return at(
-					`Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.`,
+					`Expected ${JSON.stringify(tag.name)} to be one of ${[...tag.values].map((value) => JSON.stringify(value)).join(", ")}.${typeof advice === "string" ? ` ${advice}` : ""}`,
 					path,
 				)
 			}
@@ -169,7 +181,11 @@ const fieldMessage = (
 				return fieldMessage(first, path)
 			}
 			const message = messageAt(first, path)
-			return others.every((other) => messageAt(other, path) === message) ? message : undefined
+			if (others.every((other) => messageAt(other, path) === message)) {
+				return message
+			}
+			const shared = issue._tag === "AnyOf" ? issue.ast.annotations?.["eitherForm"] : undefined
+			return typeof shared === "string" ? at(shared, path) : undefined
 		}
 		case "MissingKey":
 			return issue.annotations?.messageMissingKey === undefined
@@ -181,7 +197,12 @@ const fieldMessage = (
 				return at(`Expected at most ${extra} item${extra === 1 ? "" : "s"}.`, path.slice(0, -1))
 			}
 			return issue.ast.annotations?.messageUnexpectedKey === undefined
-				? atField(path, (key) => `Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`)
+				? atField(
+						path,
+						(key) =>
+							keyRefusal(issue.ast, key) ??
+							`Unknown field ${JSON.stringify(key)}.${hintFor(issue.ast, key)}`,
+					)
 				: undefined
 		}
 		default:
