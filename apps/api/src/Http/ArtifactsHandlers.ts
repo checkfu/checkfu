@@ -1,6 +1,5 @@
 import { makeDownloadLinks } from "./DownloadLinks.ts"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
-import { decodeAgentSkills } from "@checkfu/domain/Agent"
 import { ArtifactId, decodeMadeFrom, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import type { MadeFrom } from "@checkfu/domain/Artifact"
 import type { FileId } from "@checkfu/domain/File"
@@ -27,7 +26,8 @@ import { FileStore } from "../Files/FileStore.ts"
 import { ResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
-import type { TenantObjectShape } from "../Tenant/Tenant.do.ts"
+import { agentVersionRef, startsSessions } from "../Tenant/TenantResourceStore.ts"
+import type { TenantSkillUser } from "../Tenant/TenantResourceStore.ts"
 import type {
 	TenantArtifactRecord,
 	TenantArtifactVersionRecord,
@@ -45,6 +45,7 @@ import {
 	retryAfterCommit,
 	reusedKey,
 } from "./HttpHelpers.ts"
+import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
 import { serveBytes } from "./ServedBytes.ts"
 import { hydratePage, listPage } from "./Listing.ts"
 import { keyedWorkspaceCreationId, randomCreationId } from "./ResourceCreation.ts"
@@ -135,30 +136,34 @@ const versionPage = (id: ArtifactId, version: number): string =>
 
 const interrupted = reject(503, "The create took too long; retry the request.")
 
-/** The active agents whose current version names the artifact as a skill. */
-const activeAgentsUsingSkill = (
-	tenant: Pick<TenantObjectShape, "listAgentsV2">,
-	workspaceId: string,
-	artifactId: string,
-) =>
-	Effect.gen(function* () {
-		const users: Array<{ readonly id: string; readonly name: string }> = []
-		let cursor: string | null | undefined
-		while (cursor !== null) {
-			const page = yield* tenant.listAgentsV2({
-				workspace_id: workspaceId,
-				limit: 100,
-				...(cursor === undefined ? {} : { cursor }),
-			})
-			for (const agent of page.data) {
-				if (decodeAgentSkills(agent.skills).some((skill) => skill.artifact_id === artifactId)) {
-					users.push({ id: agent.id, name: agent.name })
-				}
-			}
-			cursor = page.next_cursor
-		}
-		return users
-	})
+const skillUserName = ({
+	agent_id,
+	name,
+	version,
+	current,
+	experiment,
+	profiles,
+}: TenantSkillUser) => {
+	if (current) {
+		return `${name} (${agent_id})`
+	}
+	const holders = [
+		...profiles.map((profile) => `its profile "${profile}"`),
+		...(experiment ? ["its running experiment"] : []),
+	]
+	return `version ${version} of ${name} (${agent_id}), which ${holders.join(" and ")} ${holders.length === 1 ? "uses" : "use"}`
+}
+
+const rejectSkillInUse = (id: ArtifactId, users: ReadonlyArray<TenantSkillUser>) =>
+	reject(
+		409,
+		`Artifact ${id} is a skill of ${users.map(skillUserName).join("; ")}. ${
+			users.every(({ current }) => current)
+				? "Remove it from their skills first"
+				: "Remove it from their skills, move the profiles and end the experiments first"
+		}: their sessions cannot start without it.`,
+		{ resource_id: id },
+	)
 
 export const artifactListingRow = (
 	record: TenantArtifactRecord,
@@ -787,15 +792,29 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
 					}
 					if (state.status !== "deleted") {
-						const users = yield* activeAgentsUsingSkill(tenant, workspaceId, id)
+						const versions = yield* tenant.skillUsers(workspaceId, id)
+						const users = versions.filter(startsSessions)
 						if (users.length > 0) {
-							return yield* reject(
-								409,
-								`Artifact ${id} is a skill of ${users.map(({ name, id: agentId }) => `${name} (${agentId})`).join(", ")}. Remove it from their skills first: their sessions cannot start without it.`,
-								{ resource_id: id },
-							)
+							return yield* rejectSkillInUse(id, users)
 						}
-						const deleted = yield* tenant.deleteArtifactV2(id)
+						yield* checkAutomationArchiveConflict(
+							tenants,
+							{
+								field: "artifact_id",
+								id,
+								versions: versions.map(({ agent_id, version }) =>
+									agentVersionRef(agent_id, version),
+								),
+							},
+							workspaceId,
+						)
+						const deleted = yield* refuseWhileClaimed(
+							workspaceId,
+							tenant.deleteUnusedArtifact(workspaceId, id),
+						)
+						if (deleted !== null && "users" in deleted) {
+							return yield* rejectSkillInUse(id, deleted.users)
+						}
 						if (deleted !== null) {
 							yield* tenant.recordListingRows([artifactListingRow(deleted, DELETED)], [])
 							yield* publishEvent({

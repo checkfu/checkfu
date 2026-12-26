@@ -24,6 +24,7 @@ import { optionalSecret } from "../Secrets.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
 import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
+import type { SessionTokenClaims } from "../Session/SessionToken.ts"
 import type { MemberRole } from "@checkfu/sdk/SchemaPrimitives"
 import { namedKeyScopes, ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
@@ -80,6 +81,15 @@ const CallerScopes = Context.Reference<CallerLimits>("@checkfu/api/CallerScopes"
 export const ActingMember = Context.Reference<string | null>("@checkfu/api/ActingMember", {
 	defaultValue: () => null,
 })
+/** The sign-in a caller's credential belongs to, for a session token made with it; `null` for a key. */
+export const CallerSignIn = Context.Reference<
+	| (NonNullable<SessionTokenClaims["signIn"]> & {
+			/** Left out by a directory on code from before it answered this. */
+			readonly expiresAt?: number
+	  })
+	| null
+>("@checkfu/api/CallerSignIn", { defaultValue: () => null })
+
 type NamedAuthResult =
 	| (CallerLimits & {
 			readonly caller: "named"
@@ -155,30 +165,19 @@ const makeDashboardAccess = Effect.gen(function* () {
 		secret === null
 			? null
 			: "root_" + (yield* hashApiKey(digest, "dashboard-root:" + Redacted.value(secret)))
-	const resolve = (token: string) =>
+	/** The sign-in kept under this digest and what its caller may do now, or null once it or its key ended. */
+	const signedIn = (hash: string) =>
 		Effect.gen(function* () {
-			const delegated = DELEGATED_TOKEN.test(token)
-			if (
-				(!DASHBOARD_TOKEN.test(token) && !delegated) ||
-				rootId === null ||
-				Option.isNone(tenants)
-			) {
+			if (rootId === null || Option.isNone(tenants)) {
 				return null
 			}
 			const client = tenants.value
-			const hash = yield* hashApiKey(digest, token)
-			const parent = delegated
-				? yield* client.directory.oauthGrant({ type: "resolve", hash })
-				: hash
-			if (parent === null) {
-				return null
-			}
-			const session = dashboardSessionData(yield* client.directory.getDashboard(parent))
+			const session = dashboardSessionData(yield* client.directory.getDashboard(hash))
 			if (session === null) {
 				return null
 			}
 			if (session.principal === rootId) {
-				return delegated ? null : { session, auth: { caller: "root" as const } }
+				return { session, auth: { caller: "root" as const } }
 			}
 			if (!enabled || session.member === null) {
 				return null
@@ -195,16 +194,61 @@ const makeDashboardAccess = Effect.gen(function* () {
 				return null
 			}
 			const auth = yield* currentKey(client, key, access?.member)
-			return auth.caller === "named"
-				? {
-						session,
-						auth: delegated
-							? { ...auth, scopes: delegatedScopes(token, auth.scopes), delegated }
-							: auth,
-					}
-				: null
+			return auth.caller === "named" ? { session, auth } : null
 		})
-	return { resolve, rootId, secret }
+	const resolve = (token: string) =>
+		Effect.gen(function* () {
+			const delegated = DELEGATED_TOKEN.test(token)
+			if ((!DASHBOARD_TOKEN.test(token) && !delegated) || Option.isNone(tenants)) {
+				return null
+			}
+			const hash = yield* hashApiKey(digest, token)
+			const parent = delegated
+				? yield* tenants.value.directory.oauthGrant({ type: "resolve", hash })
+				: hash
+			const grant = parent === null ? null : yield* signedIn(parent)
+			if (parent === null || grant === null) {
+				return null
+			}
+			const { session, auth } = grant
+			const signIn = {
+				session: parent,
+				...(delegated ? { access: hash } : {}),
+				expiresAt: session.expires_at,
+			}
+			if (!delegated) {
+				return { session, signIn, auth }
+			}
+			return auth.caller === "root"
+				? null
+				: {
+						session,
+						signIn,
+						auth: { ...auth, scopes: delegatedScopes(token, auth.scopes), delegated },
+					}
+		})
+	/** The scopes a session token's sign-in allows now, or null once the sign-in, the app access or the key ended. */
+	const standing = ({ session, access }: NonNullable<SessionTokenClaims["signIn"]>) =>
+		Effect.gen(function* () {
+			if (Option.isNone(tenants)) {
+				return null
+			}
+			const [app, grant] = yield* Effect.all(
+				[
+					access === undefined
+						? Effect.succeed(session)
+						: tenants.value.directory.oauthGrant({ type: "standing", hash: access }),
+					signedIn(session),
+				],
+				{ concurrency: 2 },
+			)
+			// A directory from before it knew this question answers undefined for an access that stands.
+			if (app === null || grant === null) {
+				return null
+			}
+			return { scopes: grant.auth.caller === "root" ? null : grant.auth.scopes }
+		})
+	return { resolve, standing, rootId, secret }
 })
 
 type DashboardCall = typeof ApiCalls.dashboardSession
@@ -454,7 +498,7 @@ const authenticationLayer = <R>(
 			const failedKeys = yield* makeFailedKeys
 			const fallback = yield* loadFallback
 			const dashboard = yield* makeDashboardAccess
-			const verifySessionToken = yield* makeSessionTokenVerifier
+			const verifySessionToken = yield* makeSessionTokenVerifier(dashboard.standing)
 			const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
 			const root =
 				secret === null
@@ -517,6 +561,7 @@ const authenticationLayer = <R>(
 							Effect.provideService(ApiCaller, "root"),
 							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
 							Effect.provideService(AuditActor, grant?.session.id ?? ROOT_ACTOR),
+							Effect.provideService(CallerSignIn, grant?.signIn ?? null),
 							Effect.provideService(
 								CallerKeyCheck,
 								grant
@@ -551,6 +596,7 @@ const authenticationLayer = <R>(
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
 						Effect.provideService(CallerScopes, named),
 						Effect.provideService(ActingMember, named.memberId ?? null),
+						Effect.provideService(CallerSignIn, grant?.signIn ?? null),
 						Effect.provideService(AuditActor, named.memberId ?? named.keyId),
 						Effect.provideService(
 							CallerKeyCheck,

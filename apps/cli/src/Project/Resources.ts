@@ -386,7 +386,7 @@ export const remoteChanged = (fields: ReadonlyArray<string>, definition?: Defini
 		definition?.kind === "environment" && definition.body.config?.networking === undefined
 			? "It does not set config.networking, so config settings it leaves out are not listed and keep their remote values, even with --force. "
 			: ""
-	}Update the file to match the remote configuration (--dry-run prints both values), or use --force to overwrite it.`
+	}If someone else applied it, pull their commit first. Update the file to match the remote configuration (--dry-run prints both values), or use --force to overwrite it.`
 
 export const configurationChanges = (
 	current: Resource,

@@ -8,7 +8,6 @@ import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { AgentToolInput, CreateAgentBody } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAgent } from "@checkfu/sdk/client"
-import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import { pick } from "effect/Struct"
 import { is, JsonObject } from "effect/Schema"
 import { isOtherTool } from "./agent-tool-kinds.ts"
@@ -236,12 +235,16 @@ type InputSchema = Extract<
 
 const isJsonObject = is(JsonObject)
 
+/** Names a member that an object in the text holds twice. */
+export type DuplicateCheck = (text: string) => string | undefined
+
 export const parseCustomToolSchema = (
 	text: string,
+	duplicateMember: DuplicateCheck | undefined,
 ): { schema: InputSchema } | { error: string } => {
 	const objectError = "The input schema must be a JSON object."
 	try {
-		const duplicate = duplicateJsonMember(text)
+		const duplicate = duplicateMember?.(text)
 		if (duplicate !== undefined) {
 			return { error: duplicate }
 		}
@@ -281,7 +284,10 @@ export interface DraftProblems {
 export const duplicates = (names: ReadonlyArray<string>, index: number): boolean =>
 	names.indexOf(names[index] ?? "") !== index
 
-export const problemsOf = (draft: AgentDraft): DraftProblems => {
+export const problemsOf = (
+	draft: AgentDraft,
+	duplicateMember: DuplicateCheck | undefined,
+): DraftProblems => {
 	const serverNames = draft.servers.map((server) => server.name.trim())
 	const toolNames = draft.customTools.map((tool) => tool.name.trim())
 	const servers = new Map<number, ServerProblem>()
@@ -333,7 +339,7 @@ export const problemsOf = (draft: AgentDraft): DraftProblems => {
 				message: "Describe what the tool does. The model reads it.",
 			})
 		} else {
-			const parsed = parseCustomToolSchema(tool.schema)
+			const parsed = parseCustomToolSchema(tool.schema, duplicateMember)
 			if ("error" in parsed) {
 				customTools.set(index, { field: "schema", message: parsed.error })
 			}

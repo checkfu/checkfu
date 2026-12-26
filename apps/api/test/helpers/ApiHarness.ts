@@ -45,12 +45,20 @@ import type { JsonObject, Registry } from "@earendil-works/pi-durable"
 import { expect } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../../src/Judgment/SystemOne.ts"
-import { WorkflowHttp, WorkflowModel, SessionInputsUnresolved } from "@checkfu/domain/Automation"
+import {
+	WorkflowHttp,
+	WorkflowModel,
+	WorkflowTool,
+	SessionInputsUnresolved,
+} from "@checkfu/domain/Automation"
 import { makeAutomationModelService } from "../../src/Workflow/AutomationModel.ts"
 import type { WorkflowModelDispatch } from "../../src/Workflow/AutomationModel.ts"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
 import { AutomationClient } from "../../src/Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../../src/Workflow/AutomationClient.ts"
+import { makeAutomationTool } from "../../src/Workflow/AutomationTool.ts"
+import { makeWorkspaceCredentialCheck } from "../../src/Connection/WorkspaceCredentials.ts"
+import type { SessionHostShape } from "../../src/Harness/SessionHost.ts"
 import { makeAutomationClientMemory } from "../../src/Workflow/AutomationClientMemory.ts"
 import { AutomationResourcesLive } from "../../src/Workflow/AutomationResources.ts"
 import { AutomationRunExecutorLive } from "../../src/Workflow/AutomationRunExecutor.ts"
@@ -524,6 +532,7 @@ export const makePiDurableTestLayer = (
 		systemOneNetwork = fetch,
 		automationHttpNetwork = fetch,
 		workflowModelDispatch,
+		workflowHost,
 		verify,
 		processes,
 		machineStatus,
@@ -556,6 +565,8 @@ export const makePiDurableTestLayer = (
 		readonly systemOneNetwork?: typeof fetch
 		readonly automationHttpNetwork?: typeof fetch
 		readonly workflowModelDispatch?: WorkflowModelDispatch["dispatch"]
+		/** Answers what workflow steps send with a vault credential; without it, tool steps are unavailable. */
+		readonly workflowHost?: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">
 		/** What a run's verify step finds; without it, the step reports that there is no machine. */
 		readonly verify?: (step: RunVerifyStep) => RunVerification
 		/** Answers calls about the machine's background processes; without it, the machine has none. */
@@ -1535,9 +1546,17 @@ export const makePiDurableTestLayer = (
 			ResourceEventsRuntimeLive,
 		]),
 	)
-	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(makeAutomationHttp()).pipe(
-		Layer.provide(tenantClient.layer),
-	)
+	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(
+		workflowHost === undefined
+			? makeAutomationHttp()
+			: Effect.flatMap(makeWorkspaceCredentialCheck, (hasCredential) =>
+					makeAutomationHttp({
+						hasCredential,
+						send: (vault, id, request, callId, limit) =>
+							workflowHost.apiCall(vault, id, request, callId, undefined, limit),
+					}),
+				),
+	).pipe(Layer.provide(tenantClient.layer))
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		Layer.provide([
 			ResourceEventsRuntimeLive,
@@ -1569,6 +1588,15 @@ export const makePiDurableTestLayer = (
 			AutomationResourcesRuntimeLive,
 			WebhookEventsRuntimeLive,
 			SecureRandom.layerWebCrypto,
+			...(workflowHost === undefined
+				? []
+				: [
+						WorkflowTool.toLayer(
+							Effect.map(makeWorkspaceCredentialCheck, (hasCredential) =>
+								makeAutomationTool(workflowHost, hasCredential),
+							),
+						).pipe(Layer.provide(tenantClient.layer)),
+					]),
 			...(workflowModelDispatch === undefined
 				? []
 				: [

@@ -887,10 +887,14 @@ export const startRunnerEgressProxy = async (
 
 	const server: Server = createServer((request, response) => {
 		void handleHttp(request, response).catch((error: unknown) => {
-			if (!response.headersSent) {
-				response.writeHead(502, { "content-type": "text/plain" })
+			// A client takes a clean end for a whole body, so one that broke off ends its connection.
+			if (response.headersSent) {
+				response.destroy()
+				return
 			}
-			response.end(error instanceof Error ? error.message : "Proxy request failed.")
+			response
+				.writeHead(502, { "content-type": "text/plain" })
+				.end(error instanceof Error ? error.message : "Proxy request failed.")
 		})
 	})
 

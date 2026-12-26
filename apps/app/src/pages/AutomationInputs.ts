@@ -16,7 +16,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { GetMountChecks, mountReferenceKey, ReloadMountChecks } from "../effect-ui/WorkspaceData.ts"
 import type { MountKey } from "../effect-ui/WorkspaceData.ts"
 import { messageOf } from "../automation-labels.ts"
-import { checkoutText } from "../session-resources.ts"
+import { checkoutText } from "../session-resource-input.ts"
 const contextStyles = stylex.create({
 	contents: { display: "contents" },
 	panel: {
