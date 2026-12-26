@@ -41,6 +41,7 @@ import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
 import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
 import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { CheckfuApi } from "./Api.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
@@ -544,6 +545,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 			const random = yield* SecureRandom.SecureRandom
 			const sessions = yield* SessionClient
 			const runner = yield* SessionRunner
+			const eventBus = yield* SessionEventBus
 			const tenants = yield* TenantClient
 			const withFileLinks = yield* makeWithFileLinks
 			/** The names of a workspace's agents, each read once by the request that asks. */
@@ -901,7 +903,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"The channel's agent, environment or session inputs are not available.",
 							)
 						}
-						return yield* runSessionPrompt(runner, sessions, tenants, {
+						return yield* runSessionPrompt(runner, eventBus, sessions, tenants, {
 							sessionId: session,
 							workspaceId: workspace,
 							prompt: payload.text,
