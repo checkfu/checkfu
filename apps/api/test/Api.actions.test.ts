@@ -2565,6 +2565,30 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
+	it("refuses an answer of the other kind, and the call goes on waiting for its own", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const custom = find(paused, "agent.custom_tool_use")
+				const mcp = find(paused, "agent.mcp_tool_use")
+				const result = (custom_tool_use_id: string) => ({
+					type: "user.custom_tool_result",
+					custom_tool_use_id,
+					content: [{ type: "text", text: "shipped" }],
+				})
+				expect((yield* send(call, id, [confirm(custom.id, "allow")])).status).toBe(409)
+				expect((yield* send(call, id, [result(mcp.id)])).status).toBe(409)
+				expect(yield* events(call, id)).toEqual(paused)
+				expect((yield* send(call, id, [result(custom.id)])).status).toBe(200)
+				expect((yield* send(call, id, [confirm(mcp.id, "allow")])).status).toBe(200)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(lastMessage(all)).toBe("saw ok:shipped | ok:deployed a")
+			}),
+		)
+	}, 30_000)
+
 	it("refreshes the remaining confirmation after a custom tool result", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
