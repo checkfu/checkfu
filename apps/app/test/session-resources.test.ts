@@ -8,13 +8,12 @@ import { editRepositoryUrl } from "../src/repository-url-edit.ts"
 import {
 	artifactMountError,
 	checkoutOf,
-	emptyDraft,
 	namesResource,
 	resourceBody,
 	resourceIdentity,
-	reusableResources,
-	sessionResourceInput,
 } from "../src/session-resources.ts"
+import { emptyDraft } from "../src/new-resource.ts"
+import { reusableResources, sessionResourceInput } from "../src/session-resource-input.ts"
 import type { ResourceDraft } from "../src/session-resources.ts"
 import { describeResource } from "../src/session-resource-summary.ts"
 

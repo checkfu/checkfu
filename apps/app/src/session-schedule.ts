@@ -6,7 +6,7 @@ import { resourceDraftsOf } from "./automation-context.ts"
 import { localTimezone } from "./automation-firing-label.ts"
 import { emptyDraft } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
-import { reusableResources, sessionResourceInput } from "./session-resources.ts"
+import { reusableResources, sessionResourceInput } from "./session-resource-input.ts"
 import {
 	hasSessionToolOverrides,
 	sessionLabel,
