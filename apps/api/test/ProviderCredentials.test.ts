@@ -385,8 +385,11 @@ it("lists a provider saved with a private address and sends its key nowhere", as
 		store.create(first, "acme", "A", {}, Redacted.make(tokenA), null, undefined, definition)
 		expect(store.list(null, 50).data).toMatchObject([{ id: first, base_url }])
 		const refused = await store.dispatch(first, "acme", request(`${base_url}/chat/completions`))
-		expect(refused.status).toBe(403)
-		expect(await refused.text()).toBe("The provider needs a public HTTPS address.")
+		// The harness neither repeats a 400 nor reads it as a refused key.
+		expect(refused.status).toBe(400)
+		expect(await refused.text()).toContain(
+			`the base_url of the saved provider credential ${first} is not a public HTTPS address`,
+		)
 		const body = JSON.stringify({ model: "m", messages: [{ role: "user", content: "Hi" }] })
 		expect(await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, first, body)).toMatchObject({
 			status: 403,

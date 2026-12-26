@@ -85,7 +85,7 @@ import {
 	isReservedMachineEnv,
 } from "./MachineCredentialEnv.ts"
 import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
-import { hasPublicHost } from "./WebhookUrl.ts"
+import { hasPublicHost, isHttpsServerAndPath } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 export { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
@@ -451,20 +451,7 @@ export const MAX_OPENAPI_PARAMETERS = 64
 const httpsUrl = (refusal: string) =>
 	Schema.String.check(
 		Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
-		Schema.makeFilter((url: string) => {
-			const parsed = URL.canParse(url) ? new URL(url) : undefined
-			return (
-				(parsed !== undefined &&
-					parsed.protocol === "https:" &&
-					parsed.username === "" &&
-					parsed.password === "" &&
-					parsed.search === "" &&
-					parsed.hash === "" &&
-					!url.includes("?") &&
-					!url.includes("#")) ||
-				refusal
-			)
-		}),
+		Schema.makeFilter((url: string) => isHttpsServerAndPath(url) || refusal),
 	)
 
 const BASE_URL_REFUSAL =

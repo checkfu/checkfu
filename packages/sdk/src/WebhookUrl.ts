@@ -86,6 +86,19 @@ export const isLocalOrPrivateHost = (hostname: string): boolean => {
 export const hasPublicHost = (url: string): boolean =>
 	URL.canParse(url) && !isLocalOrPrivateHost(new URL(url).hostname)
 
+/** Whether an address is HTTPS with only a server and an optional path, whatever its host. */
+export const isHttpsServerAndPath = (url: string): boolean => {
+	const parsed = URL.parse(url)
+	return (
+		parsed !== null &&
+		parsed.protocol === "https:" &&
+		parsed.username === "" &&
+		parsed.password === "" &&
+		!url.includes("?") &&
+		!url.includes("#")
+	)
+}
+
 /** The canonical form of an HTTPS address without a login or fragment, whatever its host; null when it is none. */
 export const parseHttpsAddress = (raw: string): string | null => {
 	const trimmed = raw.trim()

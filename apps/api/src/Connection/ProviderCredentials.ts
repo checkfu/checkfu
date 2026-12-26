@@ -282,8 +282,12 @@ export const makeProviderCredentials = (
 		route: CatalogInferenceRoute,
 	): Promise<ProviderDispatch> => {
 		if (!hasPublicHost(request.url)) {
+			// A 403 would read as a refused key; this one is not sent, and sending it again changes nothing.
 			return {
-				response: new Response("The provider needs a public HTTPS address.", { status: 403 }),
+				response: new Response(
+					`The request was not sent: the base_url of the saved provider credential ${id} is not a public HTTPS address. Save a provider credential with a public base_url and choose it on the agent.`,
+					{ status: 400 },
+				),
 			}
 		}
 		const row = Option.getOrNull(
@@ -657,7 +661,8 @@ export const makeProviderCredentials = (
 				provider === undefined ||
 				saved === undefined ||
 				route === undefined ||
-				sent === undefined
+				sent === undefined ||
+				!hasPublicHost(route.url)
 			) {
 				return { status: 403, text: "" }
 			}
