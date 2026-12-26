@@ -2089,7 +2089,7 @@ export const SessionRunResource = Schema.Struct({
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	stop_reason: Schema.NullOr(Schema.Union([RequiresActionStopReason, StopReason])).annotate({
 		description:
-			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
+			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated. For a failed run, error holds the reason.",
 	}),
 	held_by: Schema.optionalKey(
 		Schema.NullOr(StopReason).annotate({
@@ -8636,7 +8636,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Update an agent")
 			.annotate(
 				OpenApi.Description,
-				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
+				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -10004,7 +10004,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List runs across sessions")
 			.annotate(
 				OpenApi.Description,
-				"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+				"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -10163,7 +10163,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session run")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
+				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the error that made it fail, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.runs",

@@ -500,7 +500,6 @@ it.effect(
 				status: "active",
 				graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
 				maxConcurrency: 10,
-				reuseKey: null,
 				scheduleCron: null,
 			})
 			yield* autoStub.patchDetails({

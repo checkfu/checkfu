@@ -22847,6 +22847,7 @@
 					"attempts",
 					"branch_exits",
 					"branch_runs",
+					"child_run_id",
 					"criteria",
 					"error",
 					"exit",
@@ -22870,7 +22871,7 @@
 					"visit"
 				],
 				"required": ["exit", "node", "type"],
-				"schemaHash": "904f256324c2630ee876b1d801bee20a102595f2da8535bf6f054b5035ecf5c7"
+				"schemaHash": "8ad48be94ccdddeb72594a79c913cb9319d27d8e3cb8d3b089edb18d8ee20273"
 			},
 			"AutomationRunStep_1": {
 				"fields": [
@@ -22878,6 +22879,7 @@
 					"attempts",
 					"branch_exits",
 					"branch_runs",
+					"child_run_id",
 					"criteria",
 					"error",
 					"exit",
@@ -22901,7 +22903,7 @@
 					"visit"
 				],
 				"required": ["exit", "node", "type"],
-				"schemaHash": "904f256324c2630ee876b1d801bee20a102595f2da8535bf6f054b5035ecf5c7"
+				"schemaHash": "8ad48be94ccdddeb72594a79c913cb9319d27d8e3cb8d3b089edb18d8ee20273"
 			},
 			"AutomationSamplePin": {
 				"fields": ["automation_id", "revision", "sample"],

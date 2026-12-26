@@ -860,7 +860,6 @@ export const SessionInputsLive = SessionInputs.toLayer(
 								? decodeMachineCredentials(given.machine_credentials)
 								: [],
 						vault_ids: [...new Set(asked.vault_ids)],
-						...(args.key === undefined ? {} : { key: args.key }),
 						...(args.automation_run === undefined
 							? {}
 							: {

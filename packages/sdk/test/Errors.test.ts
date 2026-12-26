@@ -504,3 +504,44 @@ describe("errors for a declared status whose body is not an error envelope", () 
 		expect(String(error)).toContain("redirects are not followed")
 	})
 })
+
+describe("messages of a request that got no API answer", () => {
+	it.each([
+		{ status: 500, message: "HTTP 500 (GET https://api.example.test/v1/agents)" },
+		{
+			status: 302,
+			message:
+				"HTTP 302 redirect (GET https://api.example.test/v1/agents): redirects are not followed. Check baseURL.",
+		},
+	])("names the request for an empty $status", async ({ status, message }) => {
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "https://api.example.test",
+			maxRetries: 0,
+			fetch: async () =>
+				new Response(null, { status, headers: { location: "https://example.test/" } }),
+		})
+		await expect(client.agents.list()).rejects.toMatchObject({ status, message })
+		await client.close()
+	})
+
+	it("says that the client was closed, before a request and during one", async () => {
+		const sent = Promise.withResolvers<void>()
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "https://api.example.test",
+			fetch: (_input, init) => {
+				const answer = Promise.withResolvers<Response>()
+				init?.signal?.addEventListener("abort", () => answer.reject(init.signal?.reason))
+				sent.resolve()
+				return answer.promise
+			},
+		})
+		const closed = { _tag: "APIUserAbortError", message: "This client was closed." }
+		const running = expect(client.agents.retrieve("agent_1")).rejects.toMatchObject(closed)
+		await sent.promise
+		await client.close()
+		await running
+		await expect(client.agents.retrieve("agent_1")).rejects.toMatchObject(closed)
+	})
+})
