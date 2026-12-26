@@ -38,6 +38,7 @@ import {
 import * as Schema from "effect/Schema"
 import type { CostTuple } from "../src/Providers/CatalogCapabilities.generated.ts"
 import { PI_CATALOG_SOURCE } from "../src/Providers/CatalogIndex.generated.ts"
+import { withCorrectedPrice } from "../src/Providers/PriceCorrections.ts"
 import type { WireFormat } from "../src/Providers/Types.ts"
 import { readDelistedModels } from "./DelistedModels.ts"
 
@@ -146,6 +147,7 @@ const compatIndexOf = (model: Model<WireFormat>): number => {
 const encodeRows = (catalog: Readonly<Record<string, Model<Api>>>): ReadonlyArray<string> =>
 	Object.values(catalog)
 		.filter(isWireModel)
+		.map(withCorrectedPrice)
 		.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 		.map((model) => {
 			const hasImage = model.input.includes("image")
