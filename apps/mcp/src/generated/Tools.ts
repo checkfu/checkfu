@@ -2526,7 +2526,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "GET",
 		path: "/v1/webhooks/{webhook_id}/deliveries",
 		readOnly: true,
-		query: "{ page?: string, limit?: string }",
+		query:
+			'{ status?: "pending" | "succeeded" | "failed" | "skipped", page?: string, limit?: string }',
 		idempotent: true,
 		destructive: false,
 	},

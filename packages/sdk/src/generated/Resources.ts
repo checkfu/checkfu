@@ -15364,6 +15364,7 @@ export class EffectWebhooksDeliveriesResource {
 								this.#runtime.raw.webhooks.listDeliveries({
 									params: pathParams,
 									query: {
+										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 									},

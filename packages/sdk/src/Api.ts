@@ -5899,6 +5899,12 @@ const webhookDeliveryParams = {
 	delivery_id: WebhookDeliveryId.annotate({ description: "Webhook delivery ID" }),
 }
 const webhookDeliveryListQuery = {
+	status: Schema.optionalKey(
+		WebhookDeliveryStatus.annotate({
+			description:
+				"Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.",
+		}),
+	),
 	page: Schema.optionalKey(ResourceListCursor),
 	limit: Schema.optionalKey(ListLimitFromString),
 }
