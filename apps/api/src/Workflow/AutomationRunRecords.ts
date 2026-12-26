@@ -26,7 +26,10 @@ import * as Struct from "effect/Struct"
 import { POLL_STATE_KEY, decodePollState } from "./AutomationPolling.ts"
 import type { PollState } from "./AutomationPolling.ts"
 import { stateRevision } from "./AutomationRuntimeStore.ts"
-import type { AutomationRunDetailsRecord } from "./AutomationRuntimeStore.ts"
+import type {
+	AutomationDetailsRecord,
+	AutomationRunDetailsRecord,
+} from "./AutomationRuntimeStore.ts"
 import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
@@ -154,6 +157,7 @@ export const StoredActiveWaitSchema = Schema.Struct({
 	]),
 	visit: Schema.optionalKey(Schema.Finite),
 	message: Schema.NullOr(Schema.String),
+	absent_references: Schema.optionalKey(Schema.Array(Schema.String)),
 	deadline_at: Schema.Finite,
 	token: Schema.optionalKey(Schema.String),
 	started_at: Schema.optionalKey(Schema.Finite),
@@ -726,6 +730,11 @@ export const withoutStepContents = ({
 	...(error === undefined ? {} : { error: { type: error.type, message: ERASED_MESSAGE } }),
 })
 
+const withoutWaitContents = ({
+	absent_references: _absent,
+	...wait
+}: StoredActiveWait): StoredActiveWait => ({ ...wait, message: null })
+
 const withoutJoinContents = (join: StoredPendingJoin): StoredPendingJoin => {
 	if (join.kind === "parallel") {
 		return {
@@ -761,6 +770,21 @@ export const runInputFingerprint = async (body: string): Promise<string> =>
 /** v0.0.9 kept the input itself, which is JSON and so never starts this way. */
 export const isRunInputFingerprint = (fingerprint: string): boolean =>
 	fingerprint.startsWith(INPUT_DIGEST)
+
+/** The Automation as the run's start read it, whatever was edited since. */
+export const detailsAtStart = (
+	current: AutomationDetailsRecord,
+	trigger: StoredRunTrigger,
+): AutomationDetailsRecord => ({
+	...current,
+	revision: trigger.automation_revision,
+	agent_id: trigger.agent_id ?? "",
+	agent_version: trigger.agent_version ?? 0,
+	agent_profile: null,
+	environment_id: trigger.environment_id ?? "",
+	text: trigger.text ?? "",
+	session_inputs_json: trigger.session_inputs ?? "{}",
+})
 
 /** A run as its deletion leaves it: no trigger body, output, result, answer or error message. */
 export const withoutRunContents = (
@@ -818,7 +842,7 @@ export const withoutRunContents = (
 				...position,
 				...(active_wait === undefined || active_wait === null
 					? {}
-					: { active_wait: { ...active_wait, message: null } }),
+					: { active_wait: withoutWaitContents(active_wait) }),
 				...(pending_join === undefined || pending_join === null
 					? {}
 					: { pending_join: withoutJoinContents(pending_join) }),

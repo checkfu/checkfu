@@ -152,6 +152,17 @@ describe("Code Mode MCP", () => {
 		expect(collected.result.structuredContent).toMatchObject({ ...task, changes: change })
 		expect(collected.queries[1]).toEqual([["kind", "diff"]])
 
+		const merged = await callServedTool(
+			"task_status",
+			{ task_id: "sess_task", changes: "patch" },
+			({ path }) => ({
+				status: 200,
+				body: path.endsWith("/artifacts") ? { data: [] } : { ...task, artifacts: "available" },
+			}),
+		)
+		expect(merged.result.isError).toBe(true)
+		expect(JSON.stringify(merged.result.content)).toContain("Ask for changes:")
+
 		const pending = await callServedTool(
 			"task_status",
 			{ task_id: "sess_task", changes: "diff" },

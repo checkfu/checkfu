@@ -1,6 +1,7 @@
 import type { ProjectLockfile } from "@checkfu/authoring/lockfile"
 import type { ProjectKind } from "@checkfu/authoring/project"
 import { normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import { isWorkspaceModelAlias } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -74,6 +75,11 @@ const flags = {
 	),
 }
 
+const modelIds = (model: Parameters<typeof normalizeAgentModel>[0]): [string, ...Array<string>] => {
+	const { id, fallbacks = [] } = normalizeAgentModel(model)
+	return [id, ...fallbacks.map((fallback) => fallback.id)]
+}
+
 /**
  * What the deployment says about the Agents' models: a line for each one whose provider named the day
  * it stops serving the model, and the files whose new model it refuses or does not list.
@@ -86,15 +92,17 @@ const checkModels = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 			if (desired.kind !== "agent") {
 				continue
 			}
-			const { id, fallbacks = [] } = normalizeAgentModel(desired.body.model)
+			const models = modelIds(desired.body.model)
+			const [id] = models
 			if (
 				pending === undefined &&
 				(row.action === "create" || row.action === "update") &&
-				(current?.type !== "agent" || normalizeAgentModel(current.model).id !== id)
+				!isWorkspaceModelAlias(id) &&
+				!(current?.type === "agent" && modelIds(current.model).includes(id))
 			) {
 				chosen.set(id, [...(chosen.get(id) ?? []), row.file])
 			}
-			for (const model of new Set([id, ...fallbacks.map((fallback) => fallback.id)])) {
+			for (const model of new Set(models)) {
 				files.set(model, [...(files.get(model) ?? []), row.file])
 			}
 		}

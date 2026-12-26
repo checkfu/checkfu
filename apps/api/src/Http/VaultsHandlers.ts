@@ -29,6 +29,7 @@ import {
 	decodeStoredCredentialAuth,
 	encodeCredentialAuth,
 	credentialClaimId,
+	sameCredentialTypeAndScope,
 } from "@checkfu/domain/Vault"
 import {
 	EMPTY_RESOURCE_METADATA,
@@ -41,6 +42,7 @@ import type { CredentialAuth, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Redacted from "effect/Redacted"
 import * as Digest from "effect/crypto/Digest"
@@ -61,7 +63,11 @@ import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import type { TenantCredentialRecord, TenantVaultRecord } from "../Tenant/TenantStore.ts"
+import type {
+	CredentialCatalogSource,
+	TenantCredentialRecord,
+	TenantVaultRecord,
+} from "../Tenant/TenantStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import { listPage } from "./Listing.ts"
 import { connectServicesRefusal } from "./ConnectLinks.ts"
@@ -235,6 +241,24 @@ const suppliedGrant = (
 		} satisfies SuppliedOAuthGrant
 	})
 
+/** The kind of credential a sign-in gives, beside the kinds of key a service names. */
+const SIGN_IN = "sign_in"
+
+const sourceOf = ({
+	service,
+	credential,
+}: Pick<CreateCatalogCredentialBody, "service" | "credential">): CredentialCatalogSource => ({
+	service,
+	credential,
+})
+
+/** Why a connect link changed nothing, in words for the person who holds the link. */
+export class ConnectRefused extends Data.TaggedError("ConnectRefused")<{
+	readonly message: string
+}> {}
+
+const conflict = ({ message }: ConnectRefused) => reject(409, message)
+
 export const CredentialCreator = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const connections = yield* ConnectionExecutor
@@ -247,6 +271,7 @@ export const CredentialCreator = Effect.gen(function* () {
 		vault_id: VaultId,
 		id: CredentialId,
 		replacement: ReturnType<typeof connections.put>,
+		stored?: { readonly auth_json: string; readonly catalog: CredentialCatalogSource },
 	) {
 		const put = yield* replacement.pipe(
 			Effect.catchTag("ConnectionCallFailed", (error) =>
@@ -260,9 +285,11 @@ export const CredentialCreator = Effect.gen(function* () {
 			return yield* reject(409, `Credential ${id} no longer holds a secret.`)
 		}
 		yield* tenants.forTenant(workspaceId).confirmCredentialStored({ vault_id, credential_id: id })
-		const rotated = yield* tenants
-			.forTenant(workspaceId)
-			.rotateCredential({ vault_id, credential_id: id })
+		const rotated = yield* tenants.forTenant(workspaceId).rotateCredential({
+			vault_id,
+			credential_id: id,
+			...stored,
+		})
 		if (rotated.status === "not_found") {
 			return yield* reject(404, `Credential ${id} not found.`, { resource_id: id })
 		}
@@ -273,14 +300,39 @@ export const CredentialCreator = Effect.gen(function* () {
 			return yield* rejectArchived("Vault is archived and cannot be modified.", vault_id)
 		}
 	})
+	const channelCredentials = Effect.fnUntraced(function* (
+		workspaceId: WorkspaceId,
+		vaultId: VaultId,
+		stored_auth: string,
+	) {
+		const channels = yield* InboundChannels
+		if (channels === null) {
+			return []
+		}
+		const held = yield* tenants.forTenant(workspaceId).listActiveCredentialsInVault(vaultId)
+		const replying = yield* Effect.forEach(
+			held.filter(({ auth_json }) => sameCredentialTypeAndScope(auth_json, stored_auth)),
+			({ id }) =>
+				Effect.map(
+					channels.replyingWith(workspaceId, { vault_id: vaultId, credential_id: id }),
+					(channel) => (channel === null ? [] : [id]),
+				),
+		)
+		return replying.flat()
+	})
 	const store = Effect.fnUntraced(function* (
 		workspaceId: WorkspaceId,
 		vaultId: VaultId,
 		payload: CreateCredentialBody,
-		idempotencyKey: string | undefined,
-		refreshRedirectUri: string | undefined,
-		repair: boolean,
+		options: {
+			readonly idempotencyKey?: string | undefined
+			readonly refreshRedirectUri?: string | undefined
+			readonly catalog?: CredentialCatalogSource
+			/** Set for a connect link: whether it also takes over an equal sign-in of unknown service. */
+			readonly connect?: { readonly same_auth: boolean }
+		},
 	) {
+		const { idempotencyKey, refreshRedirectUri, catalog, connect: connecting } = options
 		const input = payload.auth
 		const display_name = payload.display_name ?? null
 		const mcpAddress =
@@ -324,39 +376,19 @@ export const CredentialCreator = Effect.gen(function* () {
 					? requested
 					: { ...requested, redirect_uri: refreshRedirectUri }
 			const send = input.send ?? BEARER_SEND
-			supplied = yield* suppliedGrant(input.scope.targets[0] ?? "", send, settings, {
-				access_token: input.access_token,
-				expires_at: input.expires_at,
-				refresh_token: input.refresh?.refresh_token,
-				client_secret: input.refresh?.client_secret,
-			})
+			supplied = {
+				...(yield* suppliedGrant(input.scope.targets[0] ?? "", send, settings, {
+					access_token: input.access_token,
+					expires_at: input.expires_at,
+					refresh_token: input.refresh?.refresh_token,
+					client_secret: input.refresh?.client_secret,
+				})),
+				...(connecting === undefined ? {} : { connect_link: true as const }),
+			}
 			auth = { type: "static_secret", scope: input.scope, send }
 			kind = { type: "api_oauth", scope: input.scope, send, refresh: settings }
 			stored_auth = encodeCredentialAuth(kind)
 			secret = JSON.stringify(supplied)
-			if (repair) {
-				const binding = stored_auth
-				const existing = (yield* tenants
-					.forTenant(workspaceId)
-					.listActiveCredentialsInVault(vaultId)).find(
-					(held) =>
-						held.workspace_id === workspaceId &&
-						(held.custody === "held" || held.custody === "storing") &&
-						Option.getOrNull(
-							Option.map(decodeStoredCredentialAuth(held.auth_json), encodeCredentialAuth),
-						) === binding,
-				)
-				if (existing !== undefined) {
-					const id = CredentialId.make(existing.id)
-					yield* replaceSecret(
-						workspaceId,
-						vaultId,
-						id,
-						connections.putOAuth(vaultId, id, auth, supplied, "replace"),
-					)
-					return id
-				}
-			}
 		} else if (input.type === "environment_variable") {
 			const { token, ...variable } = input
 			kind = { ...variable, send: variable.send ?? BEARER_SEND }
@@ -404,6 +436,15 @@ export const CredentialCreator = Effect.gen(function* () {
 			url_claim: claimId,
 			metadata_json: metadata,
 			max_credentials: MAX_VAULT_CREDENTIALS,
+			...(catalog === undefined ? {} : { catalog }),
+			...(connecting === undefined
+				? {}
+				: {
+						connect: {
+							...connecting,
+							channel_credential_ids: yield* channelCredentials(workspaceId, vaultId, stored_auth),
+						},
+					}),
 			...(identity.options === undefined
 				? {}
 				: {
@@ -416,6 +457,30 @@ export const CredentialCreator = Effect.gen(function* () {
 		}
 		if (created.status === "vault_archived") {
 			return yield* rejectArchived("Vault is archived and cannot be modified.", vaultId)
+		}
+		if (created.status === "channel_credential") {
+			return yield* new ConnectRefused({
+				message: `A chat channel replies with this account's credential (${created.credential_ids.join(", ")}), so it was not changed. Update the credential itself, or connect into another vault.`,
+			})
+		}
+		if (created.status === "same_service") {
+			const [only, ...others] = created.credential_ids
+			if (only === undefined || others.length > 0 || catalog === undefined) {
+				return yield* new ConnectRefused({
+					message: `The vault holds several credentials for this service: ${created.credential_ids.join(", ")}. None was replaced. Archive all but one, then connect again.`,
+				})
+			}
+			const held = CredentialId.make(only)
+			yield* replaceSecret(
+				workspaceId,
+				vaultId,
+				held,
+				supplied === null
+					? connections.put(vaultId, held, { auth, token: secret }, "replace")
+					: connections.putOAuth(vaultId, held, auth, supplied, "replace"),
+				{ auth_json: stored_auth, catalog },
+			)
+			return held
 		}
 		if (created.status === "limit_reached") {
 			return yield* reject(
@@ -478,13 +543,16 @@ export const CredentialCreator = Effect.gen(function* () {
 		vaultId: VaultId,
 		payload: CreateCredentialBody,
 		idempotencyKey?: string,
-	) => store(workspaceId, vaultId, payload, idempotencyKey, undefined, false)
-	const createFromCatalog = Effect.fnUntraced(function* (
-		workspaceId: WorkspaceId,
-		vaultId: VaultId,
-		{ token, display_name, metadata, ...request }: CreateCatalogCredentialBody,
-		idempotencyKey?: string,
-	) {
+	) =>
+		store(workspaceId, vaultId, payload, { idempotencyKey }).pipe(
+			Effect.catchTag("ConnectRefused", conflict),
+		)
+	const checkedBody = Effect.fnUntraced(function* ({
+		token,
+		display_name,
+		metadata,
+		...request
+	}: CreateCatalogCredentialBody) {
 		const checked = yield* Effect.promise(async () => {
 			const { checkedCatalogCredential } = await import("../Connection/Catalog.ts")
 			return checkedCatalogCredential({ ...request, token: Redacted.value(token) }, catalogNetwork)
@@ -496,25 +564,49 @@ export const CredentialCreator = Effect.gen(function* () {
 				checked.refused === true ? { code: ERROR_CODES.credentialRefused } : undefined,
 			)
 		}
-		return yield* create(
-			workspaceId,
-			vaultId,
-			{
-				auth: { ...checked.auth, token },
-				display_name: display_name ?? checked.display_name,
-				...(metadata === undefined ? {} : { metadata }),
-			},
-			idempotencyKey,
-		)
+		return {
+			auth: { ...checked.auth, token },
+			display_name: display_name ?? checked.display_name,
+			...(metadata === undefined ? {} : { metadata }),
+		} satisfies CreateCredentialBody
 	})
-	// Replaces the tokens of the vault's credential for the same sign-in, or creates one.
-	const signIn = (
+	const createFromCatalog = (
+		workspaceId: WorkspaceId,
+		vaultId: VaultId,
+		payload: CreateCatalogCredentialBody,
+		idempotencyKey?: string,
+	) =>
+		Effect.flatMap(checkedBody(payload), (body) =>
+			store(workspaceId, vaultId, body, { idempotencyKey, catalog: sourceOf(payload) }),
+		).pipe(Effect.catchTag("ConnectRefused", conflict))
+	// Replaces the secret of the vault's one credential for this service and kind, or creates one.
+	const connect = (
 		workspaceId: WorkspaceId,
 		vaultId: VaultId,
 		payload: CreateCredentialBody,
-		refreshRedirectUri?: string,
-	) => store(workspaceId, vaultId, payload, undefined, refreshRedirectUri, true)
-	return { create, createFromCatalog, signIn, replaceSecret }
+		options: {
+			readonly service: string
+			readonly sharesTarget: boolean
+			readonly refreshRedirectUri?: string | undefined
+		},
+	) =>
+		store(workspaceId, vaultId, payload, {
+			refreshRedirectUri: options.refreshRedirectUri,
+			catalog: { service: options.service, credential: SIGN_IN },
+			connect: { same_auth: !options.sharesTarget },
+		})
+	const connectFromCatalog = (
+		workspaceId: WorkspaceId,
+		vaultId: VaultId,
+		payload: CreateCatalogCredentialBody,
+	) =>
+		Effect.flatMap(checkedBody(payload), (body) =>
+			store(workspaceId, vaultId, body, {
+				catalog: sourceOf(payload),
+				connect: { same_auth: false },
+			}),
+		)
+	return { create, createFromCatalog, connect, connectFromCatalog, replaceSecret }
 })
 
 /** Refuses ending a credential, or a vault, that an inbound channel still replies with. */

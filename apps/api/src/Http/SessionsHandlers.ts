@@ -266,6 +266,7 @@ import {
 } from "./SessionTokenAuth.ts"
 import {
 	ActingMember,
+	CallerSignIn,
 	CallerKeyCheck,
 	callerMay,
 	requireMountScopes,
@@ -3994,6 +3995,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					captured: record !== undefined,
 				}
 			})
+		// A run that one of these limits stopped still saves its outputs.
+		const stoppedAtLimit = Schema.is(
+			Schema.Literals(["budget_reached", "budget_unavailable", "tool_limit"]),
+		)
 		const taskStatus = (id: SessionId) =>
 			Effect.gen(function* () {
 				const { repository, task, turn, files, captured } = yield* taskOf(id)
@@ -4016,7 +4021,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					artifacts:
 						files.length > 0
 							? ("available" as const)
-							: captured || run?.status === "failed" || run?.status === "stopped"
+							: captured ||
+								  run?.status === "failed" ||
+								  (run?.status === "stopped" && !stoppedAtLimit(run.stop_reason?.type))
 								? ("none" as const)
 								: ("pending" as const),
 					base: files[0]?.base ?? null,
@@ -5209,7 +5216,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						.sessionTokensNotBefore(params.session_id)
 					const iat = Math.max(Math.floor(nowMs / 1000), notBefore ?? 0)
 					const ttl = payload.ttl_seconds ?? 3600
-					const exp = iat + ttl
+					const maker = yield* CallerSignIn
+					// It ends with the sign-in it was made in, so the answer does not promise more.
+					const exp = Math.min(iat + ttl, Math.floor((maker?.expiresAt ?? Infinity) / 1000))
 					const scopes: ReadonlyArray<SessionTokenScope> = payload.scopes ?? [
 						"events:read",
 						"events:write",
@@ -5229,6 +5238,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								scopes,
 								...(payload.actor === undefined ? {} : { actor: payload.actor }),
 								...(memberId === null ? {} : { memberId }),
+								...(maker === null
+									? {}
+									: {
+											signIn: {
+												session: maker.session,
+												...(maker.access === undefined ? {} : { access: maker.access }),
+											},
+										}),
 								iat,
 								exp,
 							},

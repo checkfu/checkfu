@@ -99,6 +99,45 @@ it("keeps both decided visits disabled through a slow reload, a failed reload an
 	}
 }, 15_000)
 
+it("names the values an approval message is missing", async () => {
+	vi.stubGlobal("fetch", () =>
+		Promise.resolve(
+			Response.json({
+				data: [
+					{
+						id: "run1",
+						automation_name: "Refunds",
+						automation_id: "automation1",
+						run: 1,
+						created_at: "2026-11-24T00:00:00.000Z",
+						wait: {
+							node: "ask",
+							kind: "approval",
+							message: "Pay  EUR to ?",
+							absent_references: ["trigger.body.amount", "trigger.body.name"],
+						},
+						branch_waits: [
+							{ branch_id: "b1", node: "ship", kind: "approval", message: "Ship order 7?" },
+						],
+					},
+				],
+				next_page: null,
+			}),
+		),
+	)
+	const page = await mountView("/automations/approvals", (container) =>
+		BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+	)
+	try {
+		await page.findByText("Pay  EUR to ?", { normalizer: (text) => text })
+		expect(page.getAllByText(/^No value for/u).map(({ textContent }) => textContent)).toEqual([
+			"No value for trigger.body.amount, trigger.body.name",
+		])
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("allows a refused visit to be retried while the list reloads", async () => {
 	const held = Promise.withResolvers<Response>()
 	let submits = 0

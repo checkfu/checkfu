@@ -1,3 +1,4 @@
+import { sameCredentialScope } from "@checkfu/domain/Vault"
 import { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -111,8 +112,13 @@ export const makeSecretCustody = (
 				const previous = mode === "replace" && existing.status === "held" ? existing : null
 				const conflict =
 					mode === "replace" ? "DO UPDATE SET secret = excluded.secret" : "DO NOTHING"
+				// A replacement never moves a held secret to other targets.
+				const auth =
+					previous === null || sameCredentialScope(previous.secret.auth, secret.auth)
+						? secret.auth
+						: previous.secret.auth
 				const encoded = encodeHeld({
-					auth: previous?.secret.auth ?? secret.auth,
+					auth,
 					token: secret.token,
 				})
 				sql.exec(

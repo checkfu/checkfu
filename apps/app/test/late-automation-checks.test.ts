@@ -12,7 +12,7 @@ const firstLoad = vi.hoisted(() => Promise.withResolvers<void>())
 let loads = 0
 vi.mock("../src/pages/workspace-rules.ts", async (original) => {
 	loads += 1
-	await (loads === 1 ? firstLoad.promise : undefined)
+	await (loads < 3 ? firstLoad.promise : undefined)
 	return original()
 })
 
@@ -128,6 +128,10 @@ it("schedules a Session with a File only once the rules for it have loaded on a 
 	expect(create().disabled).toBe(true)
 	expect(name.value).toBe("Weekly report")
 	expect(task?.value).toBe("Read the attached file.")
+
+	await click(button(view.container, "Try again"))
+	await view.findByText(/Copy what you need and reload the page/)
+	expect(name.value).toBe("Weekly report")
 
 	await click(button(view.container, "Try again"))
 	await waitFor(() => expect(create().disabled).toBe(false))

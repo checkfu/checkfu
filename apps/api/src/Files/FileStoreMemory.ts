@@ -68,6 +68,7 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 	let beforeStore: (stored: { readonly size: number }) => Effect.Effect<void, FileStoreError> =
 		storeNothingBefore
 	let afterPut: Effect.Effect<void> = Effect.void
+	let beforeContent: Effect.Effect<void, FileStoreError> = Effect.void
 	let writes = 0
 
 	const online = Effect.suspend(() => (failing ? Effect.fail(offline()) : Effect.void))
@@ -192,7 +193,10 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 			Effect.map(hashed(body), ({ bytes, sha256 }) => ({ sha256, size: bytes.byteLength })),
 		content: (fileId, range) =>
 			Effect.andThen(
-				online,
+				Effect.andThen(
+					online,
+					Effect.suspend(() => beforeContent),
+				),
 				Effect.sync(() => {
 					const bytes = objects.get(fileContentKey(scope, fileId))
 					if (bytes === undefined) {
@@ -239,6 +243,9 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 				| ((stored: { readonly size: number }) => Effect.Effect<void, FileStoreError>),
 		) => {
 			beforeStore = Effect.isEffect(effect) ? () => effect : effect
+		},
+		setBeforeContent: (effect: Effect.Effect<void, FileStoreError>) => {
+			beforeContent = effect
 		},
 		setAfterPut: (effect: Effect.Effect<void>) => {
 			afterPut = effect

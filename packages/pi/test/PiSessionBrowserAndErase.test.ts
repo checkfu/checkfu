@@ -128,6 +128,7 @@ const buildSession = (
 		readonly modelReply?: Parameters<typeof makeScriptedPiModels>[0]
 	},
 ) => {
+	const dispose = options?.onMcpDispose
 	const models = makeScriptedPiModels(
 		options?.modelReply ?? (async (model) => makeAssistantReply(model, null, "ok", 4, 2)),
 	)
@@ -155,7 +156,7 @@ const buildSession = (
 			}),
 			codeMode: () => ({ execute: async () => undefined }),
 			usage: { begin: async () => undefined, settle: async () => undefined },
-			...(options?.onMcpDispose === undefined
+			...(dispose === undefined
 				? {}
 				: {
 						createMcp: async () => ({
@@ -166,7 +167,7 @@ const buildSession = (
 							extensions: () => [],
 							toolOf: () => undefined,
 							mcpErrors: () => [],
-							dispose: options.onMcpDispose,
+							dispose,
 						}),
 					}),
 		}),

@@ -30,6 +30,7 @@ const project = Effect.gen(function* () {
 			fileSystem: NodeFileSystem.layer,
 		})
 	return {
+		cli,
 		fs,
 		lock,
 		run,
@@ -193,6 +194,82 @@ it("warns of a model the deployment does not list only when the model is new", (
 			expect(update?.reason).toBeUndefined()
 			yield* write("agents/one.yaml", agent("One", "other-model"))
 			expect((yield* row(missing))?.reason).toContain('"other-model"')
+		}),
+	))
+
+it("applies a model the Agent already names as a fallback, though new Agents are refused it", () =>
+	inProject(({ rows, write }) =>
+		Effect.gen(function* () {
+			const retired: CliRunOptions = {
+				interceptFetch: (next, request) => {
+					const { pathname } = new URL(request.url)
+					return pathname.startsWith("/v1/models/")
+						? Promise.resolve(
+								Response.json({
+									type: "model",
+									id: decodeURIComponent(pathname.slice("/v1/models/".length)),
+									usable: false,
+									unusable_reason: "model_retired",
+									retires_on: "2026-01-01",
+								}),
+							)
+						: next(request)
+				},
+			}
+			const models = (main: string, fallback: string) =>
+				`name: One
+model:
+  id: ${main}
+  fallbacks:
+    - id: ${fallback}
+`
+			yield* write("agents/one.yaml", models("first-model", "second-model"))
+			yield* rows(["--yes"])
+			yield* write("agents/one.yaml", models("second-model", "first-model"))
+			expect((yield* rows(["--yes"], retired)).get("./agents/one.yaml")?.action).toBe("update")
+		}),
+	))
+
+it.each(["workspace-default", "workspace-fast"])("does not warn of the model %s", (alias) =>
+	inProject(({ rows, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/one.yaml", agent("One", alias))
+			const planned = (yield* rows(["--dry-run"])).get("./agents/one.yaml")
+			expect(planned?.action).toBe("create")
+			expect(planned?.reason).toBeUndefined()
+		}),
+	),
+)
+
+it("leaves a pin to the API while the Agent's own create waits for confirmation", () =>
+	inProject(({ cli, rows, run, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/helper.yaml", agent("Helper"))
+			const lost = yield* run(["--yes"], {
+				interceptFetch: async (next, request) => {
+					const response = await next(request)
+					if (request.method === "POST" && new URL(request.url).pathname === "/v1/agents") {
+						throw new TypeError("connection lost")
+					}
+					return response
+				},
+			})
+			expect(lost.exitCode).not.toBe(0)
+			const listed = yield* cli.run(["agents", "list"])
+			const id = (
+				JSON.parse(listed.stdout) as { readonly data: ReadonlyArray<{ readonly id: string }> }
+			).data[0]?.id
+			const updated = yield* cli.run(["agents", "update", "--agent-id", id ?? ""], {
+				stdin: JSON.stringify({ version: 1, description: "Second" }),
+			})
+			expect(updated.exitCode, updated.stderr).toBe(0)
+			yield* write(
+				"agents/lead.yaml",
+				`${agent("Lead")}subagents:\n  agents:\n    - agent_id: ./helper.yaml\n      version: 2\n`,
+			)
+			expect((yield* rows(["--dry-run"])).get("./agents/lead.yaml")).toMatchObject({
+				action: "create",
+			})
 		}),
 	))
 

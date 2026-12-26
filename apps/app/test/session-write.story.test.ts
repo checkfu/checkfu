@@ -1,5 +1,6 @@
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { Effect } from "effect"
+import { HtmlCommand } from "effect/ui/html"
 import { Story } from "effect/ui/testing"
 import { expect, it } from "vitest"
 import { SessionWrite, WriteOutcome, WriteSession } from "../src/effect-ui/SessionActions.ts"
@@ -31,17 +32,20 @@ it("replays the same send and retries the original intent", () => {
 			const fresh = SessionWrite.Send({ text: "changed", images: [], key: "fresh" })
 			s.send({ _tag: "SetDraft", text: "hello" }).send(send)
 			const initial = s.model
-			s.expectExact(write(action))
+			s.expectExact(write(action), HtmlCommand.Focus)
+				.resolve(HtmlCommand.Focus, { found: true })
 				.keepPending(WriteSession)
 				.send({ _tag: "Send", candidate: "ignored" })
 				.expectExact(write(action))
 				.resolve(WriteSession, { action, outcome: refused })
 				.send({ _tag: "Send", candidate: "retry" })
-				.expectExact(write(action))
+				.expectExact(write(action), HtmlCommand.Focus)
+				.resolve(HtmlCommand.Focus, { found: true })
 				.resolve(WriteSession, { action, outcome: refused })
 				.send({ _tag: "SetDraft", text: "changed" })
 				.send({ _tag: "Send", candidate: "fresh" })
-				.expectExact(write(fresh))
+				.expectExact(write(fresh), HtmlCommand.Focus)
+				.resolve(HtmlCommand.Focus, { found: true })
 				.resolve(WriteSession, { action: fresh, outcome: refused })
 			return initial
 		}).pipe(Effect.scoped, Effect.runSync)
