@@ -324,7 +324,10 @@ const appendHistory = async (
 	return marker.id
 }
 
-/** A history held by one entry can never be summarized in part: writes it out, with what follows, in entries. */
+/**
+ * A history held by one entry can never be summarized in part: writes it out, with what follows, in entries. Version
+ * 0.0.9 and main at 19e0a2143e left it so when they restored the history before a failed turn.
+ */
 export const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
 	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
 	const view = await conversation?.context(BACKGROUND_CONTEXT)
@@ -542,7 +545,10 @@ const firstEntryAfter = async (pi: Harness, cut: ConversationCut): Promise<Entry
 	return undefined
 }
 
-/** The last turn held by the history this conversation was started from, if it was started from any. */
+/**
+ * The last turn held by the history this conversation was started from, if it was started from any. Versions up to
+ * 0.0.5 did not save that turn: such a history counts as running past every turn.
+ */
 const seededThrough = async (
 	pi: Harness,
 	conversation: Conversation,
@@ -679,7 +685,10 @@ export const changePiContext = (
 		})
 	})
 
-/** Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. */
+/**
+ * Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. The
+ * messages start the context, because version 0.0.9 and main at 19e0a2143e could stop with a part of them written.
+ */
 export const importPiContext = (
 	backend: PiDurableBackend,
 	turn: number,

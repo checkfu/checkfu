@@ -3,7 +3,7 @@ import { CompactionEntry, LiveDoc, ROOT_CONVERSATION_ID } from "@earendil-works/
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
 import * as Effect from "effect/Effect"
 import { describe, expect, it, vi } from "vitest"
-import { steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { readPiDurableToolEvents, steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { changePiContext, exportPiContext } from "../src/Pi/PiTurnHistory.ts"
 import type { InMemoryStorage } from "../src/Testing/PiMemory.ts"
 import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
@@ -791,6 +791,41 @@ describe("the history before a failed turn", () => {
 			}
 		},
 	)
+
+	it("shows a turn no tool calls of a message that Pi answers after a reset in that turn", async () => {
+		const provider = makeProvider()
+		const session = { ...provider, ...(await openSession(provider)) }
+		try {
+			const turn = "turn:1"
+			const steer = `${turn}:steer:0`
+			session.provider.script.push("reads", "reads", "ok")
+			let ended: Promise<unknown> | undefined
+			let shownMeanwhile: number | undefined
+			session.provider.onScripted = async (left) => {
+				if (left === 2) {
+					await Effect.runPromise(steerPiDurableTurn(session.backend, turn, steer, "late."))
+					await Effect.runPromise(
+						changePiContext(session.backend, { _tag: "Reset", summary: "Start here." }),
+					)
+					// The turn ends its late messages under this lock: Pi answers them first.
+					ended = Effect.runPromise(
+						session.backend.withLock(Effect.promise(() => session.backend.wait(steer))),
+					)
+				}
+				if (left === 0) {
+					const events = await Effect.runPromise(readPiDurableToolEvents(session.backend, turn))
+					shownMeanwhile = events.length
+				}
+			}
+			expect(await session.send("asked.")).toBe(false)
+			await ended
+			const events = await Effect.runPromise(readPiDurableToolEvents(session.backend, turn))
+			expect(events.map(({ type }) => type)).toEqual(["tool_use", "tool_result"])
+			expect(shownMeanwhile).toBe(events.length)
+		} finally {
+			await session.close()
+		}
+	})
 
 	it("keeps a reset placed in a turn, when a message that waited in it made a summary of its own", async () => {
 		const session = await setUp()
