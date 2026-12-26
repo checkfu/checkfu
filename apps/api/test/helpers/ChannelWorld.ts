@@ -140,6 +140,10 @@ export const inWorld = async (
 			says: () => string
 			/** Whether the model provider refuses the agent's calls. */
 			modelDown: boolean
+			/** Whether the limit of tool calls ends the agent's turns. */
+			toolLimit: boolean
+			/** How many tokens each answer of the model costs. */
+			tokens: number
 			/** Runs once a session took a message, before the channel hears of it. */
 			taken: Effect.Effect<void>
 		}
@@ -154,12 +158,16 @@ export const inWorld = async (
 	/** The model keys and provider addresses that workspaces save. */
 	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model) => {
-		if (platform.modelDown) {
-			throw new Error("The model provider refused the key sk-secret.")
-		}
-		return makeAssistantReply(model, null, platform.says(), 1, 1)
-	})
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model) => {
+			if (platform.modelDown) {
+				throw new Error("The model provider refused the key sk-secret.")
+			}
+			return makeAssistantReply(model, null, platform.says(), 1, platform.tokens)
+		},
+		{ metered: true, toolLimitReached: () => platform.toolLimit },
+	)
+
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
 	const platform: World["platform"] = {
@@ -167,6 +175,8 @@ export const inWorld = async (
 		answers: () => undefined,
 		says: () => "ok",
 		modelDown: false,
+		toolLimit: false,
+		tokens: 1,
 		taken: Effect.void,
 	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }

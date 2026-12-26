@@ -1219,10 +1219,8 @@ const channelObject = Effect.gen(function* () {
 							return true
 						}
 						if (stopType !== "requires_action" && pendingReply !== undefined) {
-							reply = {
-								text: pendingReply,
-								failed: stopType !== "end_turn" && !interruptedByUser(event.payloadJson),
-							}
+							// Only a whole answer is stored, even when its price ends the turn, or the notice of this limit.
+							reply = { text: pendingReply, failed: stopType === "tool_limit" }
 							return true
 						}
 						settled =

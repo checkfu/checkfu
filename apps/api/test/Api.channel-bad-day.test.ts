@@ -50,6 +50,13 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status, JSON.stringify(body)).toBeLessThan(300)
 					},
 				),
+			limitSpend: (default_model_spend_limit_micro_usd: number) =>
+				call(
+					"POST",
+					`/v1/agents/${target.agent_id}`,
+					{ version: 1, default_model_spend_limit_micro_usd },
+					workspace,
+				),
 			archiveAgent: call("POST", `/v1/agents/${target.agent_id}/archive`, undefined, workspace),
 			update: (payload: unknown) => call("POST", path, payload, workspace),
 			admission: (new_work: "paused" | "allowed") =>
@@ -311,6 +318,42 @@ it(
 				])
 				expect((yield* log).toSorted()).toEqual(["failed turn_failed", "received"])
 				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"logs a turn that its limit of tool calls ended as failed, though it has a text",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.toolLimit = true
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					expect.stringMatching(/^I stopped: this turn reached its limit/u),
+				])
+				expect((yield* log).toSorted()).toEqual(["failed turn_failed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"logs a whole answer as replied when its price is what reaches the spend limit",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, limitSpend, pass, log } = yield* openChannel(world)
+				yield* limitSpend(1)
+				world.platform.tokens = 10_000
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual(["ok"])
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
 			}),
 		),
 )
