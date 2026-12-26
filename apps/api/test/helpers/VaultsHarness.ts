@@ -38,6 +38,7 @@ export const makeVaultsTestLayer = (
 	const vaultOf = new Map<string, string>()
 	const unreachable = new Set<string>()
 	const eraseBlocked = new Set<string>()
+	const silent = new Set<string>()
 	const calls: Array<{
 		readonly operation: string
 		readonly vaultId: string
@@ -108,7 +109,10 @@ export const makeVaultsTestLayer = (
 				suppliedOAuthSummary(connection.grants.read(id)),
 			),
 		oauthStatus: (vaultId, id) =>
-			call("oauthStatus", vaultId, id, (_, connection) => {
+			call("oauthStatus", vaultId, id, async (_, connection) => {
+				if (silent.has(vaultId)) {
+					return new Promise<never>(() => {})
+				}
 				const read = connection.grants.read(id)
 				return {
 					state:
@@ -141,6 +145,7 @@ export const makeVaultsTestLayer = (
 		layer,
 		calls,
 		unreachable,
+		silent,
 		eraseBlocked,
 		secretOf: (credentialId: string): string | null => read(credentialId)?.token ?? null,
 		credentialUsable: (credentialId: string) =>
