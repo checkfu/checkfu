@@ -7,7 +7,7 @@ import {
 	matchesWorkflowOutputSchema,
 } from "@checkfu/domain/Automation"
 import type { WorkflowModelService, WorkflowModelUsage } from "@checkfu/domain/Automation"
-import { openRouterReplyCost } from "@checkfu/pi/usage"
+import { isRefusedUncharged, openRouterReplyCost } from "@checkfu/pi/usage"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
@@ -163,7 +163,12 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 				return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
 			}
 			if (response.status !== 200) {
-				return yield* Effect.fail(refuse("workflow_model_unavailable", refusedBy(response.status)))
+				const refusal = refuse("workflow_model_unavailable", refusedBy(response.status))
+				return yield* Effect.fail(
+					isRefusedUncharged(response.status)
+						? refusal
+						: WorkflowModelRefused.make({ ...refusal, usage: {} }),
+				)
 			}
 			const answer = Option.getOrUndefined(responseOf(response.text))
 			// An answered request is billed whether or not its reply is used.
