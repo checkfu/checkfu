@@ -136,49 +136,51 @@ Guard an archive against concurrent edits by passing `version` (Agent, Environme
 
 Servers are upgraded at different times. `GET /v1/capabilities` answers what this one has, so a client asks instead of comparing versions: `capabilities` is a list of names, `limits` holds the sizes it enforces, and `revision` is the deployed source revision, or null. A name is never removed or renamed. Ignore the ones you do not know.
 
-| Name                    | What it means                                                       |
-| :---------------------- | :------------------------------------------------------------------ |
-| `activity`              | `GET /v1/activity`.                                                 |
-| `agent_keys`            | `/v1/agents/by-key/{key}`.                                          |
-| `artifact_write_mount`  | `access: "read_write"` on an Artifact mount.                        |
-| `audit_filters`         | `from`, `to`, `actor_id` and `resource_id` on the audit log.        |
-| `batch_runs`            | `POST /v1/runs/batch`.                                              |
-| `browser`               | The browser tools. Set by the deployment's configuration.           |
-| `channel_agent_updates` | `agent_updates` on a channel. Needs channels switched on.           |
-| `channel_files`         | `files` on a message sent to a channel. Needs channels switched on. |
-| `channel_pairing`       | Pairing codes that link a chat account. Needs channels switched on. |
-| `channels`              | Inbound channels. Set by the deployment's configuration.            |
-| `checkout_pull_request` | `checkout: {type: "pull_request"}` on a repository.                 |
-| `context_report`        | `context` on `session.status_idle`.                                 |
-| `decisions`             | `POST /v1/decisions`.                                               |
-| `deferred_tools`        | `deferred` on a custom tool.                                        |
-| `fork_overrides`        | `overrides` and a spend limit on a fork.                            |
-| `history_stores`        | One Session reading an actor's earlier messages from others.        |
-| `input_steering`        | `POST /v1/sessions/{session_id}/inputs/{input_id}/steer`.           |
-| `mcp_elicitation`       | Questions an MCP server asks a person during a call.                |
-| `mcp_events`            | Events from MCP servers. Set by the deployment's configuration.     |
-| `model_fallbacks`       | `model.fallbacks` on an Agent and on Session overrides.             |
-| `repeating_messages`    | `repeat` on a `user.message`.                                       |
-| `run_budget`            | `run_budget_micro_usd` on an Automation.                            |
-| `runner_mounts`         | A runner's folders on its Environment and in the prompt.            |
-| `self_hosted_runners`   | Machines on your own hosts through `checkfu runner`.                |
-| `session_agent_version` | `agent_version` on a Session update.                                |
-| `session_commands`      | `GET /v1/sessions/{session_id}/commands`.                           |
-| `session_connect`       | `connect` when creating a Session.                                  |
-| `session_effort`        | `effort` on a Session update.                                       |
-| `session_processes`     | `/v1/sessions/{session_id}/processes`.                              |
-| `session_runtime`       | Switching a Session's model or provider credential.                 |
-| `session_settled`       | `settled` on a Session.                                             |
-| `sparse_checkout`       | `sparse_paths` on a repository.                                     |
-| `stateless_runs`        | `POST /v1/runs`.                                                    |
-| `subagent_events`       | `session.subagent_idle` and `subagent_session_id`.                  |
-| `thinking_text`         | `include=thinking` on event reads.                                  |
-| `tool_call_limit`       | `max_tool_calls_per_turn` on an Agent.                              |
-| `turn_cost`             | `cost` on `session.status_idle` and on runs.                        |
-| `vault_tool_calls`      | `POST /v1/vaults/{vault_id}/tool_calls`.                            |
-| `workspace_edit`        | Deleting and moving workspace files, and `expected_sha256`.         |
-| `workspace_models`      | `default_model` and `default_fast_model` on a workspace.            |
-| `workspace_write`       | Writing a workspace file.                                           |
+The last column links to the first change on `main` that advertised each name. These names were added after release 0.0.9. A deployment may still disable a feature.
+
+| Name                    | What it means                                                       | First advertised                                      |
+| :---------------------- | :------------------------------------------------------------------ | :---------------------------------------------------- |
+| `activity`              | `GET /v1/activity`.                                                 | [#3588](https://github.com/checkfu/checkfu/pull/3588) |
+| `agent_keys`            | `/v1/agents/by-key/{key}`.                                          | [#3344](https://github.com/checkfu/checkfu/pull/3344) |
+| `artifact_write_mount`  | `access: "read_write"` on an Artifact mount.                        | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `audit_filters`         | `from`, `to`, `actor_id` and `resource_id` on the audit log.        | [#3344](https://github.com/checkfu/checkfu/pull/3344) |
+| `batch_runs`            | `POST /v1/runs/batch`.                                              | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `browser`               | The browser tools. Set by the deployment's configuration.           | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `channel_agent_updates` | `agent_updates` on a channel. Needs channels switched on.           | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `channel_files`         | `files` on a message sent to a channel. Needs channels switched on. | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `channel_pairing`       | Pairing codes that link a chat account. Needs channels switched on. | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `channels`              | Inbound channels. Set by the deployment's configuration.            | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `checkout_pull_request` | `checkout: {type: "pull_request"}` on a repository.                 | [#3330](https://github.com/checkfu/checkfu/pull/3330) |
+| `context_report`        | `context` on `session.status_idle`.                                 | [#3328](https://github.com/checkfu/checkfu/pull/3328) |
+| `decisions`             | `POST /v1/decisions`.                                               | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `deferred_tools`        | `deferred` on a custom tool.                                        | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `fork_overrides`        | `overrides` and a spend limit on a fork.                            | [#3328](https://github.com/checkfu/checkfu/pull/3328) |
+| `history_stores`        | One Session reading an actor's earlier messages from others.        | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `input_steering`        | `POST /v1/sessions/{session_id}/inputs/{input_id}/steer`.           | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `mcp_elicitation`       | Questions an MCP server asks a person during a call.                | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `mcp_events`            | Events from MCP servers. Set by the deployment's configuration.     | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `model_fallbacks`       | `model.fallbacks` on an Agent and on Session overrides.             | [#3371](https://github.com/checkfu/checkfu/pull/3371) |
+| `repeating_messages`    | `repeat` on a `user.message`.                                       | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `run_budget`            | `run_budget_micro_usd` on an Automation.                            | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `runner_mounts`         | A runner's folders on its Environment and in the prompt.            | [#3612](https://github.com/checkfu/checkfu/pull/3612) |
+| `self_hosted_runners`   | Machines on your own hosts through `checkfu runner`.                | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `session_agent_version` | `agent_version` on a Session update.                                | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `session_commands`      | `GET /v1/sessions/{session_id}/commands`.                           | [#4835](https://github.com/checkfu/checkfu/pull/4835) |
+| `session_connect`       | `connect` when creating a Session.                                  | [#3349](https://github.com/checkfu/checkfu/pull/3349) |
+| `session_effort`        | `effort` on a Session update.                                       | [#3320](https://github.com/checkfu/checkfu/pull/3320) |
+| `session_processes`     | `/v1/sessions/{session_id}/processes`.                              | [#3365](https://github.com/checkfu/checkfu/pull/3365) |
+| `session_runtime`       | Switching a Session's model or provider credential.                 | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `session_settled`       | `settled` on a Session.                                             | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `sparse_checkout`       | `sparse_paths` on a repository.                                     | [#3361](https://github.com/checkfu/checkfu/pull/3361) |
+| `stateless_runs`        | `POST /v1/runs`.                                                    | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `subagent_events`       | `session.subagent_idle` and `subagent_session_id`.                  | [#3328](https://github.com/checkfu/checkfu/pull/3328) |
+| `thinking_text`         | `include=thinking` on event reads.                                  | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
+| `tool_call_limit`       | `max_tool_calls_per_turn` on an Agent.                              | [#3496](https://github.com/checkfu/checkfu/pull/3496) |
+| `turn_cost`             | `cost` on `session.status_idle` and on runs.                        | [#3328](https://github.com/checkfu/checkfu/pull/3328) |
+| `vault_tool_calls`      | `POST /v1/vaults/{vault_id}/tool_calls`.                            | [#3337](https://github.com/checkfu/checkfu/pull/3337) |
+| `workspace_edit`        | Deleting and moving workspace files, and `expected_sha256`.         | [#3328](https://github.com/checkfu/checkfu/pull/3328) |
+| `workspace_models`      | `default_model` and `default_fast_model` on a workspace.            | [#4064](https://github.com/checkfu/checkfu/pull/4064) |
+| `workspace_write`       | Writing a workspace file.                                           | [#3319](https://github.com/checkfu/checkfu/pull/3319) |
 
 ## Request IDs
 

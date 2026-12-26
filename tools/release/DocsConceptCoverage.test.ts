@@ -39,27 +39,24 @@ it("says a subagent Session's parent link is Checkfu's alone and that it is arch
 	expect(agents).toContain("Archiving or deleting the parent archives its subagent Sessions")
 })
 
-// A new name ships with kernel files, which cannot change the docs in the same pull request. Until its row
-// follows, the release note that ships with it has to name it.
-it("lists only names GET /v1/capabilities can answer, and explains each of them", async () => {
+// Kernel PRs can add a capability and its release note. The reference table follows separately.
+it("documents only advertised capabilities and names each capability in the release notes", async () => {
 	const source = await readFile(
 		new URL("../../apps/api/src/Http/Capabilities.ts", import.meta.url),
 		"utf8",
 	)
 	const names = Array.from(
-		source.matchAll(/(?:^\t|\[)"([a-z_]+)"|, "([a-z_]+)"\]/gmu),
+		source.matchAll(/(?:^\t|\[)"([a-z0-9_]+)"|, "([a-z0-9_]+)"\]/gmu),
 		(match) => match[1] ?? match[2],
 	)
 	const section = (await page("reference/http-api.mdx")).split("## What a server can do")[1] ?? ""
-	const listed = Array.from(section.matchAll(/^\| `([a-z_]+)`/gmu), (match) => match[1])
+	const listed = Array.from(section.matchAll(/^\| `([a-z0-9_]+)`/gmu), (match) => match[1])
 	expect(listed).toContain("workspace_write")
 	expect(names).toEqual(expect.arrayContaining(listed))
 	const directory = new URL("../../release-notes/", import.meta.url)
 	const notes = await Promise.all(
 		(await readdir(directory)).map((file) => readFile(new URL(file, directory), "utf8")),
 	)
-	const unexplained = names.filter(
-		(name) => !listed.includes(name) && !notes.some((note) => note.includes(`\`${name}\``)),
-	)
+	const unexplained = names.filter((name) => !notes.some((note) => note.includes(`\`${name}\``)))
 	expect(unexplained).toEqual([])
 })
