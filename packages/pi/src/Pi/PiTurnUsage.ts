@@ -162,9 +162,16 @@ const setActiveCounters = (
 	active.cache_creation_1h_input_tokens = total.cache_creation_1h_input_tokens
 }
 
+const promptTokens = (counts: UsageCounters): number =>
+	counts.input_tokens + counts.cache_read_input_tokens + counts.cache_creation_input_tokens
+
 /** Outcome of attempting to start usage accounting for a turn operation. */
 export type BeginTurnUsageResult =
-	| { readonly status: "ready" }
+	| {
+			readonly status: "ready"
+			/** What the last turn's requests took in, and a compaction since then. */
+			readonly lastTurnTokens?: number
+	  }
 	| { readonly status: "waiting"; readonly operationId: string }
 	| { readonly status: "finalize"; readonly operationId: string }
 	| { readonly status: "conflict" }
@@ -214,10 +221,11 @@ export const beginTurnUsage = (
 		const total = await totalUsage(tx, operation)
 		// Retain the turn before admission can yield to MCP discovery or submit the input.
 		await tx.doc(OperationTurn, operation, turn)
+		const lastTurnTokens = promptTokens(total) - promptTokens(active)
 		active.operation = operation
 		active.turn = turn
 		setActiveCounters(active, total)
-		return { status: "ready" as const }
+		return { status: "ready" as const, lastTurnTokens }
 	}, BACKGROUND_CONTEXT)
 
 /** Closes active turn usage into `SettledUsage` and returns the operation's final `ModelUsage` receipt. */

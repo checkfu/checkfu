@@ -165,6 +165,9 @@ export const isUnreadWrite = (error: unknown): boolean =>
 	error.reason.response.status < 300 &&
 	isWrite(error.reason.request)
 
+export const stoppedWriteMessage = ({ method, url }: HttpClientRequest.HttpClientRequest): string =>
+	`Stopped before the server answered (${method} ${url}). ${MAY_BE_DONE}`
+
 const REPEAT_WITH_KEY = "try again with the same --idempotency-key."
 
 /** The failure for an error status whose body says nothing the CLI can read, as a gateway or another site sends. */

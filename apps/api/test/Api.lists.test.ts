@@ -945,14 +945,19 @@ describe("List endpoints", () => {
 				const page = await Effect.runPromise(
 					Effect.gen(function* () {
 						const { fetch: apiFetch } = yield* makeApiHandler
+						const agent = yield* create(apiFetch, "/v1/agents", {
+							name: "Agent",
+							model: "gpt-4o-mini",
+						})
+						const environment_id = yield* create(apiFetch, "/v1/environments", { name: "Env" })
 						const ids: Array<string> = []
-						for (const name of ["Fails", "Overflows", "Fits"]) {
-							ids.push(yield* create(apiFetch, "/v1/agents", { name, model: "gpt-4o-mini" }))
+						for (const title of ["Fails", "Overflows", "Fits"]) {
+							ids.push(yield* create(apiFetch, "/v1/sessions", { agent, environment_id, title }))
 						}
-						yield* listed(apiFetch, "/v1/agents", 3)
+						yield* listed(apiFetch, "/v1/sessions", 3)
 						const list = yield* makeLister
 						const half = "x".repeat(LIST_PAGE_BYTES / 2)
-						return yield* list("agent", { limit: 100 }, (id) =>
+						return yield* list("session", { limit: 100 }, (id) =>
 							id === ids[0] ? beyond() : Effect.succeed({ id, archived_at: null, half }),
 						).pipe(Effect.timeout("2 seconds"))
 					}).pipe(Effect.scoped, Effect.provide(layer)),

@@ -1,12 +1,11 @@
 import * as Schema from "effect/Schema"
 import * as YAML from "yaml"
-import { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
+import { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { formatProjectLockfile, projectLockfileName } from "./Lockfile.ts"
 import {
 	agentProjectDefinition,
-	automationProjectDefinition,
 	canonicalProjectJson,
 	lockedProjectJson,
 	maxProjectSourceBytes,
@@ -209,10 +208,6 @@ export const agentProjectFiles = (
 	)
 }
 
-const decodeAutomation = Schema.decodeUnknownSync(CreateAutomationBody, {
-	onExcessProperty: "error",
-})
-
 export const automationProjectFiles = (automation: JsonAutomation, baseUrl: string) => {
 	if (automation.archived_at !== null) {
 		throw new Error("Archived automations cannot be exported.")
@@ -222,10 +217,8 @@ export const automationProjectFiles = (automation: JsonAutomation, baseUrl: stri
 	const apiUrl = baseUrl.replace(/\/+$/u, "")
 	const text = YAML.stringify({ type: definition.kind, ...definition.body }, { lineWidth: 0 })
 	const parsed = parseProjectDocument(text, "mapping")
-	if (
-		canonicalProjectJson(automationProjectDefinition(decodeAutomation(parsed.body))) !==
-		canonicalProjectJson(definition)
-	) {
+	// The file shows what is saved, also where a request would be asked for another value.
+	if (canonicalProjectJson(parsed.body) !== canonicalProjectJson(definition.body)) {
 		throw new Error("The exported definition does not match the saved automation.")
 	}
 	return projectFiles(

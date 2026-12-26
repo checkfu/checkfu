@@ -2,13 +2,14 @@ import { expect, it } from "vitest"
 import { changesDashboard, lanesFor } from "../src/PrWorkerdLanes.ts"
 
 const names = (...changed: ReadonlyArray<string>) => lanesFor(changed).map(({ name }) => name)
-const every = [
-	"pi-and-bundle",
-	"turn-budget",
-	"container-proxy",
-	"scripted-recovery-spend",
-	"prompt-cache",
-	"outbox-crash",
+const every = ["pi-and-bundle", "short", "scripted-recovery-spend", "outbox-crash"]
+const everyFile = [
+	"ContainerStorageProxy.workerd.ts",
+	"OutboxCrash.workerd.ts",
+	"PiSession.workerd.ts",
+	"PromptCache.workerd.ts",
+	"ScriptedRecoverySpend.workerd.ts",
+	"TurnBudget.workerd.ts",
 ]
 
 it("runs no lane for a change that no lane loads", () => {
@@ -49,7 +50,9 @@ it("runs only the lanes that load a changed test file", () => {
 			"apps/docs/a-page.mdx",
 		),
 	).toEqual([])
-	expect(names("apps/api/test/workerd/TurnBudget.workerd.ts")).toEqual(["turn-budget"])
+	expect(lanesFor(["apps/api/test/workerd/TurnBudget.workerd.ts"])).toEqual([
+		{ name: "short", files: ["TurnBudget.workerd.ts"], machineImages: "false" },
+	])
 	expect(names("apps/cli/test/Cli.apply.test.ts", "apps/app/src/a-file.tsx")).toEqual([
 		"pi-and-bundle",
 	])
@@ -71,4 +74,9 @@ it("runs every lane for any other change, also beside one that no lane loads", (
 		expect(names("apps/docs/a-page.mdx", file), file).toEqual(every)
 	}
 	expect(names()).toEqual(every)
+	expect(
+		lanesFor([])
+			.flatMap(({ files }) => files)
+			.toSorted(),
+	).toEqual(everyFile)
 })

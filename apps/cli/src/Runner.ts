@@ -3,11 +3,12 @@ import type * as Command from "effect/cli/Command"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import type * as HttpClient from "effect/http/HttpClient"
+import type * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Layer from "effect/Layer"
 import * as Runtime from "effect/Runtime"
 import { runCli } from "./Cli.ts"
-import { INTERRUPTED_EXIT_CODE, isCliFailure } from "./Errors.ts"
-import { SigintCoordinator, makeSigintController } from "./Signals.ts"
+import { INTERRUPTED_EXIT_CODE, isCliFailure, stoppedWriteMessage } from "./Errors.ts"
+import { SigintCoordinator, UnansweredWrites, makeSigintController } from "./Signals.ts"
 import { escapeTerminalControlCharacters } from "./TerminalOutput.ts"
 import * as TypedLines from "./TypedLines.ts"
 
@@ -23,26 +24,33 @@ export const startCli = (
 	program: ReturnType<typeof runCli> = runCli(),
 ) => {
 	const sigintController = makeSigintController()
-	const layer = Layer.merge(
+	const unanswered = new Set<HttpClientRequest.HttpClientRequest>()
+	const layer = Layer.mergeAll(
 		TypedLines.layer.pipe(Layer.provideMerge(platform)),
 		Layer.succeed(SigintCoordinator, sigintController),
+		Layer.succeed(UnansweredWrites, unanswered),
 	)
 
 	const runMain = Runtime.makeRunMain(({ fiber, teardown }) => {
 		let exitSignalCode: number | undefined
 
+		const stop = (code: number) => {
+			exitSignalCode = code
+			for (const request of unanswered) {
+				process.stderr.write(`${escapeTerminalControlCharacters(stoppedWriteMessage(request))}\n`)
+			}
+			unanswered.clear()
+			fiber.interruptUnsafe(fiber.id)
+		}
+
 		const onSigint = () => {
 			if (sigintController.handleSigint()) {
 				return
 			}
-			exitSignalCode = INTERRUPTED_EXIT_CODE
-			fiber.interruptUnsafe(fiber.id)
+			stop(INTERRUPTED_EXIT_CODE)
 		}
 
-		const onSigterm = () => {
-			exitSignalCode = 143
-			fiber.interruptUnsafe(fiber.id)
-		}
+		const onSigterm = () => stop(143)
 
 		fiber.addObserver((exit) => {
 			process.removeListener("SIGINT", onSigint)

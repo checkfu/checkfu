@@ -93,6 +93,12 @@ Pass your own unused `provider` ID and a `definition` (`source: "custom"`):
 	pricing or reasoning metadata — its requests count as unpriced under an active spend limit.
 </Note>
 
+To rotate a key, choose **Replace key** beside the credential on the Dashboard's **Models** page, or send the new key to the same credential. The credential keeps its ID, so the Agents that use it need no edit:
+
+```sh
+printf '{"key":"%s"}' "$NEW_KEY" | checkfu provider-credentials update --credential-id "$CREDENTIAL_ID"
+```
+
 Revoking a credential immediately blocks further requests from every Agent version pinned to it. A Session with a saved credential can switch models within the same provider using [`selectRuntime`](/concepts/sessions#switch-models-mid-session).
 
 ## Model discovery

@@ -1,5 +1,6 @@
 import {
 	AutomationDelivery,
+	AutomationId,
 	PlatformAutomationOrigin,
 	WorkflowStateWrites,
 	addRunUsage,
@@ -15,6 +16,7 @@ import {
 	AutomationWorkflowUsage,
 	MAX_ERROR_MESSAGE_LENGTH,
 	NonNegativeInt,
+	WorkspaceId,
 	truncateText,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
@@ -850,6 +852,29 @@ export const withoutRunContents = (
 		},
 	}
 }
+
+/** What a stored run says of itself: whose it is, what started it, and whether it is a branch of another. */
+export interface StoredRun {
+	readonly runId: string
+	readonly automationId: AutomationId
+	readonly workspaceId: WorkspaceId
+	readonly trigger: StoredRunTrigger
+	readonly createdAt: number
+	readonly isInlineBranch: boolean
+}
+
+export const storedRun = (
+	runId: string,
+	meta: AutomationRunMeta,
+	trigger: StoredRunTrigger,
+): StoredRun => ({
+	runId,
+	automationId: AutomationId.make(meta.automationId),
+	workspaceId: WorkspaceId.make(meta.tenantId),
+	trigger,
+	createdAt: meta.createdAt,
+	isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
+})
 
 export const parseRunRecovery = (raw: string | null): StoredRunRecoveryMeta => {
 	if (raw === null || raw === "") {

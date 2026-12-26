@@ -50,7 +50,7 @@ asyncio.run(main())
 
 Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib.aclosing` to close early.
 
-The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number; without it the stream starts at the Session's first event. To follow a later message once the turn before it has ended, read the newest event's `seq` with `client.sessions.events.list(session_id, params={"limit": 1, "order": "desc"})`, send the message, then stream with that `after`. Otherwise a loop that stops at `session.status_idle` stops at the first turn's. The default timeout is 10 minutes. Set `timeout=` on the client to change it. An open event stream that receives nothing for 60 seconds counts as cut, and the client opens it again after the last event; opening a stream has the same limit. A shorter `timeout=` applies to streams too, a longer one or `None` does not. Each open stream holds a connection of its own. The client sets no limit on them, so one client can follow hundreds of sessions, up to the open files your system allows a process.
+The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number; without it the stream starts at the Session's first event. To follow a later message once the turn before it has ended, read the newest event's `seq` with `client.sessions.events.list(session_id, params={"limit": 1, "order": "desc"})`, send the message, then stream with that `after`. Otherwise a loop that stops at `session.status_idle` stops at the first turn's. The default timeout is 10 minutes. Set `timeout=` on the client to change it. An open event stream that receives nothing for 60 seconds counts as cut, and the client opens it again after the last event; opening a stream has the same limit. A shorter `timeout=` applies to streams too, a longer one or `None` does not. Each open stream holds a connection of its own. The client sets no limit on them, so one client can follow hundreds of sessions, up to the open files your system allows a process. Other calls open connections without a limit too, so limit a burst of hundreds yourself, for example with an `asyncio.Semaphore`: past the system's limit they fail with `httpx.ConnectError`.
 
 When the network fails after the stream has opened, the client connects again, with about a minute of waits between the attempts. An attempt that gets no answer takes up to 60 seconds itself, so on a network that drops everything silently it takes about twelve minutes. The error it then raises has a note with the last event's `seq` and the call that goes on from there. A stream that never opens fails after about 15 seconds of waits. Pass `max_reconnect_attempts=` to `stream` to change how many attempts in a row may fail, with `0` to fail at once.
 
@@ -256,6 +256,33 @@ Two more calls return the bytes of what an agent made:
 - `client.artifacts.versions.download(artifact_id, version, params={"file": "report.pdf"})` for one file of an [Artifact](/concepts/artifacts) version.
 - `client.sessions.workspace.download(session_id, params={"path": "/workspace/report.csv"})` for one file of a session's saved workspace.
 
+## Delete a customer's data
+
+Deleting a Session leaves the Files it saved and the Sessions of its [subagents](/concepts/agents#subagents). A subagent's Session does not carry your `metadata`, only `parent_session_id`. This deletes them all for a customer whose Sessions you created with `"metadata": {"customer": customer}`:
+
+```python
+from checkfu import Checkfu
+
+def delete_session(client, session_id):
+    client.sessions.archive(session_id)
+    children = {"metadata": f"parent_session_id={session_id}", "include_archived": True}
+    for child in list(client.pages(client.sessions.list, params=children)):
+        delete_session(client, child["id"])
+    for file in list(client.pages(client.files.list, params={"session_id": session_id})):
+        client.files.delete(file["id"])
+    client.sessions.delete(session_id)
+
+def delete_customer(customer, upload_ids):
+    with Checkfu() as client:
+        sessions = {"metadata": f"customer={customer}", "include_archived": True}
+        for session in list(client.pages(client.sessions.list, params=sessions)):
+            delete_session(client, session["id"])
+        for file_id in upload_ids:
+            client.files.delete(file_id)
+```
+
+The order matters: when the script stops halfway, run it again and it still finds what is left. `upload_ids` are the Files you uploaded for this customer. `files.list` with a `session_id` does not name them, because other Sessions may use the same File, so keep their IDs. Artifacts, memory stores and vaults you made for the customer are deleted by their own IDs too. Run records and usage totals [stay for a time](/concepts/sessions#archive-and-delete), with the `actor` you sent.
+
 ## Automations
 
 `client.automations.run_with_input` starts one run of an [Automation](/concepts/automations) and returns at once, with the run still `queued`. Read the run until it has ended:
@@ -311,6 +338,8 @@ with Checkfu() as client:
 ## Retries
 
 A call that is safe to repeat is sent up to two more times when the connection fails or the server answers `408`, `429` or `5xx`: any read, a write that takes an `idempotency_key=`, and a write the API marks safe to repeat, which is most `PUT` and `DELETE` calls and a few others such as archiving. The fifth value of each route in the route table says which. When you pass no key, the client makes one for the call and repeats it, so the server makes one change. Pass your own to repeat the call from another process. The client waits as long as `Retry-After` says, up to 60 seconds, or about half a second, doubling each time up to 8 seconds. Set `max_retries=` on the client to change the count, `0` to turn it off. Any other write is sent again only when the server did not take it: no connection was made, or the API itself answered `429`. When such a write fails with no answer, a `408` or a `5xx`, the server may have made the change, and the error carries a note that says to check before sending it again. An event stream has its own limit, described under [Async calls](#async-calls). It raises at once when the server refuses the connection for good, such as with a `404`, or answers with the header `x-should-retry: false`. To go on after either, keep the `seq` of the last event you handled and stream again with `params={"after": seq}`.
+
+A Workspace runs up to 100 Sessions at once unless you [change its limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). A message that would start one more is refused with `429`, and repeating it twice is often not enough when turns are long. A job for more Sessions sends each message with `"admission": "queue"`, in `sessions.runs.create` or on a `user.message`: it then [waits for a free place](/concepts/workspaces#pause-stop-running-work-archive-and-delete), up to an hour.
 
 ## Errors and webhooks
 

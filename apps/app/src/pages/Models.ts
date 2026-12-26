@@ -1,5 +1,6 @@
 import { PendingBlock } from "@checkfu/ui/pending-block"
 import { PageHeader } from "@checkfu/ui/collection"
+import { capabilitiesRetrieve } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -9,10 +10,11 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { errorMessage } from "../api.ts"
+import { apiRequest, errorMessage } from "../api.ts"
 import { refuseOtherKey } from "../other-key.ts"
 import { AgentCredentials, ListModels, ModelRetirement } from "../effect-ui/AgentData.ts"
 import { listOf } from "../effect-ui/query-result.ts"
+import { mayAdminister, ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import {
 	Credential,
@@ -26,6 +28,12 @@ import {
 const CredentialForm = Component.lazy("ProviderCredentialForm", () =>
 	import("./ProviderCredentialForm.ts").then(
 		({ ProviderCredentialForm }) => ProviderCredentialForm,
+	),
+)
+
+const KeyReplacement = Component.lazy("ProviderKeyReplacement", () =>
+	import("./ProviderKeyReplacement.ts").then(
+		({ ProviderKeyReplacement }) => ProviderKeyReplacement,
 	),
 )
 
@@ -82,6 +90,11 @@ const Message = UiSchema.TaggedEnum({
 	ConfirmedRevoke: {},
 	Revoked: {},
 	RevokeFailed: { message: Schema.String },
+	RequestedReplace: { credential: Credential },
+	CanceledReplace: {},
+	SavingKey: {},
+	ReplacedKey: {},
+	KeyNotReplaced: {},
 })
 
 const REVOKE_FAILED = "Could not revoke the credential."
@@ -118,6 +131,7 @@ class Refresh extends Command.Service<Refresh>()("dashboard/RefreshProviderCrede
 
 const Title = Html.ref("ProviderCredentials.title", "h2")
 const RevokeTrigger = Html.ref("ProviderCredentials.revokeTrigger", "button")
+const ReplaceTrigger = Html.ref("ProviderCredentials.replaceTrigger", "button")
 const Cancel = Html.ref("ProviderCredentials.cancel", "button")
 const silent = () => Component.noop
 
@@ -128,25 +142,37 @@ export const ProviderCredentialsPanel = Html.component({
 		revoking: Schema.Boolean,
 		target: Schema.NullOr(Credential),
 		revokeProblem: Schema.NullOr(Schema.String),
+		replacing: Schema.NullOr(Credential),
+		savingKey: Schema.Boolean,
+		replaced: Schema.NullOr(Credential),
 	}),
 	message: Message,
 	restore: false,
-	queries: { credentials: { query: ListCredentials, args: () => ({}) } },
+	queries: {
+		credentials: { query: ListCredentials, args: () => ({}) },
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
+	},
 })
 	.make({
 		init: () => ({
 			revoking: false,
 			target: null,
 			revokeProblem: null,
+			replacing: null,
+			savingKey: false,
+			replaced: null,
 		}),
 		update: {
 			ClickedRefresh: ($) => $.run(Refresh.make()),
 			RequestedRevoke: ($, { credential }) =>
-				$.model.revoking
+				$.model.revoking || $.model.savingKey
 					? $.model
-					: $.evolve({ target: credential, revokeProblem: null }).run(
-							HtmlCommand.focus(Cancel, silent),
-						),
+					: $.evolve({
+							target: credential,
+							revokeProblem: null,
+							replacing: null,
+							replaced: null,
+						}).run(HtmlCommand.focus(Cancel, silent)),
 			CanceledRevoke: ($) => {
 				const { target, revoking } = $.model
 				if (target === null || revoking) {
@@ -172,13 +198,37 @@ export const ProviderCredentialsPanel = Html.component({
 			},
 			Revoked: ($) =>
 				$.evolve({ target: null, revoking: false }).run(HtmlCommand.focus(Title, silent)),
+			RequestedReplace: ($, { credential }) =>
+				$.model.revoking || $.model.savingKey
+					? $.model
+					: $.evolve({ replacing: credential, replaced: null, target: null, revokeProblem: null }),
+			CanceledReplace: ($) => {
+				const { replacing } = $.model
+				return replacing === null
+					? $.model
+					: $.evolve({ replacing: null }).run(
+							HtmlCommand.focus(ReplaceTrigger.at(replacing.id), silent),
+						)
+			},
+			SavingKey: ($) => $.evolve({ savingKey: true }),
+			KeyNotReplaced: ($) => $.evolve({ savingKey: false }),
+			ReplacedKey: ($) => {
+				const { replacing } = $.model
+				return replacing === null
+					? $.model
+					: $.evolve({ replacing: null, savingKey: false, replaced: replacing }).run(
+							Refresh.make(),
+							HtmlCommand.focus(ReplaceTrigger.at(replacing.id), silent),
+						)
+			},
 			RevokeFailed: ($, { message }) =>
 				$.evolve({ revoking: false, revokeProblem: message }).run(
 					HtmlCommand.focus(Cancel, silent),
 				),
 		},
 		view: (h, model) => {
-			const { target, revoking, revokeProblem } = model
+			const { target, revoking, revokeProblem, replacing, savingKey, replaced } = model
+			const mayReplace = mayAdminister(h.queries.role)
 			const credentials = listOf(h.queries.credentials, (rows) => rows)
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
 			const labelForCredential = credentialLabels(credentials ?? [])
@@ -215,12 +265,12 @@ export const ProviderCredentialsPanel = Html.component({
 					credentials?.length === 0
 						? h.p.attrs(sx(ui.hint)).children("No model credentials yet.")
 						: null,
-					...(credentials ?? []).map((credential) => {
+					...(credentials ?? []).flatMap((credential) => {
 						const trigger = Button(h, { variant: "ghost", size: "sm" })
 							.attr("aria-label", `Revoke ${labelForCredential(credential)}`)
-							.disabled(revoking)
+							.disabled(revoking || savingKey)
 							.on("click", Message.RequestedRevoke({ credential }))
-						return h.div
+						const row = h.div
 							.key(credential.id)
 							.attrs(sx(styles.card, styles.credential))
 							.children(
@@ -229,8 +279,43 @@ export const ProviderCredentialsPanel = Html.component({
 										.attrs(sx(ui.label, ui.breakAnywhere))
 										.children(labelForCredential(credential)),
 								),
-								trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
+								h.div.attrs(sx(styles.actions)).children(
+									mayReplace
+										? Button(h, { variant: "ghost", size: "sm" })
+												.ref(ReplaceTrigger.at(credential.id))
+												.attr("aria-label", `Replace key of ${labelForCredential(credential)}`)
+												.disabled(revoking || savingKey)
+												.on("click", Message.RequestedReplace({ credential }))
+												.children("Replace key")
+										: null,
+									trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
+								),
 							)
+						return [
+							row,
+							replaced?.id === credential.id
+								? h.p
+										.key(`replaced-${credential.id}`)
+										.attr("role", "status")
+										.children(`The key of ${replaced.display_name} was replaced.`)
+								: null,
+							replacing?.id === credential.id
+								? KeyReplacement(h, {
+										key: `replace-${credential.id}`,
+										props: { credential: replacing },
+										onEmit: {
+											Saving: () => Message.SavingKey(),
+											Replaced: () => Message.ReplacedKey(),
+											Failed: () => Message.KeyNotReplaced(),
+											Canceled: () => Message.CanceledReplace(),
+										},
+										fallback: (result) =>
+											result._tag === "Failure"
+												? Callout(h, "error", ["Could not load the form. Reload the page."])
+												: PendingBlock(h, "Loading the form", 1),
+									})
+								: null,
+						]
 					}),
 					target === null
 						? null
@@ -277,7 +362,21 @@ export const ProviderCredentialsPanel = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ListCredentials.layer, Revoke.layer, Refresh.layer]))
+	.pipe(Component.provide([ListCredentials.layer, ReadRole.layer, Revoke.layer, Refresh.layer]))
+
+/** Whether the server lets a workspace name default models: it lists what it can do. */
+class OffersDefaultModels extends Query.Service<OffersDefaultModels>()(
+	"dashboard/OffersDefaultModels",
+	{ success: Schema.Boolean, error: Schema.String, staleTime: "5 minutes" },
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: async () =>
+				(await apiRequest(capabilitiesRetrieve, {})).capabilities.includes("workspace_models"),
+			catch: errorMessage,
+		}),
+	)
+}
 
 /** The keys a workspace runs models with, and the models its agents run on when they name none of their own. */
 export const Models = Html.component({
@@ -286,28 +385,37 @@ export const Models = Html.component({
 	model: Schema.Struct({}),
 	message: Schema.Never,
 	restore: false,
-}).make({
-	init: () => ({}),
-	update: ($) => $.model,
-	view: (h) => {
-		const { provider: selected } = h.props
-		const provider = selected !== undefined && isProvider(selected) ? selected : undefined
-		return h.div.attrs(sx(styles.root)).children(
-			PageHeader(h, {
-				title: "Models",
-				description: "The provider keys and default models of this workspace.",
-			}),
-			ProviderCredentialsPanel(h, {
-				key: provider ?? "provider-credentials",
-				props: provider === undefined ? {} : { provider },
-			}),
-			DefaultModels(h, {
-				props: {},
-				fallback: (result) =>
-					result._tag === "Failure"
-						? Callout(h, "error", ["Could not load the default models. Reload the page."])
-						: PendingBlock(h, "Loading default models", 2),
-			}),
-		)
-	},
+	queries: { offered: { query: OffersDefaultModels, args: () => ({}) } },
 })
+	.make({
+		init: () => ({}),
+		update: ($) => $.model,
+		view: (h) => {
+			const { provider: selected } = h.props
+			const { offered } = h.queries
+			const withDefaults = !AsyncResult.isSuccess(offered) || offered.value
+			const provider = selected !== undefined && isProvider(selected) ? selected : undefined
+			return h.div.attrs(sx(styles.root)).children(
+				PageHeader(h, {
+					title: "Models",
+					description: withDefaults
+						? "The provider keys and default models of this workspace."
+						: "The provider keys of this workspace.",
+				}),
+				ProviderCredentialsPanel(h, {
+					key: provider ?? "provider-credentials",
+					props: provider === undefined ? {} : { provider },
+				}),
+				withDefaults && !AsyncResult.isInitial(offered)
+					? DefaultModels(h, {
+							props: {},
+							fallback: (result) =>
+								result._tag === "Failure"
+									? Callout(h, "error", ["Could not load the default models. Reload the page."])
+									: PendingBlock(h, "Loading default models", 2),
+						})
+					: null,
+			)
+		},
+	})
+	.pipe(Component.provide(OffersDefaultModels.layer))

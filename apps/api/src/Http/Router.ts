@@ -377,7 +377,7 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 			Effect.map((response) => {
 				const withRequestId = HttpServerResponse.setHeader(
 					(response.status === 503 && retryHint.retry !== undefined) ||
-						(response.status >= 500 && retryHint.retry === false)
+						((response.status === 429 || response.status >= 500) && retryHint.retry === false)
 						? HttpServerResponse.setHeader(
 								withCachePolicy(path, response),
 								"x-should-retry",

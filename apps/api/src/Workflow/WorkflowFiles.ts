@@ -1,7 +1,6 @@
 import { isWorkflowTextType } from "@checkfu/domain/Automation"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import { FileId } from "@checkfu/domain/File"
-import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
 	ArtifactContentType,
 	FileName,
@@ -177,35 +176,6 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 		if (!matchesExisting(created.file, stored.sha256)) {
 			return yield* Effect.fail(unavailable)
 		}
-		yield* tenant
-			.recordListingRows(
-				[
-					{
-						kind: "file",
-						id,
-						workspace_id: workspace,
-						created_at: created.file.created_at,
-						agent_id: null,
-						status: LISTED,
-						resource_created_at: created.file.created_at,
-						resource_name_search: null,
-						resource_name_version: null,
-						session_agent_version: null,
-						session_title_search: null,
-						file_name_search: listingSearchKey(node.name),
-						file_session_id: null,
-						deployment_id: null,
-						run_trigger: null,
-						run_has_error: null,
-						run_status: null,
-						session_status: null,
-						session_status_seq: null,
-						session_requires_action: null,
-					},
-				],
-				[],
-			)
-			.pipe(Effect.ignore)
 		if (created.status === "created") {
 			yield* publishEvent(
 				{

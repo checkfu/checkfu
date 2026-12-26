@@ -21152,9 +21152,7 @@
 												"properties": {
 													"actor": {
 														"type": "string",
-														"minLength": 1,
-														"maxLength": 200,
-														"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+														"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 													},
 													"runs": {
 														"type": "integer",
@@ -54118,9 +54116,7 @@
 						"anyOf": [
 							{
 								"type": "string",
-								"minLength": 1,
-								"maxLength": 200,
-								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+								"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 							},
 							{
 								"type": "null"
@@ -71720,9 +71716,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					}
 				},
 				"required": ["id", "seq", "type", "created_at", "processed_at"],
@@ -71961,9 +71955,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"traceparent": {
 						"type": "string",
@@ -72098,9 +72090,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"tool_use_id": {
 						"type": "string",
