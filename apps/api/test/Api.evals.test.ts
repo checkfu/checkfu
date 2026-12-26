@@ -1157,6 +1157,30 @@ describe("Eval runs that settle with nobody reading them", () => {
 		15_000,
 	)
 
+	it("asks nothing again when a read that failed after an answer is repeated", () => {
+		let reads = Number.NEGATIVE_INFINITY
+		return settling(
+			yes,
+			({ apiFetch, run, asked, settle }) =>
+				Effect.gen(function* () {
+					yield* settle(() => true)
+					const read = () => call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+					reads = 0
+					expect((yield* read()).status).toBe(500)
+					const answered = asked.slice()
+					expect(answered).not.toEqual([])
+					expect((yield* read()).status).toBe(200)
+					expect(asked).toEqual(answered)
+				}),
+			() => {
+				reads += 1
+				if (reads === cases.length) {
+					throw new Error("The last case could not be read.")
+				}
+			},
+		)()
+	}, 15_000)
+
 	it("waits while the model refuses the key, says so, and completes once the key works", () => {
 		let status = 401
 		return settling(

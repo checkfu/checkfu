@@ -8003,13 +8003,14 @@ it(
 	() => {
 		const requests: Array<string> = []
 		let failing: string | undefined
+		let losing = false
 		const judge: typeof fetch = async (input, init) => {
 			const body = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
 				await new Request(input, init).json(),
 			)
 			requests.push(body.state)
 			if (body.state === failing) {
-				return new Response(null, { status: 400 })
+				return Response.json({ answers: {}, usage: { input_tokens: 10 } })
 			}
 			return Response.json({
 				answers: { answer: { type: "noul", noul: body.state === "keep" ? 0.93 : 0.58 } },
@@ -8100,12 +8101,39 @@ it(
 					expect(requests).toHaveLength(4)
 					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1_000_000 })
 
+					const send = Effect.runPromiseWith(yield* Effect.context<never>())
+					const sdk = new Checkfu({
+						baseURL: "http://localhost",
+						apiKey: TEST_API_KEY,
+						fetch: (input, init) => {
+							const { method, url, headers } = new Request(input, init)
+							return send(
+								sendRequest(apiFetch, {
+									method,
+									path: new URL(url).pathname,
+									headers: Object.fromEntries(headers),
+								}),
+							)
+						},
+					})
+					// The SDK repeats a failed read, but not one that may have paid for an answer.
+					const failsOnce = (status: number) =>
+						Effect.promise(() =>
+							expect(sdk.automations.calibration(saved.body.id, "gate")).rejects.toMatchObject({
+								status,
+							}),
+						)
 					failing = "keep"
-					expect((yield* call(apiFetch, "GET", route)).status).toBe(503)
+					yield* failsOnce(503)
 					failing = undefined
 					expect(requests.splice(4).toSorted()).toEqual(["discard", "keep"])
 					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
 					expect(requests.splice(4)).toEqual(["keep"])
+					yield* askInstead("Would you keep this?")
+					losing = true
+					yield* failsOnce(500)
+					losing = false
+					expect(requests.splice(4).toSorted()).toEqual(["discard", "keep"])
 					yield* askInstead("Does this meet the revised criteria?")
 					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
 					expect(requests).toHaveLength(4)
@@ -8177,6 +8205,23 @@ it(
 				}),
 			undefined,
 			judge,
+			undefined,
+			undefined,
+			{
+				wrapAutomationClient: (client) => ({
+					...client,
+					forAutomation: (id) => {
+						const automation = client.forAutomation(id)
+						return {
+							...automation,
+							recordDecisionAnswers: (...answers) =>
+								losing
+									? Effect.die(new Error("Automation object offline"))
+									: automation.recordDecisionAnswers(...answers),
+						}
+					},
+				}),
+			},
 		)
 	},
 )
