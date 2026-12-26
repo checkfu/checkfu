@@ -643,7 +643,9 @@ const resolveAutomationUnattended = (
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
 
 /** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
-const reportToRun = (held: SessionRunBudgetReport | null): Effect.Effect<RunBudgetStanding> =>
+export const reportToRun = (
+	held: SessionRunBudgetReport | null,
+): Effect.Effect<RunBudgetStanding> =>
 	held === null
 		? Effect.succeed("open")
 		: Effect.gen(function* () {

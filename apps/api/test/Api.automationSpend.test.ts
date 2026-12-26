@@ -1231,6 +1231,12 @@ it("holds the turns its runs start in a subagent, a second message too, and no w
 				yield* started(4)
 				yield* spend(first, 3, "second message", 500)
 				expect(yield* spent).toBe(900)
+				expect(
+					yield* sessionSubagent(parent, 1, 2, '{"op":"start","task":"One more"}'),
+				).toMatchObject({
+					is_error: true,
+					text: "The budget of the Automation run this session works for is spent, so no subagent starts.",
+				})
 				const refused = { allowed: false, reason: "budget_reached" }
 				expect(yield* begin(first, 3, "over")).toEqual(refused)
 				expect(yield* begin(parent, 1, "over too")).toEqual(refused)

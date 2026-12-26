@@ -12,7 +12,7 @@ import { RepoClient } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { SessionClient } from "./SessionClient.ts"
 import { keyedSessionId } from "./SessionKey.ts"
-import { SessionRunner } from "./SessionRunner.ts"
+import { SessionRunner, reportToRun } from "./SessionRunner.ts"
 import { toolTraceparent } from "./TurnTrace.ts"
 import { mountsForCopy } from "./SessionMountChange.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
@@ -105,6 +105,18 @@ const limitText = ({ limit, reason }: SpentLimit): string =>
 		? `This ${limit}'s model spend limit is spent, its subagents' spend counted`
 		: `This ${limit} has a model spend limit and an earlier request whose price is unknown`
 
+const RUN_BUDGET_TEXT = {
+	budget_reached: "The budget of the Automation run this session works for is spent",
+	budget_unavailable:
+		"The budget of the Automation run this session works for could not be read, or holds a request whose cost is unknown",
+}
+
+// A parent object still on v0.0.9 cannot say; it lets the subagent's requests go too.
+const unlessUpdating = <A>(answer: Effect.Effect<A>): Effect.Effect<A | null> =>
+	Effect.catchDefect(answer, (defect) =>
+		isObjectUpdating(defect) ? Effect.succeed(null) : Effect.die(defect),
+	)
+
 const isRunningTurn = ({ state, details }: SessionSnapshot, turn: number): boolean =>
 	state.status === "running" &&
 	state.turn === turn &&
@@ -170,14 +182,6 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		}
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
 		const children = yield* parent.listSubagentSessions()
-		// A parent object still on v0.0.9 cannot say; it lets the subagent's requests go too.
-		const spentLimit = parent
-			.spentLimit(turn)
-			.pipe(
-				Effect.catchDefect((defect) =>
-					isObjectUpdating(defect) ? Effect.succeed(null) : Effect.die(defect),
-				),
-			)
 		const childOf = (id: string) => children.find((child) => child.sessionId === id)
 		const traceparent = Digest.Digest.use((digest) =>
 			toolTraceparent(digest, parent, sessionId, turn, toolUseId(turn, taskId)),
@@ -287,9 +291,15 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 							`At most ${limit} subagents run at once. Wait for one with subagent_wait or stop one with subagent_stop, then start another.`,
 						)
 					}
-					const spent = yield* spentLimit
+					const spent = yield* unlessUpdating(parent.spentLimit(turn))
 					if (spent !== null) {
 						return failed(`${limitText(spent)}, so no subagent starts.`)
+					}
+					const run = yield* reportToRun(
+						yield* unlessUpdating(parent.getRunBudgetReport(toolUseId(turn, taskId), turn)),
+					)
+					if (run === "budget_reached" || run === "budget_unavailable") {
+						return failed(`${RUN_BUDGET_TEXT[run]}, so no subagent starts.`)
 					}
 				}
 				const existing = yield* runner.getSession(childId, workspaceId)
