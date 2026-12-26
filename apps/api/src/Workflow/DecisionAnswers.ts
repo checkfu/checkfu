@@ -14,8 +14,8 @@ const decodeLabels = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Arr
 export const parseDecisionLabels = (raw: string | null): ReadonlyArray<DecisionLabel> =>
 	raw === null ? [] : Option.getOrElse(decodeLabels(raw), () => [])
 
-/** Probabilities by run number. */
-const RunAnswers = Schema.Record(Schema.String, Schema.Array(Schema.Finite))
+/** By run number, each answer's probabilities by name: the options of a question can change places. */
+const RunAnswers = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Finite))
 export type RunAnswers = typeof RunAnswers.Type
 
 const DecisionAnswers = Schema.Struct({

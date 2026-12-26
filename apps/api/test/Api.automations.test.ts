@@ -6776,7 +6776,9 @@ it(
 					}
 					expect(yield* runsAnswered).toEqual([["2"], ["2"]])
 					// One that was still being asked for when the delivery was deleted
-					yield* automation.recordDecisionAnswers(`${saved.body.id}:gate`, "late", { 1: [0.9] })
+					yield* automation.recordDecisionAnswers(`${saved.body.id}:gate`, "late", {
+						1: { yes: 0.9 },
+					})
 					expect((yield* runsAnswered).flat()).not.toContain("1")
 					expect((yield* call(apiFetch, "GET", firstDelivery)).status).toBe(404)
 					expect(yield* call(apiFetch, "GET", first!)).toEqual(detail)
@@ -6815,6 +6817,81 @@ it(
 						samples: 0,
 						suggested_sure_at: null,
 					})
+				}),
+			undefined,
+			judge,
+		)
+	},
+)
+
+it(
+	"reads a kept answer by the option it was given for when the options change places",
+	{ timeout: 30_000 },
+	() => {
+		let asked = 0
+		const judge: typeof fetch = async () => {
+			asked += 1
+			return Response.json({
+				answers: { answer: { type: "choice", probabilities: { keep: 0.93, drop: 0.07 } } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const workflow = (ask: string, options: Record<string, string>, sure_at: number) => ({
+						name: "Sort",
+						start: "gate",
+						nodes: {
+							gate: {
+								type: "decide",
+								input: "{{trigger.body.item}}",
+								question: { type: "choose", ask, options, sure_at },
+								then: { keep: null, drop: null, unsure: null },
+							},
+						},
+					})
+					const options = { keep: "Keep it", drop: "Drop it" }
+					const saved = yield* call<AutomationBody>(
+						apiFetch,
+						"POST",
+						"/v1/automations",
+						workflow("Which?", options, 0.7),
+					)
+					expect(saved.status).toBe(201)
+					const path = `/v1/automations/${saved.body.id}`
+					const queued = yield* call<RunBody>(apiFetch, "POST", `${path}/run_with_input`, {
+						input: { item: "a" },
+					})
+					const label = yield* call(
+						apiFetch,
+						"POST",
+						`/v1/automation_runs/${queued.body.id}/steps/gate/feedback`,
+						{ expected_exit: "keep" },
+					)
+					expect(label.status).toBe(200)
+					const calibrateWith = (order: Record<string, string>, sure_at: number) =>
+						Effect.gen(function* () {
+							const updated = yield* call(
+								apiFetch,
+								"POST",
+								path,
+								workflow("Which one?", order, sure_at),
+							)
+							expect(updated.status).toBe(200)
+							return yield* call<{ candidates: ReadonlyArray<unknown> }>(
+								apiFetch,
+								"GET",
+								`${path}/nodes/gate/calibration`,
+							)
+						})
+					const first = yield* calibrateWith(options, 0.7)
+					expect(first.body.candidates).toContainEqual(
+						expect.objectContaining({ sure_at: 0.7, accuracy: 1 }),
+					)
+					const swapped = yield* calibrateWith({ drop: "Drop it", keep: "Keep it" }, 0.8)
+					expect(swapped.body.candidates).toEqual(first.body.candidates)
+					expect(asked).toBe(2)
 				}),
 			undefined,
 			judge,

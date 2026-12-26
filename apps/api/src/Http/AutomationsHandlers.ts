@@ -1,6 +1,7 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import type { TenantAutomationResourceClaimResult } from "../Tenant/TenantResourceStore.ts"
 import {
+	answerDecision,
 	AutomationId,
 	DEFAULT_DECIDE_MODEL,
 	DEFAULT_GRAPH,
@@ -1224,8 +1225,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					currentIdentity === identity(sample.decision)
 						? runProbabilities(decision.question, sample.probabilities)
 						: null
-				const known = recorded ?? stored?.[run]
-				if (known !== undefined) {
+				const known = recorded ?? runProbabilities(decision.question, stored?.[run] ?? {})
+				if (known !== null) {
 					return { run, expected_exit, probabilities: known, asked: false }
 				}
 				const result = yield* judge
@@ -1270,7 +1271,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					yield* stub.recordDecisionAnswers(
 						key,
 						question,
-						Object.fromEntries(answers.map(({ run, probabilities }) => [run, probabilities])),
+						Object.fromEntries(
+							answers.map(({ run, probabilities }) => [
+								run,
+								answerDecision(decision.question, probabilities).probabilities,
+							]),
+						),
 					)
 				}
 				const failed = group.find(Exit.isFailure)
