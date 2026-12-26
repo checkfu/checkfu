@@ -6,7 +6,7 @@ import { MachineTime } from "../Protocol/SessionFields.ts"
 import { workspaceOutputLimits } from "./Tools.ts"
 import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "./Tools.ts"
 
-export const WORKSPACE_EXTENSION = "checkfu.workspace"
+const WORKSPACE_EXTENSION = "checkfu.workspace"
 
 /** Workspace tools that change nothing in the workspace. */
 export const READ_ONLY_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([

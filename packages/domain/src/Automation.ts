@@ -7,8 +7,7 @@ export {
 	WORKFLOW_MESSAGE_PREFIX,
 	sessionIdOfNextRun,
 } from "./Automation/Automation.id.ts"
-export type { AutomationRunPosition } from "./Automation/Automation.id.ts"
-export { AUTOMATION_CAPACITY, capacityOf } from "./Automation/AutomationCapacity.id.ts"
+
 export type { AutomationCapacityId } from "./Automation/AutomationCapacity.id.ts"
 export {
 	AutomationRunDeadline,
@@ -23,37 +22,24 @@ export {
 	AutomationName,
 	AutomationSessionInputs,
 	AutomationSessionPosition,
-	AutomationStepStart,
-	AutomationWait,
-	AutomationWaitResolution,
 	ENVIRONMENT_UNAVAILABLE,
 	ENVIRONMENT_UNAVAILABLE_MESSAGE,
 	MAX_LIVE_AUTOMATIONS,
-	MAX_MCP_EVENT_RECONCILIATIONS,
-	MAX_PENDING_CURSOR_SESSIONS,
 	McpEventSubscriptionConfiguration,
 	NO_SESSION_INPUTS,
 	PAUSED_MANUALLY,
 	RESOURCE_UNAVAILABLE,
-	RESOURCE_UNAVAILABLE_MESSAGE,
 	SCHEDULE_EXHAUSTED,
-	SESSION_CONFLICT,
-	SESSION_CONFLICT_MESSAGE,
-	automationWaitTimer,
 	decodeSessionInputs,
 	encodeSessionInputs,
-	fitsSessionCursorPositions,
 	hasAutomationSessionInputs,
-	mergeSessionCursorPosition,
 	overrideAutomationSessionInputs,
-	sessionCursorPositions,
 	workflowForkBranchId,
 	workflowForkId,
 } from "./Automation/AutomationTypes.ts"
 export { CatalogPoll, CatalogPollFailed } from "./Automation/CatalogPoll.external.ts"
 export { calibrateDecision, runProbabilities } from "./Automation/DecisionCalibration.ts"
-export { PlatformAutomationSubscriptions } from "./Automation/DispatchPlatformAutomations.ts"
-export type { PlatformSubscriptions } from "./Automation/DispatchPlatformAutomations.ts"
+
 export { McpEventRegistration } from "./Automation/McpEventRegistration.external.ts"
 export type { McpEventRegistrationService } from "./Automation/McpEventRegistration.external.ts"
 export {
@@ -117,7 +103,7 @@ export {
 	JudgmentRefused,
 	JudgmentUnresolved,
 } from "./Automation/Judgment.external.ts"
-export type { JudgmentQuestionInput } from "./Automation/Judgment.external.ts"
+
 export { onceTime } from "./Automation/OnceTime.ts"
 export {
 	PlatformAutomationOrigin,
@@ -135,7 +121,6 @@ export {
 	UPCOMING_FIRINGS,
 	automationScheduleProblem,
 	firingsAhead,
-	isUsableAutomationSchedule,
 	messageRepeatProblem,
 	publicSchedule,
 	scheduleFromPublic,

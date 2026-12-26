@@ -2,7 +2,7 @@ import { AgentMemoryStores } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
-export const NO_AGENT_MEMORY_STORES = "[]"
+const NO_AGENT_MEMORY_STORES = "[]"
 
 const storesJson = Schema.fromJsonString(AgentMemoryStores)
 const decodeStores = Schema.decodeUnknownOption(storesJson)

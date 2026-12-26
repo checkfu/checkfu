@@ -28,7 +28,7 @@ const JudgmentBatchAnswer = Schema.Struct({
 })
 type JudgmentBatchAnswer = typeof JudgmentBatchAnswer.Type
 
-export interface JudgmentQuestionInput {
+interface JudgmentQuestionInput {
 	readonly automation_id?: AutomationId
 	readonly run?: number
 	readonly node: AutomationNodeId
