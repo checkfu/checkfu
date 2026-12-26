@@ -8,6 +8,7 @@ import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
 import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { withProviderStatus } from "../src/Providers/ProviderFailures.ts"
 import {
+	extractLastUserText,
 	extractSystemText,
 	makeAssistantReply,
 	makeScriptedPiModels,
@@ -490,6 +491,80 @@ describe("PiSession turn setup", () => {
 		20_000,
 	)
 
+	it("asks a backup model for no more output than it can write when it takes over a summary", async () => {
+		const fakeDo = makeTestObjectState("sess_summary_backup")
+		const summaries: Array<readonly [string, number | undefined]> = []
+		let turns = 0
+		const models = makeScriptedPiModels(async (model, context, _signal, options) => {
+			if (extractLastUserText(context).startsWith("<conversation>")) {
+				summaries.push([model.id, options?.maxTokens])
+				const tooMuch = (options?.maxTokens ?? 0) > model.maxTokens
+				if (model.id === "gpt-4o-mini" && !tooMuch) {
+					return makeAssistantReply(model, null, "What was said.", 120, 24)
+				}
+				const failed: AssistantMessage = {
+					...makeAssistantReply(model, null, "", 0, 0),
+					content: [],
+					stopReason: "error",
+					errorMessage: tooMuch ? "max_tokens is too large" : "Overloaded",
+				}
+				withProviderStatus(failed, tooMuch ? 400 : 529)
+				return failed
+			}
+			turns += 1
+			return makeAssistantReply(
+				model,
+				null,
+				"r".repeat(40_000),
+				turns === 2 ? model.contextWindow - 8000 : 8000,
+				1500,
+			)
+		})
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: {
+					forSession: () =>
+						Effect.succeed({
+							createModels: () => models,
+							pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+							checkCredentials: () => ({ ok: true }) as const,
+						}),
+				},
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: { begin: async () => undefined, settle: async () => undefined },
+			}),
+		)
+		try {
+			for (let turn = 1; turn <= 3; turn += 1) {
+				const outcome = await Effect.runPromise(
+					session.runTurn({
+						operationId: `turn:${turn}`,
+						unpublishedOperationIds: [],
+						turn,
+						provider: "openai",
+						modelId: "gpt-5.5",
+						fallbacks: [{ provider: "openai", modelId: "gpt-4o-mini" }],
+						system: null,
+						text: "u".repeat(40_000),
+					}),
+				)
+				expect(outcome.ok).toBe(true)
+			}
+			expect(summaries[0]).toEqual(["gpt-5.5", 32_000])
+			expect(summaries.at(-1)).toEqual(["gpt-4o-mini", 16_384])
+		} finally {
+			fakeDo.close()
+		}
+	}, 20_000)
+
 	it.each([
 		{
 			name: "asks the same model once more",
@@ -679,10 +754,18 @@ describe("PiSession turn setup", () => {
 					)
 				}
 				const turns = begun.length
-				const change = await Effect.runPromiseExit(
-					session.changeContext({ _tag: "Compact", instructions: "Keep the color." }),
+				const change = await Effect.runPromise(
+					session.changeContext({
+						_tag: "Compact",
+						instructions: "Keep the color.",
+						explains: true,
+					}),
 				)
-				expect(change._tag).toBe("Failure")
+				expect(change).toMatchObject({
+					_tag: "SummaryFailed",
+					repeatable: false,
+					message: expect.stringContaining("Compact again once this is resolved"),
+				})
 				expect(summaries).toBe(asked)
 				expect(begun.slice(turns)).toHaveLength(asked)
 				expect(begun.slice(turns).every((id) => id.startsWith("compact_idle_"))).toBe(true)

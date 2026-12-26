@@ -3309,7 +3309,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
+	/** Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
 		params: RequestBody<"agents", "update">,
@@ -3551,7 +3551,7 @@ export class EffectArtifactsVersionsResource {
 		this.#runtime = runtime
 	}
 
-	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
 		params: RequestBody<"artifacts", "createVersion">,
@@ -3786,7 +3786,7 @@ export class EffectArtifactsResource {
 		this.versions = new EffectArtifactsVersionsResource(runtime)
 	}
 
-	/** Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		params: RequestBody<"artifacts", "create">,
 		options: WithResponseRequestOptions,
@@ -4100,7 +4100,7 @@ export class EffectAuditResource {
 		)
 	}
 
-	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"audit", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -4140,7 +4140,7 @@ export class EffectAuditResource {
 		)
 	}
 
-	/** Auto-paginate pages for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** Auto-paginate pages for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
 		options?: RequestOptions<never>,
@@ -4155,7 +4155,7 @@ export class EffectAuditResource {
 		})
 	}
 
-	/** Auto-paginate items for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** Auto-paginate items for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
 		options?: RequestOptions<never>,
@@ -5106,7 +5106,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`. */
 	calibration(
 		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
 		node: PathParam<"automations", "calibrateDecision", "node">,
@@ -6848,7 +6848,7 @@ export class EffectEnvironmentsResource {
 		)
 	}
 
-	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. */
+	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list. */
 	create(
 		params: RequestBody<"environments", "create">,
 		options: WithResponseRequestOptions,
@@ -7288,7 +7288,7 @@ export class EffectEvalRunsResource {
 		)
 	}
 
-	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
+	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
 		options: WithResponseRequestOptions,
@@ -7657,7 +7657,7 @@ export class EffectEvalSetsResource {
 		)
 	}
 
-	/** Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. */
+	/** Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran. */
 	update(
 		evalSetId: PathParam<"sessions", "updateEvalSet", "eval_set_id">,
 		params: RequestBody<"sessions", "updateEvalSet">,
@@ -9390,7 +9390,7 @@ export class EffectInboundChannelsResource {
 		this.pairingCodes = new EffectInboundChannelsPairingCodesResource(runtime)
 	}
 
-	/** Bind an agent to an incoming channel */
+	/** Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type. */
 	create(
 		params: RequestBody<"inbound_channels", "create">,
 		options: WithResponseRequestOptions,
@@ -9589,7 +9589,7 @@ export class EffectInboundChannelsResource {
 		})
 	}
 
-	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs. */
 	listEvents(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">> | undefined,
@@ -9636,7 +9636,7 @@ export class EffectInboundChannelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
+	/** Auto-paginate pages for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs. */
 	listEventsPages(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
@@ -9657,7 +9657,7 @@ export class EffectInboundChannelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
+	/** Auto-paginate items for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs. */
 	listEventsStream(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
@@ -10530,7 +10530,7 @@ export class EffectMemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Correct or replace a memory's content, optionally only if it is unchanged since it was read */
+	/** Change a memory: correct or replace its content, optionally only if it is unchanged since it was read */
 	update(
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
 		params: {
@@ -10596,7 +10596,7 @@ export class EffectMemoryStoresResource {
 		this.memories = new EffectMemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
 		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> | undefined,
@@ -13833,7 +13833,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params: RequestBody<"sessions", "compact"> | undefined,

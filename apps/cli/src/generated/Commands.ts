@@ -1996,7 +1996,7 @@ const agentsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
+		"Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -2362,7 +2362,7 @@ const artifactsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -2692,7 +2692,7 @@ const artifactsVersionsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsVersionsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
+		"Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -3036,7 +3036,7 @@ const auditListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(auditListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+		"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 	),
 )
 
@@ -4062,7 +4062,7 @@ const automationsCalibrationCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
+		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
 	),
 )
 
@@ -6964,7 +6964,7 @@ const environmentsCreateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Environment configuration. Omitted networking uses the default policy. (JSON, YAML, or @file)",
+				"Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -6977,7 +6977,7 @@ const environmentsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(environmentsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -7378,7 +7378,7 @@ const environmentsUpdateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. (JSON, YAML, or @file)",
+				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -7543,7 +7543,7 @@ const evalRunsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
+		"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7831,7 +7831,7 @@ const evalSetsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalSetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. (accepts flags and/or JSON/YAML on stdin)",
+		"Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -9673,7 +9673,7 @@ const inboundChannelsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bind an agent to an incoming channel (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
+		"Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type. (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
 	),
 	CommandWithExamples([
 		{
@@ -9864,7 +9864,7 @@ const inboundChannelsListEventsCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsListEventsCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
+		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs.",
 	),
 )
 
@@ -10705,7 +10705,9 @@ const memoryStoresArchiveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresArchiveCommandSpec, flags),
 ).pipe(
-	CommandWithDescription("Make a memory store read-only and stop new sessions from attaching it"),
+	CommandWithDescription(
+		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+	),
 )
 
 const memoryStoresCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -11370,7 +11372,7 @@ const memoryStoresMemoriesUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresMemoriesUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Correct or replace a memory's content, optionally only if it is unchanged since it was read (accepts flags and/or JSON/YAML on stdin)",
+		"Change a memory: correct or replace its content, optionally only if it is unchanged since it was read (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13068,7 +13070,7 @@ const sessionsCompactCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCompactCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. (accepts flags and/or JSON/YAML on stdin)",
+		"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

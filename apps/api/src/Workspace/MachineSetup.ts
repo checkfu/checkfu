@@ -1,7 +1,4 @@
-import {
-	SETUP_PACKAGE_MANAGERS,
-	blockedSetupRegistries,
-} from "@checkfu/authoring/environment-setup"
+import { SETUP_PACKAGE_MANAGERS } from "@checkfu/authoring/environment-setup"
 import type { SetupPackageManager } from "@checkfu/authoring/environment-setup"
 import type {
 	EnvironmentConfig,
@@ -123,13 +120,6 @@ export const machineSetupOf = (
 
 const managersOf = (plan: MachineSetupPlan | undefined) =>
 	SETUP_PACKAGE_MANAGERS.filter((manager) => (plan?.packages?.[manager] ?? []).length > 0)
-
-export const setupNetworkingProblem = (config: EnvironmentConfig): string | undefined => {
-	const blocked = blockedSetupRegistries(config.networking, config.packages)
-	return blocked.length === 0
-		? undefined
-		: `The environment's setup installs ${blocked.map(({ manager }) => manager).join(", ")} packages, but its networking cannot reach ${blocked.flatMap(({ hosts }) => hosts).join(", ")}. Set networking.allow_package_managers to true, add those hosts to networking.allowed_hosts, or remove the packages.`
-}
 
 const REPORT = [
 	`if [ -s "$dir/step" ]; then printf '${STEP}%s\\n' "$(cat "$dir/step")"; fi`,

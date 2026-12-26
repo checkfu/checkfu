@@ -254,17 +254,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							const sessionId = SessionId.make(
 								`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}_${index}`,
 							)
-							// a piece cut after it sent an item's turn, and before it kept it, finds that turn here
-							const sent = yield* sessionRunner.getSession(sessionId, params.workspaceId)
-							if (sent !== null && sent.turn >= 1) {
-								const since = yield* Clock.currentTimeMillis
-								yield* runStub.putBatchItem(id, visit, {
-									index,
-									state: { type: "running", sessionId, turn: 1, since },
-								})
-								oldest = Math.min(oldest ?? since, since)
-								continue
-							}
+							// a piece cut after it sent an item's turn, and before it kept it, gets that turn again
 							const opened = yield* openAgentSession({
 								workspaceId: params.workspaceId,
 								automationId: params.automationId,

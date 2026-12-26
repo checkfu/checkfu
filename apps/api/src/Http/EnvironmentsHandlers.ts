@@ -1,6 +1,7 @@
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { canonicalJson } from "@checkfu/sdk/Security"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
 import { browserNetworkingProblem } from "@checkfu/pi/session-protocol"
 import { ARCHIVED, DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
@@ -10,7 +11,11 @@ import {
 } from "@checkfu/domain/ResourceMetadata"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
+import {
+	environmentMetadata,
+	materializeEnvironmentConfig,
+	updatedEnvironmentConfig,
+} from "@checkfu/sdk/EnvironmentDefaults"
 import { EnvironmentConfig, EnvironmentConfigInput } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
@@ -25,7 +30,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { importDockerfile } from "../Workspace/DockerfileImport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
-import { hasSetup, machineSetupOf, setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
+import { hasSetup, machineSetupOf } from "../Workspace/MachineSetup.ts"
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
@@ -398,26 +403,18 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							"config.type is required: the environment's saved configuration could not be read.",
 						)
 					}
-					const input = sent === undefined || type === undefined ? undefined : { ...sent, type }
-					let config =
-						input?.networking === undefined ? undefined : materializeEnvironmentConfig(input)
+					const config =
+						sent === undefined || type === undefined
+							? undefined
+							: headConfig !== null
+								? updatedEnvironmentConfig(headConfig, sent)
+								: sent.networking === undefined
+									? undefined
+									: materializeEnvironmentConfig({ ...sent, type })
 					let metadata: string | undefined
 					let expected = version ?? null
-					if (patch !== undefined || (input !== undefined && config === undefined)) {
+					if (patch !== undefined || (sent !== undefined && sent.networking === undefined)) {
 						expected = head.version
-						if (input !== undefined && config === undefined && headConfig !== null) {
-							config = {
-								...headConfig,
-								type: input.type,
-								...(input.packages === undefined ? {} : { packages: input.packages }),
-								...(input.env === undefined ? {} : { env: input.env }),
-								...(input.files === undefined ? {} : { files: input.files }),
-								...(input.setup === undefined ? {} : { setup: input.setup }),
-								...(input.services === undefined ? {} : { services: input.services }),
-								...(input.browser === undefined ? {} : { browser: input.browser }),
-								...(input.machine === undefined ? {} : { machine: input.machine }),
-							}
-						}
 						if (patch !== undefined) {
 							metadata = yield* applyMetadataPatch(
 								StoredResourceMetadata.make(head.metadata_json),
@@ -428,6 +425,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					}
 					if (config !== undefined) {
 						yield* refuseUnsupportedConfig(config)
+					}
+					const unchanged =
+						(changes.name === undefined || changes.name === head.name) &&
+						(changes.description === undefined || changes.description === head.description) &&
+						(config === undefined || canonicalJson(config) === canonicalJson(headConfig)) &&
+						(metadata === undefined || metadata === head.metadata_json)
+					if (unchanged) {
+						return yield* render(head)
 					}
 					const updated = yield* tenant.updateEnvironmentV2({
 						id,

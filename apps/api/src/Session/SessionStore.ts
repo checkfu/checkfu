@@ -73,7 +73,6 @@ import {
 	acceptsModelRequest,
 	budgetReportTurn,
 	CURRENT_STEP_SCHEMA_VERSION,
-	buildContainerRebuildSeed,
 	checkRunSpendAdmission,
 	checkSpendAdmission,
 	initialSessionCoreState,
@@ -82,7 +81,6 @@ import {
 	reduceSession,
 } from "./SessionState.ts"
 import type {
-	ContainerRebuildSeed,
 	HoldingStopReason,
 	JournalStepSummary,
 	ModelAdmission,
@@ -114,7 +112,12 @@ export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): str
 	`session-spillover/${tenantId}/${sessionId}/`
 
 /** The `session.status_terminated` event a terminated session's webhook announces. */
-export const SessionTerminatedEvent = Schema.Struct({ seq: Schema.Int, occurred_at: Schema.Int })
+export const SessionTerminatedEvent = Schema.Struct({
+	seq: Schema.Int,
+	occurred_at: Schema.Int,
+	/** The turn that ended the session. An archive belongs to no turn. */
+	turn: Schema.optionalKey(Schema.Int),
+})
 
 /** Decoded `SessionTerminatedEvent`. */
 export type SessionTerminatedEvent = typeof SessionTerminatedEvent.Type
@@ -1125,16 +1128,6 @@ const takeEventPage = (
 	}
 	return { data, hasMore: false }
 }
-
-const decodeStepSummary = (row: SqlRow): JournalStepSummary => ({
-	stepSeq: rowNumber(row, "step_seq"),
-	turn: rowNumber(row, "turn"),
-	stepSchemaVersion: rowNumber(row, "step_schema_version"),
-	kind: rowString(row, "kind"),
-	commitId: rowNullableString(row, "commit_id"),
-	payloadJson: rowString(row, "payload_json"),
-	compactionSummary: rowNullableString(row, "compaction_summary"),
-})
 
 const decodeMeta = (row: SqlRow): SessionMeta => ({
 	sessionId: rowString(row, "session_id"),
@@ -3314,59 +3307,6 @@ FROM session_meta WHERE id=1`,
 		}
 	}
 
-	const listSteps = (options?: {
-		readonly afterStepSeq?: number
-		readonly limit?: number
-	}): ReadonlyArray<JournalStepSummary> => {
-		const after = options?.afterStepSeq ?? 0
-		const limit = Math.max(1, Math.min(500, Math.floor(options?.limit ?? 100)))
-		return sqlAll(
-			sql,
-			"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps WHERE step_seq > ? ORDER BY step_seq ASC LIMIT ?",
-			after,
-			limit,
-		).map(decodeStepSummary)
-	}
-
-	/**
-	 * Builds a bounded container rebuild seed directly from SQLite without loading all 2,000+ steps.
-	 */
-	const rebuildSeedForContainer = (maxRecentSteps = 40): ContainerRebuildSeed => {
-		const latestCompaction = sqlOne(
-			sql,
-			"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps WHERE compaction_summary IS NOT NULL AND length(compaction_summary) > 0 ORDER BY step_seq DESC LIMIT 1",
-		)
-		const compaction = latestCompaction === undefined ? null : decodeStepSummary(latestCompaction)
-		const headRow = sqlOne(
-			sql,
-			"SELECT commit_id FROM steps WHERE commit_id IS NOT NULL ORDER BY step_seq DESC LIMIT 1",
-		)
-		const headCommitId =
-			headRow === undefined ? getState().headCommitId : rowNullableString(headRow, "commit_id")
-		const recentRows =
-			compaction === null
-				? sqlAll(
-						sql,
-						"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps ORDER BY step_seq DESC LIMIT ?",
-						maxRecentSteps,
-					)
-				: sqlAll(
-						sql,
-						"SELECT step_seq, turn, step_schema_version, kind, commit_id, payload_json, compaction_summary FROM steps WHERE step_seq > ? ORDER BY step_seq DESC LIMIT ?",
-						compaction.stepSeq,
-						maxRecentSteps,
-					)
-		const ordered = [
-			...(compaction === null ? [] : [compaction]),
-			...recentRows.map(decodeStepSummary).toReversed(),
-		]
-		const seed = buildContainerRebuildSeed(ordered, maxRecentSteps)
-		return {
-			...seed,
-			headCommitId: headCommitId ?? seed.headCommitId,
-		}
-	}
-
 	const endedTurnAt = (cutoffSeq: number): number => {
 		const status = sqlOne(
 			sql,
@@ -4934,11 +4874,15 @@ FROM session_meta WHERE id=1`,
 	const latestTerminatedEvent = (): SessionTerminatedEvent | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT seq, created_at FROM events WHERE type = 'session.status_terminated' ORDER BY seq DESC LIMIT 1",
+			"SELECT e.seq, e.created_at, e.turn, COALESCE(d.archived, 0) AS archived FROM events e LEFT JOIN session_details d ON d.id = 1 WHERE e.type = 'session.status_terminated' ORDER BY e.seq DESC LIMIT 1",
 		)
 		return row === undefined
 			? null
-			: { seq: rowNumber(row, "seq"), occurred_at: rowNumber(row, "created_at") }
+			: {
+					seq: rowNumber(row, "seq"),
+					occurred_at: rowNumber(row, "created_at"),
+					...(rowNumber(row, "archived") === 1 ? {} : { turn: rowNumber(row, "turn") }),
+				}
 	}
 
 	const beginDeletion = (
@@ -5214,8 +5158,6 @@ FROM session_meta WHERE id=1`,
 		getRunCommits,
 		listRuns,
 		recordStep,
-		listSteps,
-		rebuildSeedForContainer,
 		exportForkSnapshot,
 		importForkEvents,
 		enqueueUsageSettlement,

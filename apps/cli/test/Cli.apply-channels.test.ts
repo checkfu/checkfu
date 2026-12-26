@@ -531,6 +531,17 @@ describe("checkfu apply with channel files", () => {
 				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(1)
 				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toHaveLength(1)
 
+				const agentFile = "./agents/support.md"
+				const dashboardEdit = yield* cli.run(
+					["agents", "update", "--agent-id", row(again, agentFile)?.id ?? ""],
+					{ stdin: JSON.stringify({ version: 1, description: "Edited in the Dashboard" }) },
+				)
+				expect(dashboardEdit.exitCode, dashboardEdit.stderr).toBe(0)
+				const drifted = yield* apply(["--dry-run"])
+				expect(row(drifted, agentFile)).toMatchObject({ action: "blocked" })
+				expect(row(drifted, file)).toMatchObject({ action: "unchanged", id: created?.id })
+				yield* apply(["--force"])
+
 				yield* files.write(
 					"channels/support.yaml",
 					"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\nsenders:\n  type: listed\n  ids: ['42']\n",

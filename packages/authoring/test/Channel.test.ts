@@ -81,7 +81,9 @@ describe("channel files", () => {
 	it("refuses an environment variable name that is not one", () => {
 		expect(() =>
 			parse("channel: telegram\nagent: ../agents/support.md\ntoken_env: $TOKEN\n"),
-		).toThrow(/token_env/u)
+		).toThrow(
+			/Expected the name of an environment variable, such as TELEGRAM_BOT_TOKEN[\s\S]*token_env/u,
+		)
 	})
 })
 

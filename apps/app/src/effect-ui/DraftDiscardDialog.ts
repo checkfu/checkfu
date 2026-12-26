@@ -4,17 +4,13 @@ import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Html } from "effect/ui/html"
 import { UiSchema } from "effect/ui"
+import type { Router } from "effect/ui"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
+import type { Context } from "effect"
 
 // The browser may have restored the editor while the confirmation was open.
-export const waitForDraftLocation = ({
-	url,
-	hash,
-}: {
-	readonly url: string
-	readonly hash: string
-}) =>
+const waitForDraftLocation = ({ url, hash }: { readonly url: string; readonly hash: string }) =>
 	Effect.callback<void>((resume) => {
 		const location = new URL(url + hash, window.location.href).href
 		const onRestore = () => {
@@ -27,6 +23,15 @@ export const waitForDraftLocation = ({
 		onRestore()
 		return Effect.sync(() => window.removeEventListener("popstate", onRestore))
 	})
+
+/** Runs a held navigation again. Back and Forward start from the address the browser has put back. */
+export const retryNavigation = (
+	router: Context.Service.Shape<typeof Router.Router>,
+	attempt: Router.Attempt,
+) =>
+	attempt._tag === "Go"
+		? Effect.andThen(waitForDraftLocation(router.location()), router.retry(attempt))
+		: router.retry(attempt)
 
 export const modalStyles = stylex.create({
 	dialog: {
@@ -56,17 +61,6 @@ export const modalStyles = stylex.create({
 	},
 })
 
-const DraftResource = Schema.Literals([
-	"agent",
-	"automation",
-	"environment",
-	"memory",
-	"model",
-	"session",
-	"skill",
-	"workflow",
-])
-
 export function draftDiscardDialog<M>(
 	h: Html.H<M>,
 	{
@@ -76,7 +70,7 @@ export function draftDiscardDialog<M>(
 		keepEditing,
 		confirm,
 	}: {
-		readonly resource: typeof DraftResource.Type
+		readonly resource: string
 		readonly closing: boolean
 		readonly pending: boolean
 		readonly keepEditing: M
@@ -120,7 +114,7 @@ const Message = UiSchema.TaggedEnum({ KeepEditing: {}, Discard: {} })
 export const DraftDiscardDialog = Html.component({
 	name: "DraftDiscardDialog",
 	props: Schema.Struct({
-		resource: DraftResource,
+		resource: Schema.String,
 		closing: Schema.Boolean,
 		pending: Schema.Boolean,
 	}),

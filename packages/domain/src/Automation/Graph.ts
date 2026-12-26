@@ -1635,19 +1635,9 @@ interface AutomationChildContext {
 	readonly priorItems?: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
 }
 
-interface InlineWorkflowBranch {
-	readonly activity: string
-	readonly name: string
-	readonly start: string
-	readonly position: number
-	readonly branch: number
-	readonly expected: number
-}
-
 type WorkflowBranchJoin<R> = Effect.Effect<
 	{
 		readonly join: Effect.Effect<Json | WorkflowParked, JudgmentFailure, R>
-		readonly branch_id?: string
 		readonly child_run_id?: string
 	},
 	JudgmentFailure,
@@ -1760,7 +1750,7 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: RenderedAutomationChild,
 		position: number,
-		mode?: "iterate" | { readonly branch: number },
+		mode?: "iterate",
 		context?: AutomationChildContext,
 	) => WorkflowBranchJoin<R>
 	readonly resumedEachChild?: (
@@ -1774,8 +1764,7 @@ export interface AutomationEffects<R> {
 				readonly currentResult?: Result.Result<EachItemResult, WorkflowActionFailure>
 		  }
 		| undefined
-	readonly inlineBranch?: (branch: InlineWorkflowBranch) => WorkflowBranchJoin<R>
-	readonly parallelFork?: (input: {
+	readonly parallelFork: (input: {
 		readonly id: string
 		readonly node: string
 		readonly visit: number
@@ -1802,10 +1791,6 @@ export interface AutomationEffects<R> {
 	readonly settledParallelBranches?: (
 		node: string,
 	) => Readonly<Record<string, SettledBranch>> | undefined
-	readonly finishInlineFork?: (
-		position: number,
-		exits: ReadonlyArray<BranchExit>,
-	) => Effect.Effect<void, JudgmentFailure, R>
 }
 
 const mapArgument = (value: Json, render: (text: string) => Json): Json => {
@@ -2123,7 +2108,7 @@ const startChildAction = <R>(
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
 	position: number,
-	mode?: "iterate" | { readonly branch: number },
+	mode?: "iterate",
 	context?: AutomationChildContext,
 ) => {
 	const input = mapArgument(node.input ?? null, (text) => resolveTemplate(text, delivery, steps))
@@ -2339,115 +2324,48 @@ const runParallelBranches = <R>(
 	startedAt: number,
 ) =>
 	Effect.gen(function* () {
-		// Admit branches in declaration order before waiting for any of them.
 		const declared = Object.entries(node.branches)
 		const settled = effects.settledParallelBranches?.(id) ?? {}
-		let branches: ReadonlyArray<{
-			readonly name: string
-			readonly result: Result.Result<Json, JudgmentFailure>
-			readonly branch_id?: string
-		}>
-		if (effects.parallelFork !== undefined) {
-			const prepared = declared.map(([name, spec], index) => {
-				const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
-				if (reused !== undefined || "start" in spec) {
-					return { name, index: index + 1, spec, ...(reused === undefined ? {} : { reused }) }
-				}
-				const input = mapArgument(spec.input ?? null, (text) =>
-					resolveTemplate(text, context, steps),
-				)
-				const body = JSON.stringify(input)
-				if (utf8.encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
-					return {
-						name,
-						index: index + 1,
-						spec,
-						childError: {
-							error_type: "workflow_child_input_too_large",
-							message: "The child automation input is too large.",
-							unrecoverable: false,
-						} satisfies JudgmentFailure,
-					}
-				}
+		const prepared = declared.map(([name, spec], index) => {
+			const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
+			if (reused !== undefined || "start" in spec) {
+				return { name, index: index + 1, spec, ...(reused === undefined ? {} : { reused }) }
+			}
+			const input = mapArgument(spec.input ?? null, (text) => resolveTemplate(text, context, steps))
+			const body = JSON.stringify(input)
+			if (utf8.encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
 				return {
 					name,
 					index: index + 1,
 					spec,
-					childRequest: {
-						automation_id: spec.automation_id,
-						body,
-						timeout: spec.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
-					},
+					childError: {
+						error_type: "workflow_child_input_too_large",
+						message: "The child automation input is too large.",
+						unrecoverable: false,
+					} satisfies JudgmentFailure,
 				}
-			})
-			const forked = yield* effects.parallelFork({
-				id,
-				node: nodeId,
-				visit,
-				position,
-				startedAt,
-				branches: prepared,
-			})
-			if (isWorkflowParked(forked)) {
-				return forked
 			}
-			branches = forked
-		} else {
-			const started = yield* Effect.forEach(declared, ([name, branch], index) => {
-				const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
-				const start: WorkflowBranchJoin<R> =
-					reused !== undefined
-						? Effect.succeed({
-								join: Effect.succeed(reused.output),
-								...(reused.branch_id === undefined ? {} : { branch_id: reused.branch_id }),
-							})
-						: "start" in branch
-							? (effects.inlineBranch?.({
-									activity: id,
-									name,
-									start: branch.start,
-									position,
-									branch: index + 1,
-									expected: declared.length,
-								}) ?? Effect.fail(unavailableAction))
-							: (startChildAction(id, branch, context, steps, effects, position, {
-									branch: index + 1,
-								}) ?? Effect.fail(unavailableAction))
-				return Effect.result(start).pipe(Effect.map((result) => ({ name, result })))
-			})
-			const joinedBranches = yield* Effect.forEach(
-				started,
-				({ name, result }) => {
-					const branchId = Result.isSuccess(result) ? result.success.branch_id : undefined
-					const join = Result.isFailure(result) ? Effect.fail(result.failure) : result.success.join
-					return Effect.result(join).pipe(
-						Effect.map((joined) => ({
-							name,
-							result: joined,
-							...(branchId === undefined ? {} : { branch_id: branchId }),
-						})),
-					)
+			return {
+				name,
+				index: index + 1,
+				spec,
+				childRequest: {
+					automation_id: spec.automation_id,
+					body,
+					timeout: spec.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
 				},
-				{ concurrency: "unbounded" },
-			)
-			const settledBranches: Array<{
-				readonly name: string
-				readonly result: Result.Result<Json, JudgmentFailure>
-				readonly branch_id?: string
-			}> = []
-			for (const entry of joinedBranches) {
-				if (Result.isSuccess(entry.result) && isWorkflowParked(entry.result.success)) {
-					return entry.result.success
-				}
-				settledBranches.push({
-					name: entry.name,
-					result: Result.isFailure(entry.result)
-						? Result.fail(entry.result.failure)
-						: Result.succeed(entry.result.success),
-					...(entry.branch_id === undefined ? {} : { branch_id: entry.branch_id }),
-				})
 			}
-			branches = settledBranches
+		})
+		const branches = yield* effects.parallelFork({
+			id,
+			node: nodeId,
+			visit,
+			position,
+			startedAt,
+			branches: prepared,
+		})
+		if (isWorkflowParked(branches)) {
+			return branches
 		}
 		const branch_exits = Object.fromEntries(
 			branches.map(({ name, result }) => [
@@ -2464,14 +2382,6 @@ const runParallelBranches = <R>(
 			...(Object.keys(settled).length === 0 ? {} : { reused_branches: Object.keys(settled) }),
 		}
 		const hasInlineBranch = declared.some(([, branch]) => "start" in branch)
-		if (hasInlineBranch && effects.finishInlineFork !== undefined) {
-			const exits = branches.map(({ result }): BranchExit =>
-				Result.isFailure(result) ? "error" : "out",
-			)
-			yield* effects
-				.finishInlineFork(position, exits)
-				.pipe(Effect.mapError((failure) => ({ ...failure, ...trace })))
-		}
 		const outputs: ReadonlyArray<readonly [string, Json]> = branches.flatMap(({ name, result }) =>
 			Result.isFailure(result) ? [] : [[name, result.success]],
 		)

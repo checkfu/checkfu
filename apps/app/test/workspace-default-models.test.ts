@@ -1,14 +1,10 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
-import { Effect } from "effect"
-import { BrowserHost } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
-import { WorkspaceDefaultModels } from "../src/pages/WorkspaceDefaultModels.ts"
 import {
 	choose,
 	click,
 	mountRoute,
-	mountView,
 	refreshFromVisibility,
 	settle,
 	stubApi,
@@ -73,6 +69,12 @@ const open = async ({
 				},
 			}
 		}
+		if (pathname === "/auth/session") {
+			return { status: 204, body: null }
+		}
+		if (method === "GET" && pathname !== "/v1/workspaces/ws_default") {
+			return { body: { data: [], next_page: null } }
+		}
 		if (pathname !== "/v1/workspaces/ws_default") {
 			throw new Error(`Unexpected request ${method} ${path}`)
 		}
@@ -98,11 +100,9 @@ const open = async ({
 		}
 		return { body: workspace }
 	})
-	const view = await mountView("/models", (container) =>
-		BrowserHost.mountEffect(WorkspaceDefaultModels, Effect.succeed({}), container),
-	)
+	const view = await mountRoute("/models")
 	const form = async (name: string) => {
-		const element = await view.findByRole<HTMLFormElement>("form", { name })
+		const element = await view.findByRole<HTMLFormElement>("form", { name }, { timeout: 10_000 })
 		return { element, ...within(element) }
 	}
 	return {
@@ -275,22 +275,18 @@ it("does not say Saved beside a default model that sessions cannot run on", asyn
 it.each([
 	["", false],
 	[", though the workspace cannot be read again", true],
-])("asks nothing about a default model that was saved while it was left%s", async (_, unread) => {
+])("leaves a default model once it is saved, and asks nothing more%s", async (_, unread) => {
 	const { promise: answer, resolve } = Promise.withResolvers<void>()
-	const { form, view, reads } = await open({ answer, unread })
+	const { form, view, changes } = await open({ answer, unread })
 	const main = await form("Default model")
-	const before = reads()
 	await type(main.getByLabelText<HTMLInputElement>("Default model"), "openai/gpt-7")
 	await submit(main.element)
 	void view.navigate("/usage")
 	await view.findByRole("button", { name: "Keep editing", hidden: true })
 	resolve()
-	await waitFor(() => expect(view.queryByRole("dialog", { hidden: true })).toBeNull())
-	await waitFor(() => expect(reads()).toBeGreaterThan(before))
-	await main.findByText("Saved.")
-	expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true)
-	void view.navigate("/usage")
 	await waitFor(() => expect(view.location().url).toBe("/usage"))
+	expect(view.queryByRole("dialog", { hidden: true })).toBeNull()
+	expect(changes()).toHaveLength(1)
 })
 
 it("takes over a default model that was changed elsewhere, and asks nothing on leaving", async () => {

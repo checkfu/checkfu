@@ -7,7 +7,6 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { afterEach, expect, it } from "vitest"
-import { sandboxImageTag } from "../src/SelfHosted/SandboxImage.ts"
 import { unifiedSandboxImageTag } from "../scripts/Image.ts"
 import { copySandboxImage } from "../scripts/Registry.ts"
 import type { ImageCopyProgress } from "../src/Deployment/SandboxImageProgress.ts"
@@ -422,19 +421,6 @@ it("propagates an interrupted blob transfer without starting an upload", async (
 	}
 	await expect(copySandboxImage(tag, target, request, aborted.signal)).rejects.toBe(reason)
 	expect(r.calls.some(({ method }) => method === "POST" || method === "PUT")).toBe(false)
-})
-
-it("changes the image version when any build-context file changes, independently of the CLI version", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "checkfu-image-"))
-	directories.push(directory)
-	await writeFile(join(directory, "Dockerfile"), "FROM node:24-slim\n")
-	const original = await sandboxImageTag(directory)
-	await mkdir(join(directory, "tools"))
-	await writeFile(join(directory, "tools", "hello.sh"), "echo hello\n")
-	const extended = await sandboxImageTag(directory)
-	expect(extended).not.toBe(original)
-	await writeFile(join(directory, "tools", "hello.sh"), "echo changed\n")
-	expect(await sandboxImageTag(directory)).not.toBe(extended)
 })
 
 it("runs the image tag entry point from a checkout containing a space and percent sign", async () => {

@@ -49,10 +49,10 @@ const v2 = await client.artifacts.versions.create(artifact.id, {
 const downloaded = await client.artifacts.versions.bytes(artifact.id, v2.version, {
 	file: "index.html",
 })
-console.log("version:", v2.version, "bytes:", downloaded.byteLength)
+console.log("artifact:", artifact.id, "version:", v2.version, "bytes:", downloaded.byteLength)
 ```
 
-Use the CLI to list versions or retrieve a specific version's files with `--at-version`.
+Set `ARTIFACT_ID` to the ID that the script prints. Use the CLI to list versions or retrieve a specific version's files with `--at-version`.
 
 ```sh
 checkfu artifacts:versions list --artifact-id "$ARTIFACT_ID"
@@ -90,9 +90,12 @@ nodes:
     files:
       - path: report.md
         content: "{{nodes.change.output}}"
-    then: { out: null, conflict: null, error: null }
+    then: { out: done, conflict: null, error: null }
+  done:
+    type: end
+    result: "Saved version {{nodes.save.output.version}}."
 ```
 
 Replace the example ID with that of an Artifact that has a `report.md`. If the Artifact is at version 1, the first run saves version 2 and the next run reads version 2 and saves version 3. A fixed number works only once, because the Artifact has moved on by the next run.
 
-`files` is the whole version: a file you leave out is not part of it. If something else saves a version between the two steps, the save takes `conflict` and writes nothing. If the template does not resolve to a whole number, the step fails with `workflow_artifact_version_invalid` and writes nothing.
+`files` is the whole version: a file you leave out is not part of it. If something else saves a version between the two steps, the save takes `conflict` and writes nothing, and the run ends as `skipped`. If the template does not resolve to a whole number, the step fails with `workflow_artifact_version_invalid` and writes nothing.

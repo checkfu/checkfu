@@ -1,3 +1,4 @@
+import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { ResourceKind } from "@checkfu/authoring/project"
 import { AGENT_FIELD_DEFAULTS } from "@checkfu/sdk/AgentInput"
@@ -34,7 +35,11 @@ import {
 	lockedProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
-import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
+import {
+	environmentMetadata,
+	materializeEnvironmentConfig,
+	updatedEnvironmentConfig,
+} from "@checkfu/sdk/EnvironmentDefaults"
 import {
 	AgentId,
 	ArtifactId,
@@ -276,11 +281,10 @@ export const desiredBody = (
 			const { name, description, config } = definition.body
 			const metadata = environmentMetadata(definition.body.metadata)
 			const currentConfig = current?.type === "environment" ? current.config : undefined
-			const { networking, ...sent } = config ?? {}
 			const effectiveConfig =
-				currentConfig === undefined || networking !== undefined
+				currentConfig === undefined
 					? materializeEnvironmentConfig(config)
-					: { ...currentConfig, ...sent }
+					: updatedEnvironmentConfig(currentConfig, config ?? {})
 			return {
 				kind: "environment",
 				body: {
@@ -345,6 +349,36 @@ export const configurationFields = (
 					initial_events: "initial_events" in body ? (body.initial_events ?? null) : null,
 				}
 			: { metadata: {}, ...body }
+
+/** The saved config settings that a file leaves out and an update therefore keeps. */
+export const keptSettings = (definition: Definition, current: Resource): ReadonlyArray<string> => {
+	if (definition.kind !== "environment" || current.type !== "environment") {
+		return []
+	}
+	const sent = definition.body.config ?? {}
+	return "networking" in sent
+		? []
+		: Object.keys(current.config).filter(
+				(field) =>
+					field !== "type" &&
+					!Object.hasOwn(sent, field) &&
+					(field !== "networking" || current.config.networking.type !== "unrestricted"),
+			)
+}
+
+/** Why the API would refuse this Environment, or this change of it. */
+export const environmentProblem = (
+	desired: Definition,
+	current: Resource | null,
+): string | undefined => {
+	if (desired.kind !== "environment") {
+		return undefined
+	}
+	const config = materializeEnvironmentConfig(desired.body.config)
+	return current?.type === "environment" && current.config.type !== config.type
+		? "config.type can only be set when an environment is created. Put the new environment in another file and remove this one with --prune."
+		: setupNetworkingProblem(config)
+}
 
 /** Why a resource edited outside the project is not overwritten. */
 export const remoteChanged = (fields: ReadonlyArray<string>, definition?: Definition) =>

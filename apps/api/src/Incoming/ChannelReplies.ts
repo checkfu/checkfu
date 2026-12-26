@@ -152,7 +152,7 @@ interface OpenChat {
 export interface ReplyChat {
 	/**
 	 * Logs a failure together with `ended`, which stores that it is over, so a stop leaves both or neither.
-	 * Then sends its webhook event, whose ID comes from `at` and the reason.
+	 * Queues its webhook event with them, whose ID comes from `at` and the reason.
 	 */
 	readonly report: (
 		job: ReplyJob,

@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema"
 import type { ModelRequestCost } from "../Protocol/ProtocolSchemas.ts"
 import type { ModelPriceEvidence } from "../Providers/Runtime.ts"
 import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
+import { OPERATOR_PRICE_SOURCE, withListedCachePrices } from "../Protocol/Pricing.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import type { Api, Model, Usage } from "@earendil-works/pi-ai"
 
@@ -28,14 +29,22 @@ export const snapshotRequestPricing = (
 	}
 
 	const refreshed = evidence.refreshed
+	// An operator states all four rates, so a zero there is meant.
+	const cost =
+		evidence.source === OPERATOR_PRICE_SOURCE
+			? model.cost
+			: {
+					...withListedCachePrices(model.cost),
+					tiers: (model.cost.tiers ?? []).map(withListedCachePrices),
+				}
 	const prices = {
 		type: "catalog" as const,
 		currency: "USD" as const,
 		source: evidence.source,
-		per_million_tokens: refreshed === undefined ? rate(model.cost) : { ...refreshed },
+		per_million_tokens: refreshed === undefined ? rate(cost) : { ...refreshed },
 		tiers:
 			refreshed === undefined
-				? (model.cost.tiers ?? []).map((tier) => ({
+				? (cost.tiers ?? []).map((tier) => ({
 						input_tokens_above: tier.inputTokensAbove,
 						...rate(tier),
 					}))
@@ -207,14 +216,15 @@ export const possibleRequestCost = (
 		totalTokens: input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	}
-	const shapes: ReadonlyArray<Usage> =
-		pricing.per_million_tokens.cache_write === 0
-			? [uncached]
-			: [
-					uncached,
-					{ ...uncached, input: 0, cacheWrite: input },
-					{ ...uncached, input: 0, cacheWrite: input, cacheWrite1h: input },
-				]
+	const shapes: ReadonlyArray<Usage> = [0, pricing.per_million_tokens.input].includes(
+		pricing.per_million_tokens.cache_write,
+	)
+		? [uncached]
+		: [
+				uncached,
+				{ ...uncached, input: 0, cacheWrite: input },
+				{ ...uncached, input: 0, cacheWrite: input, cacheWrite1h: input },
+			]
 	const costs = shapes.map((usage) => requestCost(pricing, usage).micro_usd)
 	return costs.every((cost) => cost !== null) ? Math.max(...costs) : undefined
 }
