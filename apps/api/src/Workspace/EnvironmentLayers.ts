@@ -256,12 +256,17 @@ export const layerStatus = async (
 	return build ?? { state: "never_built", started_at: null, finished_at: null }
 }
 
+// A shorter value, like 1 or true, is no secret, and hiding it makes the log unreadable.
+const SHORTEST_HIDDEN_VALUE = 6
+
 const logTail = (text: string, env: Readonly<Record<string, string>>) => {
 	let clean = text
-	for (const value of Object.values(env)) {
-		if (value.length > 0) {
-			clean = clean.replaceAll(value, "[redacted]")
-		}
+	// The longest first, so that a value inside another one does not leave the rest of it readable.
+	const hidden = Object.values(env)
+		.filter((value) => value.length >= SHORTEST_HIDDEN_VALUE)
+		.toSorted((a, b) => b.length - a.length)
+	for (const value of hidden) {
+		clean = clean.replaceAll(value, "[redacted]")
 	}
 	const bytes = new TextEncoder().encode(clean)
 	let start = Math.max(0, bytes.length - TAIL_LENGTH)
