@@ -493,16 +493,21 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
+		const activeSubagent = Effect.fnUntraced(function* (id: string, workspaceId: WorkspaceId) {
+			const head = yield* tenants.forTenant(workspaceId).getAgentV2(AgentId.make(id))
+			if (head === null || head.status !== "active" || head.workspace_id !== workspaceId) {
+				return yield* reject(400, `Subagent ${id} is not an active agent.`)
+			}
+			return head
+		})
+
 		const listedVersion = Effect.fnUntraced(function* (
 			entry: NonNullable<AgentSubagents["agents"]>[number],
 			workspaceId: WorkspaceId,
 		) {
 			const tenant = tenants.forTenant(workspaceId)
 			const agentId = AgentId.make(entry.agent_id)
-			const head = yield* tenant.getAgentV2(agentId)
-			if (head === null || head.status !== "active" || head.workspace_id !== workspaceId) {
-				return yield* reject(400, `Subagent ${entry.agent_id} is not an active agent.`)
-			}
+			const head = yield* activeSubagent(entry.agent_id, workspaceId)
 			const version = entry.version ?? settledVersion(head)
 			if (version > head.version) {
 				return yield* reject(400, `Subagent ${entry.agent_id} has no version ${version}.`)
@@ -600,17 +605,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
-		/** Refuses a version that no new session could start from, because something it uses is gone. */
+		/** Refuses a version that uses a skill, subagent or memory store that is gone or archived. */
 		const restorable = (source: TenantAgentVersionRecord, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
 				yield* declaredSkills(decodeAgentSkills(source.skills), workspaceId)
-				const subagents = decodeAgentSubagents(source.subagents)
-				if ((subagents?.agents ?? []).length > 0) {
-					yield* declaredSubagents(
-						subagents,
-						{ repliesOnly: source.replies_only, model: { id: source.model_id } },
-						workspaceId,
-					)
+				for (const { agent_id } of decodeAgentSubagents(source.subagents)?.agents ?? []) {
+					yield* activeSubagent(agent_id, workspaceId)
 				}
 				yield* declaredMemoryStores(decodeAgentMemoryStores(source.memory_stores), workspaceId)
 			}).pipe(

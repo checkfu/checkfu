@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { expect, it } from "vitest"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -7,6 +9,7 @@ import {
 	makeAssistantReply,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 
 interface Reply<A> {
 	readonly status: number
@@ -194,5 +197,75 @@ it("refuses to restore a version whose skill, subagent or memory store is gone",
 		)
 	} finally {
 		await world.closeAll()
+	}
+})
+
+it("restores a version whose subagent runs on a provider that was removed since", async () => {
+	const saved = makeProviderCredentialTestStore(async () => Response.json({ data: [] }))
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+						const read = yield* Effect.promise(
+							async () =>
+								(await response.json()) as { readonly id: string; readonly version: number },
+						)
+						expect(response.status, JSON.stringify(read)).toBeLessThan(300)
+						return read
+					})
+				const provider = yield* call("POST", "/v1/provider_credentials", {
+					provider: "acme",
+					display_name: "Acme",
+					key: "acme-fixture-key-0001",
+					definition: {
+						name: "Acme",
+						base_url: "https://llm.acme.example/v1",
+						format: "openai-completions",
+						auth: { type: "bearer" },
+					},
+				})
+				const helper = yield* call("POST", "/v1/agents", { name: "Helper", model: "acme/small" })
+				const { id } = yield* call("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+					subagents: { agents: [{ agent_id: helper.id }] },
+				})
+				yield* call("POST", `/v1/agents/${id}`, { subagents: null })
+				yield* call("DELETE", `/v1/provider_credentials/${provider.id}`)
+
+				const restored = yield* call("POST", `/v1/agents/${id}/rollback`, {
+					version: 2,
+					to_version: 1,
+				})
+				expect(restored).toMatchObject({
+					version: 3,
+					subagents: { agents: [{ agent_id: helper.id }] },
+				})
+				const environment = yield* call("POST", "/v1/environments", { name: "Env" })
+				yield* call("POST", "/v1/sessions", { agent: id, environment_id: environment.id })
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					Layer.provideMerge(
+						world.layer,
+						Layer.succeed(ProviderCredentialRegistry, saved.registry),
+					),
+				),
+			),
+		)
+	} finally {
+		await world.closeAll()
+		saved.close()
 	}
 })
