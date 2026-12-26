@@ -40,6 +40,7 @@ import {
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AgentDraft as AgentDraftSchema, RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
+import { profileMissing } from "./AgentProfiles.ts"
 import { keyedAgent } from "./KeyedAgent.ts"
 import type { AgentDraft, CreateAgentBody, UpdateAgentBody } from "@checkfu/sdk/Api"
 import {
@@ -1268,7 +1269,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				Effect.gen(function* () {
 					const [profile] = yield* profiles(params.agent_id, params.name)
 					if (!profile) {
-						return yield* reject(404, "Agent profile not found.")
+						return yield* profileMissing(params.agent_id, params.name)
 					}
 					return profile
 				}).pipe(handled),

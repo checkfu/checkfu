@@ -122,6 +122,19 @@ const objectHost = Effect.gen(function* () {
 			Effect.map(objects.get(name)?.storage.list() ?? Effect.succeed(new Map()), (stored) =>
 				JSON.stringify([...stored]),
 			),
+		/** Changes the replies a channel holds into what another release would have left. */
+		leaveReplies: (channel: string, left: { readonly state: string; readonly part: number }) =>
+			Effect.gen(function* () {
+				const storage = objects.get(channel)?.storage
+				const rows = yield* (
+					storage?.list<{ readonly state: string }>({ prefix: "reply:" }) ??
+					Effect.succeed(new Map<string, { readonly state: string }>())
+				)
+				if (storage === undefined || rows.size === 0) {
+					return yield* Effect.die(new Error(`No replies in ${channel}`))
+				}
+				yield* Effect.forEach(rows, ([key, row]) => storage.put(key, { ...row, ...left }))
+			}),
 		names: () => [...objects.keys()],
 		/** Gives one object the methods of another release. */
 		release: (name: string, methodsOf: (methods: Methods) => Methods) =>
