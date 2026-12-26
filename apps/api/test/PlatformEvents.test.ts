@@ -333,6 +333,14 @@ const causes: Record<
 		),
 	"budget.threshold_reached": ({ spend }) => spend(2000, 6000),
 	"budget.exceeded": ({ spend }) => spend(1000, 2000),
+	"webhook.disabled": ({ call }) =>
+		call("POST", "/v1/webhooks", {
+			url: "https://hooks.example.com/moved",
+			event_types: ["agent.created"],
+		}).pipe(
+			Effect.tap(({ id }) => call("POST", `/v1/webhooks/${id}/test`)),
+			Effect.map(idOf),
+		),
 	"webhook.test": ({ call }, webhook) =>
 		Effect.as(call("POST", `/v1/webhooks/${webhook}/test`), webhook),
 	"session.status_idled": ({ apiFetch, session }) =>
@@ -428,6 +436,9 @@ const inWorld = async (
 					Effect.sync(() => {
 						const { data } = JSON.parse(request.body) as {
 							readonly data: { readonly type: string; readonly id: string }
+						}
+						if (request.url.endsWith("/moved")) {
+							return { kind: "response" as const, status: 302 }
 						}
 						sent.push(`${data.type} ${data.id}`)
 						return { kind: "response" as const, status: 200 }

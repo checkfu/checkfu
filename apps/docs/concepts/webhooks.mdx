@@ -81,13 +81,15 @@ The event stream's names for a Session's moments are accepted too: `session.stat
 | **File**             | `file.created`, `file.deleted`                                                                                                                                                |
 | **Budget**           | `budget.threshold_reached`, `budget.exceeded`                                                                                                                                 |
 | **Model**            | `model.retiring`                                                                                                                                                              |
-| **Webhook**          | `webhook.test` (test endpoint only)                                                                                                                                           |
+| **Webhook**          | `webhook.disabled` (includes `reason`), `webhook.test` (test endpoint only)                                                                                                   |
 
 `automation_run.failed` is sent when an Automation run fails. A run whose last step is an agent sends `automation_run.succeeded` once the agent's Session has started, so a turn that fails there sends `session.status_idled` instead. The run's `first_turn` shows how that turn ended.
 
 `automation_run.waiting` is sent each time a run, or one of its parallel branches, starts to wait for an approval, a signal or a delay. Its `data.id` is always the run. Read the run to see what it waits for and until when: `wait` for the run itself, `branch_waits` for its branches, each with the `branch_id` to answer with. See [Automations](/concepts/automations) for how an approval is answered.
 
 `model.retiring` is sent about 30 days and again about 7 days before a provider stops serving a model, once for each Agent whose current version names it, as its model or as a backup. Its `data.id` is the Agent, with `model`, `retires_on` and `replaced_by` beside it.
+
+`webhook.disabled` is sent to the other Webhooks of the workspace that subscribe to it when one is [turned off](#delivery-retries-and-auto-disable). Its `data.id` is the Webhook that was turned off, and `reason` is `redirect` or `sustained_failure`. A Webhook that is off receives nothing, so it never hears of itself: subscribe a second one, on another server. Pausing or deleting a Webhook sends no event.
 
 Payloads carry the event ID, timestamp, event type, resource ID, a parent ID where there is one (`automation_id`, `vault_id`), and the few event-specific fields named above. Fetch the resource from the API for full state:
 
@@ -112,7 +114,9 @@ flowchart LR
   Retry -->|"24h sustained failure"| FailOff["Disabled automatically\n(disabled_sustained_failure)"]
 ```
 
-A Webhook is turned off when every attempt fails for 24 hours. A successful delivery, or more than 6 hours without a failed attempt, starts that count again.
+A Webhook is turned off when every attempt fails for 24 hours. A successful delivery, or more than 6 hours without a failed attempt, starts that count again. Turning it off writes `webhook.disabled`, with the reason, to the workspace's [audit log](/concepts/workspaces).
+
+Answer with a `2xx` at once and do the work afterwards: a Webhook gets its deliveries one at a time, so a slow answer holds up those behind it.
 
 Completed deliveries are kept for 14 days: the latest 500 delivered, 1,000 failed and 1,000 skipped, per Webhook. Test or redeliver while the Webhook is active; a paused or disabled one answers `409`. `WEBHOOK_ID` is the `id` from the create response, and `DELIVERY_ID` is an `id` from the deliveries list:
 
@@ -124,7 +128,7 @@ checkfu webhooks:deliveries redeliver --webhook-id "$WEBHOOK_ID" --delivery-id "
 
 ### Catch up after a pause
 
-A Webhook that is paused or disabled receives nothing, and events that happen meanwhile are not queued for it. When a Webhook is disabled, deliveries waiting for a retry are marked `skipped` at once. When you pause it, they stay `pending` until the next retry comes due, and then all of them are marked `skipped`. If you resume before that, the retries go on as planned. After `checkfu webhooks resume`, redeliver the `failed` and `skipped` ones: each list below shows one kind, newest first. Each list keeps its latest 1,000, whatever is delivered afterwards.
+A Webhook that is paused or disabled receives nothing, and events that happen meanwhile are not queued for it. When a Webhook is disabled, deliveries waiting for a retry are marked `skipped` at once. When you pause it, they stay `pending` until the next retry comes due, and then all of them are marked `skipped`. If you resume before that, the retries go on as planned. After `checkfu webhooks resume`, redeliver the `failed` and `skipped` ones: each list below shows one kind, newest first. Each list keeps its latest 1,000, whatever is delivered afterwards. A call returns 50, or up to 100 with `--limit`; pass the answer's `next_page` as `--page` to read the rest.
 
 ```sh
 checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID" --status failed

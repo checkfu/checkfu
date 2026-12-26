@@ -56187,6 +56187,10 @@
 							"replaced_by": {
 								"type": "string"
 							},
+							"reason": {
+								"type": "string",
+								"description": "Why the Webhook was turned off, on webhook.disabled events: redirect or sustained_failure"
+							},
 							"identity_id": {
 								"type": "string",
 								"description": "The new channel identity, on inbound_channel.identity_created events"
@@ -72333,6 +72337,7 @@
 					"file.deleted",
 					"inbound_channel.delivery_failed",
 					"inbound_channel.identity_created",
+					"webhook.disabled",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test",
@@ -72396,6 +72401,7 @@
 					"file.deleted",
 					"inbound_channel.delivery_failed",
 					"inbound_channel.identity_created",
+					"webhook.disabled",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test"
