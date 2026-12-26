@@ -514,36 +514,51 @@ describe("Connect page OAuth sign-in", () => {
 			expect(done.status).toBe(200)
 		})
 
-	it("keeps the sign-ins of two services at one address apart, also with one OAuth client", async () => {
-		await world(
-			(send, calendar, _sent, grantOf, serve) =>
-				Effect.gen(function* () {
-					yield* registerClient(send, "google-calendar", null)
-					yield* registerClient(send, "google-drive", null)
-					const { vault, path } = yield* setup(send, ["google-calendar", "google-drive"])
-					const accessOf = (id: string) => {
-						const current = grantOf(id)
-						return current?.type === "held" ? current.grant.access_token : null
-					}
-					yield* finished(send, calendar, path, "google-calendar")
-					const [first] = yield* credentialsOf(send, vault)
-					const id = first?.id ?? ""
-					const access = accessOf(id)
-					expect(access).toEqual(expect.any(String))
-					yield* finished(send, serve(googleDrive), path, "google-drive")
-					const both = yield* credentialsOf(send, vault)
-					expect(both).toHaveLength(2)
-					expect(accessOf(id)).toBe(access)
-					yield* finished(send, serve(googleCalendar), path, "google-calendar")
-					expect((yield* credentialsOf(send, vault)).map((held) => held.id).toSorted()).toEqual(
-						both.map((held) => held.id).toSorted(),
-					)
-					expect(accessOf(id)).not.toBe(access)
-				}),
-			googleCalendar,
-			"api_sign_in",
-		)
-	})
+	it.each([
+		{
+			first: { service: "google-calendar", definition: googleCalendar },
+			second: { service: "google-drive", definition: googleDrive },
+		},
+		{
+			first: { service: "google-drive", definition: googleDrive },
+			second: { service: "google-calendar", definition: googleCalendar },
+		},
+	])(
+		"keeps $first.service and then $second.service apart, at one address with one OAuth client",
+		async ({ first, second }) => {
+			await world(
+				(send, _vendor, _sent, grantOf, serve) =>
+					Effect.gen(function* () {
+						yield* registerClient(send, first.service, null)
+						yield* registerClient(send, second.service, null)
+						const { vault, path } = yield* setup(send, [first.service, second.service])
+						const accessOf = (id: string) => {
+							const current = grantOf(id)
+							return current?.type === "held" ? current.grant.access_token : null
+						}
+						const connect = ({ service, definition }: typeof first) =>
+							Effect.gen(function* () {
+								yield* finished(send, serve(definition), path, service)
+								return (yield* credentialsOf(send, vault)).map(({ id }) => id).toSorted()
+							})
+						const [one = ""] = yield* connect(first)
+						const access = accessOf(one)
+						expect(access).toEqual(expect.any(String))
+						const both = yield* connect(second)
+						expect(both).toHaveLength(2)
+						expect(accessOf(one)).toBe(access)
+						const other = both.find((id) => id !== one) ?? ""
+						const untouched = accessOf(other)
+						expect(untouched).toEqual(expect.any(String))
+						expect(yield* connect(first)).toEqual(both)
+						expect(accessOf(one)).not.toBe(access)
+						expect(accessOf(other)).toBe(untouched)
+					}),
+				first.definition,
+				"api_sign_in",
+			)
+		},
+	)
 
 	it.each([
 		{
