@@ -6,6 +6,7 @@ import type {
 } from "@checkfu/sdk/Api"
 import { decodeApiErrorEnvelope, isAPIStatusError, isApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import type { CheckfuSdkError } from "@checkfu/sdk/Errors"
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	streamApiSse as sdkStreamApiSse,
 	streamSessionEvents as sdkStreamSessionEvents,
@@ -25,7 +26,6 @@ import {
 	readBoundedResponseText,
 	resolveWorkspaceId,
 	withWorkspaceHeader,
-	cancelResponseBody,
 } from "@checkfu/sdk/Transport"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -400,40 +400,13 @@ const withErrorBodyLimit = (
 	)
 }
 
-/** A web page is no answer of the API, so a write that got one may have been done. */
-const refuseWebPage = (
-	response: HttpClientResponse.HttpClientResponse,
-): Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError> => {
-	const { request } = response
-	return response.status < 200 ||
-		response.status >= 300 ||
-		!isWrite(request) ||
-		!/^text\/html\b/iu.test(response.headers["content-type"] ?? "")
-		? Effect.succeed(response)
-		: Effect.andThen(
-				cancelResponseBody(response),
-				Effect.fail(
-					new HttpClientError.HttpClientError({
-						reason: new HttpClientError.DecodeError({
-							request,
-							response,
-							description: "a web page answered",
-						}),
-					}),
-				),
-			)
-}
-
 const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Duration) =>
 	HttpClient.transform(http, (answer, request) => {
 		// No answer can start before the whole body has arrived.
 		const { body } = request
 		const bytes = body._tag === "Empty" ? 0 : (body.contentLength ?? 0)
 		const waited = Duration.sum(limit, Duration.seconds(bytes / SLOWEST_UPLOAD_BYTES_PER_SECOND))
-		const checked = Effect.flatMap(answer, (response) =>
-			refuseWebPage(withErrorBodyLimit(response)),
-		)
-		return Effect.timeoutOrElse(checked, {
+		return Effect.timeoutOrElse(Effect.map(answer, withErrorBodyLimit), {
 			duration: waited,
 			orElse: () =>
 				Effect.fail(
@@ -446,6 +419,42 @@ const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Durat
 				),
 		})
 	})
+
+/**
+ * Makes a write whose good answer does not decode fail with that answer, since a schema error names no
+ * request. The client decodes an answer in the fiber that got it.
+ */
+const makeWriteAnswers = () => {
+	const answers = new WeakMap<object, HttpClientResponse.HttpClientResponse>()
+	return {
+		keep: <E, R>(http: HttpClient.HttpClient.With<E, R>) =>
+			HttpClient.tap(http, (response) =>
+				Effect.withFiber((fiber) => {
+					answers.set(fiber, response)
+					return Effect.void
+				}),
+			),
+		name: <A, E, R>(
+			decoded: Effect.Effect<A, E, R>,
+		): Effect.Effect<A, E | HttpClientError.HttpClientError, R> =>
+			Effect.withFiber((fiber) => {
+				const response = answers.get(fiber)
+				return response === undefined || !isWrite(response.request)
+					? decoded
+					: Effect.mapError(decoded, (error) =>
+							Schema.isSchemaError(error)
+								? new HttpClientError.HttpClientError({
+										reason: new HttpClientError.DecodeError({
+											request: response.request,
+											response,
+											description: requestSchemaMessage(error),
+										}),
+									})
+								: error,
+						)
+			}),
+	}
+}
 
 export const makeCheckfuClient = <R = never>(
 	baseUrlFlag: Option.Option<string>,
@@ -481,9 +490,11 @@ export const makeCheckfuClient = <R = never>(
 				`Unexpected HTTP ${status} redirect (redirects are not followed). Check --base-url.`,
 		})
 
+		const writeAnswers = makeWriteAnswers()
 		const api = yield* makeCheckfuHttpApiClientWith({
 			baseUrl,
-			httpClient: authedHttpClient,
+			httpClient: writeAnswers.keep(authedHttpClient),
+			transformResponse: writeAnswers.name,
 		})
 
 		const generateIdempotencyKey = sdkGenerateIdempotencyKey(random, "cli")
