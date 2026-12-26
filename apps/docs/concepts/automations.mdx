@@ -292,7 +292,7 @@ A `tool` node uses a vault credential for a public HTTPS target. Give an MCP tar
 
 A `model` step sends one prompt to a model through a provider credential in the Automation's workspace whose provider serves Chat Completions. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
 
-A model step costs what the provider states, or else the model's listed price, as in a Session. A model without a listed price, such as every `vercel-ai-gateway` model, is [unpriced](/concepts/budgets#how-blocking-budgets-work): one such step under a blocking spend budget stops every later model request the budget covers.
+A model step costs what the provider states, or else the model's listed price, as in a Session. A model without a listed price, such as every `vercel-ai-gateway` model, is [unpriced](/concepts/budgets#how-blocking-budgets-work): one such step under a blocking spend budget stops every later model request the budget covers. A `model` or `consolidate` step that ended with `504` or `524`, or whose answer was over 512 KB, counts as unpriced too. Raise the budget's `hard_limit` or pause it to go on.
 
 If Checkfu loses the reply after the request may have reached the provider, the step takes the `error` exit with `workflow_model_outcome_unconfirmed`. Checkfu sends at most one model request for that step, including after a Worker restart.
 
