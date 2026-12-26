@@ -841,6 +841,43 @@ describe("the history before a failed turn", () => {
 		},
 	)
 
+	it.each([
+		["with", { _tag: "Reset", summary: "Start here." }],
+		["without", { _tag: "Reset" }],
+	] as const)(
+		"leaves the next turn to answer a waiting message Pi answered after a reset %s a summary",
+		async (_, reset) => {
+			const provider = makeProvider()
+			const session = { ...provider, ...(await openSession(provider)) }
+			try {
+				const turn = "turn:1"
+				const steer = `${turn}:steer:0`
+				session.provider.script.push("reads", "reads", "ok")
+				let ended: Promise<unknown> | undefined
+				session.provider.onScripted = async (left) => {
+					if (left === 2) {
+						await Effect.runPromise(steerPiDurableTurn(session.backend, turn, steer, "late."))
+						await Effect.runPromise(changePiContext(session.backend, reset))
+						// The turn ends its late messages under this lock: Pi answers them first.
+						ended = Effect.runPromise(
+							session.backend.withLock(Effect.promise(() => session.backend.wait(steer))),
+						)
+					}
+				}
+				expect(await session.send("asked.")).toBe(false)
+				expect(await ended).toEqual({ status: "done" })
+
+				expect(await session.send("late.")).toBe(true)
+				const context = session.answered.at(-1)
+				expect(count(context, "late.")).toBe(1)
+				expect(count(context, "failed-turn-file")).toBe(0)
+				expect(count(context, "Start here.")).toBe("summary" in reset ? 1 : 0)
+			} finally {
+				await session.close()
+			}
+		},
+	)
+
 	it("keeps the work after a message the turn took in, when a reset then ends the turn", async () => {
 		const provider = makeProvider()
 		const session = { ...provider, ...(await openSession(provider)) }
