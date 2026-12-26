@@ -359,7 +359,10 @@ describe("Session resources", () => {
 					const base = yield* createAgentAndEnvironment(apiFetch)
 					const refused: ReadonlyArray<ReadonlyArray<RepositoryOverrides>> = [
 						[repository({ url: "https://gitlab.com/acme/api" })],
-						[repository({ url: "https://github.com/acme/api.git" })],
+						[repository({ url: "https://github.com/acme/.git" })],
+						[repository({ url: "https://github.com/acme/api//" })],
+						[repository({}), repository({ url: "https://github.com/acme/api.git" })],
+						[repository({ checkout: { type: "branch", name: "refs/heads/main" } })],
 						[repository({ url: "https://github.com/acme/../other" })],
 						[repository({ url: "http://github.com/acme/api" })],
 						[repository({ url: "https://token@github.com/acme/api" })],
@@ -412,6 +415,17 @@ describe("Session resources", () => {
 						resources: [repository({ checkout: { type: "branch", name: "feature/login-v2" } })],
 					})
 					expect(branched.status).toBe(201)
+					for (const url of ["https://github.com/acme/api.git", "https://github.com/acme/api/"]) {
+						const cloned = yield* request(apiFetch, "POST", "/v1/sessions", {
+							...base,
+							resources: [repository({ url })],
+						})
+						expect(cloned.status).toBe(201)
+						expect((yield* json<SessionBody>(cloned)).resources[0]).toMatchObject({
+							url: "https://github.com/acme/api",
+							mount_path: "/workspace/api",
+						})
+					}
 					const managed = yield* request(apiFetch, "POST", "/v1/sessions", {
 						...base,
 						resources: [repository({ url: "https://github.com/mona_acme/api" })],
@@ -443,6 +457,9 @@ describe("Session resources", () => {
 					).toBe(
 						"Expected each repository mounted once: https://github.com/ACME/api is mounted at /workspace/api and at /workspace/second-copy",
 					)
+					expect(
+						yield* reason([repository({ checkout: { type: "branch", name: "refs/heads/main" } })]),
+					).toContain("Expected a branch name without refs/heads/, such as main")
 					expect(
 						yield* reason([
 							repository({ mount_path: "/workspace/code" }),

@@ -425,6 +425,12 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "Both releases send the URL in its stored form, which each of them accepts.",
+		changes: [
+			'AutomationRepositoryParams.url was Schema.String.check( Schema.isMaxLength(MAX_MOUNT_PATH_LE..., is Schema.String.annotate({ description: "Repository URL, ht...',
+		],
+	},
+	{
 		reason: "A row without it is read as a message that does not repeat.",
 		changes: ["ScheduledInputRow.repeat is new"],
 	},

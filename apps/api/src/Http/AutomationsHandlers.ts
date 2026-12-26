@@ -160,6 +160,7 @@ import {
 	environmentOf,
 	givesSessionInputs,
 	isDefaultSessionInputs,
+	requireBranchNames,
 	sameSessionInputs,
 	sessionInputsOf,
 	sessionInputsOfSnapshot,
@@ -525,6 +526,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
 			]
 			yield* requireMountScopes(resources)
+			yield* requireBranchNames(resources)
 			if (
 				nodes.some(([, node]) => {
 					const step = node.type === "each" ? node.do : node

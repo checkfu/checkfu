@@ -3893,7 +3893,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "58059e3ab2c75b0af6a56a58a66a376161b7e06b427d2145058fdc868c52a375"
+						"schemaHash": "cb4caf3ad607a4ba44d2fb728d871ca519aa6ed88abd5d9d689373c84495d0b9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4007,7 +4007,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "5a7d3ad4d8f2056073941eef8e7dcdbfc53436c539718c2c4b09a6471194e6f3"
+						"schemaHash": "bd4a0072a337e8b6af98641dbb3f13df6a2e2f9a44c9d0077c12b31ae197e158"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12555,7 +12555,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["name"],
-					"schemaHash": "66df0a23ade23d01c239bd0614cc95a045b92bb9b2e53a6d847ee12be4d4536b"
+					"schemaHash": "65e82279c8b83046826b15925a17ea73e04717eb562d13f0f84efe85f4c26121"
 				},
 				"responses": {
 					"201": {
@@ -12625,7 +12625,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "5a7d3ad4d8f2056073941eef8e7dcdbfc53436c539718c2c4b09a6471194e6f3"
+						"schemaHash": "bd4a0072a337e8b6af98641dbb3f13df6a2e2f9a44c9d0077c12b31ae197e158"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12705,7 +12705,7 @@
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "5abccbda530a45db945a9d01f5aec0db19bb1bd20127454394566750682020cd"
+					"schemaHash": "ca2111b004dcb4ff3e9fff1f9a94f28f173980a216cae47216f256999ae32fda"
 				},
 				"responses": {
 					"200": {
@@ -12775,7 +12775,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "5a7d3ad4d8f2056073941eef8e7dcdbfc53436c539718c2c4b09a6471194e6f3"
+						"schemaHash": "bd4a0072a337e8b6af98641dbb3f13df6a2e2f9a44c9d0077c12b31ae197e158"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12903,7 +12903,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "5a7d3ad4d8f2056073941eef8e7dcdbfc53436c539718c2c4b09a6471194e6f3"
+						"schemaHash": "bd4a0072a337e8b6af98641dbb3f13df6a2e2f9a44c9d0077c12b31ae197e158"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13215,7 +13215,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "5a7d3ad4d8f2056073941eef8e7dcdbfc53436c539718c2c4b09a6471194e6f3"
+						"schemaHash": "bd4a0072a337e8b6af98641dbb3f13df6a2e2f9a44c9d0077c12b31ae197e158"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13481,7 +13481,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "5a7d3ad4d8f2056073941eef8e7dcdbfc53436c539718c2c4b09a6471194e6f3"
+						"schemaHash": "bd4a0072a337e8b6af98641dbb3f13df6a2e2f9a44c9d0077c12b31ae197e158"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14181,7 +14181,7 @@
 						"task"
 					],
 					"requiredFields": ["agent", "budget_micro_usd", "mode", "repository", "task"],
-					"schemaHash": "7488add7b2805917ca1f6b31718df50c4e738600160c98c3bd25a3d4821d8332"
+					"schemaHash": "3eeb285341a3bbaffd0afd6dfa7b22b4f1f60f080d21c6d949818ffd15c3bf66"
 				},
 				"responses": {
 					"201": {
@@ -16383,7 +16383,7 @@
 						"verification_token"
 					],
 					"requiredFields": ["agent_id", "environment_id", "type"],
-					"schemaHash": "f45e3707d44cb7505fda4e80f6a440df9d580c82b71e4a3b01d7c727e1bd6227"
+					"schemaHash": "fbfb19271721375dfdd2a2b7375eaf3db572c5051f6ae08db8e29f14ab2266eb"
 				},
 				"responses": {
 					"201": {
@@ -18194,7 +18194,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "6822ed861080b23097d777957f615c3ac40a528f2a59a1b19e18ca010458f1ad"
+					"schemaHash": "a8ad18641dda3ef91367c1effbc20ba4aa36395a48e3b259bee874716362e979"
 				},
 				"responses": {
 					"201": {
@@ -22623,7 +22623,7 @@
 					"vault_ids"
 				],
 				"required": ["name"],
-				"schemaHash": "163c5e1c077acc40f058cfd81bd8ebf434120aca2faa714c90256a655c8d87fc"
+				"schemaHash": "6f7bb6a379a7c7427fb0dbd10ffa35b947d31e25a5587139a109917edc18358a"
 			},
 			"AutomationDraftResource": {
 				"fields": ["automation_id", "draft", "revision", "type"],
@@ -22749,7 +22749,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "30690f7e501aaafa59bf1dae8fd9a20862c17acdffce10f513f6e105942f8182"
+				"schemaHash": "0879377ae71398cadc9b53a4ae4727c235d49061703d7176d803b9122ab58f92"
 			},
 			"AutomationNode_1": {
 				"fields": [
@@ -22830,7 +22830,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "5be7b54425ae1f13203a26e3caa9a251523d52ddab2cb8d5b23763f9814e2c19"
+				"schemaHash": "d2c0b7fe7b701b689a92732ae59db87b1811cafaeb53a41af1ed0f341d887cb8"
 			},
 			"AutomationParallelNode": {
 				"fields": ["branches", "then", "type"],
@@ -23051,7 +23051,7 @@
 					"type",
 					"vault_ids"
 				],
-				"schemaHash": "1c42cf8c08b8e231bb289600ba5c7252c7b80094e66f700ab83f57118ffb30fb"
+				"schemaHash": "96f12667dcc39b6b19826cafe906bd2b3dd8b05d0bf087b0c45ddfeb110532be"
 			},
 			"AutomationWorkflowUsage": {
 				"fields": ["metered_runs", "steps", "tool_calls"],
@@ -26245,6 +26245,7 @@
 					"ModelUsage",
 					"MountPath",
 					"mountsOverlap",
+					"namesBranchByRef",
 					"NonEmptyString",
 					"NonNegativeInt",
 					"normalizeApiUrl",
@@ -27918,6 +27919,7 @@
 					"ModelUsage",
 					"MountPath",
 					"mountsOverlap",
+					"namesBranchByRef",
 					"NonEmptyString",
 					"NonNegativeInt",
 					"NotionWebhookEvents",
@@ -38568,7 +38570,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "0a63b5940a10c4fd471a83b51f918f5526e1450ddf5daa1c7e9292ce980a2071"
+			"schemaHash": "7025293abf61f22a8fa27ad45baa8607fa7215684b4ed2c815eeac1a88d98390"
 		},
 		"budget": {
 			"fields": [
@@ -38643,7 +38645,7 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "65b2db8059dff4e84e2c0fa4462ae62e5bfdd53af5c7d45e2b899728e09d496c"
+				"schemaHash": "e7c3b7085950be116b39402b2068057df3ae9199f5c56a6a6ff6ac86ea74a92c"
 			},
 			"execute_read": {
 				"readOnly": true,
