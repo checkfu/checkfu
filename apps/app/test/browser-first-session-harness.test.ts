@@ -96,10 +96,7 @@ it.skipIf(!required && !chrome)(
 								system: instructions,
 								version: 1,
 							})
-							await text("Create your first environment")
-							await fill("#session-setup-environment", "Reading room")
-							await click("Create environment")
-							await text("Workspace")
+							await text("Runs in the workspace’s default environment.")
 							expect(await evaluate<string>("document.getElementById('session-task').value")).toBe(
 								task,
 							)
@@ -112,7 +109,7 @@ it.skipIf(!required && !chrome)(
 							expect(environments).toHaveLength(1)
 							const [environment] = environments
 							assert.ok(environment)
-							expect(environment.name).toBe("Reading room")
+							expect(environment.name).toBe("default")
 							expect(await sdk.sessions.retrieve(session.id)).toMatchObject({
 								agent: { id: agent.id, version: 1 },
 								environment_id: environment.id,

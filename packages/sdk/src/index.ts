@@ -1,7 +1,7 @@
 // The Promise client. Everything this entry loads at runtime is in this package and uses only
 // fetch and Web Crypto; the Effect client is at `@checkfu/sdk/effect`.
 export { ERROR_CODES, ERROR_TYPES, HANDLER_ERROR_TYPES } from "./ErrorCodes.ts"
-export type { ErrorCode } from "./ErrorCodes.ts"
+export type { ApiErrorCode, ErrorCode } from "./ErrorCodes.ts"
 export {
 	APIPromise,
 	Checkfu,

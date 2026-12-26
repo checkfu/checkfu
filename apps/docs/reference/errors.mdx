@@ -103,13 +103,13 @@ Every SDK error extends `CheckfuError` and carries a `_tag` for Effect `catchTag
 | `InternalServerError`        | `500` and other `5xx`                                                | Yes                   |
 | `ServiceUnavailableError`    | `503`                                                                | Yes                   |
 | `UnexpectedStatusError`      | Any other HTTP status                                                | Only `408`            |
-| `APIConnectionError`         | Network failure or undecodable response                              | Network failures only |
+| `APIConnectionError`         | Network failure or undecodable response                              | Mostly; read the flag |
 | `APIConnectionTimeoutError`  | Request or stream timed out (subclass of `APIConnectionError`)       | Yes                   |
 | `APIUserAbortError`          | Caller aborted via `AbortSignal`                                     | No                    |
 | `PaginationCursorCycleError` | Pagination repeated a previously visited cursor                      | No                    |
 | `CheckfuConfigError`         | Invalid client configuration (missing key, unsupported option, etc.) | No                    |
 | `WebhookVerificationError`   | Invalid signature, expired timestamp, or malformed webhook payload   | No                    |
 
-- **HTTP status error properties:** `status`, `errorType`, `message`, `requestId` (alias `requestID`), `headers`, `body` (alias `error`), plus `accepted`, `failedIndex`, and `unconfirmedIndex` on partial event batches.
+- **HTTP status error properties:** `status`, `errorType`, `code`, `message`, `requestId` (alias `requestID`), `headers`, `body` (alias `error`), plus `accepted`, `failedIndex`, and `unconfirmedIndex` on partial event batches. `code` can be one that the API added after your SDK version, so give a `switch` over it a `default`.
 - **`@checkfu/sdk/fetch`:** Throws `CheckfuFetchError` with `status`, `type`, `code`, `requestId`, `automationId`, `accepted`, `failedIndex`, and `unconfirmedIndex`.
 - **MCP & CLI:** Failed [MCP](/reference/mcp) calls return `isError: true` containing the error envelope; the [CLI](/reference/cli#exit-codes) maps status classes to structured exit codes.

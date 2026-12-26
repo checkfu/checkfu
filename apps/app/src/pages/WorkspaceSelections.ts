@@ -20,6 +20,8 @@ export function workspaceChoice<M>(
 		readonly more: boolean
 		readonly waiting: boolean
 		readonly error?: string | undefined
+		/** What applies while nothing is chosen, where a choice is not required. */
+		readonly none?: string
 	},
 	actions: {
 		readonly select: (id: string) => M
@@ -69,7 +71,7 @@ export function workspaceChoice<M>(
 					.children(
 						h.option
 							.attrs({ value: "", disabled: "", selected: selected === "" ? "" : undefined })
-							.children(`Choose an ${kind}`),
+							.children(list.none ?? `Choose an ${kind}`),
 						unavailable
 							? h.option
 									.attr("value", selected)

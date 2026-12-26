@@ -259,6 +259,7 @@ it.skipIf(!required && !chrome)(
 						expect(await evaluate<string>(`(${control("Model")})?.value`)).toBe(selectedModel)
 						expect(await evaluate<number>("performance.timeOrigin")).toBe(draftDocument)
 						await click("button", "Create agent")
+						await click("button", "New environment")
 						await fill(control("Environment name"), "Reading list workspace")
 						await click("button", "Create environment")
 						await click("button", "Start session")

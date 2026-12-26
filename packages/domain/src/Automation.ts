@@ -66,7 +66,6 @@ export {
 	answerCount,
 	automationTriggerType,
 	decodeGraph,
-	decodeRunSteps,
 	encodeGraph,
 	firstWorkflowConnectionProblem,
 	graphProblems,

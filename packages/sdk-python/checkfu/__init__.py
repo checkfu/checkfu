@@ -6,6 +6,7 @@ import binascii
 import hashlib
 import hmac
 import inspect
+import io
 import json
 import os
 import random
@@ -57,8 +58,8 @@ class APIError(Exception):
     """An unsuccessful HTTP response, including its correlation ID.
 
     `type` and `code` are the API's fixed names for the failure, or None. `retry_after` is the number of
-    seconds the server asks to wait before the next try, or None. The server's message is in
-    `body["error"]["message"]`: it may quote what you sent, so the exception's text leaves it out.
+    seconds the server asks to wait before the next try, or None. `message` is what the server says about
+    it, or None: it may quote what you sent, so the exception's text leaves it out.
     """
 
     status: int
@@ -66,6 +67,7 @@ class APIError(Exception):
     body: Any
     type: str | None
     code: str | None
+    message: str | None
     retry_after: int | None
 
     def __init__(self, response: httpx.Response) -> None:
@@ -76,7 +78,10 @@ class APIError(Exception):
             self.body = response.json()
         except ValueError:
             self.body = None
-        self.type = self.code = message = None
+        self.type = self.code = self.message = None
+        match self.body:
+            case {"error": {"message": str(said)}}:
+                self.message = said
         match self.body:
             case {
                 "type": "error",
@@ -135,6 +140,7 @@ _BAD_SECRET = (
 
 def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict[str, Any]:
     """Verify the original bytes before decoding. Accept rotated signatures."""
+    body = _buffer(body, "Pass the request's body as the bytes that were received")
     fields = {key.lower(): value for key, value in headers.items()}
     stamp = fields.get("webhook-timestamp", "").strip()
     delivery = fields.get("webhook-id", "").strip()
@@ -230,6 +236,16 @@ def _retry_after(response):
 _UNSENT = (httpx.ConnectError, httpx.ConnectTimeout)
 
 
+def _named(error):
+    """The failure itself. One that made no connection says which server was tried."""
+    if isinstance(error, _UNSENT):
+        url = error.request.url
+        server = f"{url.scheme}://{url.netloc.decode('ascii')}"
+        reason = f"{error}. " if str(error) else ""
+        error.args = (f"{reason}Cannot reach {server}. Check base_url or CHECKFU_BASE_URL.",)
+    return error
+
+
 def _untaken(outcome):
     """Whether a request that must not be made twice certainly did nothing."""
     if isinstance(outcome, Exception):
@@ -273,7 +289,7 @@ def _settle(outcome, request, repeatable, unknown):
     """The successful response, or the failure with what to do about a change that may have been made."""
     try:
         if isinstance(outcome, Exception):
-            raise outcome
+            raise _named(outcome)
         _check(outcome)
         return outcome
     except (APIError, httpx.TransportError) as error:
@@ -285,20 +301,42 @@ def _settle(outcome, request, repeatable, unknown):
         raise
 
 
-def _upload_parts(upload, data):
-    size = upload["part_size"]
-    for number, at in enumerate(range(0, len(data), size), 1):
+def _upload_source(data):
+    """What to upload as a file, where it starts and how many bytes it has from there."""
+    if not hasattr(data, "read") or isinstance(data, io.TextIOBase):
+        data = io.BytesIO(_buffer(data, 'Pass the file\'s content as bytes or a file opened with "rb"'))
+    if not data.seekable():
+        raise TypeError("The file cannot seek, so its size is not known. Read it and pass its content as bytes")
+    start = data.tell()
+    size = data.seek(0, os.SEEK_END) - start
+    data.seek(start)
+    return data, start, size
+
+
+def _upload_parts(upload, file, size, digest):
+    """The request for each part. A part is in memory until it has arrived, so it can be sent again."""
+    for number, at in enumerate(range(0, size, upload["part_size"]), 1):
+        pieces, left = [], min(upload["part_size"], size - at)
+        while left:
+            piece = file.read(left)
+            if not piece:
+                raise ValueError("The file became shorter while it was uploaded")
+            pieces.append(piece)
+            left -= len(piece)
+        content = b"".join(pieces)
+        digest.update(content)
         path = f"/v1/files/{upload['id']}/parts/{number}"
         headers = {"Content-Type": "application/octet-stream"}
-        yield dict(method="PUT", url=path, headers=headers, content=data[at:at + size])
+        yield dict(method="PUT", url=path, headers=headers, content=content)
 
 
-def _buffer(data):
-    return data if isinstance(data, bytes) else bytes(memoryview(data))
-
-
-def _upload_end(data):
-    return {"sha256": hashlib.sha256(data).hexdigest()}
+def _buffer(data, wanted):
+    if isinstance(data, bytes):
+        return data
+    try:
+        return bytes(memoryview(data))
+    except TypeError:
+        raise TypeError(f"{wanted}, not {type(data).__name__}") from None
 
 
 def _check_stream(response):
@@ -389,7 +427,9 @@ class _Follower:
         if wait is None or self._failures == _MAX_RECONNECTS:
             if isinstance(outcome, httpx.Response):
                 _check(outcome)
-            raise outcome or httpx.RemoteProtocolError("The event stream kept closing without new events")
+            if outcome is None:
+                raise httpx.RemoteProtocolError("The event stream kept closing without new events")
+            raise _named(outcome)
         self._failures += 1
         return wait
 
@@ -547,6 +587,12 @@ class _LocalTurn:
         return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted)
 
 
+def _list_method(method):
+    if not callable(method):
+        raise TypeError("Pass the list method itself, such as client.agents.list, and not its answer")
+    return method
+
+
 def _items(page):
     if not isinstance(page, dict):
         raise TypeError("The answer has no pages. Call the method itself")
@@ -642,6 +688,15 @@ class _Client:
             setattr(resource, operation, partial(calls.get(route[2], self._call), route))
         self.files.upload = self._upload
 
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name):
+            kind = type(self).__name__
+            if name.startswith("_"):
+                raise AttributeError(f"{kind} has no {name}")
+            groups = ", ".join(key for key in vars(self) if not key.startswith("_"))
+            raise AttributeError(f"{kind} has no {name}. It has: {groups}")
+
 
 class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], bytes]):
     _transport = httpx.Client
@@ -675,7 +730,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
     ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
-        page = method(*ids, params=params)
+        page = _list_method(method)(*ids, params=params)
         yield from _items(page)
         while page.get("next_page") is not None:
             page = method(*ids, params={**(params or {}), "page": page["next_page"]})
@@ -718,12 +773,22 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         raise RuntimeError("The session's events ended before the turn did")
 
     def _upload(self, data, **fields):
-        """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
-        data = _buffer(data)
-        upload = self.files.create_upload(body={**fields, "size": len(data)})
-        for part in _upload_parts(upload, data):
-            self._send(part)
-        return self.files.complete_upload(upload["id"], body=_upload_end(data))
+        """Upload bytes, or an open binary file from where it stands.
+
+        `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
+        time, and stands where it stood before when the upload fails.
+        """
+        file, start, size = _upload_source(data)
+        digest = hashlib.sha256()
+        try:
+            upload = self.files.create_upload(body={**fields, "size": size})
+            for part in _upload_parts(upload, file, size, digest):
+                # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
+                self._send(part).stream = None
+            return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
+        except BaseException:
+            file.seek(start)
+            raise
 
     def _download(self, *args, **kwargs):
         return self._send(_request(*args, **kwargs)).content
@@ -785,7 +850,7 @@ class AsyncCheckfu(
         self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
-        page = await method(*ids, params=params)
+        page = await _list_method(method)(*ids, params=params)
         for item in _items(page):
             yield item
         while page.get("next_page") is not None:
@@ -821,12 +886,22 @@ class AsyncCheckfu(
         raise RuntimeError("The session's events ended before the turn did")
 
     async def _upload(self, data, **fields):
-        """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
-        data = _buffer(data)
-        upload = await self.files.create_upload(body={**fields, "size": len(data)})
-        for part in _upload_parts(upload, data):
-            await self._send(part)
-        return await self.files.complete_upload(upload["id"], body=_upload_end(data))
+        """Upload bytes, or an open binary file from where it stands.
+
+        `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
+        time, and stands where it stood before when the upload fails.
+        """
+        file, start, size = _upload_source(data)
+        digest = hashlib.sha256()
+        try:
+            upload = await self.files.create_upload(body={**fields, "size": size})
+            for part in _upload_parts(upload, file, size, digest):
+                # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
+                (await self._send(part)).stream = None
+            return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
+        except BaseException:
+            file.seek(start)
+            raise
 
     async def _download(self, *args, **kwargs):
         return (await self._send(_request(*args, **kwargs))).content

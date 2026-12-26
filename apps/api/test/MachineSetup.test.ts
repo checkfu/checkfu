@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ExecOptions, ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { SandboxError, TIMED_OUT } from "../src/Sandbox/Sandboxes.ts"
+import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
 import { planDigest } from "../src/Workspace/EnvironmentLayers.ts"
 import { PACKAGE_REGISTRY_HOSTS, SETUP_REGISTRY_HOSTS } from "../src/Workspace/MachineEgress.ts"
 import {
@@ -29,7 +30,6 @@ import {
 	setupStepsScript,
 	runSetup,
 	setupCommand,
-	setupNetworkingProblem,
 	setupNotice,
 	setupPlanDigest,
 } from "../src/Workspace/MachineSetup.ts"

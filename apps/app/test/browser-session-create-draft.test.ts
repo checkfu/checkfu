@@ -99,7 +99,7 @@ it.skipIf(!required && !chrome)(
 								expect((await owner.agents.list()).data).toEqual([])
 								await fill("#session-setup-model", "fixture")
 								await click("Create agent")
-								await text("Create your first environment")
+								await click("New environment")
 								await guardSetupEdit("#session-setup-environment", environmentName)
 								expect(
 									await evaluate<string>(

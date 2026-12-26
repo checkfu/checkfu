@@ -247,7 +247,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "agents_updateAgent",
 		title: "Update an agent",
 		description:
-			"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
+			"Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 		method: "POST",
 		path: "/v1/agents/{agent_id}",
 		readOnly: false,
@@ -1043,7 +1043,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "evalRuns_create",
 		title: "Run an eval set",
 		description:
-			"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+			"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 		method: "POST",
 		path: "/v1/eval_runs",
 		readOnly: false,
@@ -1129,7 +1129,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "evalSets_update",
 		title: "Change an eval set",
 		description:
-			"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran.",
+			"Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran.",
 		method: "POST",
 		path: "/v1/eval_sets/{eval_set_id}",
 		readOnly: false,
@@ -1247,7 +1247,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "inboundChannels_listEvents",
 		title: "List a channel's events",
 		description:
-			"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
+			"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs.",
 		method: "GET",
 		path: "/v1/inbound_channels/{channel_id}/events",
 		readOnly: true,
@@ -1411,7 +1411,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "memoryStores_archiveMemoryStore",
 		title: "Archive a memory store",
-		description: "Make a memory store read-only and stop new sessions from attaching it",
+		description:
+			"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
 		method: "POST",
 		path: "/v1/memory_stores/{memory_store_id}/archive",
 		readOnly: false,
@@ -1554,7 +1555,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "memoryStores_updateMemory",
 		title: "Update a memory",
 		description:
-			"Correct or replace a memory's content, optionally only if it is unchanged since it was read",
+			"Change a memory: correct or replace its content, optionally only if it is unchanged since it was read",
 		method: "POST",
 		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		readOnly: false,
@@ -1711,7 +1712,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "runs_list",
 		title: "List runs across sessions",
 		description:
-			"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+			"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 		method: "GET",
 		path: "/v1/runs",
 		readOnly: true,
@@ -1898,7 +1899,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_getRun",
 		title: "Retrieve a session run",
 		description:
-			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
+			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the error that made it fail, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/runs/{run_id}",
 		readOnly: true,

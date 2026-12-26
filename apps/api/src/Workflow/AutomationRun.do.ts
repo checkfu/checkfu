@@ -179,7 +179,6 @@ export type AutomationRunObjectShape = {
 	 */
 	readonly armDrive: (delayMs: number) => Effect.Effect<boolean>
 	readonly recordStep: (input: RunStepInput) => Effect.Effect<RunStepRecord>
-	readonly listSteps: (limit?: number) => Effect.Effect<ReadonlyArray<RunStepRecord>>
 	readonly getWait: (waitId: string) => Effect.Effect<RunWaitRecord | null>
 	readonly openWait: (input: {
 		readonly waitId: string
@@ -558,7 +557,6 @@ export const makeAutomationRunObjectController = (
 				}),
 			),
 		recordStep: (input) => Effect.sync(() => store().recordStep(input)),
-		listSteps: (limit) => Effect.sync(() => store().listSteps(limit)),
 		getWait: (waitId) => Effect.sync(() => store().getWait(waitId)),
 		openWait: ({ announce, ...input }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -730,7 +728,6 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					keepRunAlive: controller.keepRunAlive,
 					armDrive: controller.armDrive,
 					recordStep: controller.recordStep,
-					listSteps: controller.listSteps,
 					getWait: controller.getWait,
 					openWait: controller.openWait,
 					announced: controller.announced,
