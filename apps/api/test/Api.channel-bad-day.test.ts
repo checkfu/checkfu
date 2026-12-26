@@ -773,6 +773,7 @@ it(
 				world.platform.asks = 1
 				yield* say("1")
 				yield* pass(1)
+				expect(world.replies).toEqual([expect.stringContaining("Answer within 24 hours.")])
 				yield* skip(25)
 				yield* pass(1)
 				yield* approve(0)
