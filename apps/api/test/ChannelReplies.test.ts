@@ -1,0 +1,292 @@
+import { SessionId } from "@checkfu/domain/Session"
+import * as Callback from "alchemy/Callback"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Ref from "effect/Ref"
+import * as TestClock from "effect/testing/TestClock"
+import { expect, it } from "vitest"
+import { makeChannelReplies } from "../src/Incoming/ChannelReplies.ts"
+import type { Admitted, ReplyChat, ReplyFailure } from "../src/Incoming/ChannelReplies.ts"
+import type { ChannelSendOutcome } from "../src/Incoming/InboundChannelVault.ts"
+import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
+
+const session = SessionId.make("sess_replies")
+const MINUTE = 60_000
+// Stated here, since the API's test harness loads the whole API.
+const runtime = {
+	Type: "Test",
+	id: "test",
+	env: {},
+	get: () => Effect.undefined,
+	set: (id: string) => Effect.succeed(id),
+}
+
+type Turn = Effect.Success<ReturnType<Parameters<typeof makeChannelReplies>[0]["turnReply"]>>
+type Open = Exclude<Effect.Success<ReturnType<ReplyChat["open"]>>, string>
+
+const taken = (turn: number, thread = "thread", receivedAt = 0): Admitted => ({
+	wait: { session, thread, turn, receivedAt, state: "pending" },
+	id: `message-${turn}`,
+	sent: { seq: turn, receivedAt },
+})
+
+/** Replies over memory storage: `turns` says what each turn answered, `send` what the chat platform does. */
+const makeQueue = Effect.gen(function* () {
+	const storage = makeMemoryObjectStorage()
+	const alarm = yield* Ref.make<number | null>(null)
+	const { callbacks, fire } = storageCallbacks(storage, {
+		set: (at) => Ref.set(alarm, at),
+		get: Ref.get(alarm),
+	})
+	const world = {
+		turns: new Map<number, Turn>(),
+		moved: new Map<number, number>(),
+		send: (_text: string): Effect.Effect<ChannelSendOutcome> =>
+			Effect.succeed({ status: "sent" } as const),
+		access: "active" as "active" | "closed" | "ended" | "unavailable",
+		mayWait: true,
+		approvals: [] as ReadonlyArray<string>,
+		tried: [] as Array<{ readonly text: string; readonly at: number }>,
+		shown: [] as Array<string>,
+		ask: (): Effect.Effect<ChannelSendOutcome> => Effect.succeed({ status: "sent" } as const),
+		asked: [] as Array<string>,
+		reported: [] as Array<ReplyFailure>,
+		replied: 0,
+	}
+	const open: Open = {
+		approvals: () =>
+			Effect.succeed({
+				waiting: new Set(world.approvals),
+				buttons: true,
+				prompt: (call) => Effect.succeed(`token of ${call}`),
+				forget: () => Effect.void,
+				send: ({ calls }) =>
+					Effect.tap(world.ask(), ({ status }) =>
+						Effect.sync(() => void (status === "sent" && world.asked.push(...calls))),
+					),
+			}),
+		typing: () => Effect.void,
+		mayWait: () => world.mayWait,
+		split: (text) => Effect.succeed(text.split("|")),
+		send: (_job, _part, text) =>
+			Effect.gen(function* () {
+				world.tried.push({ text, at: yield* Clock.currentTimeMillis })
+				const outcome = yield* world.send(text)
+				if (outcome.status === "sent") {
+					world.shown.push(text)
+				}
+				return outcome
+			}),
+	}
+	const reply: Callback.Callback<string> = yield* Callback.makeCallback("reply", (key: string) =>
+		Effect.orDie(replies.run(key)),
+	).pipe(Effect.provide(callbacks))
+	const forget = yield* Callback.makeCallback("forget", (key: string) => storage.delete(key)).pipe(
+		Effect.provide(callbacks),
+	)
+	const replies = makeChannelReplies({
+		storage,
+		reply,
+		forget,
+		turnReply: (_session, turn) => Effect.sync(() => world.turns.get(turn)),
+		messageTurns: () => Effect.sync(() => world.moved),
+		chat: Effect.succeed({
+			report: (_job, _key, reason) => Effect.sync(() => void world.reported.push(reason)),
+			replied: () => Effect.sync(() => void (world.replied += 1)),
+			open: () => Effect.sync(() => (world.access === "active" ? open : world.access)),
+		}),
+	})
+	/** Lets the clock run and runs what comes due. */
+	const pass = (ms: number) =>
+		Effect.gen(function* () {
+			const end = (yield* Clock.currentTimeMillis) + ms
+			for (;;) {
+				const now = yield* Clock.currentTimeMillis
+				const next = (yield* Ref.get(alarm)) ?? end
+				if (next >= end) {
+					yield* TestClock.adjust(end - now)
+					return
+				}
+				yield* TestClock.adjust(Math.max(0, next - now))
+				yield* Ref.set(alarm, null)
+				yield* fire
+			}
+		})
+	const owe = (...args: Parameters<typeof taken>) => replies.owe(taken(...args))
+	return { ...replies, world, pass, owe }
+})
+
+const check =
+	(
+		body: (
+			queue: Effect.Success<typeof makeQueue>,
+		) => Effect.Effect<void, Callback.CallbackError, RuntimeContext>,
+	) =>
+	() =>
+		Effect.runPromise(
+			Effect.flatMap(makeQueue, body).pipe(
+				Effect.provideService(RuntimeContext, runtime),
+				Effect.provide(TestClock.layer()),
+			),
+		)
+
+const says = (text: string): Turn => ({ type: "reply", text, failed: false })
+
+it.each([
+	["throttled", undefined, [1, 3, 7, 15, 31, 63, 127, 255, 511, 811, 1111]],
+	["throttled", 1000, [1, 2, 3, 4, 5, 6, 70, 198, 454, 754, 1054]],
+	["unavailable", 400_000, [1, 401, 801, 1201, 1601, 2001, 2401, 2801, 3201, 3601, 4001]],
+] as const)("gives up a reply the platform answers with %s after 11 sends", (status, asked, at) =>
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, says("Answer"))
+			world.send = () =>
+				Effect.succeed({ status, ...(asked === undefined ? {} : { retryAfterMs: asked }) })
+			yield* owe(1)
+			yield* pass(120 * MINUTE)
+			expect(world.tried.map((send) => send.at / 1000)).toEqual(at)
+			expect(world.reported).toEqual([`reply_${status}`])
+		}),
+	)(),
+)
+
+it(
+	"sends the rest of a long reply after a part was put off, and no part twice",
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, says("one|two|three"))
+			let puts = 0
+			world.send = (text) =>
+				Effect.sync(() =>
+					text === "two" && puts++ < 2 ? { status: "throttled" } : { status: "sent" },
+				)
+			yield* owe(1)
+			yield* pass(MINUTE)
+			expect(world.shown).toEqual(["one", "two", "three"])
+			expect(world.reported).toEqual([])
+		}),
+	),
+)
+
+it(
+	"never repeats a send that stopped before its answer, and says it is unconfirmed",
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, says("Answer"))
+			world.send = () => Effect.die(new Error("The object stopped."))
+			yield* owe(1)
+			yield* pass(MINUTE)
+			expect(world.tried).toHaveLength(1)
+			expect(world.reported).toEqual(["reply_unconfirmed"])
+		}),
+	),
+)
+
+it(
+	"keeps a conversation in order while an earlier reply is put off, and holds up no other thread",
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			let down = true
+			world.send = (text) =>
+				Effect.sync(() => (down && text === "One" ? { status: "throttled" } : { status: "sent" }))
+			for (const [turn, text] of ["One", "Two", "Three", "Other"].entries()) {
+				world.turns.set(turn + 1, says(text))
+			}
+			yield* owe(1)
+			yield* owe(2)
+			yield* owe(3)
+			yield* owe(4, "another thread")
+			yield* pass(4 * MINUTE)
+			expect(world.shown).toEqual(["Other"])
+			down = false
+			yield* pass(20 * MINUTE)
+			expect(world.shown).toEqual(["Other", "One", "Two", "Three"])
+		}),
+	),
+)
+
+it(
+	"sends a later reply first when it could not be sent after waiting",
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			world.mayWait = false
+			world.send = (text) =>
+				Effect.succeed({ status: text === "One" ? "throttled" : "sent" } as const)
+			world.turns.set(1, says("One"))
+			world.turns.set(2, says("Two"))
+			yield* owe(1)
+			yield* owe(2)
+			yield* pass(MINUTE)
+			expect(world.shown).toEqual(["Two"])
+		}),
+	),
+)
+
+it(
+	"drops a reply to a turn that takes a day, and says so once",
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			yield* owe(1)
+			yield* pass(25 * 60 * MINUTE)
+			world.turns.set(1, says("Late"))
+			yield* pass(60 * MINUTE)
+			expect(world.shown).toEqual([])
+			expect(world.reported).toEqual(["message_expired"])
+		}),
+	),
+)
+
+it.each([
+	["ended", ["credential_unavailable"], []],
+	["closed", [], []],
+	["unavailable", [], ["Answer"]],
+] as const)("handles a channel that is %s for ten minutes", (access, reported, shown) =>
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, says("Answer"))
+			world.access = access
+			yield* owe(1)
+			yield* pass(10 * MINUTE)
+			world.access = "active"
+			yield* pass(10 * MINUTE)
+			expect(world.reported).toEqual(reported)
+			expect(world.shown).toEqual(shown)
+		}),
+	)(),
+)
+
+it(
+	"answers a message in the turn it was moved to",
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, { type: "silent" })
+			world.turns.set(2, says("Moved"))
+			world.moved.set(1, 2)
+			yield* owe(1)
+			yield* pass(MINUTE)
+			expect(world.shown).toEqual(["Moved"])
+			expect(world.reported).toEqual([])
+		}),
+	),
+)
+
+it(
+	"asks for each approval once, and looks for the end soon after a person let the turn go on",
+	check(({ world, owe, pass, resume }) =>
+		Effect.gen(function* () {
+			world.turns.set(1, { type: "requires_action" })
+			world.approvals = ["tool-1"]
+			yield* owe(1)
+			yield* pass(120 * MINUTE)
+			world.approvals = ["tool-1", "tool-2"]
+			yield* pass(10 * MINUTE)
+			expect(world.asked).toEqual(["tool-1", "tool-2"])
+			yield* resume(session, 1)
+			world.turns.set(1, says("Done"))
+			yield* pass(3000)
+			expect(world.shown).toEqual(["Done"])
+		}),
+	),
+)
