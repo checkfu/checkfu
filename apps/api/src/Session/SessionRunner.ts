@@ -432,7 +432,11 @@ export interface SessionRunnerService {
 	}) => Effect.Effect<
 		| { readonly status: "ok"; readonly event: SessionEventRow; readonly resumed: boolean }
 		| { readonly status: "not_found" }
-		| { readonly status: "not_pending" }
+		| {
+				readonly status: "not_pending"
+				/** The answer the call already has, where it was read. */
+				readonly answered?: "approved" | "denied"
+		  }
 		| { readonly status: "terminated" }
 	>
 	readonly returnCustomToolResult: (input: {
@@ -3038,7 +3042,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 						existing.kind !== "confirmation" ||
 						existing.turn !== state.turn
 					) {
-						return { result: { status: "not_pending" as const }, fork: null }
+						const answered =
+							existing?.status === "approved" || existing?.status === "denied"
+								? { answered: existing.status }
+								: {}
+						return { result: { status: "not_pending" as const, ...answered }, fork: null }
 					}
 					const nowMs = yield* Clock.currentTimeMillis
 					const answer = yield* commitAnswer(input.session_id, input.workspace_id, {
