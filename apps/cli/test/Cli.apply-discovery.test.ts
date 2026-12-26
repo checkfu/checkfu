@@ -194,6 +194,92 @@ it("does not prune a resource whose file may only have moved to a folder that na
 		}),
 	))
 
+it("does not prune a tracked file that was renamed in, or moved into, a Skill's folder", () =>
+	inProject(({ fs, at, lock, write, run, rows, liveAgents }) =>
+		Effect.gen(function* () {
+			yield* write({
+				"packages/bot/agents/a.yaml": agent("Bot"),
+				"agents/reviewer.yaml": agent("Reviewer"),
+				"skills/triage/SKILL.md": "---\nname: triage\ndescription: Sort\n---\nSort them.\n",
+			})
+			yield* rows(["."], "--yes")
+			yield* write({ "packages/bot/SKILL.md": "---\nname: bot\ndescription: Bot\n---\nBot.\n" })
+			const tracked = yield* rows(["."], "--dry-run", "--prune")
+			expect(tracked.stderr).toBe("")
+			expect(new Set(tracked.rows.map(({ action }) => action))).toEqual(new Set(["unchanged"]))
+
+			yield* fs.rename(at("packages/bot/agents/a.yaml"), at("packages/bot/agents/b.yaml"))
+			yield* fs.makeDirectory(at("skills/triage/agents"))
+			yield* fs.rename(at("agents/reviewer.yaml"), at("skills/triage/agents/reviewer.yaml"))
+			const before = yield* fs.readFileString(lock)
+			const refused = yield* run(["."], "--yes", "--prune")
+			expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(refused.stderr).toContain(
+				'./packages/bot/agents/a.yaml: The file is missing, but apply skipped ./packages/bot/agents/b.yaml, ./skills/triage/agents/reviewer.yaml, which may be the same resource. If you moved it, rename the key "./packages/bot/agents/a.yaml" to the path it has now',
+			)
+			expect(refused.stderr).toContain(
+				'rename the key "./agents/reviewer.yaml" to "./skills/triage/agents/reviewer.yaml"',
+			)
+			expect(refused.stderr).not.toContain("Skipped")
+			expect(yield* fs.readFileString(lock)).toBe(before)
+			expect(yield* liveAgents).toEqual(["Bot", "Reviewer"])
+			expect((yield* rows(["."], "--dry-run")).stderr).toBe("")
+
+			yield* fs.writeFileString(
+				lock,
+				before
+					.replace("bot/agents/a.yaml", "bot/agents/b.yaml")
+					.replace("./agents/reviewer.yaml", "./skills/triage/agents/reviewer.yaml"),
+			)
+			expect(planned((yield* rows(["."], "--yes", "--prune")).rows)).toEqual([
+				"unchanged ./packages/bot/agents/b.yaml",
+				"unchanged ./skills/triage/agents/reviewer.yaml",
+			])
+		}),
+	))
+
+it("recognizes a moved Automation whose prompt is the Markdown text", () =>
+	inProject(({ fs, at, write, run, rows }) =>
+		Effect.gen(function* () {
+			yield* write({
+				"agents/support.yaml": agent("Support"),
+				"environments/cloud.yaml": "name: Cloud\n",
+				"automations/report.md":
+					"---\nname: Report\nagent: ../agents/support.yaml\nenvironment_id: ../environments/cloud.yaml\n---\nWrite the report.\n",
+			})
+			yield* rows(["."], "--yes")
+			yield* fs.makeDirectory(at("jobs"))
+			yield* fs.rename(at("automations/report.md"), at("jobs/daily.md"))
+			const refused = yield* run(["."], "--yes", "--prune")
+			expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(refused.stderr).toContain(
+				'rename the key "./automations/report.md" to "./jobs/daily.md"',
+			)
+		}),
+	))
+
+it("prunes an Environment in a project with Skills, and does not call a referenced file skipped", () =>
+	inProject(({ fs, at, write, rows }) =>
+		Effect.gen(function* () {
+			yield* write({
+				"agents/lead.yaml": `${agent("Lead")}subagents:\n  agents:\n    - agent_id: ../people/helper.yaml\n`,
+				"people/helper.yaml": agent("Helper"),
+				"environments/cloud.yaml": "name: Cloud\n",
+				"skills/triage/SKILL.md": "---\nname: triage\ndescription: Sort\n---\nSort them.\n",
+			})
+			const first = yield* rows(["."], "--dry-run")
+			expect(first.stderr).toBe("")
+			expect(planned(first.rows)).toContain("create ./people/helper.yaml")
+			yield* fs.remove(at("agents"), { recursive: true })
+			yield* fs.remove(at("people"), { recursive: true })
+			yield* rows(["."], "--yes")
+			yield* fs.remove(at("environments/cloud.yaml"))
+			expect(planned((yield* rows(["."], "--yes", "--prune")).rows)).toEqual([
+				"archive ./environments/cloud.yaml",
+			])
+		}),
+	))
+
 it("prunes a file deleted beside unrelated files, and one named alone beside a lookalike", () =>
 	inProject(({ fs, at, write, rows, liveAgents }) =>
 		Effect.gen(function* () {

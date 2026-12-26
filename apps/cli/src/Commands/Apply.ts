@@ -24,7 +24,7 @@ import { detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
 import { listResources } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
-import { directories, loadProject, mayBeMoved, probablyResource } from "../Project/Source.ts"
+import { directories, loadProject, movedCandidates, probablyResource } from "../Project/Source.ts"
 import type { Definition, SkippedSource } from "../Project/Source.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
@@ -197,16 +197,19 @@ const movedSources = (
 			const kind = tracked.get(file)
 			const found =
 				kind === undefined || !removals.has(action)
-					? undefined
-					: skipped.find((source) => mayBeMoved(source, file, kind))
-			return found === undefined
-				? []
-				: [
-						[
-							file,
-							`The file is missing, but apply skipped ${found.key}, which may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${JSON.stringify(found.key)} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
-						] as const,
-					]
+					? []
+					: movedCandidates(skipped, file, kind).map(({ key }) => key)
+			const [only, ...others] = found
+			if (only === undefined) {
+				return []
+			}
+			const newKey = others.length === 0 ? JSON.stringify(only) : "the path it has now"
+			return [
+				[
+					file,
+					`The file is missing, but apply skipped ${found.join(", ")}, which may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
+				] as const,
+			]
 		}),
 	)
 

@@ -5,6 +5,6 @@
 - `--prune` stops with exit code `2` before any change when a tracked file is missing and a skipped file may be the same resource in another folder. The message names both and tells how to keep the resource.
 - A lock file with git conflict markers says to keep the entries of both sides. When several files have the same problem, the message says it once.
 
-Before you update, run `checkfu apply . --dry-run`: a file such as `agents/shared/notes.yaml`, which used to be skipped, is now read as an Agent. Move files that are not resources out of these folders.
+Before you update, run `checkfu apply . --dry-run`: files that used to be skipped are now read. `agents/shared/notes.yaml` is read as an Agent and refused if it is none. A parked `automations/disabled/report.yaml` is created by the next `apply`, and its schedule starts. Move such files out of these folders.
 
 Config changes: none
