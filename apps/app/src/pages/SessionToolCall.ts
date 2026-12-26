@@ -501,8 +501,8 @@ function toolCard<M>(
 							),
 					account === undefined ||
 						call.server === undefined ||
-						outcome?.isError !== true ||
-						outcome.rejected !== undefined
+						outcome === undefined ||
+						call.status !== "error"
 						? null
 						: h.div.children(VaultAccountLink(h, call.server, account)),
 					outcome?.subagentSessionId === undefined

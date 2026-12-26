@@ -158,7 +158,7 @@ describe("transcript view", () => {
 		const called = (
 			seq: number,
 			server: string,
-			outcome: { readonly is_error: boolean; readonly rejected?: "denied" },
+			outcome: { readonly is_error: boolean; readonly rejected?: "blocked" },
 		): ReadonlyArray<JsonSessionEvent> => [
 			{
 				...at,
@@ -181,7 +181,7 @@ describe("transcript view", () => {
 				...outcome,
 			},
 		]
-		const accounts = ["docs", "billing", "wiki"].map((mcp_server_name) => ({
+		const accounts = ["docs", "billing", "wiki", "files"].map((mcp_server_name) => ({
 			mcp_server_name,
 			credential_id: `vcrd_${mcp_server_name}`,
 			vault_id: "vlt_1",
@@ -191,9 +191,18 @@ describe("transcript view", () => {
 			[
 				...called(1, "docs", { is_error: true }),
 				...called(3, "billing", { is_error: false }),
-				...called(5, "wiki", { is_error: true, rejected: "denied" }),
+				...called(5, "wiki", { is_error: true, rejected: "blocked" }),
 				...called(7, "public", { is_error: true }),
 				...called(9, "older", { is_error: true }),
+				...called(11, "files", { is_error: true }),
+				{
+					...at,
+					id: "evt_13",
+					seq: 13,
+					type: "user.tool_confirmation",
+					tool_use_id: "call_11",
+					result: "deny",
+				},
 			],
 			{ accounts: [...accounts, withoutVault] },
 		)
