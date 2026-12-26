@@ -297,6 +297,7 @@ describe("inline workflow branches", () => {
 					}),
 			}
 			const run = yield* walkGraph(graph, () => issue, answering([]), effects)
+			expect(trace.slice(0, 2)).toEqual(["start:fork/1:left_first:2", "start:fork/2:right_end:2"])
 			expect(trace.slice(2).sort()).toEqual(["join:left", "join:right"])
 			expect(run).toMatchObject({
 				kind: "completed",
