@@ -118,7 +118,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 
 - Answering part of `requires_action.event_ids` emits a fresh `requires_action` with the remaining IDs; answering the last resumes the turn. If the Agent sets `requires_action_timeout_seconds`, unanswered calls time out, inform the model, and let the turn continue.
 - `interrupted: true` is on the `session.status_idle` of a turn that an interrupt ended: a `user.interrupt`, or a `user.message` sent while the turn waited on `requires_action`. Its `stop_reason` stays `end_turn` and its run is `stopped`. Every other event leaves the field out, and so do older servers.
-- A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when a spend limit of the Session, its run, its parent Session or its Automation run stopped the turn. Raising the budget's `hard_limit` or pausing it lets the next turn run. Older servers omit `budget_stop`.
+- A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when a spend limit of the Session, its run, its parent Session or its Automation run stopped the turn. In a subagent's Session it can be the limit of the Session or run that started it. Raising the budget's `hard_limit` or pausing it lets the next turn run. Older servers omit `budget_stop`.
 - A refusal or budget stop retains queued messages until a new turn starts. It holds every message behind it, whoever sent them. Both budget stops still capture [Session outputs](/concepts/files#files-from-session-outputs).
 
 ## `session.error`
