@@ -287,6 +287,27 @@ describe("Code mode and tool search", () => {
 		expect(result).not.toContain("ran")
 	})
 
+	it.each(["", '// @options: {"timeout_ms":5000}'])(
+		"points to the submitted line and suggests a mistyped tool with header %s",
+		async (header) => {
+			const code = [header, 'const key = "alpha";', "return await tools.lookpu({ key });"]
+				.filter(Boolean)
+				.join("\n")
+			const events = await runTurn(
+				(model, context) =>
+					toolResults(context).length === 0
+						? call(model, "codemode", { code })
+						: makeAssistantReply(model, null, "Done.", 5, 4),
+				withSandbox([lookup]),
+			)
+			expect(events[1]).toMatchObject({ is_error: true })
+			expect(resultText(events[1])).toContain("tools.lookup")
+			expect(resultText(events[1])).toContain(
+				header === "" ? "codemode.js:2:14" : "codemode.js:3:14",
+			)
+		},
+	)
+
 	it("runs a script that calls the session's tools and logs it as one call", async () => {
 		const code = [
 			'const a = await tools.lookup({ key: "alpha" });',
