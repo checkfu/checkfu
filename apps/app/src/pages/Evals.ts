@@ -570,7 +570,14 @@ export const Evals = HtmlComponent.component({
 							empty: "This run has no cases.",
 							columns: [
 								{ key: "case", heading: "Case", cell: (row) => row.case_id },
-								{ key: "result", heading: "Result", cell: (row) => verdict(h, row.passed) },
+								{
+									key: "result",
+									heading: "Result",
+									cell: (row) =>
+										row.waiting_reason === undefined
+											? verdict(h, row.passed)
+											: Chip(h, "Waiting", "gray"),
+								},
 								{
 									key: "reply",
 									heading: "Reply",
@@ -578,7 +585,9 @@ export const Evals = HtmlComponent.component({
 									cell: (row) =>
 										h.div.children(
 											h.p.children(row.text ?? "—"),
-											row.passed === false ? h.p.attrs(sx(ui.hint)).children(why(row)) : null,
+											row.passed === false || row.waiting_reason !== undefined
+												? h.p.attrs(sx(ui.hint)).children(row.waiting_reason ?? why(row))
+												: null,
 										),
 								},
 								{ key: "latency", heading: "Latency", cell: (row) => seconds(row.latency_ms) },

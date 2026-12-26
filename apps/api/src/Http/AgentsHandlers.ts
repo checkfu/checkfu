@@ -417,6 +417,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					.pipe(Effect.ignore)
 			})
 
+		const memoryStoreIdOf = (store: AgentMemoryStores[number]) =>
+			store.type === "default" ? null : store.memory_store_id
+
 		const declaredMemoryStores = Effect.fnUntraced(function* (
 			stores: AgentMemoryStores,
 			workspaceId: WorkspaceId,
@@ -610,13 +613,21 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			source: TenantAgentVersionRecord,
 			workspaceId: WorkspaceId,
 			refusal: string,
+			/** Stores the agent names already, which an update keeps unchecked too. */
+			keptStores: AgentMemoryStores = [],
 		) =>
 			Effect.gen(function* () {
 				yield* declaredSkills(decodeAgentSkills(source.skills), workspaceId)
 				for (const { agent_id } of decodeAgentSubagents(source.subagents)?.agents ?? []) {
 					yield* activeSubagent(agent_id, workspaceId)
 				}
-				yield* declaredMemoryStores(decodeAgentMemoryStores(source.memory_stores), workspaceId)
+				const kept = new Set(keptStores.map(memoryStoreIdOf))
+				yield* declaredMemoryStores(
+					decodeAgentMemoryStores(source.memory_stores).filter(
+						(store) => !kept.has(memoryStoreIdOf(store)),
+					),
+					workspaceId,
+				)
 			}).pipe(
 				handled,
 				Effect.catchIf(
@@ -1637,7 +1648,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (source === null || source.workspace_id !== workspace) {
 						return yield* reject(404, "Agent version not found.")
 					}
-					yield* requireParts(source, workspace, "cannot be restored")
+					yield* requireParts(
+						source,
+						workspace,
+						"cannot be restored",
+						decodeAgentMemoryStores(head.memory_stores),
+					)
 					return render(yield* publish(workspace, id, head, source))
 				}).pipe(handled),
 			)

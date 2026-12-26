@@ -372,7 +372,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PromiseOperationTypes["agents.rollback"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.rollback"]["body"],

@@ -81,6 +81,7 @@ const CaseResult = Schema.Struct({
 	case_id: Schema.String,
 	session_id: Schema.NullOr(Schema.String),
 	passed: Schema.NullOr(Schema.Boolean),
+	waiting_reason: Schema.optionalKey(Schema.String),
 	grades: Schema.Array(Grade),
 	text: Schema.NullOr(Schema.String),
 	latency_ms: Schema.NullOr(Schema.Finite),

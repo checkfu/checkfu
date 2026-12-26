@@ -2658,3 +2658,40 @@ it("replays unpriced usage once without rolling back a newer block or undoing a 
 		close()
 	}
 })
+
+it("records everything an Automation uses, by kind and in a fixed order", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeTenantStore(sql, () => 1)
+		const claim = {
+			automation_id: "auto_1",
+			workspace_id: "ws_1",
+			agent_ids: ["agent_1", "", "agent_1"],
+			environment_ids: ["env_1"],
+			agent_versions: ["agent_1@2"],
+			artifact_ids: ["art_1"],
+			saved: ["agent_1", "env_1", "art_1"],
+			memory_stores: [
+				{ id: "mem_read", read_only: true, saved: true },
+				{ id: "mem_written", read_only: false, saved: true },
+			],
+		}
+		expect(store.claimAutomationResourceRefs(claim)).toEqual({ status: "ok" })
+		expect(store.claimAutomationResourceRefs(claim)).toEqual({ status: "ok" })
+		expect(
+			Array.from(
+				sql.exec("SELECT resource_kind, resource_id FROM automation_resource_refs ORDER BY rowid"),
+				(row) => [row["resource_kind"], row["resource_id"]],
+			),
+		).toEqual([
+			["agent", "agent_1"],
+			["environment", "env_1"],
+			["agent_version", "agent_1@2"],
+			["artifact", "art_1"],
+			["memory_store_read", "mem_read"],
+			["memory_store", "mem_written"],
+		])
+	} finally {
+		close()
+	}
+})
