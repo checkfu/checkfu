@@ -1770,6 +1770,16 @@ describe("YAML projects", () => {
 					expect(JSON.parse(activeStore.stdout)).toMatchObject({ archived_at: null })
 					const archivedVault = yield* cli.run(["vaults", "archive", "--vault-id", vault.id])
 					expect(archivedVault.exitCode, archivedVault.stderr).toBe(0)
+					expect(blocked.stderr).toContain(
+						"If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`.",
+					)
+					const archivedAutomation = yield* cli.run([
+						"automations",
+						"archive",
+						"--automation-id",
+						automation!.id!,
+					])
+					expect(archivedAutomation.exitCode, archivedAutomation.stderr).toBe(0)
 					const archivedStore = yield* cli.run([
 						"memory-stores",
 						"archive",
@@ -1783,6 +1793,11 @@ describe("YAML projects", () => {
 							expect.objectContaining({
 								file: "./memory_store.yaml",
 								id: store.id,
+								action: "forget",
+							}),
+							expect.objectContaining({
+								file: "./automation.yaml",
+								id: automation!.id!,
 								action: "forget",
 							}),
 						]),
