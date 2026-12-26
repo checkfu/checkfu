@@ -266,23 +266,56 @@ const lastStep = (output: string): SetupStepName =>
 // A shorter value, like 1 or true, is no secret, and hiding it makes the output unreadable.
 const SHORTEST_HIDDEN_VALUE = 6
 
+const hiddenValues = (env: Readonly<Record<string, string>>) =>
+	Object.values(env).filter((value) => value.length >= SHORTEST_HIDDEN_VALUE)
+
 /** Hides the values of an environment's variables, the longest first, so that one inside another leaves no rest. */
 export const hideValues = (text: string, env: Readonly<Record<string, string>>): string =>
-	Object.values(env)
-		.filter((value) => value.length >= SHORTEST_HIDDEN_VALUE)
+	hiddenValues(env)
 		.toSorted((a, b) => b.length - a.length)
 		.reduce((clean, value) => clean.replaceAll(value, "[redacted]"), text)
+
+/** Output can start inside a value: drops the rest of it, and any whole value that begins in that rest. */
+const withoutSplitStart = (output: string, values: ReadonlyArray<string>): string => {
+	const text = output.replace(/^\uFFFD+/u, "")
+	let split = 0
+	for (const value of values) {
+		for (let length = Math.min(value.length, text.length); length > split; length -= 1) {
+			if (text.startsWith(value.slice(-length))) {
+				split = length
+			}
+		}
+	}
+	for (let from = 0; from < split; from += 1) {
+		for (const value of values) {
+			if (text.startsWith(value, from)) {
+				split = Math.max(split, from + value.length)
+			}
+		}
+	}
+	return text.slice(split)
+}
+
+const reversed = (text: string) => Array.from(text).toReversed().join("")
+
+const withoutSplitEnd = (output: string, values: ReadonlyArray<string>): string =>
+	reversed(withoutSplitStart(reversed(output), values.map(reversed)))
 
 const tailOf = (
 	output: string,
 	characters: number,
 	env: Readonly<Record<string, string>>,
+	stopped: boolean,
 ): string => {
 	const lines = linesOf(output)
 		.filter((line) => !line.startsWith(STEP) && !line.startsWith(FAILED))
 		.join("\n")
-	// Before the cut, which could leave the end of a value.
-	const text = hideValues(lines, env).trim()
+	const values = hiddenValues(env)
+	const cut = new TextEncoder().encode(output).length >= TAIL_BYTES
+	const started = cut ? withoutSplitStart(lines, values) : lines
+	const whole = stopped ? withoutSplitEnd(started, values) : started
+	// Before the cut below, which could leave the end of a value.
+	const text = hideValues(whole, env).trim()
 	if (text.length <= characters) {
 		return text
 	}
@@ -308,8 +341,10 @@ export const readSetupResult = (
 			?.slice(FAILED.length)
 			.split(" ")[0],
 	)
-	const tail = tailOf(output, characters, env)
-	if (failed === undefined && (result.exitCode === TIMED_OUT || result.exitCode === KILLED)) {
+	const stopped =
+		failed === undefined && (result.exitCode === TIMED_OUT || result.exitCode === KILLED)
+	const tail = tailOf(output, characters, env, stopped)
+	if (stopped) {
 		return {
 			ok: false,
 			step: lastStep(output),

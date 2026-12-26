@@ -458,7 +458,7 @@ class SessionsEvents[Result, Stream, Content]:
         "Send session events"
     def list(self, session_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:
         "List session events"
-    def stream(self, session_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Stream:
+    def stream(self, session_id: str | int, /, *, params: Mapping[str, Any] | None = ..., max_reconnect_attempts: int | None = ...) -> Stream:
         "Stream session events"
 
 class SessionsOutputs[Result, Stream, Content]:

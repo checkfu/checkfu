@@ -121,7 +121,7 @@ export const loadSessionMountPlan = (
 		try: async () => {
 			const [artifactMounts, memoryMounts] = await Promise.all([
 				artifacts.mounts(),
-				memory.mounts(),
+				memory.mounts(true),
 			])
 			const skills: Array<MaterializedSkill> = []
 			const uploads: Array<MaterializedFile> = []
@@ -239,12 +239,12 @@ const notWritten = (what: string, cause: unknown): SandboxError | MemoryRefused 
 }
 
 export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
-	write: (storeName, relativePath, content, expectedSha256) =>
+	write: (storeName, relativePath, content, expectedSha256, storeId) =>
 		Effect.tryPromise({
 			try: async () => {
 				const memoryPath = toCanonicalMemoryPath(relativePath)
 				if (expectedSha256 === null) {
-					requireAccepted(await memory.write(storeName, memoryPath, content, true))
+					requireAccepted(await memory.write(storeName, memoryPath, content, true, storeId))
 					return
 				}
 				if (memory.replace === undefined) {
@@ -252,15 +252,17 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 						`Baseline CAS replacement is unavailable for memory '${storeName}/${relativePath}'.`,
 					)
 				}
-				requireAccepted(await memory.replace(storeName, memoryPath, content, expectedSha256))
+				requireAccepted(
+					await memory.replace(storeName, memoryPath, content, expectedSha256, storeId),
+				)
 			},
 			catch: (cause) => notWritten(`write memory '${storeName}/${relativePath}'`, cause),
 		}),
-	remove: (storeName, relativePath, expectedSha256) =>
+	remove: (storeName, relativePath, expectedSha256, storeId) =>
 		Effect.tryPromise({
 			try: async () => {
 				const memoryPath = toCanonicalMemoryPath(relativePath)
-				const outcome = await memory.remove(storeName, memoryPath, expectedSha256)
+				const outcome = await memory.remove(storeName, memoryPath, expectedSha256, storeId)
 				if (outcome.ok || outcome.code !== "ENOENT") {
 					requireAccepted(outcome)
 				}
@@ -271,6 +273,8 @@ export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBa
 
 interface MemoryStoreBaseline {
 	readonly name: string
+	/** The store the folder's files came from; a snapshot of v0.0.9 has none. */
+	readonly id?: string
 	readonly access: "read_write" | "read_only"
 	readonly hashes: ReadonlyMap<string, string>
 }
@@ -282,6 +286,7 @@ export interface SandboxMountSnapshot {
 
 const PersistedMemoryStoreSchema = Schema.Struct({
 	name: Schema.String,
+	id: Schema.optionalKey(Schema.String),
 	access: Schema.Literals(["read_write", "read_only"]),
 	hashes: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 })
@@ -314,6 +319,8 @@ const decodePersistedMountStateOrThrow = decodeStoredOrThrow(
 	"mount_state",
 )
 
+const idOf = ({ id }: { readonly id?: string | undefined }) => (id === undefined ? {} : { id })
+
 const encodeSnapshot = (
 	snapshot: SandboxMountSnapshot | undefined,
 ): typeof PersistedSnapshotSchema.Type | null =>
@@ -323,6 +330,7 @@ const encodeSnapshot = (
 				writtenFiles: snapshot.writtenFiles,
 				memoryStores: snapshot.memoryStores.map((store) => ({
 					name: store.name,
+					...idOf(store),
 					access: store.access,
 					hashes: store.access === "read_write" ? [...store.hashes.entries()] : [],
 				})),
@@ -337,6 +345,7 @@ const decodeSnapshot = (
 				writtenFiles: snapshot.writtenFiles,
 				memoryStores: snapshot.memoryStores.map((store) => ({
 					name: store.name,
+					...idOf(store),
 					access: store.access,
 					hashes: new Map(store.hashes),
 				})),
@@ -374,11 +383,13 @@ export interface MemoryWriteBackPort {
 		relativePath: string,
 		content: string,
 		expectedSha256: string | null,
+		storeId?: string,
 	) => Effect.Effect<void, SandboxError | MemoryRefused>
 	readonly remove: (
 		storeName: string,
 		relativePath: string,
 		expectedSha256: string,
+		storeId?: string,
 	) => Effect.Effect<void, SandboxError | MemoryRefused>
 }
 
@@ -479,6 +490,8 @@ export interface MemoryBefore {
 export interface MaterializedMounts extends SandboxMountSnapshot {
 	/** Memory files whose saved text gave way to the store's newer one, or that the store removed. */
 	readonly outdated: ReadonlyArray<string>
+	/** Folders with unsaved memory of stores the session no longer has there, and where each is now. */
+	readonly aside: ReadonlyArray<readonly [store: string, folder: string]>
 }
 
 /**
@@ -522,7 +535,11 @@ export const materializeSandboxMounts = (
 			memoryStores.filter(({ name }) => fitsPosixPathSegments(name)),
 			({ name, id, access, files }) =>
 				Effect.gen(function* () {
-					const saved = before?.snapshot?.memoryStores.find((store) => store.name === name)
+					const saved = before?.snapshot?.memoryStores.find(
+						(store) =>
+							store.name === name &&
+							(store.id === undefined || id === undefined || store.id === id),
+					)
 					return {
 						name,
 						id: id ?? null,
@@ -542,16 +559,18 @@ export const materializeSandboxMounts = (
 					}
 				}),
 		)
-		const { kept, outdated } = yield* placeMounts(sandbox, {
+		const { kept, outdated, aside } = yield* placeMounts(sandbox, {
 			readOnly,
 			memoryRoot: MEMORY_MOUNT_ROOT,
 			stores,
+			saved: before?.snapshot?.memoryStores ?? [],
 			removeEmptyRoots: input.cleanMissing === true,
 		})
 		return {
 			writtenFiles: [...readOnly, ...stores].reduce((sum, { files }) => sum + files.length, 0),
 			outdated: outdated.map(([store, path]) => `${store}/${path}`),
-			memoryStores: stores.map(({ name, access, files }) => {
+			aside,
+			memoryStores: stores.map(({ name, id, access, files }) => {
 				const hashes = new Map(files.map((file) => [file.relativePath, file.identity]))
 				for (const [store, path, sha256] of kept) {
 					if (store !== name) {
@@ -563,7 +582,7 @@ export const materializeSandboxMounts = (
 						hashes.set(path, sha256)
 					}
 				}
-				return { name, access, hashes }
+				return { name, ...idOf({ id: id ?? undefined }), access, hashes }
 			}),
 		}
 	})
@@ -1133,7 +1152,7 @@ export const syncMemoryMountsBack = (
 		}
 
 		const missing: Array<{
-			readonly store: string
+			readonly store: MemoryStoreBaseline
 			readonly path: string
 			readonly hash: string
 			readonly nextHashes: Map<string, string>
@@ -1184,7 +1203,7 @@ export const syncMemoryMountsBack = (
 						keepUnsaved(memory.reason)
 						return
 					}
-					yield* writer.write(store.name, relativePath, memory.text, baselineHash).pipe(
+					yield* writer.write(store.name, relativePath, memory.text, baselineHash, store.id).pipe(
 						Effect.match({
 							onSuccess: () => {
 								nextHashes.set(relativePath, nextHash)
@@ -1309,26 +1328,26 @@ export const syncMemoryMountsBack = (
 
 			for (const [path, hash] of store.hashes) {
 				if (!currentPaths.has(path)) {
-					missing.push({ store: store.name, path, hash, nextHashes })
+					missing.push({ store, path, hash, nextHashes })
 				}
 			}
-			nextBaselines.push({ name: store.name, access: store.access, hashes: nextHashes })
+			nextBaselines.push({ ...store, hashes: nextHashes })
 		}
 
 		if (notSaved.length > 0 && missing.length > 0) {
 			for (const { path, hash, nextHashes } of missing) {
 				nextHashes.set(path, hash)
 			}
-			const names = namedUpTo(missing.map(({ store, path }) => `'${store}/${path}'`))
+			const names = namedUpTo(missing.map(({ store, path }) => `'${store.name}/${path}'`))
 			notSaved.push(
 				`No memory was removed, because a command removes memories only when all its other changes are saved. Still in the store: ${names.join(", ")}.`,
 			)
 		} else {
 			for (const { store, path, hash, nextHashes } of missing) {
-				yield* writer.remove(store, path, hash).pipe(
+				yield* writer.remove(store.name, path, hash, store.id).pipe(
 					Effect.match({
 						onSuccess: () => {
-							deleted.push(`${store}/${path}`)
+							deleted.push(`${store.name}/${path}`)
 						},
 						onFailure: (error) => {
 							notSaved.push(reasonUnwritten(error))

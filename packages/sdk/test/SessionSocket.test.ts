@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { ConflictError } from "../src/ErrorClasses.ts"
 import { openSessionSocket } from "../src/SessionSocket.ts"
 import type { SessionToolChannel } from "../src/SessionSocket.ts"
-import { retryDisconnectDelayMs, serverRetryDelayMs } from "../src/SseReconnect.ts"
+import {
+	maxSseReconnects,
+	retryDisconnectDelayMs,
+	serverRetryDelayMs,
+} from "../src/SseReconnect.ts"
 
 /** Stands in for the server: `answer` gets each frame the client sends and returns the frames to send back. */
 const stubSocket = (answer: (sent: number) => ReadonlyArray<string>) => {
@@ -83,6 +87,15 @@ describe("session socket", () => {
 })
 
 describe("stream reconnect waits", () => {
+	it("add up to about a minute once the stream has opened, and to eight seconds before", () => {
+		const total = (hasOpened: boolean) =>
+			Array.from({ length: maxSseReconnects(undefined, hasOpened) }, (_, attempt) =>
+				retryDisconnectDelayMs(250, undefined, attempt),
+			).reduce((sum, wait) => sum + wait, 0)
+		expect([total(true), total(false)]).toEqual([63_750, 7750])
+		expect([maxSseReconnects(0, true), maxSseReconnects(2, false)]).toEqual([0, 2])
+	})
+
 	it("never wait longer than a minute, whatever the attempt count or the server's retry field", () => {
 		expect(retryDisconnectDelayMs(250, undefined, 3)).toBe(2000)
 		expect(retryDisconnectDelayMs(250, undefined, 16)).toBe(60_000)

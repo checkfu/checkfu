@@ -23178,6 +23178,7 @@
 					"created_at",
 					"display_name",
 					"id",
+					"last_sign_in_failure",
 					"metadata",
 					"redirect_uri",
 					"scopes",
@@ -23199,7 +23200,7 @@
 					"type",
 					"updated_at"
 				],
-				"schemaHash": "c2144e08d994ee4ef82bafe106b9c73f14465c030bb25ab01a91f688ce8400da"
+				"schemaHash": "dbe421466a788c2448d1a9cf7b0c37e43e16a4b7b7c198e4410d7b2f01647a32"
 			},
 			"OAuthVaultCredential": {
 				"fields": [
@@ -26244,6 +26245,7 @@
 					"OAuthClientScopes",
 					"OAuthClientService",
 					"OAuthClientSettings",
+					"OAuthSignInFailure",
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
@@ -26728,6 +26730,7 @@
 					"OAuthClientId",
 					"OauthClientListParams",
 					"OauthClientUpdateParams",
+					"OAuthSignInFailure",
 					"Op",
 					"OpenApiEffect",
 					"OpenApiMethod",
@@ -27912,6 +27915,7 @@
 					"OAuthClientScopes",
 					"OAuthClientService",
 					"OAuthClientSettings",
+					"OAuthSignInFailure",
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
@@ -28200,6 +28204,7 @@
 					"OAuthClient",
 					"OAuthClientDeleted",
 					"OAuthClientId",
+					"OAuthSignInFailure",
 					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",

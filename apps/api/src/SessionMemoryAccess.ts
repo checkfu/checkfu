@@ -141,11 +141,19 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 			all.find((store) => store.mount_path.slice(store.mount_path.lastIndexOf("/") + 1) === name),
 		)
 
-	const writable = (sessionId: string, name: string) =>
+	const writable = (sessionId: string, name: string, mountedId: string | undefined) =>
 		Effect.gen(function* () {
-			const store = yield* storeNamed(sessionId, name)
+			const store =
+				mountedId === undefined
+					? yield* storeNamed(sessionId, name)
+					: (yield* attached(sessionId)).find((one) => one.memory_store_id === mountedId)
 			if (store === undefined) {
-				return refused("EROFS", `No memory store is mounted as ${name}.`)
+				return refused(
+					"EROFS",
+					mountedId === undefined
+						? `No memory store is mounted as ${name}.`
+						: `The session no longer has the memory store that the files in ${name} came from.`,
+				)
 			}
 			const status = yield* statusOf(store)
 			if (status === "archived") {
@@ -177,9 +185,10 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 		path: string,
 		content: string,
 		precondition: MemoryWritePrecondition,
+		mountedId: string | undefined,
 	) =>
 		Effect.gen(function* () {
-			const storeId = yield* writable(sessionId, name)
+			const storeId = yield* writable(sessionId, name, mountedId)
 			if (typeof storeId !== "string") {
 				return storeId
 			}
@@ -291,6 +300,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 			path: string,
 			content: string,
 			exclusive: boolean,
+			mountedId?: string,
 		) =>
 			writeWithPrecondition(
 				sessionId,
@@ -298,6 +308,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 				path,
 				content,
 				exclusive ? { type: "exclusive" } : { type: "none" },
+				mountedId,
 			),
 		memoryReplace: (
 			sessionId: string,
@@ -305,14 +316,25 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 			path: string,
 			content: string,
 			expected: string,
+			mountedId?: string,
 		) =>
-			writeWithPrecondition(sessionId, name, path, content, {
-				type: "content_sha256",
-				content_sha256: expected,
-			}),
-		memoryRemove: (sessionId: string, name: string, path: string, expected: string | null) =>
+			writeWithPrecondition(
+				sessionId,
+				name,
+				path,
+				content,
+				{ type: "content_sha256", content_sha256: expected },
+				mountedId,
+			),
+		memoryRemove: (
+			sessionId: string,
+			name: string,
+			path: string,
+			expected: string | null,
+			mountedId?: string,
+		) =>
 			Effect.gen(function* () {
-				const storeId = yield* writable(sessionId, name)
+				const storeId = yield* writable(sessionId, name, mountedId)
 				if (typeof storeId !== "string") {
 					return storeId
 				}

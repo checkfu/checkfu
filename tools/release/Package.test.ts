@@ -1917,7 +1917,9 @@ it(
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {
 		const directory = join(consumer, "docs-examples")
-		const examples = await docsExamples(join(repoRoot, "apps", "docs"))
+		const examples = await docsExamples(join(repoRoot, "apps", "docs"), [
+			"../../packages/sdk/README.md",
+		])
 		expect(examples.length).toBeGreaterThanOrEqual(90)
 		expect(examples.filter(({ complete }) => complete).length).toBeGreaterThanOrEqual(30)
 		for (const { path, source } of examples) {
@@ -1931,8 +1933,14 @@ it(
 			"junction",
 		)
 		await writeFile(join(directory, "globals.d.ts"), docsExampleGlobals)
-		// An error that must be found shows that the examples were checked at all.
-		await writeFile(join(directory, "wrong.mts"), "export const wrong: number = agentId\n")
+		// Errors that must be found show that the examples were checked, and that the SDK's types need no DOM library.
+		await writeFile(
+			join(directory, "wrong.mts"),
+			`import { createFetchClient } from "@checkfu/sdk/fetch"
+export const wrong: number = agentId
+export const client = createFetchClient({ headers: 5 })
+`,
+		)
 		await writeFile(
 			join(directory, "tsconfig.json"),
 			JSON.stringify({
@@ -1951,7 +1959,7 @@ it(
 				include: ["**/*.ts", "**/*.mts"],
 			}),
 		)
-		// The compiler exits with an error because of the wrong line; its output holds what it found.
+		// The compiler exits with an error because of the wrong lines; its output holds what it found.
 		const { stdout } = spawnSync(
 			join(repoRoot, "node_modules", ".bin", "effect-tsgo"),
 			["tsc", "--pretty", "false", "-p", "tsconfig.json"],
@@ -1959,6 +1967,7 @@ it(
 		)
 		expect(docsExampleErrors(examples, stdout)).toEqual([
 			"wrong.mts: TS2322 Type 'string' is not assignable to type 'number'.",
+			expect.stringMatching(/^wrong\.mts: TS2322 Type 'number' is not assignable to type /u),
 		])
 	},
 )
