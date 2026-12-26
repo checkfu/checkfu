@@ -734,6 +734,8 @@ class Calls(BothClients):
                 self.rfile.read(int(self.headers["Content-Length"]))
                 self.do_GET()
 
+            do_PUT = do_POST
+
             def do_GET(self):
                 self.send_response(404)
                 self.send_header("Content-Type", "application/json")
@@ -771,6 +773,9 @@ class Calls(BothClients):
                 self.assertRegex(await notes(send), "may have made this change.*pass idempotency_key='[^']+'")
                 self.assertIn("idempotency_key='mine'", await notes(partial(send, idempotency_key="mine")))
                 self.assertEqual(await notes(partial(api.automations.save_draft, "cut", body={})), "")
+                closed = api.aclose() if client is AsyncCheckfu else api.close()
+                if closed is not None:
+                    await closed
             for agent in ("stalled", "cut"):
                 with self.subTest(agent):
                     with Checkfu(**config) as api:
