@@ -174,6 +174,71 @@ describe("errors for a non-2xx response", () => {
 		}
 	})
 
+	const bothFail = async (
+		fetch: () => Promise<Response>,
+		call: "retrieve" | "pause",
+	): Promise<ReadonlyArray<unknown>> => {
+		const options = { apiKey: "ck_test", baseURL: "http://localhost:1337", maxRetries: 0, fetch }
+		const client = new Checkfu(options)
+		const promised: unknown = await (
+			call === "pause" ? client.automations.pause("auto_1") : client.agents.retrieve("agent_1")
+		).catch((error: unknown) => error)
+		await client.close()
+		const request = Effect.gen(function* () {
+			const effect = yield* CheckfuClient
+			return call === "pause"
+				? yield* Effect.flip(effect.automations.pause("auto_1"))
+				: yield* Effect.flip(effect.agents.retrieve("agent_1"))
+		})
+		const failed = await Effect.runPromise(
+			Effect.provide(request, CheckfuClient.layerFetch(options)),
+		)
+		return [promised, failed]
+	}
+
+	it.each([
+		["retrieve", "GET http://localhost:1337/v1/agents/agent_1", ""],
+		[
+			"pause",
+			"POST http://localhost:1337/v1/automations/auto_1/pause",
+			" It may have been done: look before you repeat it.",
+		],
+	] as const)(
+		"says that the connection failed when the answer to a %s stops half-way",
+		async (call, sent, warning) => {
+			const cut = async () =>
+				new Response(
+					new ReadableStream({
+						start: (body) => body.enqueue(new TextEncoder().encode('{"id":')),
+						pull: (body) => body.error(Object.assign(new Error("no"), { code: "ECONNRESET" })),
+					}),
+					{ headers: { "content-type": "application/json" } },
+				)
+			for (const error of await bothFail(cut, call)) {
+				expect(error).toMatchObject({
+					_tag: "APIConnectionError",
+					retryable: true,
+					message: `The connection failed with ECONNRESET (${sent}). Check the address and your network.${warning}`,
+				})
+			}
+		},
+	)
+
+	it.each([
+		[
+			"<!doctype html>\n<html>\n<head><title>502 Bad Gateway</title></head></html>",
+			"502 Bad Gateway",
+		],
+		["<html><body>Sorry</body></html>", "a web page answered instead of the API"],
+	])("says what a gateway's web page is about", async (page, said) => {
+		for (const error of await bothFail(
+			async () => new Response(page, { status: 502 }),
+			"retrieve",
+		)) {
+			expect(error).toMatchObject({ status: 502, message: `HTTP 502: ${said}`, body: page })
+		}
+	})
+
 	it.each([
 		["ECONNRESET", " It may have been done: look before you repeat it."],
 		["ConnectionRefused", ""],

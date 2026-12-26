@@ -127,7 +127,11 @@ const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 		kind === "vault"
 			? `vaults archive --vault-id ${id}`
 			: `memory-stores archive --memory-store-id ${id}`
-	}\`, then apply with --prune.`
+	}\`, then apply with --prune.${
+		kind === "vault"
+			? ""
+			: " If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
+	}`
 
 export const planProject = (
 	client: CheckfuClient,

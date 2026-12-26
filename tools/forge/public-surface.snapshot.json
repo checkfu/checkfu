@@ -23119,7 +23119,7 @@
 			"ErrorCode": {
 				"fields": [],
 				"required": [],
-				"schemaHash": "d047e578c0ac171c8a3f6ac5239a908cacb28fa0c730009a413250da0aa45dac"
+				"schemaHash": "6611bf787d0cc38077a87a0bf3ed637967d11bf720a399b332840386e9575060"
 			},
 			"IssueExampleRun": {
 				"fields": ["finished_at", "run_id", "session_id"],
@@ -25992,6 +25992,7 @@
 					"isAPIStatusError",
 					"isCheckfuError",
 					"isDecisionCredentialProvider",
+					"isLostConnection",
 					"isNotBlank",
 					"isSinglePathSegment",
 					"isTransientHttpError",
@@ -26923,6 +26924,7 @@
 					"isApiErrorEnvelope",
 					"isAPIStatusError",
 					"isCheckfuError",
+					"isLostConnection",
 					"isTransientHttpError",
 					"isTransientHttpStatus",
 					"makeApiStatusError",

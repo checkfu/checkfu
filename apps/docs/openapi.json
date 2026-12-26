@@ -45644,6 +45644,7 @@
 					"automation_capacity_reached",
 					"automation_dependency_in_use",
 					"credential_url_taken",
+					"credential_refused",
 					"mcp_server_blocked",
 					"mcp_server_credential_invalid",
 					"mcp_server_credentials_ambiguous",

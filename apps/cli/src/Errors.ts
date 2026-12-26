@@ -2,6 +2,7 @@ import type { ApiError } from "@checkfu/sdk/Api"
 import {
 	apiErrorStatus,
 	isApiErrorEnvelope,
+	isLostConnection,
 	isTransientHttpError,
 	isTransientHttpStatus,
 } from "@checkfu/sdk/Errors"
@@ -15,7 +16,13 @@ import * as Predicate from "effect/Predicate"
 import * as Runtime from "effect/Runtime"
 import * as Schema from "effect/Schema"
 
-export { apiErrorStatus, isApiErrorEnvelope, isTransientHttpError, isTransientHttpStatus }
+export {
+	apiErrorStatus,
+	isApiErrorEnvelope,
+	isLostConnection,
+	isTransientHttpError,
+	isTransientHttpStatus,
+}
 export type { ApiErrorEnvelope }
 
 export const SUCCESS_EXIT_CODE = 0
@@ -174,7 +181,11 @@ export const isNoAnswer = (error: unknown): boolean =>
 
 /** What to say when a request got no answer. `safeToRepeat` leaves out the warning about a write. */
 export const unansweredMessage = (
-	{ cause, methodAndUrl, request }: HttpClientError.TransportError,
+	{
+		cause,
+		methodAndUrl,
+		request,
+	}: Pick<HttpClientError.TransportError, "cause" | "methodAndUrl" | "request">,
 	safeToRepeat: boolean,
 ): string => {
 	if (!isNoAnswerCause(cause)) {
@@ -201,11 +212,11 @@ export const formatClientError = (
 	}
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
-		if (reason._tag === "TransportError") {
+		if (isLostConnection(reason)) {
 			return new CliFailure({
 				message: `${unansweredMessage(reason, ownKey)}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
 				exitCode: RETRY_EXIT_CODE,
-				server: "address",
+				...(reason._tag === "TransportError" ? { server: "address" as const } : {}),
 			})
 		}
 		if ("response" in reason && reason.response.status >= 400) {
