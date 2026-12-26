@@ -218,7 +218,7 @@ asyncio.run(later())
 )
 
 it.runIf(python)(
-	"runs the documented approval, schedule and file examples",
+	"runs the documented approval, schedule, file, automation, memory and artifact examples",
 	{ timeout: 60_000 },
 	async () => {
 		const docs = await readFile(
@@ -234,6 +234,14 @@ it.runIf(python)(
 				throw new Error(`The Python page has no example with ${words}`)
 			}
 			return found
+		}
+		const artifacts = await readFile(
+			join(import.meta.dirname, "../../apps/docs/concepts/artifacts.mdx"),
+			"utf8",
+		)
+		const publish = artifacts.match(/```python publish\.py\n([\s\S]+?)```/u)?.[1]
+		if (!publish) {
+			throw new Error("The artifact page has no Python example")
 		}
 		await withTestApi(
 			async (url) => {
@@ -278,6 +286,27 @@ with Checkfu() as client:
     assert waiting["content"] == [{"type": "text", "text": "Look again."}], waiting
     client.sessions.inputs.cancel(session["id"], waiting["id"])
     assert list(client.pages(client.sessions.inputs.list, session["id"])) == []
+${example("run_with_input")}
+assert (run["status"], run["result"]) == ("succeeded", "Weekly inventory"), run
+with Checkfu() as client:
+    plain = client.agents.create(body={"name": "Reporter", "model": "openai/gpt-6-luna"})
+    report = client.automations.create(body={
+        "name": "Report",
+        "agent": plain["id"],
+        "environment_id": client.environments.create(body={"name": "reports"})["id"],
+        "initial_events": [{"type": "user.message", "content": [{"type": "text", "text": "Report."}]}],
+    })
+    begun = finished(client, client.automations.run(report["id"])["id"])
+    assert begun["status"] == "started" and client.sessions.retrieve(begun["session_id"])["id"], begun
+${example("memory_stores")}
+with Checkfu() as client:
+    saved = client.memory_stores.memories.retrieve(store["id"], memory["id"])
+    assert saved["content"] == "Prefers short answers.\\nTimezone: Europe/London\\n", saved
+${publish}
+assert (updated["version"], page) == (2, b'<link rel="stylesheet" href="style.css"><h1>Degraded</h1>'), page
+with Checkfu() as client:
+    style_file = {"file": "style.css"}
+    assert client.artifacts.versions.download(artifact["id"], 2, params=style_file).startswith(b"h1 {")
 `,
 					PI_API_KEY,
 				)
