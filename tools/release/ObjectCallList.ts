@@ -282,6 +282,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"RunnerSendInitialMessagesInput.messages.former_event_id is new and optional",
 			"RunnerSendInitialMessagesInput.output is new and optional",
 			"RunnerSendInitialMessagesResult.refused is new and optional",
+			"RunnerSendUserInterruptInput.expected_turn is new and optional",
 			"RunnerSettleModelUsageInput.cached is new and optional",
 			"SentChannelMessage.takes_replies is new and optional",
 			"SessionAction.contextChange is new and optional",
