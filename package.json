@@ -70,7 +70,7 @@
 		"test:bun": "bun --cwd apps/api test:bun",
 		"test:workerd": "bun --cwd apps/api test:workerd",
 		"knip": "knip --no-progress",
-		"lint": "bun tools/forge/src/CheckDirectives.ts && bun tools/forge/src/CheckIntegrationBoundary.ts && bun tools/forge/src/CheckKernelExportDocs.ts && bun tools/forge/src/CheckTestInputs.ts && bun tools/forge/src/Oxlint.ts",
+		"lint": "bun tools/forge/src/CheckDirectives.ts && bun tools/forge/src/CheckIntegrationBoundary.ts && bun tools/forge/src/CheckKernelExportDocs.ts && bun tools/forge/src/CheckTestInputs.ts && bun tools/forge/src/CheckTypeInputs.ts && bun tools/forge/src/Oxlint.ts",
 		"format": "oxfmt .",
 		"format:check": "oxfmt --check .",
 		"prepare": "bun .githooks/install.mjs",
