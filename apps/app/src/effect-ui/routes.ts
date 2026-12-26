@@ -1,3 +1,4 @@
+import { WebhookDeliveryStatus } from "@checkfu/sdk/Schemas"
 import { Route } from "effect/ui"
 import { Schema } from "effect"
 
@@ -207,7 +208,10 @@ export const DashboardRoute = Route.union({
 	Members: Route.make("/members"),
 	Traces: Route.make("/traces"),
 	Webhooks: Route.make("/webhooks"),
-	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),
+	Webhook: Route.make("/webhooks/:endpoint", {
+		params: { endpoint: Schema.String },
+		search: { status: Schema.optionalKey(WebhookDeliveryStatus) },
+	}),
 	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {
 		params: { endpoint: Schema.String, delivery: Schema.String },
 	}),

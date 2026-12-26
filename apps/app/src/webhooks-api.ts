@@ -66,10 +66,18 @@ export const webhooks = {
 		request(webhooksRetrieve, { path: { webhook_id }, ...withSignal(signal) }),
 	test: (webhook_id: string, signal?: AbortSignal) =>
 		request(webhooksTest, { path: { webhook_id }, ...withSignal(signal) }),
-	deliveries: (webhook_id: string, page?: string, signal?: AbortSignal) =>
+	deliveries: (
+		webhook_id: string,
+		status: JsonWebhookDelivery["status"] | undefined,
+		page?: string,
+		signal?: AbortSignal,
+	) =>
 		request(webhooksDeliveriesList, {
 			path: { webhook_id },
-			query: page === undefined ? {} : { page },
+			query: {
+				...(status === undefined ? {} : { status }),
+				...(page === undefined ? {} : { page }),
+			},
 			...withSignal(signal),
 		}),
 	delivery: (webhook_id: string, delivery_id: string, signal?: AbortSignal) =>

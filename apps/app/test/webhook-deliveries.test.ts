@@ -132,6 +132,55 @@ it("keeps independent cursors and renders only the permitted endpoint and delive
 	}
 })
 
+it("says why a webhook is off and what to do, and lists only its failed deliveries when asked", async () => {
+	const off = { ...webhook, status: "disabled_sustained_failure" } satisfies JsonWebhook
+	const sent = stubApi(({ path }) => {
+		const url = new URL(path, "http://dashboard.test")
+		if (path === endpointPath) {
+			return { body: off }
+		}
+		if (path === `${listPath}/${delivery.id}`) {
+			return { body: delivery }
+		}
+		if (url.pathname === listPath) {
+			const status = url.searchParams.get("status")
+			return {
+				body: {
+					data: [later, delivery].filter((row) => status === null || row.status === status),
+					next_page: null,
+				},
+			}
+		}
+		return { body: {} }
+	})
+	const page = await mountRoute(`/webhooks/${webhook.id}`)
+	try {
+		const reason = await page.findByText(/Every delivery failed for 24 hours/u)
+		expect(reason.textContent).toContain("Repair the receiver, then resume deliveries.")
+		expect(reason.querySelector("time")?.getAttribute("datetime")).toBe(at)
+		expect(await page.findByText(later.id)).toBeTruthy()
+		fireEvent.click(page.getByRole("button", { name: "Failed" }))
+		await waitFor(() => expect(page.queryByText(later.id)).toBeNull())
+		expect(await page.findByText(delivery.id)).toBeTruthy()
+		expect(sent.at(-1)?.path).toBe(`${listPath}?status=failed`)
+		const failedOnly = page.location().url
+		expect(failedOnly).toBe(`/webhooks/${webhook.id}?status=failed`)
+
+		fireEvent.click(page.getByRole("link", { name: new RegExp(delivery.id) }))
+		await page.findByText("HTTP 503")
+		await page.navigate(failedOnly)
+		expect((await page.findByRole("button", { name: "Failed" })).getAttribute("aria-pressed")).toBe(
+			"true",
+		)
+		expect(page.queryByText(later.id)).toBeNull()
+
+		fireEvent.click(page.getByRole("button", { name: "Skipped" }))
+		expect(await page.findByText("No recent deliveries with this status.")).toBeTruthy()
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("sends a failed delivery again and opens the new delivery, or says why it could not", async () => {
 	const active = { ...webhook, status: "active" } satisfies JsonWebhook
 	let refuse = true
