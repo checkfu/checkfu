@@ -225,7 +225,7 @@ Register one workspace OAuth client per service (`POST /v1/oauth_clients`); Chec
 
 ### When a sign-in ends
 
-If a vendor revokes a refresh token, Checkfu refuses requests with that Credential, emits a `vault_credential.reconnect_required` [webhook](/concepts/webhooks#events), and fails Automation `http` steps with `http_credential_reconnect_required`. Send the user a fresh connect session for the same Vault and service — re-authorizing replaces the existing Credential's tokens in place while keeping its ID.
+If a vendor revokes a refresh token, Checkfu refuses requests with that Credential, emits a `vault_credential.reconnect_required` [webhook](/concepts/webhooks#events), and fails Automation `http` steps with `http_credential_reconnect_required` and `tool` steps with `tool_credential_reconnect_required`. Send the user a fresh connect session for the same Vault and service — re-authorizing replaces the existing Credential's tokens in place while keeping its ID.
 
 ## Workspace command credentials
 

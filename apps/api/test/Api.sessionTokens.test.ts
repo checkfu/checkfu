@@ -24,6 +24,11 @@ const KEYS = [tokenKey("session", SECRET)]
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
+interface TokenBody {
+	readonly scopes?: ReadonlyArray<string>
+	readonly ttl_seconds?: number
+}
+
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
 
 const mint = (
@@ -438,11 +443,23 @@ describe("Session tokens", () => {
 				readonly remove: Effect.Effect<void>
 				readonly read: (token: string) => Effect.Effect<number>
 				readonly send: (token: string) => Effect.Effect<number>
-				readonly directory: { away: boolean; reads: number }
+				/** `older` answers as a directory on the release before sign-ins could be asked about. */
+				readonly directory: { away: boolean; older: boolean; reads: number }
+				/** Signs the member in, with an app when asked, and gives what can happen to it. */
+				readonly signIn: (credential: "sign-in" | "delegated") => Effect.Effect<{
+					readonly credential: string
+					readonly renew: Effect.Effect<void>
+					readonly end: Effect.Effect<void>
+					readonly signOut: Effect.Effect<void>
+				}>
+				readonly mintWith: (
+					credential: string,
+					body?: TokenBody,
+				) => Effect.Effect<{ readonly token: string; readonly expires_at: string }>
 				readonly revocations: { away: boolean }
 			}) => Effect.Effect<void>,
 		) => {
-			const directory = { away: false, reads: 0 }
+			const directory = { away: false, older: false, reads: 0 }
 			const revocations = { away: false }
 			const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 				makeAssistantReply(model, null, "Done", 1, 1),
@@ -465,6 +482,26 @@ describe("Session tokens", () => {
 					},
 					directory: {
 						...tenants.directory,
+						getDashboard: (hash: string) =>
+							Effect.suspend(() =>
+								directory.away
+									? Effect.die(new Error("The directory is out of reach"))
+									: tenants.directory.getDashboard(hash),
+							).pipe(
+								Effect.map((session) => {
+									if (session === null || !directory.older) {
+										return session
+									}
+									const { expires_at: _, ...known } = session
+									return known as typeof session
+								}),
+							),
+						oauthGrant: (command: Parameters<typeof tenants.directory.oauthGrant>[0]) =>
+							Effect.map(tenants.directory.oauthGrant(command), (answer) =>
+								directory.older && command.type === "standing" && answer !== null
+									? (undefined as unknown as null)
+									: answer,
+							),
 						activeMember: (workspace: string, id: string) =>
 							Effect.suspend(() => {
 								directory.reads += 1
@@ -508,17 +545,25 @@ describe("Session tokens", () => {
 					})
 					const serviceKey = yield* key({ name: "Service", workspace_id: DEFAULT_WORKSPACE_ID })
 					const { id: sessionId } = yield* createIdleSession(apiFetch)
-					const tokenWith = (apiKey: string, scopes?: ReadonlyArray<string>) =>
+					const mintWith = (apiKey: string, body: TokenBody = {}) =>
 						Effect.gen(function* () {
 							const res = yield* sendRequest(apiFetch, {
 								method: "POST",
 								path: `/v1/sessions/${sessionId}/token`,
 								headers: bearer(apiKey),
-								body: scopes === undefined ? {} : { scopes },
+								body,
 							})
 							expect(res.status).toBe(201)
-							return ((yield* Effect.promise(() => res.json())) as { readonly token: string }).token
+							return (yield* Effect.promise(() => res.json())) as {
+								readonly token: string
+								readonly expires_at: string
+							}
 						})
+					const tokenWith = (apiKey: string, scopes?: ReadonlyArray<string>) =>
+						Effect.map(
+							mintWith(apiKey, scopes === undefined ? {} : { scopes }),
+							({ token }) => token,
+						)
 					const status = (token: string, method: string, body?: unknown) =>
 						Effect.map(
 							call(apiFetch, token, method, `/v1/sessions/${sessionId}/events`, body),
@@ -528,42 +573,62 @@ describe("Session tokens", () => {
 						yield* Effect.context<Effect.Services<ReturnType<typeof dashboardSession>>>()
 					const dashboard = (command: Parameters<typeof dashboardSession>[0]) =>
 						dashboardSession(command).pipe(Effect.provide(services))
-					const credentialOf = (credential: "sign-in" | "delegated") =>
+					let signIns = 0
+					const signIn = (credential: "sign-in" | "delegated") =>
 						Effect.gen(function* () {
 							const opened = yield* dashboard({ type: "open", key: memberKey })
 							if (opened?.type !== "opened") {
 								throw new Error("The member could not sign in")
 							}
+							signIns += 1
+							const name = `${signIns}`
+							const signOut = dashboard({
+								type: "revoke",
+								token: opened.token,
+								id: opened.id,
+							}).pipe(Effect.map((answer) => expect(answer).toEqual({ type: "revoked" })))
 							if (credential === "sign-in") {
-								return opened.token
+								return {
+									credential: opened.token,
+									renew: Effect.asVoid(dashboard({ type: "open", key: memberKey })),
+									end: signOut,
+									signOut,
+								}
 							}
-							const grant = { binding: "client", proof: "challenge" }
-							const access = `cfoa_w_${"x".repeat(43)}`
+							const exchange = (token: string, proof: string | null, round: string) =>
+								dashboard({
+									type: "exchange",
+									token,
+									binding: "client",
+									proof,
+									access: `cfoa_w_${round.padEnd(43, name)}`,
+									refresh: `refresh-${name}-${round}`,
+								}).pipe(Effect.map((answer) => expect(answer).toEqual({ type: "granted" })))
 							expect(
 								yield* dashboard({
 									type: "authorize",
 									token: opened.token,
-									code: "code",
-									...grant,
+									code: `code-${name}`,
+									binding: "client",
+									proof: "challenge",
 								}),
 							).toEqual({ type: "granted" })
-							expect(
-								yield* dashboard({
-									type: "exchange",
-									token: "code",
-									...grant,
-									access,
-									refresh: "refresh",
-								}),
-							).toEqual({ type: "granted" })
-							return access
+							yield* exchange(`code-${name}`, "challenge", "a")
+							return {
+								credential: `cfoa_w_${"a".padEnd(43, name)}`,
+								renew: exchange(`refresh-${name}-a`, null, "b"),
+								end: Effect.asVoid(dashboard({ type: "invalidate", token: `refresh-${name}-a` })),
+								signOut,
+							}
 						})
 					yield* use({
 						apiFetch,
 						sessionId,
 						tokenOf: (scopes) => tokenWith(memberKey, scopes),
 						tokenFrom: (credential) =>
-							Effect.flatMap(credentialOf(credential), (from) => tokenWith(from)),
+							Effect.flatMap(signIn(credential), (signed) => tokenWith(signed.credential)),
+						signIn,
+						mintWith,
 						serviceToken: yield* tokenWith(serviceKey),
 						demote: Effect.asVoid(admin("PATCH", `${MEMBERS}/${member.id}`, { role: "viewer" })),
 						remove: Effect.asVoid(admin("DELETE", `${MEMBERS}/${member.id}`)),
@@ -663,5 +728,91 @@ describe("Session tokens", () => {
 					expect(yield* read(token)).toBe(200)
 				}),
 			))
+
+		describe.each(["sign-in", "delegated"] as const)("made with a %s credential", (credential) => {
+			it("stop when it ends, along with their streams, and leave those of another alone", () =>
+				withMember(({ apiFetch, sessionId, signIn, mintWith, read, send }) =>
+					Effect.gen(function* () {
+						const ending = yield* signIn(credential)
+						const other = yield* signIn(credential)
+						const { token } = yield* mintWith(ending.credential)
+						const { token: kept } = yield* mintWith(other.credential)
+						const stream = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${sessionId}/events/stream`,
+							headers: bearer(token),
+						})
+						expect(stream.status).toBe(200)
+						yield* ending.end
+						expect([yield* read(token), yield* send(token)]).toEqual([401, 401])
+						expect([yield* read(kept), yield* send(kept)]).toEqual([200, 200])
+						const ended = yield* Effect.promise(() => stream.text()).pipe(
+							Effect.timeoutOption("3 seconds"),
+						)
+						expect(ended._tag).toBe("Some")
+						yield* other.signOut
+						expect(yield* read(kept)).toBe(401)
+					}),
+				))
+
+			it("go on, along with their streams, when it is renewed", () =>
+				withMember(({ apiFetch, sessionId, signIn, mintWith, read }) =>
+					Effect.gen(function* () {
+						const signed = yield* signIn(credential)
+						const { token } = yield* mintWith(signed.credential)
+						const stream = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${sessionId}/events/stream`,
+							headers: bearer(token),
+						})
+						yield* signed.renew
+						// The stream asks every 50 milliseconds.
+						const ended = yield* Effect.promise(() => stream.text()).pipe(
+							Effect.timeoutOption("500 millis"),
+						)
+						expect(ended._tag).toBe("None")
+						expect(yield* read(token)).toBe(200)
+					}),
+				))
+
+			it("say that they expire no later than it does", () =>
+				withMember(({ signIn, mintWith }) =>
+					Effect.gen(function* () {
+						const before = yield* Clock.currentTimeMillis
+						const { credential: from } = yield* signIn(credential)
+						const long = yield* mintWith(from, { ttl_seconds: 86_400 })
+						const after = yield* Clock.currentTimeMillis
+						const left = Date.parse(long.expires_at)
+						expect(left).toBeGreaterThan(before + 3_598_000)
+						expect(left).toBeLessThanOrEqual(after + 3_600_000)
+						const short = yield* mintWith(from, { ttl_seconds: 60 })
+						expect(Date.parse(short.expires_at)).toBeLessThan(after + 62_000)
+					}),
+				))
+
+			it("answer 503 while it cannot be looked up", () =>
+				withMember(({ signIn, mintWith, read, directory }) =>
+					Effect.gen(function* () {
+						const { credential: from } = yield* signIn(credential)
+						const { token } = yield* mintWith(from)
+						directory.away = true
+						expect(yield* read(token)).toBe(503)
+						directory.away = false
+						expect(yield* read(token)).toBe(200)
+					}),
+				))
+
+			it("work, and still stop, with a directory on the release before", () =>
+				withMember(({ signIn, mintWith, read, directory }) =>
+					Effect.gen(function* () {
+						directory.older = true
+						const signed = yield* signIn(credential)
+						const { token } = yield* mintWith(signed.credential)
+						expect(yield* read(token)).toBe(200)
+						yield* signed.end
+						expect(yield* read(token)).toBe(401)
+					}),
+				))
+		})
 	})
 })

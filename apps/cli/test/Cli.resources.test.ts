@@ -289,6 +289,8 @@ describe("CLI help, errors, and resource commands", () => {
 					[["eval-runs", "list"], "Did you mean checkfu eval-sets:runs list?"],
 					[["agent", "list"], "Did you mean checkfu agents list?"],
 					[["init"], "checkfu apply"],
+					[["skills", "list"], "checkfu artifacts create"],
+					[["plan"], "Did you mean checkfu apply --dry-run?"],
 				] as const) {
 					const result = yield* cli.run([...args])
 					expect(result.exitCode).toBe(USAGE_EXIT_CODE)

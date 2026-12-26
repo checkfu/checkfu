@@ -49,6 +49,7 @@ export const Message = UiSchema.TaggedEnum({
 	RetryEnvironment: {},
 	RetryMounts: {},
 	RetryCredentials: {},
+	RetryRules: {},
 	Authenticated: {},
 	Submit: { confirmReview: Schema.Boolean },
 	DiscardAttempt: {},

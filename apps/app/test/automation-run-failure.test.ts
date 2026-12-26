@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { waitFor } from "@testing-library/dom"
 import { afterEach, beforeAll, expect, it, vi } from "vitest"
+import type { JsonAutomation, JsonAutomationRun } from "@checkfu/sdk/client"
+import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import { mountRoute, stubApi } from "./native-dom.ts"
 
 const AUTOMATION = "auto_sweep"
@@ -13,24 +15,109 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
-const openRun = async (status: "failed" | "completed", error: { message: string } | null) => {
+const started = {
+	id: "arun_auto_sweep_4",
+	type: "automation_run",
+	automation_id: AUTOMATION,
+	run: 4,
+	status: "started",
+	trigger: { type: "manual" },
+	agent,
+	session_id: SESSION,
+	error: null,
+	steps: [],
+	created_at: at,
+} satisfies JsonAutomationRun
+const firstTurn = (status: "failed" | "completed"): Partial<JsonAutomationRun> => ({
+	first_turn: {
+		status,
+		stop_reason: status === "failed" ? "retries_exhausted" : "end_turn",
+		event_seq: 6,
+		updated_at: at,
+	},
+})
+const rejectedKey = {
+	type: "model_authentication_error",
+	message: "Anthropic returned 401: invalid x-api-key",
+}
+const refused = {
+	type: "http_status_refused",
+	message: "The server returned HTTP 401. The request was POST orders.example.com.",
+}
+const failedStep: Partial<JsonAutomationRun> = {
+	status: "failed",
+	session_id: null,
+	error: refused,
+	steps: [{ node: "register", type: "http", exit: "error", error: refused }],
+}
+const register: JsonAutomation["nodes"] = {
+	register: {
+		type: "http",
+		method: "POST",
+		url: "https://orders.example.com",
+		credential: { vault_id: "vlt_orders", credential_id: "cred_orders" },
+		then: { out: null, error: null },
+	},
+}
+const childFailed: Partial<JsonAutomationRun> = {
+	status: "failed",
+	session_id: null,
+	error: { type: "workflow_child_failed", message: "Child run failed at step register." },
+	steps: [
+		{
+			node: "delegate",
+			type: "run",
+			exit: "error",
+			error: { type: "workflow_child_failed", message: "Child run failed at step register." },
+			child_run_id: "arun_auto_new_orders_12",
+		},
+	],
+}
+const problem = (container: HTMLElement) =>
+	Array.from(container.querySelectorAll('[role="alert"]')).find(
+		({ textContent }) => textContent?.includes("tool outcomes") === false,
+	)
+const control = (container: HTMLElement, name: string) =>
+	Array.from(container.querySelectorAll<HTMLElement>("button, a")).find(
+		({ textContent }) => textContent === name,
+	)
+
+const openRun = async (
+	run: Partial<JsonAutomationRun>,
+	{
+		error = null,
+		nodes = { agent: { type: "agent" } },
+		status = "active",
+		role = "member",
+		rerun = () => ({ status: 201, body: { ...started, id: "arun_auto_sweep_5", run: 5 } }),
+	}: {
+		readonly error?: { readonly type: string; readonly message: string } | null
+		readonly nodes?: JsonAutomation["nodes"]
+		readonly status?: "active" | "archived"
+		readonly role?: string
+		readonly rerun?: () => { readonly status?: number; readonly body: unknown }
+	} = {},
+) => {
 	const asked: Array<string> = []
-	stubApi(({ path }) => {
-		const { pathname } = new URL(path, "https://dashboard.test")
+	const reruns: Array<{ readonly search: string; readonly key: string | null }> = []
+	stubApi(({ path, method, headers }) => {
+		const { pathname, search } = new URL(path, "https://dashboard.test")
 		asked.push(pathname)
 		switch (pathname) {
 			case "/auth/session":
-				return { body: {} }
+				return { body: {}, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-scope" } }
+			case "/v1/auth/verify":
+				return { body: { role } }
 			case `/v1/automations/${AUTOMATION}`:
 				return {
 					body: {
 						id: AUTOMATION,
 						type: "automation",
 						name: "Inbox sweep",
-						status: "active",
+						status,
 						schedule: null,
-						start: "agent",
-						nodes: { agent: { type: "agent" } },
+						start: Object.keys(nodes)[0],
+						nodes,
 						agent,
 						created_at: at,
 						updated_at: at,
@@ -38,26 +125,12 @@ const openRun = async (status: "failed" | "completed", error: { message: string 
 					},
 				}
 			case `/v1/automations/${AUTOMATION}/runs/4`:
-				return {
-					body: {
-						id: "arun_auto_sweep_4",
-						type: "automation_run",
-						automation_id: AUTOMATION,
-						run: 4,
-						status: "started",
-						trigger: { type: "manual" },
-						agent,
-						session_id: SESSION,
-						error: null,
-						first_turn: {
-							status,
-							stop_reason: status === "failed" ? "retries_exhausted" : "end_turn",
-							event_seq: 6,
-							updated_at: at,
-						},
-						created_at: at,
-					},
-				}
+			case `/v1/automations/${AUTOMATION}/runs/5`:
+				return { body: pathname.endsWith("5") ? { ...started, run: 5 } : { ...started, ...run } }
+			case "/v1/automation_runs/arun_auto_sweep_4/rerun":
+				expect(method).toBe("POST")
+				reruns.push({ search, key: new Headers(headers).get("idempotency-key") })
+				return rerun()
 			case `/v1/sessions/${SESSION}/runs`:
 				return { body: { data: [{ turn: 1, error }], next_page: null } }
 			case `/v1/agents/${agent.id}`:
@@ -68,20 +141,85 @@ const openRun = async (status: "failed" | "completed", error: { message: string 
 	})
 	const page = await mountRoute(`/automations/${AUTOMATION}/runs/4`)
 	await waitFor(() => expect(page.container.textContent).toContain("Recorded"), { timeout: 10_000 })
-	return { page, asked }
+	return { page, asked, reruns }
 }
 
-it("says on a failed run why its first turn failed", async () => {
-	const { page } = await openRun("failed", { message: "Anthropic returned 401: invalid x-api-key" })
+it("shows why the first turn failed like any failed step, with the way to the turn and the keys", async () => {
+	const { page } = await openRun(firstTurn("failed"), { error: rejectedKey })
+	await waitFor(() => expect(problem(page.container)?.textContent).toContain(rejectedKey.message))
+	expect(control(page.container, "Show failed turn")?.getAttribute("href")).toContain(
+		`/sessions/${SESSION}?`,
+	)
+	expect(control(page.container, "Open model provider keys (new tab)")?.getAttribute("href")).toBe(
+		"/models#provider-credentials",
+	)
+	expect(page.container.textContent?.split(rejectedKey.message)).toHaveLength(2)
+})
+
+it("leads from a refused HTTP step to the credential it uses", async () => {
+	const { page } = await openRun(failedStep, { nodes: register })
 	await waitFor(() =>
-		expect(page.container.textContent).toContain(
-			"Failed: Anthropic returned 401: invalid x-api-key",
+		expect(control(page.container, "Open credential (new tab)")?.getAttribute("href")).toBe(
+			"/vaults/vlt_orders?credential=cred_orders",
 		),
 	)
+	expect(control(page.container, "Open model provider keys (new tab)")).toBeUndefined()
+})
+
+it("reruns a failed run from the workflow's entry and repeats a lost request with its key", async () => {
+	let lost = true
+	const { page, reruns } = await openRun(failedStep, {
+		nodes: register,
+		rerun: () =>
+			lost
+				? { status: 503, body: { error: { message: "The service is restarting." } } }
+				: { status: 201, body: { ...started, id: "arun_auto_sweep_5", run: 5 } },
+	})
+	const rerun = await waitFor(() => {
+		const button = control(page.container, "Rerun")
+		expect(button).toBeDefined()
+		return button
+	})
+	rerun?.click()
+	await waitFor(() => expect(page.container.textContent).toContain("The service is restarting."))
+	lost = false
+	control(page.container, "Retry run")?.click()
+	await waitFor(() => expect(page.container.textContent).toContain("Run #5"))
+	expect(reruns.map(({ search }) => search)).toEqual(["?start=register", "?start=register"])
+	expect(new Set(reruns.map(({ key }) => key)).size).toBe(1)
+	expect(reruns[0]?.key).toBeTruthy()
+})
+
+it.each([
+	["to a viewer", { role: "viewer" }],
+	["for an archived Automation", { status: "archived" }],
+] as const)("offers no rerun %s", async (_, options) => {
+	const { page, asked } = await openRun(failedStep, { nodes: register, ...options })
+	await waitFor(() => expect(control(page.container, "Open credential (new tab)")).toBeDefined())
+	await waitFor(() => expect(asked).toContain("/v1/auth/verify"))
+	await new Promise((resolve) => {
+		setTimeout(resolve, 50)
+	})
+	expect(control(page.container, "Rerun")).toBeUndefined()
 })
 
 it("does not ask why when the first turn completed", async () => {
-	const { page, asked } = await openRun("completed", null)
-	expect(page.container.textContent).not.toContain("First turn")
+	const { page, asked } = await openRun(firstTurn("completed"))
+	expect(problem(page.container)).toBeUndefined()
 	expect(asked).not.toContain(`/v1/sessions/${SESSION}/runs`)
+})
+
+it("links a failed child run from the problem and from its step", async () => {
+	const { page } = await openRun(childFailed)
+	const childLinks = () =>
+		Array.from(page.container.querySelectorAll("a")).filter(
+			({ textContent }) => textContent === "Open child run",
+		)
+	await waitFor(() => expect(childLinks()).toHaveLength(2), { timeout: 10_000 })
+	const links = childLinks()
+	expect(links.map((link) => link.getAttribute("href"))).toEqual([
+		"/automations/auto_new_orders/runs/12",
+		"/automations/auto_new_orders/runs/12",
+	])
+	expect(links.filter((link) => problem(page.container)?.contains(link))).toHaveLength(1)
 })

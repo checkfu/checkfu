@@ -4906,7 +4906,7 @@ export const SDK_OPERATION_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/webhooks/{webhook_id}/deliveries",
 		pathParams: ["webhook_id"],
-		queryParams: ["page", "limit"],
+		queryParams: ["status", "page", "limit"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		retrySafety: "idempotent",

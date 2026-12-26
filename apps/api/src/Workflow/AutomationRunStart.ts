@@ -15,7 +15,7 @@ import type {
 } from "./AutomationRunExecutorService.ts"
 import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type { RunDetailsPatch } from "./AutomationStore.ts"
-import { parseRunTrigger } from "./AutomationRunRecords.ts"
+import { detailsAtStart, parseRunTrigger } from "./AutomationRunRecords.ts"
 import type {
 	PublicRunStatus,
 	StoredRunTrigger,
@@ -143,7 +143,9 @@ export const makeRunStart = ({
 					? { status: "duplicate" as const, run_id: held }
 					: refusal
 			}
-			const saved = yield* autoStub.getDetails()
+			const current = yield* autoStub.getDetails()
+			const source = extra?.source
+			const saved = source === undefined ? current : detailsAtStart(current, source.trigger)
 			const pin = saved.agent_profile
 				? (yield* tenants
 						.forTenant(input.workspace_id)
@@ -218,8 +220,8 @@ export const makeRunStart = ({
 			let sourceDelivery = runDeliveryFromInput(input)
 			const priorSteps = extra?.priorSteps
 			let rerunOf = extra?.rerun_of
-			const graphJson = extra?.overrideGraphJson ?? config.graphJson
-			const revision = extra?.overrideRevision ?? details.revision
+			const graphJson = source?.graphJson ?? config.graphJson
+			const { revision } = details
 
 			if (input.resume_from_run_id !== undefined) {
 				const sourceStub = automations.forRun(input.resume_from_run_id)

@@ -90,6 +90,7 @@ it("describes the union member whose type was sent, whatever its other fields", 
 	expect(message({ type: "once", timezone: "UTC" })).toBe(
 		"Expected no excess property\n  at schedule.timezone\nMissing key\n  at schedule.at",
 	)
+	expect(message("0 9 * * 1-5")).toBe('Expected "type" to be one of "cron", "once".\n  at schedule')
 	expect(message({ type: "cron", at: "2026-01-01T00:00:00Z" })).toBe(
 		'Unknown field "at". Expected one of "type", "expression", "timezone".\n  at schedule.at',
 	)

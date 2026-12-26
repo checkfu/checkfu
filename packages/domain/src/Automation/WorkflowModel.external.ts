@@ -25,7 +25,7 @@ export const WorkflowModelRefused = Schema.TaggedStruct("WorkflowModelRefused", 
 	error_type: ErrorType,
 	message: ErrorMessage,
 	unrecoverable: Schema.Literal(false),
-	/** Present when the provider answered and its reply was refused, so the request was billed. */
+	/** Present when the request was, or may have been, billed: empty when nothing says for how much. */
 	usage: Schema.optionalKey(WorkflowModelUsage),
 })
 export type WorkflowModelRefused = typeof WorkflowModelRefused.Type

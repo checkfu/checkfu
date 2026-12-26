@@ -1,0 +1,30 @@
+import { Effect, Schema } from "effect"
+import { Query } from "effect/ui"
+import { AsyncResult } from "effect/reactivity"
+import { dashboardFetch } from "../dashboard-fetch.ts"
+import { valueOf } from "./query-result.ts"
+
+const Verified = Schema.Struct({ role: Schema.optionalKey(Schema.String) })
+const decodeVerified = Schema.decodeUnknownSync(Verified)
+
+/** The signed-in person's role. It is asked for again on each visit, since it can change. */
+export class ReadRole extends Query.Service<ReadRole>()("dashboard/ReadRole", {
+	args: { visit: Schema.Int },
+	success: Verified,
+	error: Schema.String,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: async (signal) =>
+				decodeVerified(await (await dashboardFetch("/v1/auth/verify", { signal })).json()),
+			catch: String,
+		}),
+	)
+}
+
+type RoleResult = AsyncResult.AsyncResult<typeof Verified.Type, string>
+
+export const isViewer = (role: RoleResult) => valueOf(role)?.role === "viewer"
+/** False until the role is known, so that a control a viewer cannot use does not flash up. */
+export const mayWrite = (role: RoleResult) => !AsyncResult.isInitial(role) && !isViewer(role)

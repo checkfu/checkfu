@@ -74,6 +74,7 @@ export interface EnqueueWebhookDeliveryInput {
 export interface ListWebhookDeliveriesQuery {
 	readonly page?: string | undefined
 	readonly limit?: number | undefined
+	readonly status?: WebhookDeliveryStatus | undefined
 }
 
 export interface ListWebhookDeliveriesPage {

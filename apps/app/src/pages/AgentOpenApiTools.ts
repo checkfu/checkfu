@@ -7,8 +7,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { toolStyles as styles } from "../agent-tool-styles.ts"
-import { OpenApiInput } from "../effect-ui/AgentData.ts"
-import { OpenApiToolset } from "../effect-ui/AgentReads.ts"
+import { OpenApiInput, OpenApiToolset } from "../effect-ui/AgentData.ts"
 import {
 	OpenApiSourceFields as SourceFields,
 	OpenApiSourceKind as Source,
