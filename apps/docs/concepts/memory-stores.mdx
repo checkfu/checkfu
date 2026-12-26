@@ -70,7 +70,7 @@ Every write to a memory saves a version. `GET /v1/memory_stores/{memory_store_id
 
 To hide a value that should not have been saved, redact it: `POST /v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact` with a `reason` (CLI `checkfu memory-stores:memories redact`). With no `version_id` the latest version is redacted and the memory's live content becomes `[redacted: <reason>]`, so Sessions stop reading the value; with a `version_id` an older version is hidden in the history only. A redacted version reads with `redacted: true`, its `redaction_reason` and no content.
 
-Redaction hides content from reads. The bytes stay in the store's history until the store is deleted.
+Redaction hides content from reads. The bytes stay in the store's history until the store is deleted. An archived store takes redactions too, because Sessions still read it; its memories take no other change.
 
 ## Mount in Sessions and Automations
 
