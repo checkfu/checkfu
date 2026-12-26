@@ -64,7 +64,7 @@
 		"deploy": "bun run checkfu deploy",
 		"deploy:production": "bun run checkfu deploy --stage production",
 		"destroy": "bun run checkfu destroy",
-		"typecheck": "bun tools/forge/src/Typecheck.ts && effect-tsgo tsc --noEmit -p tsconfig.stack.json",
+		"typecheck": "bun tools/forge/src/Typecheck.ts && effect-tsgo tsc --noEmit --checkers 1 -p tsconfig.stack.json",
 		"test": "turbo run test test:package --output-logs=errors-only --continue",
 		"test:hooks": "node --test .githooks/install.test.mjs",
 		"test:bun": "bun --cwd apps/api test:bun",

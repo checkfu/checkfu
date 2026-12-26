@@ -28,6 +28,11 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
 			"--continue",
 			...(affected ? ["--affected"] : []),
 			...process.argv.slice(2),
+			// By default each package gets four checkers, and each of them works out the types they share
+			// again: on a CI runner that took 40 s longer and left 1 GB of memory instead of 10.
+			"--",
+			"--checkers",
+			"1",
 		],
 		{ cwd: REPO_ROOT, stdio: "inherit", env: { ...process.env, TURBO_SCM_BASE: "HEAD^1" } },
 	)
