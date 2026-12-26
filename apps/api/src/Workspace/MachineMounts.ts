@@ -31,7 +31,7 @@ const outdatedNote = (paths: ReadonlyArray<string>) =>
 	`Changed or removed in the store, so replaced or removed here: ${namedUpTo(paths).join(", ")}. A process that already had such a file open still writes to the old one, which is not saved.`
 
 const asideNote = ([store, folder]: readonly [store: string, folder: string]) =>
-	`The files in /mnt/memory/${store} could not be matched to the memory store attached now. The folder with the unsaved changes is now ${folder}, until the machine stops.`
+	`The unsaved changes in /mnt/memory/${store} cannot go to the memory store attached now. The folder with them is now ${folder}, until the machine stops.`
 
 export interface MountStateStore {
 	readonly get: <A>(key: string) => A | undefined
