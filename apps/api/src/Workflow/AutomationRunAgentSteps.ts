@@ -33,6 +33,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { outliveInterrupt } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
@@ -44,7 +45,6 @@ import type { RunUsage } from "./AutomationRunUsage.ts"
 import {
 	RUNNING_SLOT_POLL,
 	runningLimitMessage,
-	stopStepTurn,
 	whenRunningSlotFrees,
 } from "./AutomationRunAgentSession.ts"
 import type { AgentSessions } from "./AutomationRunAgentSession.ts"
@@ -132,6 +132,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 	withRuntime,
 	openAgentSession,
 	readSettledAgentTurn,
+	stoppedByCancel,
 }: {
 	readonly withRuntime: <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => Effect.Effect<A, E>
 } & AgentSessions) {
@@ -255,6 +256,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							const sessionId = SessionId.make(
 								`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}_${index}`,
 							)
+							let cancelled = false
 							// a piece cut after it sent an item's turn, and before it kept it, gets that turn again
 							const opened = yield* openAgentSession({
 								workspaceId: params.workspaceId,
@@ -277,32 +279,48 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 								...(node.output_schema === undefined
 									? {}
 									: { itemOutputSchema: node.output_schema }),
+								keepTurn: (sent) =>
+									Effect.gen(function* () {
+										const since = yield* Clock.currentTimeMillis
+										yield* runStub.putBatchItem(id, visit, {
+											index,
+											state: {
+												type: "running",
+												sessionId: sent.session_id,
+												turn: sent.turn,
+												since,
+											},
+										})
+										oldest = Math.min(oldest ?? since, since)
+										cancelled = yield* stoppedByCancel(runStub, params.workspaceId, sent)
+									}),
 							})
-							if (!opened.opened && opened.error_type === ERROR_CODES.workspaceConcurrencyLimited) {
+							if (cancelled) {
+								progress.parkedForWait = true
+								return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
+							}
+							if (opened.opened) {
+								continue
+							}
+							if (opened.error_type === ERROR_CODES.workspaceConcurrencyLimited) {
 								limited = true
 								break
 							}
-							if (!opened.opened && opened.unrecoverable) {
+							if (opened.unrecoverable) {
 								return yield* settle({
 									exit: "error",
 									error: { type: opened.error_type, message: opened.message },
 								})
 							}
-							const since = yield* Clock.currentTimeMillis
 							yield* runStub.putBatchItem(id, visit, {
 								index,
-								state: opened.opened
-									? { type: "running", sessionId: opened.session_id, turn: opened.turn, since }
-									: {
-											type: "failed",
-											sessionId: null,
-											errorType: opened.error_type,
-											message: opened.message,
-										},
+								state: {
+									type: "failed",
+									sessionId: null,
+									errorType: opened.error_type,
+									message: opened.message,
+								},
 							})
-							if (opened.opened) {
-								oldest = Math.min(oldest ?? since, since)
-							}
 						}
 						if (pieced && (oldest !== undefined || limited)) {
 							const nowMs = yield* Clock.currentTimeMillis
@@ -337,6 +355,30 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 					const candidateSessionId = SessionId.make(
 						`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}`,
 					)
+					const criteria = node.criteria
+					const trace: Array<CriteriaAttemptRecord> = [...(resumed?.criteria ?? [])]
+					let since = resumed?.since
+					const keepTurn = Effect.fnUntraced(function* (sent: {
+						readonly session_id: SessionId
+						readonly turn: number
+						readonly agent: { readonly id: string; readonly version: number }
+					}) {
+						const sentAt = yield* Clock.currentTimeMillis
+						since = sentAt
+						yield* patchPosition((cur) => ({
+							...cur,
+							active_session: {
+								session_id: sent.session_id,
+								turn: sent.turn,
+								node: id,
+								visit,
+								agent: sent.agent,
+								since: sentAt,
+								...(trace.length === 0 ? {} : { criteria: trace }),
+							},
+						}))
+						yield* stoppedByCancel(runStub, params.workspaceId, sent)
+					})
 					const opened =
 						resumed ??
 						(yield* openAgentSession({
@@ -353,6 +395,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							steps,
 							candidateSessionId,
 							budgeted,
+							keepTurn,
 						}))
 					if (!opened.opened) {
 						return {
@@ -362,25 +405,13 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 					}
 					let turn = opened.turn
 					const sessionId = opened.session_id
-					const criteria = node.criteria
-					const trace: Array<CriteriaAttemptRecord> = [...(resumed?.criteria ?? [])]
-					let sentAt = resumed?.since
+					if (since === undefined) {
+						yield* keepTurn(opened)
+					}
 					for (;;) {
 						const attempt = trace.length + 1
 						const nowMs = yield* Clock.currentTimeMillis
-						const since = sentAt ?? nowMs
-						yield* patchPosition((cur) => ({
-							...cur,
-							active_session: {
-								session_id: sessionId,
-								turn,
-								node: id,
-								visit,
-								agent: opened.agent,
-								since,
-								...(trace.length === 0 ? {} : { criteria: trace }),
-							},
-						}))
+						const sentAt = since ?? nowMs
 						// in a piece driven inside the run's object, a step asks after its turn and
 						// rings the object again while it runs
 						const timeoutSeconds = node.timeout ?? 3600
@@ -391,10 +422,10 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							opened.agent,
 							timeoutSeconds,
 							params.workspaceId,
-							pieced ? { overdue: nowMs - since >= timeoutSeconds * 1000 } : undefined,
+							pieced ? { overdue: nowMs - sentAt >= timeoutSeconds * 1000 } : undefined,
 						)
 						if (reply === undefined) {
-							yield* runStub.armDrive(agentTurnRingMs(nowMs - since))
+							yield* runStub.armDrive(agentTurnRingMs(nowMs - sentAt))
 							progress.parkedForWait = true
 							return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 						}
@@ -565,13 +596,27 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							}
 						}
 						const sent = yield* whenRunningSlotFrees(
-							sessionRunner.sendUserMessage({
-								session_id: sessionId,
-								workspace_id: params.workspaceId,
-								automationId: params.automationId,
-								text: revisionMessage,
-								event_id: `workflow-revision/${params.runId}/${nodeVisitKey(id, visit)}/${attempt}`,
-							}),
+							outliveInterrupt(
+								sessionRunner
+									.sendUserMessage({
+										session_id: sessionId,
+										workspace_id: params.workspaceId,
+										automationId: params.automationId,
+										text: revisionMessage,
+										event_id: `workflow-revision/${params.runId}/${nodeVisitKey(id, visit)}/${attempt}`,
+									})
+									.pipe(
+										Effect.tap((result) =>
+											result.status === "ok" && result.turn > turn
+												? keepTurn({
+														session_id: sessionId,
+														turn: result.turn,
+														agent: opened.agent,
+													})
+												: Effect.void,
+										),
+									),
+							),
 							(result) => result.status === "concurrency_limited",
 							node.timeout ?? 3600,
 						)
@@ -598,17 +643,6 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							}
 						}
 						turn = sent.turn
-						sentAt = undefined
-						// A cancel that looked for the step's turn before this one was sent leaves it to the step.
-						if ((yield* runStub.getDetails()).cancel_requested) {
-							yield* stopStepTurn(
-								sessions,
-								sessionRunner,
-								params.workspaceId,
-								sessionId,
-								turn,
-							).pipe(Effect.ignoreCause)
-						}
 					}
 				}).pipe(
 					Effect.tap((result) =>

@@ -972,6 +972,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				// While a restore or merge replaces the files, a file tool waits its turn in the machine, so
 				// that what it writes lands on the new files.
 				let replacingFiles = false
+				// A start is counted before the next one is admitted, whether an answer or a script asked for several at once.
+				let lastSubagentStart: Promise<unknown> = Promise.resolve()
 				const filesInMachine = () =>
 					replacingFiles ||
 					machine.engaged() ||
@@ -1870,12 +1872,23 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					if (call.name.startsWith("subagent_")) {
 						const { runSubagentTool } = await import("./SubagentTools.ts")
-						return runSubagentTool(
-							call.name,
-							call.arguments,
-							(body) => askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
-							(subagent) => subagentFiles(call.name, subagent, turn),
-						).catch((error: unknown) => failed(messageOf(error)))
+						const run = () =>
+							runSubagentTool(
+								call.name,
+								call.arguments,
+								(body) => {
+									// A call stopped while it waited its turn would still be sent.
+									signal.throwIfAborted()
+									return askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal })
+								},
+								(subagent) => subagentFiles(call.name, subagent, turn),
+							).catch((error: unknown) => failed(messageOf(error)))
+						if (call.name !== "subagent_start") {
+							return run()
+						}
+						const started = lastSubagentStart.then(run)
+						lastSubagentStart = started
+						return started
 					}
 					if (call.name === CONNECTION_REQUEST_TOOL.name) {
 						const { requestConnection } = await import("./ConnectionRequestTool.ts")

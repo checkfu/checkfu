@@ -279,7 +279,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 
 	const needsSignIn = (vaultId: string, credentialId: string, authJson: string) => {
 		const type = Option.getOrUndefined(decodeStoredCredentialAuth(authJson))?.type
-		return connections?.oauthStatus === undefined || (type !== "mcp_oauth" && type !== "api_oauth")
+		return connections === undefined || (type !== "mcp_oauth" && type !== "api_oauth")
 			? Effect.succeed(false)
 			: connections.oauthStatus(vaultId, credentialId).pipe(
 					Effect.timeoutOption(SIGN_IN_STATE_WAIT),

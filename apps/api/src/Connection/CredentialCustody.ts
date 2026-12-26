@@ -41,7 +41,7 @@ export interface ConnectionExecutorService {
 		vaultId: string,
 		credentialId: string,
 	) => Effect.Effect<SuppliedOAuthSummary, ConnectionCallFailed>
-	readonly oauthStatus?: (
+	readonly oauthStatus: (
 		vaultId: string,
 		credentialId: string,
 	) => Effect.Effect<Pick<OAuthStatus, "state">, ConnectionCallFailed>

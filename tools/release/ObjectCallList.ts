@@ -432,6 +432,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"A value the previous release's object leaves out. The reader takes a missing one as unset.",
 		changes: [
+			"McpListOutcome.reconnect is new and optional",
 			"SessionDO.getModelRequest answer.cache_read_tokens is new",
 			"SessionDO.getModelRequest answer.cache_write_1h_tokens is new",
 			"SessionDO.getModelRequest answer.cache_write_5m_tokens is new",
@@ -456,6 +457,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"The previous release answers nothing here, and the caller takes that as its old meaning.",
 		changes: [
 			"AutomationDO.releaseRun answer was void, is boolean",
+			'GrantCommand.type may now be "standing"',
 			"TenantDO.recordListingRows answer was void, is boolean",
 		],
 	},
@@ -642,5 +644,10 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.writeMemoryV2 argument 1.redaction is new and optional",
 			"TenantMemoryWriteInput.redaction is new and optional",
 		],
+	},
+	{
+		reason:
+			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
+		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
 	},
 ]

@@ -272,6 +272,7 @@ import {
 	requireMountScopes,
 	requireScope,
 } from "./ApiKeyAuth.ts"
+import { OutputsSaveTimeout } from "../Files/OutputsSaverLive.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -3995,6 +3996,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					captured: record !== undefined,
 				}
 			})
+		// A run that one of these limits stopped still saves its outputs.
+		const stoppedAtLimit = Schema.is(
+			Schema.Literals(["budget_reached", "budget_unavailable", "tool_limit"]),
+		)
 		const taskStatus = (id: SessionId) =>
 			Effect.gen(function* () {
 				const { repository, task, turn, files, captured } = yield* taskOf(id)
@@ -4009,6 +4014,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							/^[1-9][0-9]*$/u.test(word.slice(repository.url.length + 6)),
 					)
 				const tests = summary?.match(/^Tests: (passed|failed)$/mu)?.[1]
+				const ended = run?.status === "completed" || run?.status === "stopped"
+				// A save that a restart cut off records nothing. The minute is for writing the record.
+				const saveLost =
+					ended &&
+					run.completed_at !== null &&
+					(yield* Clock.currentTimeMillis) - DateTime.toEpochMillis(run.completed_at) >
+						Duration.toMillis(yield* OutputsSaveTimeout) + 60_000
 				return {
 					type: "coding_task" as const,
 					id,
@@ -4017,7 +4029,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					artifacts:
 						files.length > 0
 							? ("available" as const)
-							: captured || run?.status === "failed" || run?.status === "stopped"
+							: captured ||
+								  saveLost ||
+								  run?.status === "failed" ||
+								  (run?.status === "stopped" && !stoppedAtLimit(run.stop_reason?.type))
 								? ("none" as const)
 								: ("pending" as const),
 					base: files[0]?.base ?? null,
