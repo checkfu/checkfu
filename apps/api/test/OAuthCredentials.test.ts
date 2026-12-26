@@ -1197,19 +1197,28 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			grant: { lifecycle: { phase: "ready" }, refresh_token: original.refresh_token },
 		}
 
-		it("asks once more with the client's current secret and keeps it", async () => {
-			const f = refusing([clientError], async () => CURRENT)
-			expect(await f.credentials.resolve(credential, server)).toMatchObject({
-				held: { token: reply.access_token },
-			})
-			expect(f.secrets()).toEqual([profile.client_secret, CURRENT])
-			expect(f.grants.read(credential)).toMatchObject({
-				grant: { profile: { client_secret: CURRENT }, refresh_token: reply.refresh_token },
-			})
-		})
+		it.each([
+			["invalid_client", clientError],
+			["an unknown code", tokenError(400, { error: "wrong_app_secret" })],
+			["an unknown code and status 200", tokenError(200, { error: "wrong_app_secret" })],
+			["no code", () => new Response(null, { status: 401 })],
+		] as const)(
+			"asks once more with the current secret after %s and keeps it",
+			async (_, first) => {
+				const f = refusing([first], async () => CURRENT)
+				expect(await f.credentials.resolve(credential, server)).toMatchObject({
+					held: { token: reply.access_token },
+				})
+				expect(f.secrets()).toEqual([profile.client_secret, CURRENT])
+				expect(f.grants.read(credential)).toMatchObject({
+					grant: { profile: { client_secret: CURRENT }, refresh_token: reply.refresh_token },
+				})
+			},
+		)
 
 		it.each([
 			["the client again", clientError, "client_rejected"],
+			["for another reason", tokenError(400, { error: "wrong_app_secret" }), "unrecognised"],
 			["with a server error", tokenError(503, { error: "invalid_client" }), "server_error"],
 			["by losing the connection", () => Promise.reject(new TypeError("fetch failed")), "network"],
 		] as const)("keeps the grant when the second request fails %s", async (_, second, reason) => {
@@ -1242,7 +1251,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			["is not held", async () => null],
 			["cannot be read", () => Promise.reject(new Error("unreachable"))],
 		] as const)("sends one request when the current secret %s", async (_, clientSecret) => {
-			const f = refusing([clientError], clientSecret)
+			const f = refusing([tokenError(400, { error: "wrong_app_secret" })], clientSecret)
 			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
 			expect(f.sent).toHaveLength(1)
 			expect(f.grants.read(credential)).toMatchObject(kept)
@@ -1252,6 +1261,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			["server error", tokenError(500, { error: "invalid_client" })],
 			["lost connection", () => Promise.reject(new TypeError("fetch failed"))],
 			["ended grant", tokenError(400, { error: "invalid_grant" })],
+			["rate limit", tokenError(429, { error: "invalid_client" })],
 		] as const)("does not read the current secret after a first %s", async (_, first) => {
 			let read = 0
 			const f = refusing([first], async () => {

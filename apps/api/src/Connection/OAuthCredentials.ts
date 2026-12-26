@@ -183,8 +183,10 @@ export const makeOAuthCredentials = (
 					})
 				let sent = grant
 				const tokens = await send(grant).catch(async (error: unknown) => {
+					const { reason } = failed(error)
+					// Services report a refused client under codes of their own, so an unknown code counts too.
 					const renewed =
-						failed(error).reason === "client_rejected"
+						reason === "client_rejected" || reason === "unrecognised"
 							? await withCurrentSecret(credentialId, grant)
 							: null
 					if (renewed === null) {

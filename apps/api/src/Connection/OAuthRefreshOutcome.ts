@@ -6,17 +6,6 @@ type DeadGrant = (typeof DEAD_GRANT)[number]
 export const DEAD_GRANT_ERRORS: ReadonlySet<string> = new Set(DEAD_GRANT)
 const isDeadGrant = (error: string): error is DeadGrant => DEAD_GRANT_ERRORS.has(error)
 
-const CLIENT_REFUSED: ReadonlySet<string | null> = new Set([
-	// https://www.rfc-editor.org/rfc/rfc6749#section-5.2
-	"invalid_client",
-	"unauthorized_client",
-	// https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors
-	"incorrect_client_credentials",
-	// https://docs.slack.dev/reference/methods/oauth.v2.user.access/
-	"bad_client_secret",
-	"invalid_client_id",
-])
-
 const SECOND_MS = 1000
 const HOUR_MS = 3_600_000
 const DEFAULT_RETRY_MS = {
@@ -85,5 +74,9 @@ export const classifyRefreshFailure = (input: {
 	if (error !== null && isDeadGrant(error)) {
 		return { kind: "ended", reason: error }
 	}
-	return retry(CLIENT_REFUSED.has(error) ? "client_rejected" : "unrecognised")
+	return retry(
+		error === "invalid_client" || error === "unauthorized_client"
+			? "client_rejected"
+			: "unrecognised",
+	)
 }
