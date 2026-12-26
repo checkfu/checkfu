@@ -161,6 +161,35 @@ it("refuses an answer of the wrong type without asking again", async () => {
 	expect(network).toHaveBeenCalledTimes(1)
 })
 
+const unusable = { answers: { answer: { type: "unheard_of" } }, usage: { input_tokens: 31 } }
+it.each([
+	["jev", unusable],
+	["cloudflare-ai-gateway/@cf/cloudflare/clef", unusable],
+	["cloudflare-ai-gateway/@cf/cloudflare/clef", { state: "", result: unusable }],
+	["cloudflare-ai-gateway/@cf/cloudflare/clef", { success: true, result: unusable }],
+	[
+		"cloudflare-ai-gateway/@cf/cloudflare/clef",
+		{ success: true, result: { state: "", result: unusable } },
+	],
+])("reports the tokens of an answer it cannot read from %s: %j", async (model, reply) => {
+	const network: typeof fetch = async () => Response.json(reply)
+	const env = {
+		CLOUDFLARE_GATEWAY_ID: "test-gateway",
+		CLOUDFLARE_ACCOUNT_ID: "00000000000000000000000000000001",
+		CLOUDFLARE_AI_API_KEY: "gateway-fixture",
+	}
+	const result = await Effect.runPromise(
+		Effect.flatMap(Judgment, (judgment) => judgment.ask({ ...input, model, question })).pipe(
+			Effect.provide(systemOne(network, "fixture-key", env)),
+			Effect.result,
+		),
+	)
+	expect(result).toMatchObject({
+		_tag: "Failure",
+		failure: { error_type: "judgment_failed", usage: { input_tokens: 31 } },
+	})
+})
+
 it("refuses a missing deployment credential without contacting the provider", async () => {
 	const network = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 401 })))
 	const result = await Effect.runPromise(
