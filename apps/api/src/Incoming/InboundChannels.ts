@@ -686,14 +686,12 @@ type DeliveryFailure =
 	| "agent_archived"
 	| "workspace_paused"
 	| "turn_failed"
-	| "not_in_conversation"
 const REPLY_FAILURES = {
 	refused: "reply_refused",
 	throttled: "reply_throttled",
 	unavailable: "reply_unavailable",
 	uncertain: "reply_unconfirmed",
 	credential: "credential_unavailable",
-	absent: "not_in_conversation",
 } as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."

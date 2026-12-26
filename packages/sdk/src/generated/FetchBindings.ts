@@ -14777,7 +14777,6 @@ export interface PromiseOperationTypes {
 					| "agent_archived"
 					| "workspace_paused"
 					| "turn_failed"
-					| "not_in_conversation"
 				readonly conversation_id?: string
 				readonly sender?: string
 				readonly session_id?: string

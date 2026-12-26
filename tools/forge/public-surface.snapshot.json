@@ -6610,7 +6610,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "dfc6922beda9f43aa5d7612172c6207662e855653520005c30abfcabdd281b70"
+						"schemaHash": "224b36b9660a79d27ea7ba18ad9555d5124a1f08a8b6ae3db9d1bb8ca97cec24"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

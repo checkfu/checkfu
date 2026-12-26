@@ -7190,10 +7190,9 @@ export const ChannelEvent = Schema.Struct({
 				"agent_archived",
 				"workspace_paused",
 				"turn_failed",
-				"not_in_conversation",
 			]),
 		).annotate({
-			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters. \`turn_failed\` is a turn that failed, reached a limit or was stopped before it finished, by a restart or because its session was archived; its session is the event's \`session_id\`. \`not_in_conversation\` says that the bot is not in the chat.`,
+			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters. \`turn_failed\` is a turn that failed, reached a limit or was stopped before it finished, by a restart or because its session was archived; its session is the event's \`session_id\`.`,
 		}),
 	),
 	conversation_id: Schema.optionalKey(ChannelConversationId),
