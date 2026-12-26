@@ -48,8 +48,12 @@ const world = async <A, E>(
 	credential = "app",
 	origin = "http://localhost",
 	calls: Partial<ReturnType<typeof makeOAuthClientTestStore>["registry"]> = {},
+	client = CLIENT,
 ) => {
-	const vendor = fakeService(definition, { credentials: {}, oauth: { [credential]: CLIENT } })
+	const vendor = fakeService(definition, {
+		credentials: {},
+		oauth: { [credential]: client },
+	})
 	const sent: Array<Request> = []
 	const store = makeOAuthClientTestStore()
 	const transcript: Array<string> = []
@@ -436,6 +440,52 @@ describe("Connect page OAuth sign-in", () => {
 					expect(yield* credentialsOf(send, vault)).toHaveLength(1)
 				}),
 			gitlab,
+		)
+	})
+
+	it("keeps the credential when the end user signs in again with another OAuth client", async () => {
+		const other = { client_id: "Iv1.other", client_secret: "client-SECRET-do-not-leak-77aa" }
+		const app = { ...CLIENT }
+		await world(
+			(send, vendor, _sent, grantOf) =>
+				Effect.gen(function* () {
+					const client = yield* registerClient(send, "gitlab", ["api"])
+					const { vault, path } = yield* setup(send, ["gitlab"])
+					const finish = () =>
+						Effect.gen(function* () {
+							const authorization = yield* signIn(send, path, "gitlab")
+							const callback = new URL(
+								vendor.authorize("app", authorization.searchParams).redirectUrl ?? "",
+							)
+							return yield* html(send, "GET", `${callback.pathname}${callback.search}`)
+						})
+					expect((yield* finish()).status).toBe(200)
+					const [first] = yield* credentialsOf(send, vault)
+					const id = first?.id ?? ""
+					expect((yield* send("DELETE", `/v1/oauth_clients/${client.id}`)).status).toBeLessThan(300)
+					Object.assign(app, { clientId: other.client_id, clientSecret: other.client_secret })
+					expect(
+						(yield* send("POST", "/v1/oauth_clients", {
+							service: "gitlab",
+							...other,
+							scopes: ["api"],
+						})).status,
+					).toBe(201)
+					expect((yield* finish()).status).toBe(200)
+					const again = yield* credentialsOf(send, vault)
+					expect(again).toMatchObject([{ id, auth: { refresh: { client_id: other.client_id } } }])
+					expect(grantOf(id)).toMatchObject({
+						grant: {
+							lifecycle: { phase: "ready" },
+							profile: { client_id: other.client_id, client_secret: other.client_secret },
+						},
+					})
+				}),
+			gitlab,
+			"app",
+			"http://localhost",
+			{},
+			app,
 		)
 	})
 

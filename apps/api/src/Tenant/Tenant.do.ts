@@ -673,6 +673,7 @@ export type TenantObjectShape = {
 		readonly url_claim: string
 		readonly metadata_json: string
 		readonly max_credentials: number
+		readonly unless_same_service?: true
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
 	}) => Effect.Effect<TenantCredentialCreateResult>
@@ -683,6 +684,7 @@ export type TenantObjectShape = {
 	readonly rotateCredential: (input: {
 		readonly vault_id: string
 		readonly credential_id: string
+		readonly auth_json?: string
 	}) => Effect.Effect<TenantCredentialMutationResult>
 	readonly updateCredential: (input: {
 		readonly vault_id: string

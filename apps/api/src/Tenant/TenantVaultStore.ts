@@ -1,3 +1,4 @@
+import { sameCredentialService } from "@checkfu/domain/Vault"
 import {
 	rowNullableNumber,
 	rowNullableString,
@@ -107,6 +108,7 @@ export type TenantCredentialCreateResult =
 	| { readonly status: "created"; readonly credential: TenantCredentialRecord }
 	| { readonly status: "idempotent"; readonly credential: TenantCredentialRecord }
 	| { readonly status: "claim_taken"; readonly holder_id: string }
+	| { readonly status: "same_service"; readonly credential_ids: ReadonlyArray<string> }
 	| { readonly status: "idempotency_conflict" }
 	| { readonly status: "already_exists" }
 	| { readonly status: "vault_not_found" }
@@ -653,6 +655,8 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		readonly url_claim: string
 		readonly metadata_json: string
 		readonly max_credentials: number
+		/** Creates nothing while the vault holds active credentials of this type and scope. */
+		readonly unless_same_service?: true
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
 		readonly now_ms?: number
@@ -693,6 +697,14 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			const existingCred = getCredential(input.id)
 			if (existingCred !== null) {
 				return { status: "already_exists" as const }
+			}
+			if (input.unless_same_service === true) {
+				const credential_ids = listActiveCredentialsInVault(input.vault_id)
+					.filter((held) => sameCredentialService(held.auth_json, input.auth_json))
+					.map(({ id }) => id)
+				if (credential_ids.length > 0) {
+					return { status: "same_service" as const, credential_ids }
+				}
 			}
 			const activeCount = vault.custody.storing + vault.custody.held
 			if (activeCount >= input.max_credentials) {
@@ -764,6 +776,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 	const rotateCredential = (input: {
 		readonly vault_id: string
 		readonly credential_id: string
+		readonly auth_json?: string
 		readonly now_ms?: number
 	}): TenantCredentialMutationResult => {
 		const ts = input.now_ms ?? now()
@@ -782,7 +795,12 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			if (cred.status !== "active") {
 				return { status: "credential_archived" as const }
 			}
-			sql.exec("UPDATE vault_credentials SET updated_at = ? WHERE id = ?", ts, input.credential_id)
+			sql.exec(
+				"UPDATE vault_credentials SET auth_json = ?, updated_at = ? WHERE id = ?",
+				input.auth_json ?? cred.auth_json,
+				ts,
+				input.credential_id,
+			)
 			const updated = getCredential(input.credential_id)
 			return updated === null
 				? { status: "not_found" as const }

@@ -63,6 +63,9 @@ const signInDenied = messagePage(
 	"The service did not finish the sign-in. Start again from the link.",
 )
 
+const severalHeld = ({ error }: { readonly error: { readonly code?: string | undefined } }) =>
+	error.code === ERROR_CODES.mcpServerCredentialsAmbiguous
+
 const noStore = { "referrer-policy": "no-referrer", "cache-control": "no-store" }
 const seeOther = (location: string) =>
 	HttpServerResponse.empty({ status: 303, headers: { location, ...noStore } })
@@ -396,7 +399,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				return page(502, signInDenied, failed)
 			}
 			const saved = yield* credentials
-				.signIn(
+				.connect(
 					attempt.workspace_id,
 					state.vault_id,
 					body.value,
@@ -408,7 +411,9 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					statusOf(saved.failure),
 					messagePage(
 						"Not connected",
-						"The sign-in could not be saved. Start again from the link.",
+						severalHeld(saved.failure)
+							? saved.failure.error.message
+							: "The sign-in could not be saved. Start again from the link.",
 					),
 					failed,
 				)
@@ -509,13 +514,13 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						return again(400, "Check the values and try again.")
 					}
 					const saved = yield* credentials
-						.createFromCatalog(session.workspace_id, session.vault_id, body.value)
+						.connectFromCatalog(session.workspace_id, session.vault_id, body.value)
 						.pipe(handled, Effect.result)
 					if (Result.isFailure(saved)) {
 						const status = statusOf(saved.failure)
 						return again(
 							status,
-							status === 400
+							status === 400 || severalHeld(saved.failure)
 								? saved.failure.error.message
 								: "The key could not be saved. Try again.",
 						)

@@ -25,6 +25,8 @@ export {
 	credentialUrlClaimIdSync,
 	decodeCredentialAuth,
 	decodeStoredCredentialAuth,
+	sameCredentialScope,
+	sameCredentialService,
 	encodeCredentialAuth,
 } from "./Vault/VaultTypes.ts"
 export type {
