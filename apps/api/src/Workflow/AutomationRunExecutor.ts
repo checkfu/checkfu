@@ -299,6 +299,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	interface WaitingRun {
 		readonly runId: string
+		/** The run a waiting parallel branch belongs to; the run itself otherwise. */
+		readonly rootRunId: string
 		readonly workspaceId: WorkspaceId
 		readonly automationId: AutomationId
 		readonly createdAt: number
@@ -307,22 +309,25 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	const announceOpenWait = (run: WaitingRun, waitId: string) =>
 		Effect.gen(function* () {
+			// A branch has no row of its own in the lists of runs.
 			const listed = yield* Effect.exit(
-				recordRunListing(
-					run.workspaceId,
-					run.runId,
-					run.automationId,
-					run.createdAt,
-					run.trigger.trigger_type,
-					"waiting",
-					false,
-				),
+				run.runId === run.rootRunId
+					? recordRunListing(
+							run.workspaceId,
+							run.runId,
+							run.automationId,
+							run.createdAt,
+							run.trigger.trigger_type,
+							"waiting",
+							false,
+						)
+					: Effect.void,
 			)
 			yield* publishWebhook({
 				event_id: `evt_${run.runId}_waiting_${waitId}`,
 				event_type: "automation_run.waiting",
 				resource_type: "automation_run",
-				resource_id: run.runId,
+				resource_id: run.rootRunId,
 				workspace_id: run.workspaceId,
 				automation_id: run.automationId,
 			})
@@ -351,6 +356,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			yield* announceOpenWait(
 				{
 					runId,
+					rootRunId: trigger.root_run_id ?? runId,
 					workspaceId: WorkspaceId.make(meta.tenantId),
 					automationId: AutomationId.make(meta.automationId),
 					createdAt: meta.createdAt,

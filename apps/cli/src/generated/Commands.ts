@@ -3745,7 +3745,7 @@ const automationRunsResolveApprovalCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsResolveApprovalCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
+		"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. Answer before the wait's expires_at: after it the run goes on without an answer. The first answer counts. Sending the same answer again succeeds until the run waits again; any other or later answer gets a 409 that says how the wait ended. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -17592,7 +17592,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
+				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),
@@ -17970,7 +17970,7 @@ const webhooksUpdateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
+				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),
