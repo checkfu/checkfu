@@ -5,7 +5,6 @@ import { Component, Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage } from "../api.ts"
-import { automationPath } from "../automation-run-path.ts"
 import { routeLink } from "./Collection.ts"
 
 const FocusBlocker = Mount.make("FocusArchiveBlocker", {}, (link: HTMLAnchorElement) =>
@@ -34,7 +33,7 @@ export const archiveFailureNotice = <M>(
 	if (automationId === null) {
 		return Callout(h, "error", [message])
 	}
-	const href = automationPath(automationId)
+	const href = `/automations/${encodeURIComponent(automationId)}`
 	return Callout(h, "error", [
 		h.p.children(
 			`An Automation still uses this ${resource}. Change or archive that Automation before trying again.`,
