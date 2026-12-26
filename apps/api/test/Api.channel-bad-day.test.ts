@@ -1,3 +1,4 @@
+import { SessionId } from "@checkfu/domain/Session"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
@@ -89,13 +90,13 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status).toBe(200)
 					},
 				),
-			/** A message in the thread that message `1` of the same person started. */
-			reply: (id: string, user = "UONE") =>
+			/** A message in a thread, the one that message `1` of the same person started unless another is named. */
+			reply: (id: string, user = "UONE", thread = "1760000001.000001") =>
 				Effect.map(
 					world.deliver(
 						channel.path,
 						secret,
-						message(`1760000001.00000${id}`, user, `Message ${id}`, "1760000001.000001"),
+						message(`1760000001.00000${id}`, user, `Message ${id}`, thread),
 					),
 					(status) => {
 						expect(status).toBe(200)
@@ -179,16 +180,45 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 					Effect.repeat({ times: 300, schedule: Schedule.spaced("10 millis"), until: so }),
 					Effect.tap(() => Effect.sync(() => expect(so()).toBe(true))),
 				),
+			/** Gives the channel another agent. */
+			replaceAgent: Effect.gen(function* () {
+				const agent = yield* make("/v1/agents", { name: "The next one", model: "gpt-4o-mini" })
+				yield* call("POST", path, { agent_id: idIn(agent) }, workspace)
+			}),
+			/** Opens a session outside the channel. */
+			openSession: Effect.map(
+				make("/v1/sessions", {
+					agent: target.agent_id,
+					environment_id: target.environment_id,
+				}),
+				idIn,
+			),
+			/** Sends a message to the first conversation whose thread a session takes. */
+			giveThread: (session: string, text: string) =>
+				Effect.gen(function* () {
+					const { data } = yield* read(`${path}/conversations`, Events)
+					const sent = yield* world.channels.send(
+						channel.id,
+						workspace,
+						data[0]?.id ?? "",
+						text,
+						null,
+						SessionId.make(session),
+					)
+					expect(sent).toMatchObject({ status: "sent", takesReplies: true })
+					return `17600000${world.replies.length}.000001`
+				}),
 			/** Waits until a session's turn is over. */
-			settled: (session: string) =>
+			settled: (session: string, status = "idle") =>
 				world.call("GET", `/v1/sessions/${session}`, undefined, workspace).pipe(
 					Effect.repeat({
 						times: 300,
 						schedule: Schedule.spaced("10 millis"),
 						until: ({ body }) =>
 							Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }))(body).status ===
-							"idle",
+							status,
 					}),
+					Effect.tap(({ body }) => Effect.sync(() => expect(body).toMatchObject({ status }))),
 				),
 			/** How many sessions the workspace has, archived ones too. */
 			opened: Effect.map(
@@ -419,6 +449,79 @@ it.each([
 				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual(failed)
 				expect(yield* failedSessions).toEqual(failed.map(() => first))
 				expect(yield* sessions).not.toContain(first)
+			}),
+		),
+)
+
+it.each(["the channel got another agent", "its sender got an identity"] as const)(
+	"runs a message once when its receipt was lost and then %s",
+	{ timeout: 90_000 },
+	(change) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, log, sessions, settled, workUntil } = channel
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				yield* say("1")
+				yield* pass(1)
+				const [first = "none"] = yield* sessions
+				let lost = 0
+				world.platform.taken = Effect.suspend(() => {
+					lost += 1
+					world.platform.taken = Effect.void
+					return Effect.die(new Error("The receipt was lost."))
+				})
+				yield* reply("2")
+				yield* workUntil(() => lost === 1)
+				yield* settled(first)
+				yield* change === "the channel got another agent"
+					? channel.replaceAgent
+					: channel.link("UONE")
+				yield* pass(1)
+				expect(world.replies).toEqual(["Answer 1", "Answer 2"])
+				yield* reply("3")
+				yield* pass(1)
+				expect(world.replies).toEqual(["Answer 1", "Answer 2", "Answer 3"])
+				expect(answer).toBe(3)
+				expect(yield* sessions).not.toContain(first)
+				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual([])
+			}),
+		),
+)
+
+it(
+	"runs a message once when its receipt was lost and its turn ended the session that took the thread",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const { say, reply, pass, log, storeModel, settled, workUntil } = channel
+				yield* say("1")
+				yield* pass(1)
+				yield* storeModel("nobody/serves-this")
+				const holder = yield* channel.openSession
+				const thread = yield* channel.giveThread(holder, "Monday report")
+				let lost = 0
+				world.platform.taken = Effect.suspend(() => {
+					lost += 1
+					world.platform.taken = Effect.void
+					return Effect.die(new Error("The receipt was lost."))
+				})
+				yield* reply("2", "UONE", thread)
+				yield* workUntil(() => lost === 1)
+				yield* settled(holder, "terminated")
+				yield* storeModel("gpt-4o-mini")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					"ok",
+					"Monday report",
+					"I stopped before I could finish that request. You can ask again.",
+				])
+				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual([
+					"failed turn_failed",
+				])
 			}),
 		),
 )

@@ -2915,7 +2915,8 @@ const channelObject = Effect.gen(function* () {
 				}
 				const tried = yield* triedSession
 				const slot = tried === null ? "free" : yield* sessionClient.forSession(tried).slot()
-				if (tried !== null && slot === "archived") {
+				// The conversation may have another session by now, also while this one is live.
+				if (tried !== null && (slot === "archived" || slot === "live")) {
 					const taken = yield* sentTo(tried)
 					if (taken !== undefined) {
 						return taken
