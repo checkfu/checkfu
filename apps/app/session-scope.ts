@@ -1,6 +1,8 @@
 export const DASHBOARD_SCOPE_HEADER = "checkfu-dashboard-scope"
-/** Names the key of a sign-in without revealing it. The same key always gives the same value. */
-export const DASHBOARD_KEY_HEADER = "checkfu-dashboard-key"
+/** What a change from a tab that was opened with another API key gets. No other answer has this status. */
+export const OTHER_KEY_STATUS = 412
+export const OTHER_KEY =
+	"This tab was opened with another API key, so this was not sent. Copy what you need, then reload the page."
 export const DASHBOARD_SCOPE_CHANGED = "dashboard_scope_changed"
 export const DASHBOARD_SCOPE_REQUEST = "requested"
 export const DASHBOARD_SCOPE_RELOAD =

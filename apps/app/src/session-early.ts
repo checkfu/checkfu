@@ -8,16 +8,30 @@ declare global {
 	}
 }
 
-/** Whether the dashboard's session is good. The first check uses the answer already on its way; every later one asks again. */
-export const signedIn = async (): Promise<boolean> => {
+let checkedVisit = -1
+let checkedAddress: string | undefined
+
+/**
+ * Whether the dashboard's session is good. The first check uses the answer already on its way; every
+ * later one asks again. A new address and a return to the tab load it afresh for another key. A new
+ * visit of the same address is only the end of an operation or a draft: what the page says about it
+ * stays readable, and the Worker refuses what the page then sends.
+ */
+export const signedIn = async (visit: number): Promise<boolean> => {
+	const address = location.pathname
 	const answer = window.checkfuSession ?? dashboardFetch("/auth/session")
 	window.checkfuSession = undefined
 	const response = await answer
 	if (response.status !== 401 && !response.ok) {
 		throw new Error(`Could not reach the dashboard (${response.status}).`)
 	}
-	if (response.ok && !visitWithKey(response)) {
-		return loadAfresh()
+	if (response.ok && visit >= checkedVisit) {
+		const ended = visit > checkedVisit && address === checkedAddress
+		checkedVisit = visit
+		checkedAddress = address
+		if (!ended && !visitWithKey(response)) {
+			return loadAfresh()
+		}
 	}
 	return response.ok
 }

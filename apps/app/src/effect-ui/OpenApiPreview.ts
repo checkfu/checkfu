@@ -3,6 +3,7 @@ import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { dashboardFetch } from "../dashboard-fetch.ts"
+import { refuseOtherKey } from "../other-key.ts"
 
 export const OpenApiSourceKind = Schema.Literals(["json", "url"])
 export const OpenApiSourceFields = Schema.Struct({
@@ -88,6 +89,7 @@ const loadPreview = async (
 	if (response.status === 401) {
 		throw new Error("Sign in again to preview operations.")
 	}
+	refuseOtherKey(response)
 	if (response.status === 413) {
 		throw new Error("Use an OpenAPI document no larger than 4 MiB.")
 	}

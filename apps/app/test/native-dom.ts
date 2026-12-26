@@ -1,4 +1,4 @@
-import { DASHBOARD_KEY_HEADER } from "../session-scope.ts"
+import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
 import { visitWithKey } from "../src/signed-in-key.ts"
 import { Router } from "effect/ui"
 import { BrowserHost } from "effect/ui/html"

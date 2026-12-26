@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import { DASHBOARD_KEY_HEADER } from "../session-scope.ts"
+import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
 import { keepsTab } from "../src/signed-in-key.ts"
 
 it.each([

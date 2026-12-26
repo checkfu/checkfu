@@ -3,10 +3,12 @@ import { createHash } from "node:crypto"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
-	DASHBOARD_KEY_HEADER,
+	DASHBOARD_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_REQUEST,
+	OTHER_KEY,
 } from "../session-scope.ts"
+import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
 import worker from "../worker.ts"
 
 const KEY = "sk-test"
@@ -475,6 +477,52 @@ describe("app worker", () => {
 		)
 		expect(response.status).toBe(403)
 		expect(seen).toHaveLength(0)
+	})
+
+	it("sends a change only under the key its page was opened with", async () => {
+		const { env, seen } = makeEnv()
+		const cookie = await sessionCookie(env)
+		const own = (await session(env, cookie)).headers.get(DASHBOARD_KEY_HEADER) ?? ""
+		const other = makeEnv("sk-other").env
+		const otherSignIn = await worker.fetch(signIn("sk-other"), other)
+		const otherKey = otherSignIn.headers.get(DASHBOARD_KEY_HEADER) ?? ""
+		expect(otherKey).not.toBe(own)
+		const send = (method: string, path: string, key?: string) =>
+			worker.fetch(
+				new Request(ORIGIN + path, {
+					method,
+					headers: {
+						origin: ORIGIN,
+						cookie,
+						...(key === undefined ? {} : { [DASHBOARD_KEY_HEADER]: key }),
+					},
+					...(method === "POST" ? { body: "text" } : {}),
+				}),
+				env,
+			)
+		for (const [method, path] of [
+			["POST", "/v1/sessions/sesn_1/events"],
+			["POST", "/v1/files?filename=a.txt"],
+			["PUT", "/v1/inbound_bindings/in_1/signing_secret"],
+			["DELETE", "/v1/agents/agent_1"],
+			["DELETE", "/auth/sessions/dash_1"],
+			["POST", "/connections/start"],
+			["POST", "/dashboard/openapi-preview"],
+		] as const) {
+			const refused = await send(method, path, otherKey)
+			expect([path, refused.status]).toEqual([path, 412])
+			expect(await refused.json()).toEqual({
+				error: { type: DASHBOARD_SCOPE_CHANGED, message: OTHER_KEY },
+			})
+		}
+		expect(seen).toHaveLength(0)
+		expect((await send("POST", "/v1/sessions/sesn_1/events", own)).status).toBe(200)
+		expect((await send("POST", "/v1/sessions/sesn_1/events")).status).toBe(200)
+		expect((await send("GET", "/v1/sessions/sesn_1", otherKey)).status).toBe(200)
+		expect(seen).toHaveLength(3)
+		expect(seen.some(({ headers }) => headers.has(DASHBOARD_KEY_HEADER))).toBe(false)
+		expect((await send("POST", "/auth/sign-out", otherKey)).status).toBe(204)
+		expect((await send("POST", "/v1/sessions/sesn_1/events", own)).status).toBe(401)
 	})
 
 	it("serves app pages with a policy for its exact inline theme script and same-origin assets", async () => {

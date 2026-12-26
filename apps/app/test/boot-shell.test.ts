@@ -5,6 +5,7 @@ import { resolve } from "node:path"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { waitFor } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
 import { signedIn } from "../src/session-early.ts"
 import { mountRoute, settle, stubApi } from "./native-dom.ts"
 
@@ -36,7 +37,7 @@ it("draws the shell and the shape of a page while the session is being checked",
 	expect(boot.content.querySelector(".frame-panel .page-skeleton")).not.toBeNull()
 	expect(page.container.querySelector(".frame-panel #dashboard-main")).not.toBeNull()
 	expect(links.length).toBeGreaterThan(5)
-	expect(page.getByRole("button", { name: "Find a page" })).toBeTruthy()
+	expect(await page.findByRole("button", { name: "Find a page" })).toBeTruthy()
 	expect(page.container.querySelector(".page-skeleton")).not.toBeNull()
 	// the line the journeys read, inside the status the shape stands in
 	expect(page.getByText("Checking session…").closest("[role=status]")?.className).toContain(
@@ -45,7 +46,9 @@ it("draws the shell and the shape of a page while the session is being checked",
 	// Nothing that needs a session was asked for before it was known.
 	expect(calls.filter(({ path }) => path !== "/auth/session")).toEqual([])
 	answer()
-	await waitFor(() => expect(page.getByRole("button", { name: /^Workspace:/u })).toBeTruthy())
+	expect(
+		await page.findByRole("button", { name: /^Workspace:/u }, { timeout: 10_000 }),
+	).toBeTruthy()
 	// The links that were drawn are the ones that stay.
 	expect([...page.container.querySelectorAll("#dashboard-navigation a")]).toEqual(links)
 	expect(page.queryByText("Checking session…")).toBeNull()
@@ -61,16 +64,16 @@ it("asks the session once when it is asked for before the app is loaded", async 
 		location: { pathname: "/sessions" },
 		fetch,
 	})
-	expect(await signedIn()).toBe(true)
+	expect(await signedIn(0)).toBe(true)
 	expect(calls.filter(({ path }) => path === "/auth/session")).toHaveLength(1)
 	// An answer is used once: the next check asks again.
-	expect(await signedIn()).toBe(true)
+	expect(await signedIn(1)).toBe(true)
 	expect(calls.filter(({ path }) => path === "/auth/session")).toHaveLength(2)
 })
 
 it("asks for itself when no early check was started", async () => {
 	const calls = stubApi(() => ({ status: 401, body: {} }))
-	expect(await signedIn()).toBe(false)
+	expect(await signedIn(2)).toBe(false)
 	expect(calls.filter(({ path }) => path === "/auth/session")).toHaveLength(1)
 })
 
@@ -110,4 +113,40 @@ it("has the shell's shape in the page before any script runs, and not on the sig
 		expect(document.documentElement.classList.contains("signing-in")).toBe(signingIn)
 		expect(document.documentElement.classList.contains("light")).toBe(true)
 	}
+})
+
+it("loads afresh for another key on a return or a new address, not when an operation ends", async () => {
+	const place = { pathname: "/vaults/new", reload: vi.fn() }
+	vi.stubGlobal("location", place)
+	let key = "first"
+	vi.stubGlobal(
+		"fetch",
+		async () => new Response(null, { status: 204, headers: { [DASHBOARD_KEY_HEADER]: key } }),
+	)
+	const open = async () => {
+		vi.resetModules()
+		place.pathname = "/vaults/new"
+		place.reload.mockClear()
+		key = "first"
+		const { signedIn: check } = await import("../src/session-early.ts")
+		const { asThisTab } = await import("../src/signed-in-key.ts")
+		expect(await check(0)).toBe(true)
+		// A return under the same key.
+		expect(await check(0)).toBe(true)
+		key = "second"
+		// The end of an operation.
+		expect(await check(1)).toBe(true)
+		expect(new Headers((await asThisTab(undefined)).headers).get(DASHBOARD_KEY_HEADER)).toBe(
+			"first",
+		)
+		expect(place.reload).not.toHaveBeenCalled()
+		return check
+	}
+	void (await open())(1)
+	await waitFor(() => expect(place.reload).toHaveBeenCalledOnce())
+
+	const check = await open()
+	place.pathname = "/agents"
+	void check(2)
+	await waitFor(() => expect(place.reload).toHaveBeenCalledOnce())
 })

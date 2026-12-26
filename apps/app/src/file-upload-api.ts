@@ -1,5 +1,6 @@
 import { CheckfuFetchError } from "@checkfu/sdk/fetch"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { OTHER_KEY, OTHER_KEY_STATUS } from "../session-scope.ts"
 import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export interface UploadedFile {
@@ -39,6 +40,9 @@ export async function uploadFile(
 	})
 	if (response.status === 401) {
 		throw new CheckfuFetchError(401, null, "Sign in again to upload files.")
+	}
+	if (response.status === OTHER_KEY_STATUS) {
+		throw new CheckfuFetchError(OTHER_KEY_STATUS, null, OTHER_KEY)
 	}
 	if (!response.ok) {
 		throw new Error(`The file could not be uploaded (${response.status}). Retry the upload.`)

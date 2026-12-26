@@ -11,6 +11,7 @@ import {
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_REQUEST,
 } from "../session-scope.ts"
+import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
 import { agentWrites, automationWrites, environmentWrites } from "../src/resource-writes-api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "effect/ui/html"
@@ -1859,5 +1860,47 @@ it("shows a one-time run in UTC and in the reader's time zone", async () => {
 		)
 	} finally {
 		await page.unmount()
+	}
+})
+
+it("sends no second save once the tab loads afresh for another key", async () => {
+	vi.resetModules()
+	const { saveAutomationEdit } = await import("../src/automation-edit.ts")
+	const { draftOf } = await import("../src/automation-draft.ts")
+	const { dashboardFetch } = await import("../src/dashboard-fetch.ts")
+	const { loadAfresh, visitWithKey } = await import("../src/signed-in-key.ts")
+	const { createFetchClient } = await import("@checkfu/sdk/fetch")
+	const visit = (key: string) =>
+		visitWithKey(new Response(null, { headers: { [DASHBOARD_KEY_HEADER]: key } }))
+	const reload = vi.fn()
+	vi.stubGlobal("location", { reload })
+	const sent: Array<string | null> = []
+	let reads = 0
+	vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+		if (init.method === "POST") {
+			sent.push(new Headers(init.headers).get(DASHBOARD_KEY_HEADER))
+			return Response.json(conflict.body, { status: conflict.status })
+		}
+		reads++
+		return Response.json({ ...automation, revision: reads })
+	})
+	try {
+		expect(visit("first")).toBe(true)
+		void saveAutomationEdit(
+			automation,
+			{ ...draftOf(automation), name: "Evening report" },
+			createFetchClient({ fetch: dashboardFetch }),
+			new AbortController().signal,
+		)
+		await waitFor(() => expect(reads).toBe(1))
+		expect(visit("second")).toBe(false)
+		void loadAfresh()
+		await new Promise((resolve) => {
+			setTimeout(resolve, 600)
+		})
+		expect(reload).toHaveBeenCalledOnce()
+		expect(sent).toEqual(["first"])
+	} finally {
+		vi.unstubAllGlobals()
 	}
 })

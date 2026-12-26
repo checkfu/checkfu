@@ -1,4 +1,4 @@
-import { DASHBOARD_KEY_HEADER } from "../session-scope.ts"
+import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
 
 /** The value the server gives for the key of this tab's sign-in. It is held in memory only. */
 let current: string | undefined
@@ -31,8 +31,24 @@ export const signInWithKey = (response: Response, overPage: boolean): boolean =>
 	return keepsTab(overPage, before, current)
 }
 
+const never = new Promise<never>(() => {})
+let leaving = false
+
+/**
+ * A request as this tab sends it: it names the key the tab was opened with, and the Worker refuses a
+ * change under another one. A tab that loads afresh sends nothing: `current` may already be the next key.
+ */
+export const asThisTab = (init: RequestInit | undefined): Promise<RequestInit> | RequestInit => {
+	const headers = new Headers(init?.headers)
+	if (current !== undefined) {
+		headers.set(DASHBOARD_KEY_HEADER, current)
+	}
+	return leaving ? never : { ...init, headers }
+}
+
 /** Loads the tab afresh, with the page hidden and marked for `main.ts` to ask nothing. It never resolves. */
 export const loadAfresh = (href?: string): Promise<never> => {
+	leaving = true
 	const root = document.getElementById("root")
 	if (root !== null) {
 		root.hidden = true
@@ -43,5 +59,5 @@ export const loadAfresh = (href?: string): Promise<never> => {
 	} else {
 		location.replace(href)
 	}
-	return new Promise(() => {})
+	return never
 }

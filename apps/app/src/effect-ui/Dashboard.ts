@@ -110,7 +110,7 @@ class DashboardSession extends Query.Service<DashboardSession>()("dashboard/Dash
 }) {
 	static readonly layer = this.toLayer(({ visit }) =>
 		Effect.tryPromise({
-			try: async () => ({ visit, signedIn: await signedIn() }),
+			try: async () => ({ visit, signedIn: await signedIn(visit) }),
 			catch: errorMessage,
 		}),
 	)
