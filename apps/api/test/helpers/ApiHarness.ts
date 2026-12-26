@@ -120,6 +120,7 @@ import { publishBudgetAlerts } from "../../src/Webhooks/BudgetAlerts.ts"
 import { measuredTurn } from "../../src/Harness/TurnExecutor.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import { Metrics } from "../../src/Metrics.ts"
+import type { MetricsService } from "../../src/Metrics.ts"
 import type { EnvironmentBuild, EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import { traceTestLayer } from "./TraceTestLayer.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
@@ -525,8 +526,11 @@ export const makePiDurableTestLayer = (
 		machineStatus,
 		metered = false,
 		toolLimitReached,
+		sessionMetrics,
 	}: {
 		readonly env?: Record<string, string>
+		/** Counts what the session objects report; without it, nothing is counted. */
+		readonly sessionMetrics?: MetricsService
 		readonly registry?: () => Registry
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
@@ -1355,6 +1359,7 @@ export const makePiDurableTestLayer = (
 	let liveWebhookEvents: WebhookEvents["Service"] | undefined
 	const evalSettlement = makeEvalSettlement()
 	const sessionClientMem = makeSessionClientMemory(undefined, {
+		...(sessionMetrics === undefined ? {} : { metrics: sessionMetrics }),
 		evalSettlement,
 		tenants: tenantClient.service,
 		repos: repoClient.service,

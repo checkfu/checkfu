@@ -3534,10 +3534,16 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				})
 			})
 
-		const workspaceRests = (workspaceId: WorkspaceId) =>
-			Effect.gen(function* () {
-				const workspace = yield* tenants.directory.getWorkspace(workspaceId)
-				return workspace?.status === "archived" || (yield* tenants.workspacePaused(workspaceId))
+		// Why the workspace starts no work now; null when it does. One being erased counts as paused.
+		const workspaceRest = (workspaceId: string) =>
+			Effect.map(tenants.directory.getWorkspace(workspaceId), (workspace) => {
+				if (workspace === null) {
+					return null
+				}
+				if (workspace.status === "archived") {
+					return "archived" as const
+				}
+				return workspace.paused || workspace.status !== "active" ? ("paused" as const) : null
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
@@ -3553,9 +3559,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const unreadable = () => reject(503, `Eval run ${id} could not be read. Try again.`)
 				const body = yield* evalSetBody(set)
 				// Such a workspace starts no work, so the run stays as it is stored until the workspace works again.
-				const resting = row.results_json === null && (yield* workspaceRests(workspaceId))
-				if (local !== undefined && resting) {
-					return yield* Effect.die(new Error("The workspace is paused or archived."))
+				const resting = row.results_json === null ? yield* workspaceRest(workspaceId) : null
+				if (local !== undefined && resting !== null) {
+					return yield* Effect.die(new Error(`The workspace is ${resting}.`))
 				}
 				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
@@ -3572,7 +3578,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					write: (before, after) =>
 						tenant.keepEvalCaseGrades({ workspace_id: workspaceId, id, before, after }),
 				})
-				const mayGrade = !resting && (!needsClaim || (yield* claim.take))
+				const mayGrade = resting === null && (!needsClaim || (yield* claim.take))
 				if (local !== undefined && !mayGrade) {
 					// A reader may have claimed before this case settled. Redeliver after it saves.
 					return yield* Effect.die(new Error("Eval grading is in progress."))
@@ -3622,7 +3628,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									costMicroUsd: null,
 								}),
 							}
-							if (stored === null && resting) {
+							if (stored === null && resting !== null) {
 								return unsent
 							}
 							// No run: the case's message is still to be sent. Its fixed id keeps two reads from sending it twice.
@@ -3696,7 +3702,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					row.results_json === null
 						? read.map(({ result }) => result)
 						: yield* decodeEvalCaseResults(row.results_json).pipe(Effect.catch(unreadable))
-				const complete = !resting && graded.every((result) => result.passed !== null)
+				const complete = resting === null && graded.every((result) => result.passed !== null)
 				const completedAt =
 					row.completed_at ??
 					(complete
@@ -3822,7 +3828,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					Effect.catchDefect((defect) =>
 						Effect.gen(function* () {
 							// A pause can outlast the tries; the run still finishes by itself once it ends.
-							if (!local.lastTry || (yield* tenants.workspacePaused(local.workspaceId))) {
+							if (!local.lastTry || (yield* workspaceRest(local.workspaceId)) === "paused") {
 								return yield* Effect.die(defect)
 							}
 							yield* Effect.logWarning("Eval run left for a read to finish", defect)
