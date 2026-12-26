@@ -1382,12 +1382,10 @@ export const makeSessionStore = (
 	}
 
 	/** The model spend settled so far, 0 for a session that was never opened. */
-	const getSettledSpend = (): number => {
-		const row = sqlOne(
-			sql,
-			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
-		)
-		return row === undefined ? 0 : rowNumber(row, "settled")
+	/** What the session settled before its code reported it to the session that started it. */
+	const getUnreportedSpend = (): number => {
+		const row = sqlOne(sql, "SELECT unreported_micro_usd AS spent FROM session_meta WHERE id = 1")
+		return row === undefined ? 0 : rowNumber(row, "spent")
 	}
 
 	/**
@@ -3024,6 +3022,15 @@ FROM session_meta WHERE id=1`,
 	const getTurnActor = (turn: number): string | null => {
 		const opening = sqlOne(sql, TURN_ACTOR_SQL, turn)
 		return opening === undefined ? null : rowNullableString(opening, "actor")
+	}
+
+	const getTurnOpener = (turn: number): string | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT event_id FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1",
+			turn,
+		)
+		return row === undefined ? null : rowString(row, "event_id")
 	}
 
 	/** The first turn with a message: 1, or a later one when the messages of every turn before it were taken back. */
@@ -4979,9 +4986,10 @@ FROM session_meta WHERE id=1`,
 		readonly checked?: boolean
 	}): SpendAdmissionDecision | { readonly check: SubagentSpendCheck } => {
 		const { spend, stale, turn, runLimit } = request
-		const unread = spend.limitMicroUsd === undefined ? [] : subagentSpend.unread()
+		const unread =
+			spend.limitMicroUsd === undefined || request.checked === true ? [] : subagentSpend.unread()
 		if (unread.length > 0) {
-			return { check: { unread, held: [] } }
+			return { check: { unread, held: subagentSpend.unsettled(turn) } }
 		}
 		const subagents = subagentSpend.spent(turn)
 		const total = {
@@ -4999,7 +5007,7 @@ FROM session_meta WHERE id=1`,
 			runtimeStore.turnModelSpend(turn) + subagents.runMicroUsd,
 			request.max_cost_micro_usd,
 		)
-		const held = decision.ok || request.checked === true ? [] : subagentSpend.unreported(turn)
+		const held = decision.ok || request.checked === true ? [] : subagentSpend.unsettled(turn)
 		return held.length === 0 ? decision : { check: { unread: [], held } }
 	}
 
@@ -5007,7 +5015,8 @@ FROM session_meta WHERE id=1`,
 	const admitSubagentRequest = (input: {
 		readonly session_id: string
 		readonly request_id: string
-		readonly settled_micro_usd: number
+		/** The subagent's turn was started by a message of this session, so a run's cap holds it. */
+		readonly from_parent: boolean
 		readonly max_cost_micro_usd?: number
 		readonly checked: boolean
 	}): ModelAdmission | { readonly check: SubagentSpendCheck } =>
@@ -5016,18 +5025,16 @@ FROM session_meta WHERE id=1`,
 			if (assigned === null) {
 				return { allowed: false, reason: "budget_unavailable" }
 			}
-			subagentSpend.recordSubagentSpend({
-				session_id: input.session_id,
-				settled_micro_usd: input.settled_micro_usd,
-			})
 			const { turn } = assigned
-			const runLimit = assigned.runLimit ?? runSpendLimitInTx(turn)
+			const runLimit = input.from_parent
+				? (assigned.runLimit ?? runSpendLimitInTx(turn))
+				: undefined
 			const spend = { ...readStateInTx().state.spend, tenantBudgetBlocked: false }
 			const allowed: ModelAdmission =
 				runLimit === undefined && spend.limitMicroUsd === undefined
 					? { allowed: true }
 					: { allowed: true, capped: true }
-			if (subagentSpend.isHeld(input.request_id)) {
+			if (subagentSpend.isCounted(input.request_id)) {
 				return allowed
 			}
 			const admission = checkLimitsInTx({ ...input, spend, stale: false, turn, runLimit })
@@ -5037,7 +5044,12 @@ FROM session_meta WHERE id=1`,
 			if (!admission.ok) {
 				return { allowed: false, reason: admission.stopReason }
 			}
-			subagentSpend.hold(input.session_id, input.request_id, turn, input.max_cost_micro_usd)
+			subagentSpend.hold(
+				input.session_id,
+				input.request_id,
+				input.from_parent ? turn : null,
+				input.max_cost_micro_usd,
+			)
 			return allowed
 		})
 
@@ -5204,7 +5216,8 @@ FROM session_meta WHERE id=1`,
 		slot,
 		getMeta,
 		getState,
-		getSettledSpend,
+		getUnreportedSpend,
+		getTurnOpener,
 		getRunBudgetReport,
 		getSnapshot,
 		selectRuntime,

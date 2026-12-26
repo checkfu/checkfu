@@ -1,6 +1,6 @@
+import { isContextChangeRequest } from "@checkfu/pi/session-protocol"
 import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as Effect from "effect/Effect"
-import * as Schedule from "effect/Schedule"
 import { isObjectUpdating } from "../Placement.ts"
 import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionObjectShape } from "./SessionDoDef.ts"
@@ -10,6 +10,9 @@ import type { SubagentSpendCheck, SubagentSpendReport } from "./SubagentSpendSto
 
 /** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
 export const SUBAGENT_PARENT_KEY = "parent_session_id"
+
+export const SUBAGENT_TASK_PREFIX = "subagent_task_"
+export const SUBAGENT_MESSAGE_PREFIX = "subagent_message_"
 
 /** The session that started this one as a subagent. A fork names its parent too, but not in its metadata. */
 export const subagentParentOf = ({ meta, details }: SessionSnapshot): string | undefined =>
@@ -21,63 +24,60 @@ export const subagentParentOf = ({ meta, details }: SessionSnapshot): string | u
 
 type SessionStub = ReturnType<SessionClientService["forSession"]>
 
-const askedAgain = { times: 2, schedule: Schedule.spaced("100 millis") } as const
+/** Whether a message of the parent started the turn a subagent's request belongs to. A person can start one too. */
+export const startedByParent = (
+	subagent: SessionStub,
+	request: { readonly request_id: string; readonly turn: number },
+): Effect.Effect<boolean> =>
+	isContextChangeRequest(request.request_id)
+		? Effect.succeed(false)
+		: Effect.map(
+				subagent.getTurnOpener(request.turn),
+				(opener) =>
+					opener !== null &&
+					(opener.startsWith(SUBAGENT_TASK_PREFIX) || opener.startsWith(SUBAGENT_MESSAGE_PREFIX)),
+			)
 
-const settledSpend = (child: SessionStub): Effect.Effect<number> =>
-	child.getSettledSpend().pipe(
-		// A session object still on v0.0.9 has only the whole snapshot to read it from.
+/** What a subagent settled without telling its parent: fixed once its object runs the code that reports. */
+const readUnreported = (
+	session_id: string,
+	child: SessionStub,
+): Effect.Effect<SubagentSpendReport> => {
+	const report = (final: boolean) => (micro_usd: number) => ({
+		type: "unreported" as const,
+		session_id,
+		micro_usd,
+		final,
+	})
+	return child.getUnreportedSpend().pipe(
+		Effect.map(report(true)),
+		// The object's code lags. v0.0.9 has only the whole snapshot to read the amount from.
 		Effect.catchDefect((defect) =>
 			isObjectUpdating(defect)
-				? Effect.map(child.getSnapshot(), (snapshot) => snapshot?.state.spend.settledMicroUsd ?? 0)
+				? Effect.map(child.getSnapshot(), (snapshot) =>
+						report(false)(snapshot?.state.spend.settledMicroUsd ?? 0),
+					)
 				: Effect.die(defect),
 		),
 	)
-
-/** Reads from the subagents what they never reported. One out of reach keeps what it holds. */
-const readSubagents = (
-	sessions: SessionClientService,
-	parent: SessionStub,
-	{ unread, held }: SubagentSpendCheck,
-): Effect.Effect<void> => {
-	const reports: ReadonlyArray<Effect.Effect<SubagentSpendReport | null>> = [
-		...unread.map((session_id) =>
-			Effect.map(settledSpend(sessions.forSession(session_id)), (settled_micro_usd) => ({
-				session_id,
-				settled_micro_usd,
-			})),
-		),
-		...held.map(({ session_id, request_id }) =>
-			Effect.map(sessions.forSession(session_id).getModelRequest(request_id), (request) =>
-				request?.status === "started"
-					? null
-					: {
-							session_id,
-							request_id,
-							cost_micro_usd: request?.cost_micro_usd ?? 0,
-							priced: request?.priced ?? true,
-						},
-			),
-		),
-	]
-	return Effect.forEach(
-		reports,
-		(report) =>
-			report.pipe(
-				Effect.flatMap((found) =>
-					found === null ? Effect.void : parent.recordSubagentSpend(found),
-				),
-				Effect.catchDefect((defect) =>
-					Effect.andThen(
-						Effect.logWarning("Subagent spend could not be read", { defect }),
-						Effect.fail("unreachable" as const),
-					),
-				),
-				Effect.retry(askedAgain),
-				Effect.ignore,
-			),
-		{ concurrency: 8, discard: true },
-	)
 }
+
+const readHeld = (
+	{ session_id, request_id }: SubagentSpendCheck["held"][number],
+	child: SessionStub,
+): Effect.Effect<SubagentSpendReport | null> =>
+	Effect.map(child.getModelRequest(request_id), (request) =>
+		request === null
+			? { type: "released" as const, session_id, request_id }
+			: request.status === "started"
+				? null
+				: {
+						type: "settled" as const,
+						session_id,
+						request_id,
+						cost_micro_usd: request.priced ? request.cost_micro_usd : null,
+					},
+	)
 
 /** Asks a session whether a request fits its limits, once more after it read from its subagents what it lacked. */
 export const admitUnderLimits = (
@@ -90,16 +90,27 @@ export const admitUnderLimits = (
 		if (!("check" in first)) {
 			return first
 		}
-		yield* readSubagents(sessions, holder, first.check)
+		const { unread, held } = first.check
+		yield* Effect.forEach(
+			[
+				...unread.map((id) => readUnreported(id, sessions.forSession(id))),
+				...held.map((request) => readHeld(request, sessions.forSession(request.session_id))),
+			],
+			Effect.flatMap((report) =>
+				report === null ? Effect.void : holder.recordSubagentSpend(report),
+			),
+			{ concurrency: 8, discard: true },
+		)
 		const second = yield* ask(true)
 		return "check" in second
-			? { allowed: false as const, reason: "budget_unavailable" as const }
+			? yield* Effect.die(new Error("A checked model request was not decided."))
 			: second
 	})
 
 /**
  * Asks the session that started a subagent whether its limits leave room for the subagent's next request, and holds
- * the most it may cost. Only a parent whose object still runs v0.0.9, which cannot answer, lets the request go.
+ * the most it is expected to cost. A parent object whose code lacks the call lets the request go. Any other failure
+ * is the harness's to retry: nothing was sent.
  */
 export const admitWithParent = (
 	sessions: SessionClientService,
@@ -108,18 +119,15 @@ export const admitWithParent = (
 ): Effect.Effect<ModelAdmission> => {
 	const parent = sessions.forSession(parentId)
 	return admitUnderLimits(sessions, parent, (checked) =>
-		parent.admitSubagentRequest({ ...input, checked }),
-	).pipe(
-		Effect.catchDefect((defect) =>
-			isObjectUpdating(defect)
-				? Effect.succeed({ allowed: true as const })
-				: Effect.fail("unreachable" as const),
-		),
-		Effect.retry(askedAgain),
-		Effect.orElseSucceed(() => ({
-			allowed: false as const,
-			reason: "budget_unavailable" as const,
-		})),
+		parent
+			.admitSubagentRequest({ ...input, checked })
+			.pipe(
+				Effect.catchDefect((defect) =>
+					isObjectUpdating(defect)
+						? Effect.succeed({ allowed: true as const })
+						: Effect.die(defect),
+				),
+			),
 	)
 }
 

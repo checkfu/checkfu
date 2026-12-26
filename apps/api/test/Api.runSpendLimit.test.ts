@@ -142,20 +142,24 @@ const delegating = async (
 		readonly begin: (
 			session: string,
 			request_id: string,
-			max_cost_micro_usd?: number,
+			max_cost_micro_usd?: number | null,
+			turn?: number,
 		) => Effect.Effect<unknown>
+		/** Ends the turns that wait. The next turn of any session waits again. */
+		readonly endTurns: Effect.Effect<void>
 		readonly settle: (
 			session: string,
 			request_id: string,
-			cost: number | null,
+			/** Null when it never became known. */
+			cost: number | null | "failed",
 		) => Effect.Effect<unknown>
 	}) => Effect.Effect<void>,
 	limits: { readonly session?: number; readonly run?: number } = {},
 	/** What the parent's next answers to its subagents fail with. */
 	failures: Array<unknown> = [],
 ) => {
-	const entered = Promise.withResolvers<void>()
-	const resume = Promise.withResolvers<void>()
+	const entered = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+	const resume = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
 	const world = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
 		{
@@ -173,10 +177,10 @@ const delegating = async (
 					}
 				},
 			}),
-			beforePrepare: () =>
+			beforePrepare: (turn) =>
 				Effect.promise(async () => {
-					entered.resolve()
-					await resume.promise
+					entered[turn - 1]?.resolve()
+					await resume[turn - 1]?.promise
 				}),
 		},
 	)
@@ -199,7 +203,7 @@ const delegating = async (
 					...(limits.run === undefined ? {} : { model_spend_limit_micro_usd: limits.run }),
 				})
 				expect(started.status).toBe(201)
-				yield* Effect.promise(() => entered.promise)
+				yield* Effect.promise(() => entered[0]!.promise)
 				const subagent = (taskId: number) =>
 					Effect.map(
 						sessionSubagent(parent, 1, taskId, JSON.stringify({ op: "start", task: "Research" })),
@@ -214,39 +218,44 @@ const delegating = async (
 					second: yield* subagent(1),
 					holder: (yield* SessionClient).forSession(parent),
 					post,
-					begin: (session, request_id, max_cost_micro_usd = 500) =>
+					endTurns: Effect.sync(() => resume[0]!.resolve()),
+					begin: (session, request_id, max_cost_micro_usd = 500, turn = 1) =>
 						runner.beginModelUsage({
 							session_id: SessionId.make(session),
 							workspace_id: DEFAULT_WORKSPACE_ID,
 							request_id,
-							turn: 1,
+							turn,
 							provider: "openai",
 							model: "gpt-4o-mini",
 							pricing_json: '{"type":"unknown"}',
-							max_cost_micro_usd,
+							...(max_cost_micro_usd === null ? {} : { max_cost_micro_usd }),
 						}),
-					settle: (session, request_id, cost_micro_usd) =>
+					settle: (session, request_id, cost) =>
 						runner.settleModelUsage({
 							session_id: SessionId.make(session),
 							workspace_id: DEFAULT_WORKSPACE_ID,
 							agent_id: "agnt_test",
 							request_id,
 							model: "gpt-4o-mini",
-							status: "settled",
+							status: cost === "failed" ? "failed" : "settled",
 							input_tokens: 0,
 							output_tokens: 0,
 							total_tokens: 0,
-							cost_micro_usd: cost_micro_usd ?? 0,
-							priced: cost_micro_usd !== null,
+							cost_micro_usd: typeof cost === "number" ? cost : 0,
+							priced: cost !== null,
 							record_workspace_budgets: true,
 						}),
 				})
-				resume.resolve()
+				for (const gate of resume) {
+					gate.resolve()
+				}
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {
 		vi.useRealTimers()
-		resume.resolve()
+		for (const gate of resume) {
+			gate.resolve()
+		}
 		await world.closeAll()
 	}
 }
@@ -297,12 +306,9 @@ it("lets a subagent's request go when the parent's object lacks the method, and 
 				failures.push(new ObjectUpdating({ method: "admitSubagentRequest" }))
 				expect(yield* begin(first, "updating", 5000)).toEqual({ allowed: true })
 				failures.push(reset)
-				expect(yield* begin(first, "lost once")).toEqual(admitted)
-				failures.push(reset, reset, reset)
-				expect(yield* begin(second, "unreachable")).toEqual({
-					allowed: false,
-					reason: "budget_unavailable",
-				})
+				// The harness asks again; nothing was sent and nothing is held.
+				expect((yield* Effect.exit(begin(second, "unreachable", 900)))._tag).toBe("Failure")
+				expect(yield* begin(second, "unreachable", 900)).toEqual(admitted)
 				expect(failures).toEqual([])
 			}),
 		{ run: 1000 },
@@ -310,23 +316,106 @@ it("lets a subagent's request go when the parent's object lacks the method, and 
 	)
 })
 
-it("frees what a subagent's request held when the subagent does not know the request", () => {
-	const started = Date.now()
-	vi.useFakeTimers({ toFake: ["Date"], now: started })
-	return delegating(
-		({ first, second, holder, begin }) =>
+it.each([
+	{ held: 900, cost: 700, counted: 700 },
+	{ held: 900, cost: null, counted: 900 },
+])(
+	"frees a held request the subagent does not know, and counts $counted when a late report says $cost",
+	({ held, cost, counted }) => {
+		const started = Date.now()
+		vi.useFakeTimers({ toFake: ["Date"], now: started })
+		return delegating(
+			({ first, second, holder, begin, settle }) =>
+				Effect.gen(function* () {
+					const lost = { session_id: first, request_id: "lost" }
+					const ask = holder.admitSubagentRequest({
+						...lost,
+						from_parent: true,
+						max_cost_micro_usd: held,
+						checked: false,
+					})
+					expect(yield* ask).toEqual(admitted)
+					expect(yield* begin(first, "too soon", 2200)).toEqual(refused)
+					vi.setSystemTime(started + 120_000)
+					expect(yield* begin(second, "later", 100)).toEqual(admitted)
+					expect(yield* begin(second, "most", 2100)).toEqual(admitted)
+					// Asked again, it must fit again.
+					expect(yield* ask).toEqual(refused)
+					yield* settle(second, "most", 100)
+					yield* holder.recordSubagentSpend({ type: "settled", ...lost, cost_micro_usd: cost })
+					yield* holder.recordSubagentSpend({ type: "settled", ...lost, cost_micro_usd: 1 })
+					const left = 3000 - 200 - counted
+					expect(yield* begin(second, "over", left + 1)).toEqual(refused)
+					expect(yield* begin(second, "fits", left)).toEqual(admitted)
+				}),
+			{ run: 3000 },
+		)
+	},
+)
+
+it("lets a parent with a limit go on after a subagent's request of unknown cost, unless its most was not known either", () =>
+	delegating(
+		({ parent, first, second, begin, settle }) =>
 			Effect.gen(function* () {
-				const lost = { session_id: first, request_id: "lost", settled_micro_usd: 0, checked: false }
-				expect(yield* holder.admitSubagentRequest({ ...lost, max_cost_micro_usd: 900 })).toEqual(
-					admitted,
-				)
-				expect(yield* begin(first, "too soon")).toEqual(refused)
-				vi.setSystemTime(started + 120_000)
-				expect(yield* begin(second, "later")).toEqual(admitted)
+				expect(yield* begin(first, "stopped", 300)).toEqual(admitted)
+				yield* settle(first, "stopped", null)
+				expect(yield* begin(parent, "on")).toEqual(admitted)
+				yield* settle(parent, "on", 600)
+				expect(yield* begin(parent, "still on")).toEqual(admitted)
+				expect(yield* begin(second, "no most", null)).toEqual(admitted)
+				yield* settle(second, "no most", null)
+				expect(yield* begin(parent, "blocked")).toEqual({
+					allowed: false,
+					reason: "budget_unavailable",
+				})
+			}),
+		{ session: 1000 },
+	))
+
+it("frees at once what a request held when its begin was given up", () =>
+	delegating(
+		({ first, second, holder, begin, settle }) =>
+			Effect.gen(function* () {
+				yield* holder.admitSubagentRequest({
+					session_id: first,
+					request_id: "given up",
+					from_parent: true,
+					max_cost_micro_usd: 900,
+					checked: false,
+				})
+				yield* settle(first, "given up", "failed")
+				expect(yield* begin(second, "next", 1000)).toEqual(admitted)
 			}),
 		{ run: 1000 },
-	)
-})
+	))
+
+it("holds a turn that a person starts in a subagent's Session to the parent's limit, not to its ended run's", () =>
+	delegating(
+		({ first, second, post, begin, settle, endTurns }) =>
+			Effect.gen(function* () {
+				expect(yield* begin(first, "in the run")).toEqual(admitted)
+				yield* settle(first, "in the run", 500)
+				yield* endTurns
+				const sent = yield* post(`/v1/sessions/${first}/runs`, {
+					prompt: "Go on",
+					while_running: "queue",
+				})
+				expect(sent.status, yield* Effect.promise(() => sent.clone().text())).toBe(201)
+				const ask = begin(first, "a person's", 5000, 2)
+				const waited = yield* ask.pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("10 millis"),
+						times: 500,
+						until: (answer) => JSON.stringify(answer) === JSON.stringify(admitted),
+					}),
+				)
+				expect(waited).toEqual(admitted)
+				yield* settle(first, "a person's", 1500)
+				expect(yield* begin(first, "over the Session's", 1, 2)).toEqual(refused)
+				expect(yield* begin(second, "another", 1)).toMatchObject({ allowed: false })
+			}),
+		{ session: 2000, run: 1000 },
+	))
 
 it.each(["parent", "subagent"] as const)(
 	"counts a request of the %s whose cost never became known at its most",

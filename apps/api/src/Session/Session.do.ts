@@ -1655,9 +1655,9 @@ export const makeSessionObjectController = (
 				await runEffect(
 					options.sessionClient.forSession(payload.subagentOf).recordSubagentSpend({
 						session_id: payload.sessionId,
+						type: "settled",
 						request_id: payload.requestId,
-						cost_micro_usd: payload.costMicroUsd ?? 0,
-						priced: payload.costMicroUsd !== null,
+						cost_micro_usd: payload.costMicroUsd,
 					}),
 				)
 			}
@@ -2136,7 +2136,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(getSnapshot),
-		getSettledSpend: () => Effect.sync(() => store().getSettledSpend()),
+		getUnreportedSpend: () => Effect.sync(() => store().getUnreportedSpend()),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2425,6 +2425,7 @@ export const makeSessionObjectController = (
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
+		getTurnOpener: (turn) => Effect.sync(() => store().getTurnOpener(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
 			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
@@ -3001,7 +3002,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
-					getSettledSpend: controller.getSettledSpend,
+					getUnreportedSpend: controller.getUnreportedSpend,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
@@ -3035,6 +3036,7 @@ export const SessionDOLive = SessionDO.make(
 					getRunForEvent: controller.getRunForEvent,
 					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
+					getTurnOpener: controller.getTurnOpener,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
 					getRunCommits: controller.getRunCommits,

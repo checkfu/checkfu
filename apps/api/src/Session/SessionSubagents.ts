@@ -18,7 +18,11 @@ import { mountsForCopy } from "./SessionMountChange.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow, SessionSnapshot, SpentLimit } from "./SessionStore.ts"
-import { SUBAGENT_PARENT_KEY } from "./SubagentSpend.ts"
+import {
+	SUBAGENT_MESSAGE_PREFIX,
+	SUBAGENT_PARENT_KEY,
+	SUBAGENT_TASK_PREFIX,
+} from "./SubagentSpend.ts"
 import { isObjectUpdating } from "../Placement.ts"
 import { settledVersion } from "./UnpinnedVersion.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
@@ -29,7 +33,8 @@ import {
 	SubagentToolArguments,
 } from "../Workspace/SubagentTools.ts"
 
-const subagentMessageId = (turn: number, taskId: number) => `subagent_message_${turn}_${taskId}`
+const subagentMessageId = (turn: number, taskId: number) =>
+	`${SUBAGENT_MESSAGE_PREFIX}${turn}_${taskId}`
 
 /** The turn in which the parent sent this message, when it is one a parent sent. */
 export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {
@@ -365,7 +370,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					session_id: childId,
 					workspace_id: workspaceId,
 					text: request.task,
-					event_id: `subagent_task_${taskId}`,
+					event_id: `${SUBAGENT_TASK_PREFIX}${taskId}`,
 					...(person === null ? {} : { started_for: person }),
 					traceparent: yield* traceparent,
 				})

@@ -67,10 +67,10 @@ const startSubagent = async (
 			store.recordSubagentSession(child, 1)
 			if (spend !== undefined) {
 				store.recordSubagentSpend({
+					type: "settled",
 					session_id: child,
 					request_id: `req_${child}`,
 					cost_micro_usd: spend.childSpent,
-					priced: true,
 				})
 			}
 		}
@@ -487,7 +487,7 @@ describe("subagent_start", () => {
 })
 
 describe("a session with a model spend limit", () => {
-	it("reads once what subagents of the release before settled, and then counts what they report", async () => {
+	it("counts what a subagent settled on old code, read again until its object is updated, and each later report once", async () => {
 		const workspaceId = WorkspaceId.make("wksp_subagent_spend")
 		const tenants = makeTenantClientMemory()
 		const repos = makeRepoClientMemory()
@@ -498,6 +498,7 @@ describe("a session with a model spend limit", () => {
 		const childId = SessionId.make("sess_subagentchild")
 		const updatingId = SessionId.make("sess_subagentupdating")
 		const snapshotReads: Array<string> = []
+		let updating = true
 		const forSession: typeof memory.service.forSession = (id) => {
 			const stub = memory.service.forSession(id)
 			return {
@@ -506,12 +507,15 @@ describe("a session with a model spend limit", () => {
 					snapshotReads.push(id)
 					return stub.getSnapshot()
 				},
-				...(id === updatingId
-					? { getSettledSpend: () => Effect.die(new ObjectUpdating({ method: "getSettledSpend" })) }
+				...(id === updatingId && updating
+					? {
+							getUnreportedSpend: () =>
+								Effect.die(new ObjectUpdating({ method: "getUnreportedSpend" })),
+						}
 					: {}),
 			}
 		}
-		const answers = await Effect.runPromise(
+		await Effect.runPromise(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				const services = yield* Layer.buildWithScope(
@@ -557,8 +561,6 @@ describe("a session with a model spend limit", () => {
 				parent.recordSubagentSession(updatingId, 1)
 				// Recorded before it is opened, as a start that stopped halfway leaves it.
 				parent.recordSubagentSession("sess_subagentunopened", 1)
-				// What the release before wrote names no spend.
-				memory.dbFor(PARENT).exec("UPDATE subagent_sessions SET earlier_micro_usd = NULL")
 				const begin = (requestId: string, session_id = parentId) =>
 					runner.beginModelUsage({
 						session_id,
@@ -568,40 +570,56 @@ describe("a session with a model spend limit", () => {
 						provider: "openai",
 						model: "gpt-4o-mini",
 					})
+				// Spent on the code of the release before, which tells nobody.
 				const spend = (id: SessionId, costMicroUsd: number) => {
 					const child = memory.storeFor(id)
 					child.applyAction({ type: "start_turn", runId: `run_${id}` })
 					child.applyAction({ type: "model_started" })
 					child.applyAction({ type: "model_settled", costMicroUsd })
 				}
+				const update = (id: SessionId) =>
+					memory
+						.dbFor(id)
+						.exec(
+							"UPDATE session_meta SET unreported_micro_usd = json_extract(state_json, '$.spend.settledMicroUsd')",
+						)
+				const admitted = { allowed: true, capped: true }
+				const readBy = (requestId: string) =>
+					Effect.gen(function* () {
+						snapshotReads.length = 0
+						expect(yield* begin(requestId)).toEqual(admitted)
+						return new Set(snapshotReads)
+					})
+				const report = (requestId: string, cost_micro_usd: number) =>
+					Effect.gen(function* () {
+						expect(yield* begin(requestId, updatingId)).toEqual(admitted)
+						yield* runner.settleModelUsage({
+							session_id: updatingId,
+							workspace_id: workspaceId,
+							agent_id: "agnt_1",
+							request_id: requestId,
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 0,
+							output_tokens: 0,
+							total_tokens: 0,
+							cost_micro_usd,
+							priced: true,
+						})
+					})
 				spend(childId, 12_000)
-				snapshotReads.length = 0
-				const before = yield* begin("req_before")
-				expect(new Set(snapshotReads)).toEqual(new Set([parentId, updatingId]))
-				snapshotReads.length = 0
-				yield* begin("req_again")
-				expect(new Set(snapshotReads)).toEqual(new Set([parentId]))
-				memory.storeFor(updatingId).applyAction({ type: "start_turn", runId: "run_updating" })
-				yield* begin("req_subagent", updatingId)
-				yield* runner.settleModelUsage({
-					session_id: updatingId,
-					workspace_id: workspaceId,
-					agent_id: "agnt_1",
-					request_id: "req_subagent",
-					model: "gpt-4o-mini",
-					status: "settled",
-					input_tokens: 0,
-					output_tokens: 0,
-					total_tokens: 0,
-					cost_micro_usd: 8000,
-					priced: true,
-				})
-				const after = yield* begin("req_after")
-				return { before, after }
+				update(childId)
+				expect(yield* readBy("one")).toEqual(new Set([parentId, updatingId]))
+				spend(updatingId, 3000)
+				expect(yield* readBy("two")).toEqual(new Set([parentId, updatingId]))
+				update(updatingId)
+				updating = false
+				yield* report("reported", 4000)
+				expect(yield* readBy("three")).toEqual(new Set([parentId]))
+				yield* report("last", 1000)
+				expect(yield* begin("four")).toEqual({ allowed: false, reason: "budget_reached" })
 			}),
 		)
-		expect(answers.before).toEqual({ allowed: true, capped: true })
-		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
 	})
 })
 
@@ -622,7 +640,7 @@ it("holds a subagent to the cap of the run that last sent it work, also once tha
 			store.admitSubagentRequest({
 				session_id: "sess_child",
 				request_id,
-				settled_micro_usd: 0,
+				from_parent: true,
 				max_cost_micro_usd: 1100,
 				checked: false,
 			})

@@ -129,6 +129,7 @@ import {
 	admitUnderLimits,
 	admitWithParent,
 	reportToParent,
+	startedByParent,
 	subagentParentOf,
 } from "./SubagentSpend.ts"
 import { mountsForCopy } from "./SessionMountChange.ts"
@@ -3422,7 +3423,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: yield* admitWithParent(sessions, parent, {
 							session_id: input.session_id,
 							request_id: input.request_id,
-							settled_micro_usd: snapshot.state.spend.settledMicroUsd,
+							from_parent: yield* startedByParent(stub, input),
 							...(input.max_cost_micro_usd === undefined
 								? {}
 								: { max_cost_micro_usd: input.max_cost_micro_usd }),
@@ -3448,10 +3449,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 			)
 			if (parent !== undefined && !own.allowed) {
 				yield* reportToParent(sessions, parent, {
+					type: "released",
 					session_id: input.session_id,
 					request_id: input.request_id,
-					cost_micro_usd: 0,
-					priced: true,
 				})
 			}
 			if (!own.allowed) {
@@ -3478,6 +3478,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.
 				const existing = yield* stub.getModelRequest(input.request_id)
+				const snapshot = existing === null ? yield* stub.getSnapshot() : null
+				const parent = snapshot === null ? undefined : subagentParentOf(snapshot)
+				if (parent !== undefined) {
+					yield* reportToParent(sessions, parent, {
+						type: "released",
+						session_id: input.session_id,
+						request_id: input.request_id,
+					})
+				}
 				return {
 					ok: existing !== null || input.status === "failed",
 					abortRunaway: isStoppedBySpend(yield* stub.getState()),
@@ -3491,10 +3500,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			if (settledRequest.subagentOf !== null) {
 				yield* reportToParent(sessions, settledRequest.subagentOf, {
+					type: "settled",
 					session_id: input.session_id,
 					request_id: input.request_id,
-					cost_micro_usd: input.cost_micro_usd,
-					priced: input.priced,
+					cost_micro_usd: input.priced ? input.cost_micro_usd : null,
 				})
 			}
 			const recordSpend = input.record_workspace_budgets === true
