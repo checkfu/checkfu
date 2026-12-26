@@ -441,21 +441,21 @@ const writeInstalledReadmeExamples = async (installedSdk: string) => {
 	if (firstRequest === -1) {
 		throw new Error("The SDK README has no Promise client startup example.")
 	}
+	const programEnd = metadata.lastIndexOf("\n})")
+	if (programEnd === -1) {
+		throw new Error("The SDK README has no Effect metadata program.")
+	}
 	await writeFile(
 		join(consumer, "ReadmeMetadata.mts"),
 		`
-import { CheckfuClient } from "@checkfu/sdk/effect"
-import { Effect, Stream } from "effect"
 ${readmeTransport}
-const program = Effect.gen(function* () {
-	const client = yield* CheckfuClient
-	const agent = { id: "agent_readme" }
-	const session = { id: "sess_readme" }
-	${metadata}
+const agentId = "agent_readme"
+const sessionId = "sess_readme"
+${metadata.slice(0, programEnd)}
 	if (data.name !== "README fixture" || status !== 200 || requestId !== "req_readme") {
 		throw new Error("The README example did not return the decoded Agent and response metadata.")
 	}
-})
+${metadata.slice(programEnd)}
 await Effect.runPromise(program.pipe(Effect.provide(CheckfuClient.layerFetchFromEnv())))
 `,
 	)
