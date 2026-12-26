@@ -105,6 +105,35 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
+it("shows the first files of a long capture, and how many were not saved", () =>
+	withOutput(
+		{
+			...saved,
+			files: Array.from({ length: 21 }, (_, index) => ({
+				...file,
+				id: `file_${index}`,
+				filename: `row ${index}.csv`,
+			})),
+			skipped: Array.from({ length: 6 }, (_, index) => ({
+				path: `late ${index}.csv`,
+				reason: "Past the first 500 files, in path order.",
+			})),
+		},
+		(container) => {
+			expect(container.querySelectorAll('[aria-label^="Download "]')).toHaveLength(20)
+			expect(container.textContent).toContain("The first 20 of 21 files.")
+			const all = [...container.querySelectorAll("a")].find(
+				(link) => link.textContent === "See all files of this session",
+			)
+			expect(all?.getAttribute("href")).toBe(`/files?session_id=${sessionId}`)
+			const skipped = container.querySelector("details")
+			expect(skipped?.open).toBe(false)
+			expect(skipped?.querySelector("summary")?.textContent).toBe("6 files were not saved")
+			expect(skipped?.textContent).toContain("late 5.csv")
+			return Promise.resolve()
+		},
+	))
+
 it.each([
 	{ result: none, text: "No files saved yet." },
 	{ result: { ...saved, files: [] }, text: "No files available from turn 3" },
