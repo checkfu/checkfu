@@ -205,6 +205,26 @@ export const makeMachineMounts = (options: {
 				users -= 1
 			}
 		},
+		/**
+		 * Puts the mounts in a machine that lacks them. Placing clears the folders, so those already
+		 * there are left to the processes that use them. The next command tells what was not saved.
+		 */
+		ensure: (signal: AbortSignal): Promise<void> =>
+			inTurn(async () => {
+				if (users > 0) {
+					return
+				}
+				const { materialized, machine } = state()
+				const placed =
+					materialized &&
+					machine !== undefined &&
+					// Asked of a machine that is gone, the first try fails; the second finds the one after it.
+					(await sameMachine(signal).catch(() => sameMachine(signal)))
+				if (!placed) {
+					const unsaved = await place(signal)
+					setLostChanges([...lostChanges(), ...unsaved])
+				}
+			}),
 		/** The machine is gone, and its files with it; the next command is told what was not saved. */
 		forget: (notSaved: ReadonlyArray<string> = []) => {
 			kv.delete(MOUNT_STATE)

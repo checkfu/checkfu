@@ -50,7 +50,9 @@ Every operator but `exists` needs `to`: a comparison without it never holds.
 
 ### `agent`
 
-Opens a Session using workflow defaults or per-node overrides (`agent`, `environment_id`, `prompt`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, `approvals`). Without `then`, the node is terminal (`started`). With `then` (`done`, `needs_action`, `error`), the workflow waits for turn 1 and exposes up to 16,384 characters at `{{nodes.<id>.output.text}}`.
+Opens a Session using workflow defaults or per-node overrides (`agent`, `environment_id`, `prompt`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, `approvals`). Without `then`, the node is terminal (`started`). With `then` (`done`, `needs_action`, `error`), the workflow waits for the turn that reads its prompt and exposes up to 16,384 characters at `{{nodes.<id>.output.text}}`.
+
+You can write into the Session while the step waits. The step ends only its own work there: a timeout or a cancelled run interrupts the turn the step started, and leaves a turn that someone else started. If the step's message is [taken back](/reference/events#input-events) before the agent reads it, the step takes `error` with the type `workflow_agent_message_cancelled`.
 
 Add `criteria.checks` (and optional `criteria.source` for an Artifact file) to grade replies and loop revision prompts into the same Session up to `max_attempts` (default `3`), taking `not_met` if exhausted:
 
@@ -117,7 +119,9 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/runs/batch" \
 
 `concurrency`, `timeout` and `item_spend_limit_micro_usd` are also accepted. The answer is the Automation run: read its items with the call above. The run ends `succeeded` once every item has an outcome, also when some failed, so read `summary.failed` for how many did. Set `run_budget_micro_usd` to hold the whole run to one limit, or `item_spend_limit_micro_usd` to hold each item to one. With neither, only the Agent's own Session limit holds each item, and the workspace's [budgets](/concepts/budgets) hold the rest.
 
-A request sent again with the same `Idempotency-Key` returns the same run, also when the Agent has a new version since.
+A prompt that reads a field no item has, such as a misspelled `{{trigger.item.ordr}}`, is refused with `400` before anything runs. Correct the name, leave it out, or send the field as null. A field that only some items have is empty for the others. A prompt that reads no item is sent as it is, once per item.
+
+A request sent again with the same `Idempotency-Key` returns the same run, also when the Agent has a new version since. The exception is a request whose prompt reads a field no item has: it is refused, also when an earlier version of Checkfu started a run for it.
 
 The run belongs to an Automation made for the prompt, the Agent version and the settings, which later requests with the same ones use again. It counts toward the workspace's limit of 100 live Automations, so put what changes between requests in the items, not in the prompt.
 

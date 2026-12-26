@@ -7,6 +7,7 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { WorkflowAgentIdentity, WorkflowOverview, WorkflowRevision } from "../workflow-overview.ts"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const Editor = Component.lazy("AutomationWorkflowEditor", () =>
@@ -46,6 +47,8 @@ const styles = stylex.create({
 		paddingInlineStart: space.lg,
 	},
 })
+
+const EditTrigger = Html.ref("AutomationWorkflowPanel.editTrigger", "button")
 
 const Message = UiSchema.TaggedEnum({
 	Edit: {},
@@ -96,9 +99,14 @@ export const AutomationWorkflowPanel = Html.component({
 		OpenDraft: ($) => $.evolve({ draft: true }),
 		CloseDraft: ($) => $.evolve({ draft: false }),
 		PublishedDraft: ($) => $.emit(Events.Saved()),
-		Closed: ($) => $.evolve({ editing: false }).emit(Events.Editing({ active: false })),
+		Closed: ($) =>
+			$.evolve({ editing: false })
+				.emit(Events.Editing({ active: false }))
+				.run(focusWhenLost(EditTrigger)),
 		Saved: ($, { selected, snapshot }) =>
-			$.evolve({ editing: false, selected, saved: snapshot ?? $.model.saved }).emit(Events.Saved()),
+			$.evolve({ editing: false, selected, saved: snapshot ?? $.model.saved })
+				.emit(Events.Saved())
+				.run(focusWhenLost(EditTrigger)),
 		ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 		SelectNode: ($, { node }) => $.evolve({ selected: node }),
 	},
@@ -134,7 +142,9 @@ export const AutomationWorkflowPanel = Html.component({
 					order === null || workflow.agentOnly
 						? null
 						: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
-					props.archived || model.draft ? null : button("Edit workflow", Message.Edit()),
+					props.archived || model.draft
+						? null
+						: button("Edit workflow", Message.Edit()).ref(EditTrigger),
 					props.archived || model.draft ? null : button("Draft workflow", Message.OpenDraft()),
 				),
 			model.draft

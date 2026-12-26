@@ -80,6 +80,37 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("names the Environment file an automation lacks and creates nothing", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					yield* fs.makeDirectory(path.join(root, "agents"))
+					yield* fs.makeDirectory(path.join(root, "automations"))
+					yield* fs.writeFileString(
+						path.join(root, "agents", "reporter.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(
+						path.join(root, "automations", "report.md"),
+						"---\nname: Report\nagent: ../agents/reporter.yaml\n---\n\nWrite it.\n",
+					)
+					const refused = yield* cli.run(
+						["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--yes", root],
+						{ fileSystem: NodeFileSystem.layer },
+					)
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("environment_id: ../environments/cloud.yaml")
+					expect(refused.stderr).not.toContain("--environment-id")
+					const agents = yield* cli.run(["agents", "list", "--transform", "data.#.name"])
+					expect(JSON.parse(agents.stdout)).not.toContain("Reporter")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it.each([
 		["name: &agent Review\ndescription: *agent", "alias"],
 		["name: Review\nmetadata:\n  2026: year", "Quote"],
@@ -1770,6 +1801,16 @@ describe("YAML projects", () => {
 					expect(JSON.parse(activeStore.stdout)).toMatchObject({ archived_at: null })
 					const archivedVault = yield* cli.run(["vaults", "archive", "--vault-id", vault.id])
 					expect(archivedVault.exitCode, archivedVault.stderr).toBe(0)
+					expect(blocked.stderr).toContain(
+						"If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`.",
+					)
+					const archivedAutomation = yield* cli.run([
+						"automations",
+						"archive",
+						"--automation-id",
+						automation!.id!,
+					])
+					expect(archivedAutomation.exitCode, archivedAutomation.stderr).toBe(0)
 					const archivedStore = yield* cli.run([
 						"memory-stores",
 						"archive",
@@ -1783,6 +1824,11 @@ describe("YAML projects", () => {
 							expect.objectContaining({
 								file: "./memory_store.yaml",
 								id: store.id,
+								action: "forget",
+							}),
+							expect.objectContaining({
+								file: "./automation.yaml",
+								id: automation!.id!,
 								action: "forget",
 							}),
 						]),
@@ -2509,6 +2555,38 @@ describe("YAML projects", () => {
 						expect(JSON.parse(listed.stdout)).toMatchObject({ data: [{ config: expected }] })
 						expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
 					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("applies a service without a readiness timeout and restart once, and then finds no change", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "cloud.yaml")
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, file], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					const write = (services?: ReadonlyArray<Schema.JsonObject>) =>
+						fs.writeFileString(
+							file,
+							stringify({
+								type: "environment",
+								name: "Cloud",
+								config: { type: "cloud", ...(services === undefined ? {} : { services }) },
+							}),
+						)
+					yield* write()
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+					yield* write([{ name: "web", command: "serve", ready: { tcp_port: 8032 } }])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))

@@ -30,6 +30,7 @@ import {
 	DEFAULT_API_URL,
 	checkDefaultHeaders,
 	checkWorkspaceId,
+	errorBodyLine,
 	idempotencyKeyRefusal,
 	makeLogger,
 	isRedirectStatus,
@@ -255,9 +256,8 @@ export const readHttpErrorBody = (
 		if (detail.length === 0) {
 			return Option.none()
 		}
-		const firstLine = detail.split(/\r?\n/u, 1)[0] ?? detail
 		return Option.some(
-			makeApiStatusError(response.status, `HTTP ${response.status}: ${firstLine.slice(0, 300)}`, {
+			makeApiStatusError(response.status, `HTTP ${response.status}: ${errorBodyLine(detail)}`, {
 				headers: response.headers,
 				requestId: response.headers["request-id"] ?? response.headers["x-request-id"],
 				body: detail,

@@ -1,10 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as realTime } from "node:timers/promises"
 import * as Effect from "effect/Effect"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { LayerObjects } from "../src/Workspace/EnvironmentLayers.ts"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { memoryLayerObjects } from "./helpers/MemoryLayerObjects.ts"
@@ -234,8 +235,28 @@ describe("environment build reporting", () => {
 			}
 			return work
 		}
-		const fakeClock = () =>
-			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "Date"] })
+		// Test files share a worker, and what an earlier one left running may set timers here too.
+		// Only the timers of the calling test go to the fake clock, so no other one can move it.
+		const calledByTest = new AsyncLocalStorage<true>()
+		const fakeClock = () => {
+			const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout }
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+			const fake = { set: globalThis.setTimeout, clear: globalThis.clearTimeout }
+			const faked = new WeakSet<NodeJS.Timeout>()
+			Object.assign(globalThis, {
+				setTimeout: (...asked: [run: () => void, delay?: number]) => {
+					if (calledByTest.getStore() === undefined) {
+						return real.set(...asked)
+					}
+					const timer = fake.set(...asked)
+					faked.add(timer)
+					return timer
+				},
+				clearTimeout: (timer: NodeJS.Timeout | undefined) =>
+					(timer !== undefined && faked.has(timer) ? fake : real).clear(timer),
+			})
+			calledByTest.enterWith(true)
+		}
 
 		it("is built again once, while many sessions wait and only read", async () => {
 			fakeClock()
@@ -306,6 +327,12 @@ describe("environment build reporting", () => {
 		})
 
 		it("stops waiting after ten minutes when no claim can be written", async () => {
+			const left: Array<NodeJS.Timeout> = []
+			const elsewhere = setInterval(() => left.push(setTimeout(() => undefined, 10_000)), 5)
+			onTestFinished(() => {
+				clearInterval(elsewhere)
+				left.forEach((timer) => clearTimeout(timer))
+			})
 			fakeClock()
 			const good = memoryLayerObjects()
 			let reads = 0

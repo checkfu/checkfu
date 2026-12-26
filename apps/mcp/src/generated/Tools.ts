@@ -261,7 +261,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_createArtifact",
 		title: "Create an artifact",
 		description:
-			"Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
+			"Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
 		method: "POST",
 		path: "/v1/artifacts",
 		readOnly: false,
@@ -276,7 +276,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_createArtifactVersion",
 		title: "Create an artifact version",
 		description:
-			"Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
+			"Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
 		method: "POST",
 		path: "/v1/artifacts/{artifact_id}/versions",
 		readOnly: false,
@@ -369,7 +369,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "audit_listAuditRecords",
 		title: "List audit records",
 		description:
-			"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+			"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 		method: "GET",
 		path: "/v1/audit",
 		readOnly: true,
@@ -933,13 +933,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "environments_createEnvironment",
 		title: "Create an environment",
 		description:
-			"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size.",
+			"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list.",
 		method: "POST",
 		path: "/v1/environments",
 		readOnly: false,
-		body: '{ name: string, description?: string | null, metadata?: Record<string, string>, config?: { type: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds: integer }, restart: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
+		body: '{ name: string, description?: string | null, metadata?: Record<string, string>, config?: { type: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds?: integer }, restart?: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
 		bodyFields:
-			"name: Human-readable environment name\ndescription: Environment description\nmetadata: Up to 16 string key/value pairs\nconfig: Environment configuration. Omitted networking uses the default policy.",
+			"name: Human-readable environment name\ndescription: Environment description\nmetadata: Up to 16 string key/value pairs\nconfig: Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead.",
 		idempotencyKey: "optional",
 		idempotent: false,
 		destructive: false,
@@ -1021,9 +1021,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/environments/{environment_id}",
 		readOnly: false,
-		body: '{ version?: integer, name?: string, description?: string | null, metadata?: Record<string, string | null>, config?: { type?: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds: integer }, restart: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
+		body: '{ version?: integer, name?: string, description?: string | null, metadata?: Record<string, string | null>, config?: { type?: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds?: integer }, restart?: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
 		bodyFields:
-			"version: Apply the update only if the environment is still at this version\nname: Updated environment name\ndescription: Updated environment description\nmetadata: Set or update keys. A null or empty value removes a key.\nconfig: The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+			"version: Apply the update only if the environment is still at this version\nname: Updated environment name\ndescription: Updated environment description\nmetadata: Set or update keys. A null or empty value removes a key.\nconfig: The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead.",
 		idempotent: false,
 		destructive: true,
 	},
@@ -1412,7 +1412,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "memoryStores_archiveMemoryStore",
 		title: "Archive a memory store",
 		description:
-			"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+			"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 		method: "POST",
 		path: "/v1/memory_stores/{memory_store_id}/archive",
 		readOnly: false,
@@ -1463,7 +1463,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "memoryStores_deleteMemoryStore",
 		title: "Delete a memory store",
-		description: "Delete a memory store and make its memories unreachable",
+		description:
+			"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
 		method: "DELETE",
 		path: "/v1/memory_stores/{memory_store_id}",
 		readOnly: false,
@@ -1760,7 +1761,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_compact",
 		title: "Compact a session's context",
 		description:
-			"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
+			"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/compact",
 		readOnly: false,
@@ -2525,7 +2526,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "GET",
 		path: "/v1/webhooks/{webhook_id}/deliveries",
 		readOnly: true,
-		query: "{ page?: string, limit?: string }",
+		query:
+			'{ status?: "pending" | "succeeded" | "failed" | "skipped", page?: string, limit?: string }',
 		idempotent: true,
 		destructive: false,
 	},

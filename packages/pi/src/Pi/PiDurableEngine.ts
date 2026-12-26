@@ -748,11 +748,18 @@ const settledOutcome = (
 			) {
 				return { ok: false, error: { _tag: "TurnInterrupted", model_usage: usage } }
 			}
+			const record =
+				failed === undefined
+					? yield* Effect.promise(() => submissionOf(pi, operationId))
+					: undefined
 			const error = mapUnansweredToError(
 				settled.reason,
 				failed,
 				snapshot.toolEvents.length > 0,
 				savedCredential,
+				record?.status === "unanswered" && typeof record.detail === "string"
+					? record.detail
+					: undefined,
 			)
 			const status = failed === undefined ? undefined : providerFailureStatus(failed)
 			yield* Effect.logWarning("pi turn unanswered").pipe(

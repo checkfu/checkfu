@@ -7,7 +7,7 @@ import type { Html } from "effect/ui/html"
 import { newServer, withServer, withoutServer, workspaceToolIssue } from "../agent-draft.ts"
 import type { AgentDraft, DraftProblems } from "../agent-draft.ts"
 import type { AgentTestAccount, AgentTestAccounts } from "../agent-test-setup.ts"
-import { toolFormStyles as styles } from "../agent-styles.ts"
+import { addCustomToolId, addServerId, toolFormStyles as styles } from "../agent-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
 
 const EMPTY_SCHEMA = '{\n  "type": "object",\n  "properties": {}\n}'
@@ -97,6 +97,7 @@ export function AgentToolFields<M>(
 					})
 				}),
 				Button(h, { variant: "outline", size: "sm" })
+					.attr("id", addServerId)
 					.on("click", () => change({ ...draft, servers: [...draft.servers, newServer()] }))
 					.children(Plus(h), "Add server"),
 				h.a
@@ -126,6 +127,7 @@ export function AgentToolFields<M>(
 				})
 			}),
 			Button(h, { variant: "outline", size: "sm" })
+				.attr("id", addCustomToolId)
 				.on(
 					"click",
 					change({

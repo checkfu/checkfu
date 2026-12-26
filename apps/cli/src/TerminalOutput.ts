@@ -1,4 +1,6 @@
 import * as Effect from "effect/Effect"
+import type { PlatformError } from "effect/PlatformError"
+import * as Predicate from "effect/Predicate"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import { failure } from "./Errors.ts"
@@ -27,6 +29,11 @@ export const escapeTerminalControlCharacters = (value: string): string =>
 export const stringifyTerminalSafeJson = (value: unknown, space?: number): string =>
 	(JSON.stringify(value, null, space) ?? "null").replaceAll(UNSAFE_IN_JSON, unicodeEscape)
 
+const unwritten = ({ message, cause }: PlatformError): CliFailure =>
+	failure(
+		`Could not write the output: ${Predicate.isError(cause) ? cause.message : message}. What the command changed on the server stays changed.`,
+	)
+
 const write = (
 	to: "stdout" | "stderr",
 	text: string,
@@ -35,7 +42,7 @@ const write = (
 		const stdio = yield* Stdio.Stdio
 		yield* Stream.make(text).pipe(
 			Stream.run(stdio[to]({ endOnDone: false })),
-			Effect.mapError((err) => failure(err.message)),
+			Effect.mapError(unwritten),
 		)
 	})
 

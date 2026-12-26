@@ -17,7 +17,10 @@ import {
 	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
+	MODEL_RETRY_POLICY,
+	answeringWithStatus,
 	recordModelRequests,
+	retryTransientModelFailures,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	replayAnswersExtension,
@@ -525,6 +528,7 @@ export const makePiDurableTestLayer = (
 		processes,
 		machineStatus,
 		metered = false,
+		providerStatus,
 		toolLimitReached,
 		sessionMetrics,
 	}: {
@@ -560,6 +564,11 @@ export const makePiDurableTestLayer = (
 		readonly machineStatus?: () => MachineStatus
 		/** Admits and settles each model call as production does, so that budgets and usage count it. */
 		readonly metered?: boolean
+		/**
+		 * The HTTP status the provider of a model answers with. A refused request is sent again and then moves to the
+		 * agent's backup models, as on the server.
+		 */
+		readonly providerStatus?: (model: Model<Api>) => number
 		/** Whether a turn that settles now was ended by the agent's limit of tool calls; without it, none is. */
 		readonly toolLimitReached?: () => boolean
 	} = {},
@@ -677,10 +686,12 @@ export const makePiDurableTestLayer = (
 	): Promise<SessionObject> => {
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
-		const models = makeScriptedPiModels(
+		const scripted = makeScriptedPiModels(
 			(model, context, signal) => Promise.race([handler(model, context, signal), closing.promise]),
 			customProviders,
 		)
+		const models =
+			providerStatus === undefined ? scripted : answeringWithStatus(scripted, providerStatus)
 		// As on the server, a model is asked only for what the session admits. Only `metered` records it. A test
 		// may hand turns to the executor itself, past the session: that one never started a turn and is not asked.
 		const session = canonicalSessionOf(sessionId) ?? sessionId
@@ -706,7 +717,32 @@ export const makePiDurableTestLayer = (
 					},
 		)
 		const backend = await createInMemoryPiDurableBackend(
-			admitted,
+			providerStatus === undefined
+				? admitted
+				: retryTransientModelFailures(
+						admitted,
+						session,
+						{ ...MODEL_RETRY_POLICY, baseDelayMs: 1 },
+						{
+							current: (model) => model,
+							after: (model) => {
+								const request = requests.at(-1)
+								const chain = [
+									...(request === undefined ? [] : [request]),
+									...(request?.fallbacks ?? []),
+								]
+								const next =
+									chain[
+										chain.findIndex(
+											({ provider, modelId }) =>
+												provider === model.provider && modelId === model.id,
+										) + 1
+									]
+								return next === undefined ? undefined : models.getModel(next.provider, next.modelId)
+							},
+							moved: () => undefined,
+						},
+					),
 			undefined,
 			tools.registry ?? registry?.() ?? createPiTestRegistry(sessionId),
 			(provider) =>
@@ -1940,7 +1976,6 @@ export const createIdleSession = (
 	})
 
 export const EXPECTED_REFUSAL_TEXT = "The model refused to complete the request."
-export const EXPECTED_PROVIDER_FAILURE_MESSAGE = "The model provider returned an error."
 
 export const providerError = (error: { readonly _tag: string }): TurnFailed => {
 	if (error._tag !== "TurnFailed") {

@@ -1301,6 +1301,9 @@ export const PublishAgentBody = Schema.Struct({
 /** Decoded request body type for publishing an agent's draft. */
 export type PublishAgentBody = typeof PublishAgentBody.Type
 
+const ENVIRONMENT_SECRETS =
+	"Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead."
+
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
 	name: EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
@@ -1316,7 +1319,7 @@ export const CreateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
-			description: "Environment configuration. Omitted networking uses the default policy.",
+			description: `Environment configuration. Omitted networking uses the default policy. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -1347,8 +1350,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigUpdateInput.annotate({
-			description:
-				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+			description: `The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -2664,7 +2666,11 @@ export const EvalCaseResult = Schema.Struct({
 	}),
 	passed: Schema.NullOr(Schema.Boolean).annotate({
 		description:
-			"True when the run completed and every grader passed. Null while the run is queued or running.",
+			"True when the run completed and every grader passed. Null while the run is queued or running, or a grader is still to answer.",
+	}),
+	waiting_reason: Schema.optionalKey(Schema.String).annotate({
+		description:
+			"Why passed is still null: what kept a grader from answering when it was last asked, such as a refused key or a spent budget, or that the workspace is paused or archived. Left out otherwise.",
 	}),
 	grades: Schema.Array(EvalGrade),
 	text: Schema.NullOr(Schema.String).annotate({ description: "The agent's final reply." }),
@@ -5893,6 +5899,12 @@ const webhookDeliveryParams = {
 	delivery_id: WebhookDeliveryId.annotate({ description: "Webhook delivery ID" }),
 }
 const webhookDeliveryListQuery = {
+	status: Schema.optionalKey(
+		WebhookDeliveryStatus.annotate({
+			description:
+				"Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.",
+		}),
+	),
 	page: Schema.optionalKey(ResourceListCursor),
 	limit: Schema.optionalKey(ListLimitFromString),
 }
@@ -8729,7 +8741,7 @@ const Environments = HttpApiGroup.make("environments")
 			.annotate(OpenApi.Summary, "Create an environment")
 			.annotate(
 				OpenApi.Description,
-				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size.",
+				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "environments",
@@ -10564,7 +10576,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
-				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
+				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -12336,7 +12348,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact")
 			.annotate(
 				OpenApi.Description,
-				`Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -12451,7 +12463,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact version")
 			.annotate(
 				OpenApi.Description,
-				`Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts.versions",
@@ -13205,12 +13217,12 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 				),
 			},
 			success: MemoryStoreSnapshot,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive a memory store")
 			.annotate(
 				OpenApi.Description,
-				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
@@ -13224,10 +13236,13 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.delete("delete", "/v1/memory_stores/:memory_store_id", {
 			params: memoryStoreParams,
 			success: Schema.Struct({ id: Schema.String, type: Schema.Literal("memory_store_deleted") }),
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete a memory store")
-			.annotate(OpenApi.Description, "Delete a memory store and make its memories unreachable")
+			.annotate(
+				OpenApi.Description,
+				"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
 				"x-forge-method-name": "delete",
@@ -14838,7 +14853,7 @@ const Audit = HttpApiGroup.make("audit")
 			.annotate(OpenApi.Summary, "List audit records")
 			.annotate(
 				OpenApi.Description,
-				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "audit",

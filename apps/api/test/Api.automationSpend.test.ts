@@ -594,6 +594,97 @@ it.each([
 	},
 )
 
+it.each([
+	{ status: 429, unknown: false },
+	{ status: 503, unknown: false },
+	{ status: 504, unknown: true },
+])(
+	"counts a model step that ended with HTTP $status at an unknown price: $unknown",
+	{ timeout: 60_000 },
+	async ({ status, unknown }) => {
+		const credentials = makeProviderCredentialTestStore(async () =>
+			Response.json({ object: "list", data: [] }),
+		)
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (used) => makeAssistantReply(used, null, "ok", 1, 1),
+			{
+				metered: true,
+				workflowModelDispatch: () => Effect.succeed({ status, text: "{}" }),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					let keys = 0
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: { ...AUTH_HEADERS, "idempotency-key": `refused-${++keys}` },
+								...(body === undefined ? {} : { body }),
+							})
+							return (yield* Effect.promise(() => response.json())) as A
+						})
+					const credential = yield* call<{ readonly id: string }>(
+						"POST",
+						"/v1/provider_credentials",
+						{ provider: "openai", display_name: "Model", key: "sk-fixture-of-a-workspace" },
+					)
+					const automation = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+						name: "Summarise",
+						start: "summarise",
+						nodes: { summarise: modelNode(credential.id, "Summarise the day.", "done"), ...ends },
+					})
+					const budget = yield* call<{ readonly id: string }>("POST", "/v1/budgets", {
+						name: "Cap",
+						scope_kind: "workspace",
+						metric: "total_spend_micro_usd",
+						window_kind: "lifetime",
+						hard_limit: 1_000_000,
+						action: "block",
+					})
+					const queued = yield* call<RunBody>("POST", `/v1/automations/${automation.id}/run`)
+					const run = yield* call<RunBody>("GET", `/v1/automation_runs/${queued.id}`).pipe(
+						Effect.repeat({
+							while: ({ status: at }) => at === "queued" || at === "running",
+							schedule: Schedule.spaced("50 millis"),
+							times: 40,
+						}),
+					)
+					expect(run).toMatchObject({
+						result: "refused",
+						steps: [
+							{
+								error: {
+									type: "workflow_model_unavailable",
+									message: expect.stringContaining(`HTTP ${status}`),
+								},
+							},
+							{},
+						],
+					})
+					expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({
+						blocked_by_unpriced_request: unknown,
+						spent_units: 0,
+					})
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						layer.pipe(
+							Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, credentials.registry)),
+						),
+					),
+				),
+			)
+		} finally {
+			credentials.close()
+			await closeAll()
+		}
+	},
+)
+
 it("delivers a run's model usage again from its alarm when the workspace did not take it", async () => {
 	const db = makeTestDoSql()
 	let now = Date.UTC(2026, 11, 14, 9, 0, 0)

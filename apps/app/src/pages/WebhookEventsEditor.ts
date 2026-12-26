@@ -102,7 +102,7 @@ export const WebhookEventsEditor = Html.component({
 								.attrs(sx(ui.hint))
 								.children(`No longer offered, and removed when you save: ${gone.join(", ")}.`),
 					error === null ? null : Callout(h, "error", [error]),
-					h.div.attrs(sx(styles.actions)).children(
+					h.div.attrs({ "data-form-buttons": "", ...sx(styles.actions) }).children(
 						Button(h, { type: "submit" })
 							.disabled(saving || events.length === 0)
 							.children(saving ? "Saving…" : "Save events"),

@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema"
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import type { EvalRunClaim } from "../src/Tenant/TenantEvalStore.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -24,6 +25,7 @@ import {
 	sendRequest,
 	TEST_API_KEY,
 } from "./helpers/ApiHarness.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
@@ -64,6 +66,7 @@ interface EvalRun {
 		readonly case_id: string
 		readonly session_id: string | null
 		readonly passed: boolean | null
+		readonly waiting_reason?: string
 		readonly grades: ReadonlyArray<{ readonly type: string; readonly passed: boolean }>
 		readonly text: string | null
 		readonly cost_micro_usd: number | null
@@ -896,6 +899,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 			answers: { answer: { type: "noul", noul: 0.9 } },
 			usage: { input_tokens: 9 },
 		})
+	const waits = ({ passed, waiting_reason }: EvalRun["results"][number]) => [passed, waiting_reason]
 	const eventually = (done: () => boolean) =>
 		Effect.sleep("20 millis").pipe(
 			Effect.repeat({ times: 250, until: done }),
@@ -1145,10 +1149,38 @@ describe("Eval runs that settle with nobody reading them", () => {
 				const read = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
 				expect(read.body.status).toBe("running")
 				expect(asked).toHaveLength(requests + 9)
+				expect(read.body.results.map(waits)).toEqual(
+					cases.map(() => [null, "The decision model could not be reached."]),
+				)
 			}),
 		),
 		15_000,
 	)
+
+	it("waits while the model refuses the key, says so, and completes once the key works", () => {
+		let status = 401
+		return settling(
+			() => (status === 200 ? yes() : refusals(status)()),
+			({ apiFetch, run, asked, settle, later, announced }) =>
+				Effect.gen(function* () {
+					yield* settle(() => asked.length >= cases.length)
+					status = 403
+					yield* later(HOUR / 4)
+					const waiting = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+					expect(waiting.body.status).toBe("running")
+					expect(waiting.body.results.map(waits)).toEqual(
+						cases.map(() => [null, "The decision model refused TYPESAFE_API_KEY."]),
+					)
+					expect(yield* announced).toEqual([])
+
+					status = 200
+					yield* later(HOUR / 4)
+					const done = yield* settledRun(apiFetch, run.id)
+					expect(done.results.map(waits)).toEqual(cases.map(() => [true, undefined]))
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+				}),
+		)()
+	}, 15_000)
 
 	it(
 		"asks nothing while the workspace is paused, and completes by itself after a pause of hours",
@@ -1170,6 +1202,10 @@ describe("Eval runs that settle with nobody reading them", () => {
 				expect(asked).toEqual([])
 				expect(yield* announced).toEqual([])
 				expect(stuck).toEqual([])
+				const paused = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+				expect(paused.body.results.map(waits)).toEqual(
+					cases.map(() => [null, "The workspace is paused."]),
+				)
 				yield* admission("allowed")
 				yield* later(HOUR)
 				expect(asked.toSorted()).toEqual(cases)
@@ -1311,6 +1347,12 @@ describe("Eval runs that settle with nobody reading them", () => {
 					yield* settle(() => ++looks > 40)
 					const waiting = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
 					expect(waiting.body.results.map(({ text }) => text)).toEqual(cases)
+					expect(waiting.body.results.map(waits)).toEqual(
+						cases.map(() => [
+							null,
+							"A budget that applies to the workspace is spent, so the decision model was not asked.",
+						]),
+					)
 					expect(waiting.body.status).toBe("running")
 					expect(asked).toEqual(["spend"])
 
@@ -1425,6 +1467,110 @@ describe("Eval runs that settle with nobody reading them", () => {
 		),
 		15_000,
 	)
+
+	it("waits for a saved credential the model refuses, and fails the case once it is deleted", async () => {
+		const credentials = makeProviderCredentialTestStore(async () => Response.json({ data: [] }))
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Salt, please.", 5, 2),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const saved = yield* call<{ readonly id: string }>(
+						apiFetch,
+						"POST",
+						"/v1/provider_credentials",
+						{ provider: "typesafe", display_name: "Judge", key: "judge-fixture" },
+					)
+					expect(saved.status).toBe(201)
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Diner",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Manners",
+						cases: [{ id: "salt", input: "Ask for the salt." }],
+						graders: [
+							{ type: "rubric", rubric: "Is it polite?", provider_credential_id: saved.body.id },
+						],
+					})
+					const hook = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/evals",
+						event_types: ["eval_run.completed"],
+					})
+					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					const read = call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.body.id}`)
+					const waiting = yield* read.pipe(
+						Effect.repeat({
+							until: ({ body }) => body.results[0]?.waiting_reason !== undefined,
+							schedule: Schedule.spaced("20 millis"),
+							times: 200,
+						}),
+					)
+					expect(waiting.body).toMatchObject({
+						status: "running",
+						results: [
+							{
+								passed: null,
+								waiting_reason: "The stored decision credential is no longer usable.",
+								grades: [],
+							},
+						],
+					})
+
+					const reader = yield* call<{ readonly secret: string }>(
+						apiFetch,
+						"POST",
+						"/v1/api_keys",
+						{ name: "Reader", workspace_id: DEFAULT_WORKSPACE_ID, scopes: ["sessions:read"] },
+					)
+					const seen = yield* call<EvalRun>(
+						apiFetch,
+						"GET",
+						`/v1/eval_runs/${run.body.id}`,
+						undefined,
+						{ authorization: `Bearer ${reader.body.secret}` },
+					)
+					expect(seen.body.results.map(waits)).toEqual(waiting.body.results.map(waits))
+
+					const gone = yield* call(apiFetch, "DELETE", `/v1/provider_credentials/${saved.body.id}`)
+					expect(gone.status).toBe(200)
+					const done = yield* settledRun(apiFetch, run.body.id)
+					expect(done.results[0]?.grades).toEqual([
+						{
+							type: "rubric",
+							passed: false,
+							reason: `The saved credential ${saved.body.id} was deleted. Name another in the grader and start a new run.`,
+						},
+					])
+					expect(done.results[0]?.waiting_reason).toBeUndefined()
+					const sent = yield* call<{ readonly data: ReadonlyArray<{ readonly event_id: string }> }>(
+						apiFetch,
+						"GET",
+						`/v1/webhooks/${hook.body.id}/deliveries`,
+					)
+					expect(sent.body.data.map(({ event_id }) => event_id)).toEqual([
+						`evt_eval_run_completed_${run.body.id}`,
+					])
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						layer.pipe(
+							Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, credentials.registry)),
+						),
+					),
+				),
+			)
+		} finally {
+			await closeAll()
+			credentials.close()
+		}
+	})
 })
 
 describe("Eval mistakes", () => {
