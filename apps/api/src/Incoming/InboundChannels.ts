@@ -205,6 +205,8 @@ export type ChannelCreateRefusal =
 	| "unsupported_channel"
 	| "registration_unavailable"
 type CreateChannelResult = BoundChannel | ChannelCreateRefusal | null
+/** What a create with an Idempotency-Key answers when the key already made or lost its channel. */
+type KeyedCreate = ChannelRecord | "reused_key" | "deleted"
 /** What finishing a pending channel takes from update, with its signing secret opened. */
 type ChannelPatch = Omit<UpdateInboundChannel, "signing_secret"> & {
 	readonly signing_secret?: string
@@ -231,14 +233,16 @@ interface Service {
 		resourceNonce?: string,
 		replySigningSecret?: string,
 		connectOrigin?: string,
-	) => Effect.Effect<CreateChannelResult>
+		request?: string,
+	) => Effect.Effect<CreateChannelResult | KeyedCreate>
 	/** Creates a channel without its credential; it waits for update to finish it. */
 	readonly createPending: (
 		id: string,
 		input: PendingInput,
 		workspace: WorkspaceId,
 		connectOrigin?: string,
-	) => Effect.Effect<ChannelRecord | null>
+		request?: string,
+	) => Effect.Effect<KeyedCreate | null>
 	readonly receiveResource: (
 		id: string,
 		url: string,
@@ -554,8 +558,10 @@ interface ReplyJob {
 	readonly attempts?: number
 	/** The inbound message that started the turn. */
 	readonly messageId?: string
-	/** The tool calls whose wait for approval the conversation was already told about. */
+	/** The tool calls the conversation was asked about, or is to be by one of `requests`. */
 	readonly asked?: ReadonlyArray<string>
+	/** The approval requests that are not sent yet, in order. */
+	readonly requests?: ReadonlyArray<ApprovalRequest>
 	/** The earlier reply of the conversation that is still being sent, which this one waits for. */
 	readonly behind?: string
 	/** When a press last let the turn go on, so its end is looked for quickly again. */
@@ -581,6 +587,22 @@ interface Admitted {
 	readonly wait: ReplyJob
 	readonly id: string
 	readonly sent: SentMessage
+}
+
+/** A message that asks a person to approve calls, until the vendor has taken it. */
+interface ApprovalRequest {
+	/** The one call its buttons answer, or every call a text names. */
+	readonly calls: ReadonlyArray<string>
+	/** The token of its buttons, the same in every try, so those of a try that did arrive work too. */
+	readonly token?: string
+	/** The vendor refused its buttons, so it goes as text. */
+	readonly text?: true
+	/** How many times the vendor has put it off. */
+	readonly attempts: number
+	/** When to send it next. */
+	readonly at: number
+	/** Set during the send, whose receipt can be lost. */
+	readonly sending?: true
 }
 
 /** Approve and Deny buttons sent for one tool call that waits on approval. */
@@ -614,6 +636,8 @@ const REVOKED = "revoked"
 const ERASED = "erased"
 const ERASE_BATCH = 128
 const SETUP = "setup"
+/** The request that made the channel, when it came with an Idempotency-Key. */
+const REQUEST = "request"
 const PENDING = "pending"
 const RESOURCE_PENDING = "resource-pending"
 const RESOURCE_RENEWAL = "resource-renewal"
@@ -697,6 +721,20 @@ const actionPrompt = (pending: ApprovalAsk) => {
 	})
 	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
+}
+/** The request with its two buttons; null where the vendor's limits do not hold them. */
+const approvalButtons = (
+	pending: ApprovalAsk,
+	token: string,
+	{ maxActions, maxId, maxText }: ChannelActionLimits,
+): ChannelActionMessage | null => {
+	const actions = [
+		{ id: `${APPROVE}:${token}`, label: "Approve", style: "primary" as const },
+		{ id: `${DENY}:${token}`, label: "Deny", style: "danger" as const },
+	]
+	return actions.length <= maxActions && actions.every(({ id }) => utf8Bytes(id) <= maxId)
+		? { text: truncateText(actionPrompt(pending), maxText), actions }
+		: null
 }
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
@@ -1062,7 +1100,18 @@ const decodeSessionStatusIdlePayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(SessionStatusIdlePayloadSchema),
 )
 
+/** The list of a workspace's channels, which another object of the same class keeps. */
+class ChannelDirectory extends Context.Service<
+	ChannelDirectory,
+	{
+		/** False once the workspace is being deleted, when nothing may be made in it. */
+		readonly enroll: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+		readonly withdraw: (id: string, workspace: WorkspaceId, revoked: boolean) => Effect.Effect<void>
+	}
+>()("@checkfu/api/Incoming/ChannelDirectory") {}
+
 const channelObject = Effect.gen(function* () {
+	const directory = yield* ChannelDirectory
 	const tenants = yield* TenantClient
 	const sessionRunner = yield* SessionRunner
 	const sessionClient = yield* SessionClient
@@ -1219,7 +1268,7 @@ const channelObject = Effect.gen(function* () {
 							return true
 						}
 						if (stopType !== "requires_action" && pendingReply !== undefined) {
-							// Only a whole answer is stored, even when its price ends the turn, or the notice of this limit.
+							// No stopped turn stores a text. The one of this limit is its notice, and a price can end a turn after its answer.
 							reply = { text: pendingReply, failed: stopType === "tool_limit" }
 							return true
 						}
@@ -1292,6 +1341,7 @@ const channelObject = Effect.gen(function* () {
 		})
 
 	return {
+		directory,
 		tenants,
 		sessionRunner,
 		readPublishedTurnReply,
@@ -1320,6 +1370,7 @@ const channelObject = Effect.gen(function* () {
 	Effect.map((services) =>
 		Effect.gen(function* () {
 			const {
+				directory,
 				tenants,
 				sessionRunner,
 				readPublishedTurnReply,
@@ -1354,6 +1405,7 @@ const channelObject = Effect.gen(function* () {
 					),
 			}
 			const hold = Semaphore.makeUnsafe(1)
+			const creating = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
 
 			// IDs sort by time, so the oldest events are the first keys: each write sweeps a few of them.
@@ -2130,60 +2182,131 @@ const channelObject = Effect.gen(function* () {
 						)
 			})
 
-			// Approve and Deny buttons for one waiting call, or the text notice where they cannot go.
+			/** Stores what a press of the buttons of `token` answers. */
+			const keepPrompt = Effect.fnUntraced(function* (
+				job: ReplyJob,
+				toolUseId: string,
+				token: string,
+			) {
+				yield* storage.put(promptKey(token), {
+					session: job.session,
+					turn: job.turn,
+					toolUseId,
+					thread: job.thread,
+					receivedAt: job.receivedAt,
+					...(job.address === undefined ? {} : { address: job.address }),
+				} satisfies ApprovalPrompt)
+				yield* forget.schedule(promptKey(token), {
+					after: Duration.millis(REPLY_MS),
+					payload: promptKey(token),
+				})
+			})
+
+			/**
+			 * Asks in the chat for approval of the turn's waiting calls. A request the vendor puts off is sent again
+			 * like a reply, while a call it asks about still waits. Returns when the next one is due.
+			 */
 			const askInChat = Effect.fnUntraced(function* (
 				owned: Binding,
 				route: NonNullable<ReturnType<typeof replyRoute>>,
 				job: ReplyJob,
-				pending: ApprovalAsk,
-				limits: ChannelActionLimits,
 				key: string,
 			) {
-				const token = yield* randomId(random, PROMPT_TOKEN)
-				const actions = [
-					{ id: `${APPROVE}:${token}`, label: "Approve", style: "primary" as const },
-					{ id: `${DENY}:${token}`, label: "Deny", style: "danger" as const },
-				]
-				const callId = `${key}:approval:${pending.tool_use_id}`
-				const scope = ["approval", pending.tool_use_id]
-				const fits =
-					actions.length <= limits.maxActions &&
-					actions.every(({ id }) => utf8Bytes(id) <= limits.maxId)
-				if (fits) {
-					yield* storage.put(promptKey(token), {
-						session: job.session,
-						turn: job.turn,
-						toolUseId: pending.tool_use_id,
-						thread: job.thread,
-						receivedAt: job.receivedAt,
-						...(job.address === undefined ? {} : { address: job.address }),
-					} satisfies ApprovalPrompt)
-					yield* forget.schedule(promptKey(token), {
-						after: Duration.millis(REPLY_MS),
-						payload: promptKey(token),
-					})
-					const outcome = yield* sendButtons(
-						owned,
-						route,
-						job,
-						{ text: truncateText(actionPrompt(pending), limits.maxText), actions },
-						callId,
-						scope,
-					).pipe(Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)))
-					if (outcome.status !== "refused") {
-						return
-					}
-					yield* storage.delete(promptKey(token))
-				}
-				yield* sendPart(
-					owned,
-					route,
-					job,
-					approvalNotice([pending.tool_name], pending),
-					`${callId}:text`,
-					[...scope, "text"],
-					true,
+				const waiting = new Map(
+					(yield* pendingApprovals(job.session, job.turn)).map((call) => [call.tool_use_id, call]),
 				)
+				const limits = yield* buttonLimits(owned, route)
+				const known = job.asked ?? []
+				const fresh = [...waiting.keys()].filter((id) => !known.includes(id))
+				const told = limits === null ? fresh : fresh.slice(0, MAX_PROMPTS)
+				const asked = [...known, ...told].slice(-MAX_ASKED)
+				const groups = limits === null ? [told] : told.map((id) => [id])
+				let requests: ReadonlyArray<ApprovalRequest> = [
+					...(job.requests ?? []),
+					...groups.map((calls) => ({ calls, attempts: 0, at: 0 })),
+				].filter(({ calls }) => calls.some((id) => waiting.has(id)))
+				const keep = (next: typeof requests) =>
+					Effect.suspend(() => {
+						requests = next
+						return storage.put(key, { ...job, asked, requests } satisfies ReplyJob)
+					})
+				for (;;) {
+					const [request, ...others] = requests
+					const now = yield* Clock.currentTimeMillis
+					if (request === undefined || request.at > now) {
+						return request?.at
+					}
+					const [first = ""] = request.calls
+					const calls = request.calls.flatMap((id) => waiting.get(id) ?? [])
+					const report = (status: keyof typeof REPLY_FAILURES) =>
+						reportFailure(
+							owned,
+							job.thread,
+							`${key}:approval:${first}`,
+							REPLY_FAILURES[status],
+							undefined,
+							job.session,
+						)
+					if (request.sending) {
+						// The channel stopped during this send. It may have arrived, so it is not repeated.
+						yield* report("uncertain")
+						yield* keep(others)
+						continue
+					}
+					const [call] = calls
+					let token = request.token
+					if (limits !== null && call !== undefined && request.text !== true) {
+						token ??= yield* randomId(random, PROMPT_TOKEN)
+						if (request.token === undefined) {
+							yield* keepPrompt(job, call.tool_use_id, token)
+						}
+					}
+					const { token: _, ...plain } = request
+					const current = token === undefined ? plain : { ...plain, token }
+					yield* keep([{ ...current, sending: true }, ...others])
+					const callId = `${key}:approval:${first}:${request.attempts}`
+					const scope = ["approval", first]
+					const buttons =
+						token === undefined || call === undefined || limits === null
+							? null
+							: approvalButtons(call, token, limits)
+					const outcome: ChannelSendOutcome =
+						token === undefined
+							? yield* sendPart(
+									owned,
+									route,
+									job,
+									approvalNotice(
+										calls.map(({ tool_name }) => tool_name),
+										limits === null ? undefined : call,
+									),
+									`${callId}:text`,
+									limits === null ? scope : [...scope, "text"],
+									true,
+								)
+							: buttons === null
+								? { status: "refused" }
+								: yield* sendButtons(owned, route, job, buttons, callId, scope).pipe(
+										Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)),
+									)
+					if (token !== undefined && outcome.status === "refused") {
+						yield* storage.delete(promptKey(token))
+						yield* keep([{ calls: request.calls, text: true, attempts: 0, at: now }, ...others])
+						continue
+					}
+					if (outcome.status === "throttled" || outcome.status === "unavailable") {
+						const at =
+							(yield* Clock.currentTimeMillis) + replyWaitMs(request.attempts, outcome.retryAfterMs)
+						if (request.attempts < MAX_REPLY_ATTEMPTS && at < job.receivedAt + REPLY_MS) {
+							yield* keep([{ ...current, attempts: request.attempts + 1, at }, ...others])
+							return at
+						}
+					}
+					if (outcome.status !== "sent") {
+						yield* report(outcome.status)
+					}
+					yield* keep(others)
+				}
 			})
 
 			// Stores the wait for a turn's reply, unless the turn has one.
@@ -2318,36 +2441,10 @@ const channelObject = Effect.gen(function* () {
 				}
 				const turn = yield* readPublishedTurnReply(job.session, job.turn)
 				if (turn?.type === "requires_action") {
-					const asked = job.asked ?? []
-					const fresh = (yield* pendingApprovals(job.session, job.turn)).filter(
-						({ tool_use_id }) => !asked.includes(tool_use_id),
-					)
-					const limits = yield* buttonLimits(owned, route)
-					const told = limits === null ? fresh : fresh.slice(0, MAX_PROMPTS)
-					const [first] = told
-					if (first !== undefined) {
-						// Recorded before the POST, so a lost receipt never repeats the notice.
-						yield* storage.put(key, {
-							...job,
-							asked: [...asked, ...told.map(({ tool_use_id }) => tool_use_id)].slice(-MAX_ASKED),
-						} satisfies ReplyJob)
-					}
-					if (first !== undefined && limits !== null) {
-						for (const pending of told) {
-							yield* askInChat(owned, route, job, pending, limits, key)
-						}
-					} else if (first !== undefined) {
-						yield* sendPart(
-							owned,
-							route,
-							job,
-							approvalNotice(fresh.map(({ tool_name }) => tool_name)),
-							`${key}:approval:${first.tool_use_id}`,
-							["approval", first.tool_use_id],
-							true,
-						)
-					}
-					yield* reschedule(reply, key, key, later)
+					const due = yield* askInChat(owned, route, job, key)
+					const wait =
+						due === undefined ? undefined : Duration.millis(due - (yield* Clock.currentTimeMillis))
+					yield* reschedule(reply, key, key, wait === undefined ? later : Duration.min(later, wait))
 					return
 				}
 				if (turn !== undefined) {
@@ -5436,6 +5533,66 @@ const channelObject = Effect.gen(function* () {
 				}
 			})
 
+			/** The channel as it stands, in setup or bound, or null when this workspace has none here. */
+			const current = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+			): Effect.fn.Return<ChannelRecord | null> {
+				const owned = yield* binding
+				if (owned === undefined) {
+					const pending = yield* storage.get<PendingChannel>(SETUP)
+					return pending?.workspaceId === workspace
+						? { ...pending.channel, credential: null }
+						: null
+				}
+				if (owned.workspaceId !== workspace) {
+					return null
+				}
+				const channel = { ...owned.channel, credential: owned.credential }
+				const resource = owned.resource
+				const now = yield* Clock.currentTimeMillis
+				return resource !== undefined &&
+					((resource.phase === "pending" && now >= resource.deadline) ||
+						(resource.receipt !== undefined && now >= Date.parse(resource.receipt.expiresAt)))
+					? { ...channel, resource_state: "uncertain" as const }
+					: channel
+			})
+
+			/**
+			 * Creates once per request: a repeat is answered before the vendor is asked or told anything. The
+			 * workspace's list changes under the same lock, so a refused request cannot take a live channel off it.
+			 */
+			const createOnce = <A extends ChannelRecord | string | null, E, R>(
+				id: string,
+				request: string,
+				workspace: WorkspaceId,
+				made: Effect.Effect<A, E, R>,
+			) =>
+				creating.withPermits(1)(
+					Effect.gen(function* () {
+						const earlier = yield* storage.get<string>(REQUEST)
+						if (earlier !== undefined && earlier !== request) {
+							return "reused_key" as const
+						}
+						const channel = yield* current(workspace)
+						if (channel !== null) {
+							return channel
+						}
+						if ((yield* storage.get(REVOKED)) !== undefined) {
+							return "deleted" as const
+						}
+						if (!(yield* directory.enroll(id, workspace))) {
+							return null
+						}
+						yield* storage.put(REQUEST, request)
+						const created = yield* made
+						if (created === null || typeof created === "string") {
+							yield* storage.delete(REQUEST)
+							yield* directory.withdraw(id, workspace, false)
+						}
+						return created
+					}),
+				)
+
 			/**
 			 * Erases everything the object holds, first asking the vendor to stop delivering, as revoking does. What stays
 			 * is the workspace's ID, which refuses a creation or a write still under way. Safe to repeat.
@@ -5573,41 +5730,30 @@ const channelObject = Effect.gen(function* () {
 							),
 						),
 					),
+				createOnce: (request: string, workspace: WorkspaceId, args: Parameters<typeof create>) =>
+					reportDefects(Effect.orDie(createOnce(args[0], request, workspace, create(...args)))),
+				createPendingOnce: (
+					request: string,
+					workspace: WorkspaceId,
+					args: Parameters<typeof createPending>,
+				) =>
+					reportDefects(
+						Effect.orDie(createOnce(args[0], request, workspace, createPending(...args))),
+					),
 				receiveResource: (url: string, bytes: string) =>
 					reportDefects(Effect.orDie(receiveResource(url, bytes))),
 				get: (workspace: WorkspaceId, listing = false) =>
 					reportDefects(
 						Effect.orDie(
 							Effect.gen(function* () {
-								const owned = yield* binding
-								if (owned === undefined) {
-									const pending = yield* storage.get<PendingChannel>(SETUP)
-									if (
-										listing &&
-										pending === undefined &&
-										(yield* storage.get(REVOKED)) === workspace
-									) {
-										return "revoked" as const
-									}
-									return pending?.workspaceId === workspace
-										? { ...pending.channel, credential: null }
-										: null
-								}
-								if (owned.workspaceId !== workspace) {
-									return null
-								}
-								const channel = { ...owned.channel, credential: owned.credential }
-								const resource = owned.resource
-								const now = yield* Clock.currentTimeMillis
-								if (
-									resource !== undefined &&
-									((resource.phase === "pending" && now >= resource.deadline) ||
-										(resource.receipt !== undefined &&
-											now >= Date.parse(resource.receipt.expiresAt)))
-								) {
-									return { ...channel, resource_state: "uncertain" as const }
-								}
-								return channel
+								const channel = yield* current(workspace)
+								return channel === null &&
+									listing &&
+									(yield* binding) === undefined &&
+									(yield* storage.get(SETUP)) === undefined &&
+									(yield* storage.get(REVOKED)) === workspace
+									? ("revoked" as const)
+									: channel
 							}),
 						),
 					),
@@ -5772,66 +5918,77 @@ export const InboundChannelsLive = Layer.effect(
 		)
 		const formOrigin =
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
+		const directory = ChannelDirectory.of({
+			// An object still on the release before this one answers nothing, and has enrolled the channel.
+			enroll: (id, workspace) =>
+				Effect.map(
+					Effect.suspend(() => call(directoryOf(workspace), "enroll", id)),
+					(enrolled) => enrolled !== false,
+				),
+			withdraw: (id, workspace, revoked) =>
+				Effect.suspend(() => call(directoryOf(workspace), "withdraw", id, revoked)),
+		})
 		const call = placedObjectCalls<Effect.Success<Effect.Success<typeof channelObject>>>(
-			yield* host.declare("InboundChannels", yield* channelObject),
+			yield* host.declare(
+				"InboundChannels",
+				yield* channelObject.pipe(Effect.provideService(ChannelDirectory, directory)),
+			),
 		)
 		const get = (id: string, workspace: WorkspaceId) =>
 			Effect.map(call(id, "get", workspace), (channel) => (channel === "revoked" ? null : channel))
-		// An object still on the release before this one answers nothing, and has enrolled the channel.
-		const enroll = (id: string, workspace: WorkspaceId) =>
-			call(directoryOf(workspace), "enroll", id)
-		const withdraw = (id: string, workspace: WorkspaceId, revoked: boolean) =>
-			call(directoryOf(workspace), "withdraw", id, revoked)
+		const { withdraw } = directory
+		/** Keeps the channel on its workspace's list from before it is made, unless it is refused. */
+		const enrolled = Effect.fnUntraced(function* <A extends ChannelRecord | string | null>(
+			id: string,
+			workspace: WorkspaceId,
+			made: Effect.Effect<A>,
+		) {
+			if (!(yield* directory.enroll(id, workspace))) {
+				return null
+			}
+			const created = yield* made
+			if (created === null || typeof created === "string") {
+				yield* withdraw(id, workspace, false)
+			}
+			return created
+		})
 		return {
 			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
-			create: Effect.fnUntraced(
-				function* (
+			create: (
+				id,
+				input,
+				secret,
+				workspace,
+				verificationToken,
+				resourceNonce,
+				replySigningSecret,
+				connectOrigin,
+				request,
+			) => {
+				const args = [
 					id,
-					input,
+					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
 					secret,
 					workspace,
 					verificationToken,
+					formOrigin,
 					resourceNonce,
 					replySigningSecret,
-					connectOrigin,
-				) {
-					if ((yield* enroll(id, workspace)) === false) {
-						return null
-					}
-					const created = yield* call(
-						id,
-						"create",
-						id,
-						connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
-						secret,
-						workspace,
-						verificationToken,
-						formOrigin,
-						resourceNonce,
-						replySigningSecret,
-					)
-					if (created === null || typeof created === "string") {
-						yield* withdraw(id, workspace, false)
-					}
-					return created
-				},
-			),
-			createPending: Effect.fnUntraced(function* (id, input, workspace, connectOrigin) {
-				if ((yield* enroll(id, workspace)) === false) {
-					return null
-				}
-				const created = yield* call(
-					id,
-					"createPending",
+				] as const
+				return request === undefined
+					? enrolled(id, workspace, call(id, "create", ...args))
+					: call(id, "createOnce", request, workspace, [...args])
+			},
+			createPending: (id, input, workspace, connectOrigin, request) => {
+				const args = [
 					id,
 					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
 					workspace,
-				)
-				if (created === null) {
-					yield* withdraw(id, workspace, false)
-				}
-				return created
-			}),
+				] as const
+				return request === undefined
+					? enrolled(id, workspace, call(id, "createPending", ...args))
+					: call(id, "createPendingOnce", request, workspace, [...args])
+			},
 			list: Effect.fnUntraced(function* (workspace, after, limit) {
 				const ids = yield* call(directoryOf(workspace), "enrolled", after, limit + 1)
 				const page = ids.slice(0, limit)

@@ -2,7 +2,7 @@
 
 `replied` in a channel's event log now means that the agent answered. These are `failed` events with a reason of their own, and send the `inbound_channel.delivery_failed` webhook with it:
 
-- `turn_failed`: the turn failed, reached a limit or was stopped by a restart before it finished. The event has the `session_id`, where the cause is. It was logged as `replied`, because the person in the chat got a notice. What the person reads does not change.
+- `turn_failed`: the turn failed, reached a limit or was stopped before it finished, by a restart or because its Session was archived. The event has the `session_id`, where the cause is. It was logged as `replied`, because the person in the chat got a notice. What the person reads does not change.
 - `agent_archived` and `workspace_paused`: the message started nothing for that cause. Both were `session_unavailable`.
 - `not_in_conversation`: Slack refused the message because the bot is not in the chat. It was `reply_refused`.
 

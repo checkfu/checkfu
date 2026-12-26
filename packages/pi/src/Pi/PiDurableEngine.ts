@@ -768,6 +768,101 @@ const publishedBefore = async (
 	return newestTurnsWithin([...(summary?.model ?? []), ...messages], limit)
 }
 
+const HISTORY_KIND = "checkfu.published-history"
+const HISTORY_ENTRY_BYTES = 128 * 1024
+
+/** Messages as entries small enough to summarize one by one. Each question and each answer can be the first one kept. */
+const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArray<Message>> => {
+	const entries: Array<Array<Message>> = []
+	let bytes = 0
+	for (const message of messages) {
+		const size = byteLength(message)
+		const open = entries.at(-1)
+		if (
+			open === undefined ||
+			bytes + size > HISTORY_ENTRY_BYTES ||
+			(open[0]?.role === "toolResult" && message.role !== "toolResult")
+		) {
+			entries.push([message])
+			bytes = size
+		} else {
+			open.push(message)
+			bytes += size
+		}
+	}
+	return entries
+}
+
+/**
+ * Writes `messages` as entries of their own in one commit, once. With `replaces` they become the whole context, in
+ * place of everything before them or only while the named entry still starts it. No reader finds a part of them, or
+ * finds them beside what they replace. False, with nothing written, when another entry starts the context by now.
+ */
+const writeHistory = async (
+	pi: Harness,
+	requestId: string,
+	messages: ReadonlyArray<Message>,
+	options: {
+		readonly replaces?: EntryId | "everything"
+		readonly data?: { readonly turn: number }
+	} = {},
+): Promise<boolean> => {
+	const { replaces, data } = options
+	for (;;) {
+		const written = await pi.commit(async (tx) => {
+			if ((await tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId)) !== undefined) {
+				return true
+			}
+			const live = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
+			if (live.run !== undefined) {
+				return live.run.taskId
+			}
+			if (
+				replaces !== undefined &&
+				replaces !== "everything" &&
+				(await tx.latestHeadMarker(ROOT_CONVERSATION_ID))?.id !== replaces
+			) {
+				return false
+			}
+			let first: EntryId | undefined
+			for (const model of entriesOf(messages)) {
+				const { id } = await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: HISTORY_KIND, model })
+				first ??= id
+			}
+			const entry = await tx.appendEntry(ROOT_CONVERSATION_ID, {
+				kind: HISTORY_KIND,
+				...(replaces === undefined ? {} : { head: first ?? "self" }),
+				...(data === undefined ? {} : { data }),
+			})
+			await tx.createSubmission({
+				conversationId: ROOT_CONVERSATION_ID,
+				requestId,
+				type: "write",
+				status: "done",
+				entry: entry.id,
+			})
+			return true
+		}, BACKGROUND_CONTEXT)
+		if (typeof written === "boolean") {
+			return written
+		}
+		await pi.waitForTask(written, BACKGROUND_CONTEXT)
+	}
+}
+
+/** A history held by one entry can never be summarized in part: writes it out, with what follows, in entries. */
+const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
+	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+	const view = await conversation?.context(BACKGROUND_CONTEXT)
+	if (view?.head === undefined || (view.contributions[0]?.length ?? 0) < 2) {
+		return
+	}
+	const messages = view.contributions.flat().filter((message) => message.role !== "system")
+	await writeHistory(pi, `split:${view.head.id}`, newestTurnsWithin(messages, limit), {
+		replaces: view.head.id,
+	})
+}
+
 /**
  * Ends the steers of a turn that keeps no answer, and waits for a run that Pi gave one of them: that run would hold up
  * the next input.
@@ -815,27 +910,31 @@ const omitTurnEntries = async (
 	if (conversation === undefined) {
 		return
 	}
-	const { ids, compaction, published } =
-		preloaded?.entries ??
-		(await readTurnEntries(conversation, record.entry, await steerEntries(pi, operationId)))
-	const edits: Array<ContextEdit> = [
-		...ids.map((target) => ({ target, action: "omit" as const })),
-		...(compaction === undefined || compaction === published
-			? []
-			: [
-					{
-						target: compaction.id,
-						action: "replace" as const,
-						messages: await publishedBefore(
-							conversation,
-							record.entry,
-							compaction,
-							published,
-							restoredLimit,
-						),
-					},
-				]),
-	]
+	const { entry } = record
+	const read = async () => readTurnEntries(conversation, entry, await steerEntries(pi, operationId))
+	let turn = preloaded?.entries ?? (await read())
+	for (;;) {
+		const { compaction, published } = turn
+		if (compaction === undefined || compaction === published) {
+			break
+		}
+		const messages = await publishedBefore(
+			conversation,
+			entry,
+			compaction,
+			published,
+			restoredLimit,
+		)
+		if (await writeHistory(pi, requestId, messages, { replaces: compaction.id })) {
+			return
+		}
+		turn = await read()
+		// With no newer summary it was a reset, and the turn is out of the context.
+		if (turn.compaction?.id === compaction.id) {
+			break
+		}
+	}
+	const edits: Array<ContextEdit> = turn.ids.map((target) => ({ target, action: "omit" }))
 	const submission = await conversation.submit(
 		{
 			type: "write",
@@ -849,24 +948,10 @@ const omitTurnEntries = async (
 
 /** The request that starts a conversation from history it did not produce. Its entry's data names the last turn held. */
 const SEEDED_HISTORY_REQUEST = "checkfu:published-history"
-const SEEDED_HISTORY_KIND = "checkfu.published-history"
 
 const seedPublishedHistory = async (pi: Harness, request: HarnessTurnRequest): Promise<void> => {
 	if (request.published === undefined) {
 		return
-	}
-	const requestId = SEEDED_HISTORY_REQUEST
-	const saved = await pi.commit(
-		(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId),
-		BACKGROUND_CONTEXT,
-	)
-	if (saved !== undefined) {
-		await (await pi.submission(saved.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
-		return
-	}
-	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-	if (conversation === undefined) {
-		throw new Error("Pi must have a conversation before Checkfu can seed its history.")
 	}
 	const messages = request.published.flatMap<Message>(({ user, assistant }) => [
 		{ role: "user", content: user, timestamp: 0 },
@@ -888,15 +973,7 @@ const seedPublishedHistory = async (pi: Harness, request: HarnessTurnRequest): P
 			},
 		},
 	])
-	const submission = await conversation.submit(
-		{
-			type: "write",
-			requestId,
-			entry: { kind: SEEDED_HISTORY_KIND, model: messages, data: { turn: request.turn - 1 } },
-		},
-		BACKGROUND_CONTEXT,
-	)
-	await submission.wait(BACKGROUND_CONTEXT)
+	await writeHistory(pi, SEEDED_HISTORY_REQUEST, messages, { data: { turn: request.turn - 1 } })
 }
 
 const ZERO_MODEL_USAGE: ModelUsage = { input_tokens: 0, output_tokens: 0 }
@@ -927,8 +1004,6 @@ export const InheritedContextLimit = Context.Reference<number>(
 	"@checkfu/api/InheritedContextLimit",
 	{ defaultValue: () => 8 * 1024 * 1024 },
 )
-
-const INHERITED_ENTRY_BYTES = 128 * 1024
 
 const userEntryOf = async (pi: Harness, operationId: string): Promise<EntryId | undefined> => {
 	const record = await submissionOf(pi, operationId)
@@ -1024,23 +1099,6 @@ export const exportPiContext = (
 		)
 	})
 
-const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArray<Message>> => {
-	const entries: Array<Array<Message>> = []
-	let bytes = 0
-	for (const message of messages) {
-		const size = byteLength(message)
-		const open = entries.at(-1)
-		if (open === undefined || bytes + size > INHERITED_ENTRY_BYTES) {
-			entries.push([message])
-			bytes = size
-		} else {
-			open.push(message)
-			bytes += size
-		}
-	}
-	return entries
-}
-
 /**
  * Summarizes the older part of the root conversation's context, or starts it over from `summary`. Called between turns:
  * a compaction is waited for until its summary is placed, outside the lock, so the conversation stays readable.
@@ -1104,36 +1162,13 @@ export const importPiContext = (
 	backend.withLock(
 		Effect.promise(async () => {
 			const pi = await backend.pi()
-			const seeded = await submissionOf(pi, SEEDED_HISTORY_REQUEST)
-			if (seeded !== undefined) {
-				await (await pi.submission(seeded.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
-				return
-			}
 			if ((await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)) === undefined) {
 				await backend.ensureRoot({})
 			}
-			const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-			if (conversation === undefined) {
-				throw new Error("Pi must have a conversation before Checkfu can seed its history.")
-			}
-			const entries = entriesOf(messages)
-			for (const [index, model] of entries.entries()) {
-				const last = index === entries.length - 1
-				const requestId = last ? SEEDED_HISTORY_REQUEST : `${SEEDED_HISTORY_REQUEST}:${index}`
-				const saved = await submissionOf(pi, requestId)
-				const submission =
-					saved === undefined
-						? await conversation.submit(
-								{
-									type: "write",
-									requestId,
-									entry: { kind: SEEDED_HISTORY_KIND, model, ...(last ? { data: { turn } } : {}) },
-								},
-								BACKGROUND_CONTEXT,
-							)
-						: await pi.submission(saved.id, BACKGROUND_CONTEXT)
-				await submission?.wait(BACKGROUND_CONTEXT)
-			}
+			await writeHistory(pi, SEEDED_HISTORY_REQUEST, messages, {
+				replaces: "everything",
+				data: { turn },
+			})
 		}),
 	)
 
@@ -1437,6 +1472,7 @@ const admitPiTurnUnderWay = (
 		},
 	}
 	return Effect.gen(function* () {
+		const inheritedLimit = yield* InheritedContextLimit
 		const restoredLimit = yield* RestoredHistoryLimit
 		let finalizedPrevious: string | undefined
 		let discovered = false
@@ -1523,6 +1559,9 @@ const admitPiTurnUnderWay = (
 					}
 					for (const unpublished of request.unpublishedOperationIds) {
 						await omitTurnEntries(pi, unpublished, restoredLimit)
+					}
+					if (request.unpublishedOperationIds.length > 0) {
+						await splitHeadHistory(pi, inheritedLimit)
 					}
 					if (backend.isCancelled(operationId)) {
 						return false

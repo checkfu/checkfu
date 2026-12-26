@@ -1340,6 +1340,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				"cancelled_event_ids",
 				"context",
 				"cost",
+				"interrupted",
 				"stop_details",
 				"stop_reason",
 				"turn",

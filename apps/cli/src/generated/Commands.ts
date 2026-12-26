@@ -3872,7 +3872,7 @@ const automationRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
+		"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 	),
 	CommandWithExamples([
 		{
@@ -9527,6 +9527,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -9654,6 +9662,11 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithDescription(
 				"The non-secret guided channel definition when type is custom. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
 			FlagOptional,
 		),
 	},
@@ -15540,7 +15553,7 @@ const sessionsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+		"List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null.",
 	),
 )
 
@@ -16343,6 +16356,14 @@ const usageListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "limit",
 			flagName: "limit",
 			wireName: "limit",
@@ -16397,6 +16418,12 @@ const usageListCommand = CommandMake(
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Filter to one automation ID."),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription(
+				'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+			),
 			FlagOptional,
 		),
 		limit: FlagString("limit").pipe(

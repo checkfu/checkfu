@@ -11,7 +11,10 @@ import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { idempotentId, sha256Json } from "../Http/HttpHelpers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	AUTOMATION_AT_CAPACITY,
+	AutomationRunExecutor,
+} from "../Workflow/AutomationRunExecutorService.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 
@@ -146,7 +149,7 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 								body: {
 									error:
 										outcome.status === "at_capacity"
-											? "This automation reached its firing limit."
+											? AUTOMATION_AT_CAPACITY
 											: "The run for this event is still starting.",
 								},
 								retry_at: outcome.retry_at_ms,

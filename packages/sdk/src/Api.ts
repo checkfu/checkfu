@@ -5317,6 +5317,12 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 			explanation: Schema.NullOr(Schema.String),
 		}),
 	).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	interrupted: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when an interrupt ended the turn: a user.interrupt event, or a message sent while the turn waited for an answer. The stop_reason of such a turn is end_turn, as after a reply. Every other event omits it, and so do older servers.",
+		}),
+	),
 	budget_stop: Schema.optionalKey(
 		BudgetStop.annotate({
 			description:
@@ -7187,7 +7193,7 @@ export const ChannelEvent = Schema.Struct({
 				"not_in_conversation",
 			]),
 		).annotate({
-			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters. \`turn_failed\` is a turn that failed, reached a limit or was stopped by a restart; its session is the event's \`session_id\`. \`not_in_conversation\` says that the bot is not in the chat.`,
+			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters. \`turn_failed\` is a turn that failed, reached a limit or was stopped before it finished, by a restart or because its session was archived; its session is the event's \`session_id\`. \`not_in_conversation\` says that the bot is not in the chat.`,
 		}),
 	),
 	conversation_id: Schema.optionalKey(ChannelConversationId),
@@ -7319,6 +7325,7 @@ const ChannelIdentityParams = Schema.Struct({
 const InboundChannels = HttpApiGroup.make("inbound_channels")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/inbound_channels", {
+			headers: IdempotencyHeaders,
 			payload: CreateInboundChannel,
 			success: InboundChannel.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
@@ -9895,7 +9902,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List session runs")
 			.annotate(
 				OpenApi.Description,
-				"List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+				"List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.runs",
@@ -11510,7 +11517,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Retrieve an automation run by ID")
 			.annotate(
 				OpenApi.Description,
-				"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
+				"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -14678,6 +14685,12 @@ const Usage = HttpApiGroup.make("usage")
 		HttpApiEndpoint.get("list", "/v1/usage", {
 			query: {
 				...usageRangeQuery,
+				actor: Schema.optionalKey(
+					Schema.String.annotate({
+						description:
+							'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+					}),
+				),
 				limit: Schema.optionalKey(ListLimitFromString),
 				page: Schema.optionalKey(NextPage),
 				group_by: Schema.optionalKey(

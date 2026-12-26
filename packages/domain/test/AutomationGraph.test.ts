@@ -838,7 +838,8 @@ describe("automation graph", () => {
 				).toMatchObject({
 					kind: "failed",
 					error_type: "workflow_resource_input_invalid",
-					message: "Item 2: The rendered resource step inputs are invalid.",
+					message:
+						"Item 2: The step's file_id came out empty or invalid. Check the values it inserts.",
 					steps: [{ node: "files", type: "each", exit: "error" }],
 				})
 			}),

@@ -9670,6 +9670,12 @@
 				"parameters": [
 					{
 						"in": "query",
+						"name": "actor",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
 						"name": "agent_id",
 						"required": false,
 						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
@@ -16335,7 +16341,14 @@
 			},
 			"POST /v1/inbound_channels": {
 				"operationId": "inbound_channels.create",
-				"parameters": [],
+				"parameters": [
+					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					}
+				],
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
@@ -23356,6 +23369,7 @@
 					"id",
 					"imported",
 					"input",
+					"interrupted",
 					"is_error",
 					"machine",
 					"mcp_server_name",
@@ -23431,7 +23445,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "06266198e406abd997e9ba126a0cae881aa61cfcda866796c4ffdc525299f18e"
+				"schemaHash": "3f3abe321db892de2d894367aa2a6c1eea228a8d0f8ef3e56bd160332b243fb4"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23446,7 +23460,7 @@
 			"SessionMachine": {
 				"fields": ["reason", "runner_seen_at", "sleeps_at", "state"],
 				"required": ["reason", "runner_seen_at", "sleeps_at", "state"],
-				"schemaHash": "14f8b7200eeca5982c933eaa53e879e67a905493309032d70c8f639b265a203f"
+				"schemaHash": "65711ba308f3a5de1832eaa32bc37fae9a1b117feabcc68bb02f3dc2b02c7a07"
 			},
 			"SessionRunDiffResource": {
 				"fields": [
@@ -23820,6 +23834,7 @@
 					"cost",
 					"created_at",
 					"id",
+					"interrupted",
 					"processed_at",
 					"seq",
 					"stop_details",
@@ -23829,7 +23844,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "986d83c01af576dda4f7d6a68f4ee62897c69f281bfa06059ec2182714fcfa6e"
+				"schemaHash": "7e9dab9e91bcd4b3f46b74b383372b23564abc8734949120ddd3f5a3d39d4424"
 			},
 			"session.status_queued": {
 				"fields": ["created_at", "id", "position", "processed_at", "reason", "seq", "turn", "type"],
@@ -34146,6 +34161,12 @@
 					"type": "ID"
 				},
 				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
+				},
+				{
 					"name": "identity-id",
 					"aliases": [],
 					"required": false,
@@ -37291,6 +37312,12 @@
 			"command": "checkfu usage list",
 			"args": [],
 			"flags": [
+				{
+					"name": "actor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
 				{
 					"name": "agent-id",
 					"aliases": [],

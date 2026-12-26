@@ -143,11 +143,24 @@ const withSourceError = <A>(label: string, read: () => A) =>
 
 type SourceSelection = "discovered" | "explicit" | "defer-untyped"
 
+const wrongKind = (
+	key: string,
+	expected: ProjectKind,
+	found: ProjectKind,
+	referencedBy: string | undefined,
+) =>
+	usageError(
+		referencedBy === undefined
+			? `${key}: expected type ${expected}, found ${found}.`
+			: `${referencedBy} must name a file of type ${expected}, but ${key} is of type ${found}.`,
+	)
+
 export const readSource = (
 	file: string,
 	key: string,
 	selection: SourceSelection,
 	expected?: ProjectKind,
+	referencedBy?: string,
 ) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -221,7 +234,7 @@ export const readSource = (
 			return yield* usageError(`${key}: set type or place the file in a resource directory.`)
 		}
 		if (expected !== undefined && kind !== expected) {
-			return yield* usageError(`${key}: expected a ${expected} file, found ${kind}.`)
+			return yield* wrongKind(key, expected, kind, referencedBy)
 		}
 		const field =
 			kind === "agent" ? "system" : kind === "automation" ? "initial_events" : "description"
@@ -932,6 +945,7 @@ export const loadProject = (
 			file: string,
 			selection: SourceSelection,
 			referencedKind?: ResourceKind,
+			referencedBy?: string,
 		): Effect.fn.Return<void, ReturnType<typeof usageError>, FileSystem.FileSystem | Path.Path> {
 			const key = keyOf(file)
 			if (key === undefined || file === physicalLock) {
@@ -946,23 +960,19 @@ export const loadProject = (
 				referencedKind !== undefined &&
 				recordedKind !== referencedKind
 			) {
-				return yield* usageError(
-					`${key}: expected a ${referencedKind} file, tracked as ${recordedKind}.`,
-				)
+				return yield* wrongKind(key, referencedKind, recordedKind, referencedBy)
 			}
 			const expected = recordedKind ?? referencedKind
 			if (channels.has(key)) {
 				if (expected !== undefined && expected !== "channel") {
-					return yield* usageError(`${key}: expected a ${expected} file, found channel.`)
+					return yield* wrongKind(key, expected, "channel", referencedBy)
 				}
 				return
 			}
 			const prior = resources.get(key)
 			if (prior !== undefined) {
 				if (expected !== undefined && prior.definition.kind !== expected) {
-					return yield* usageError(
-						`${key}: expected a ${expected} file, found ${prior.definition.kind}.`,
-					)
+					return yield* wrongKind(key, expected, prior.definition.kind, referencedBy)
 				}
 				return
 			}
@@ -974,7 +984,7 @@ export const loadProject = (
 				)
 			}
 			yield* checkBoundary(file, false)
-			const source = yield* readSource(file, key, selection, expected)
+			const source = yield* readSource(file, key, selection, expected, referencedBy)
 			if (source === undefined) {
 				return
 			}
@@ -993,7 +1003,7 @@ export const loadProject = (
 							`${key}: ${field} must reference an existing ${field} file inside the project (${reference}).`,
 						)
 					}
-					yield* load(target, "explicit", field)
+					yield* load(target, "explicit", field, `${key}: ${field}`)
 					references.push({ field, target: targetKey })
 				}
 				channels.set(key, { key, definition, document: source.body, references })
@@ -1005,24 +1015,24 @@ export const loadProject = (
 			for (const reference of yield* referencesFor(source)) {
 				const target = yield* checkPath(path.resolve(path.dirname(file), reference.target))
 				const targetKey = keyOf(target)
+				const field =
+					reference.field === "node_agent"
+						? `nodes.${reference.node}.agent`
+						: reference.field === "node_resource"
+							? ["nodes", reference.node, ...reference.within, ...stepPath(reference)].join(".")
+							: reference.field === "filters"
+								? `filters.${reference.key}`
+								: reference.field === "subagent"
+									? `subagents.agents[${reference.index}].agent_id`
+									: reference.field === "memory_stores"
+										? `memory_stores[${reference.index}].memory_store_id`
+										: reference.field
 				if (targetKey === undefined || (yield* fileType(target)) !== "File") {
-					const field =
-						reference.field === "node_agent"
-							? `nodes.${reference.node}.agent`
-							: reference.field === "node_resource"
-								? ["nodes", reference.node, ...reference.within, ...stepPath(reference)].join(".")
-								: reference.field === "filters"
-									? `filters.${reference.key}`
-									: reference.field === "subagent"
-										? `subagents.agents[${reference.index}].agent_id`
-										: reference.field === "memory_stores"
-											? `memory_stores[${reference.index}].memory_store_id`
-											: reference.field
 					return yield* usageError(
 						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
 					)
 				}
-				yield* load(target, "explicit", reference.kind)
+				yield* load(target, "explicit", reference.kind, `${key}: ${field}`)
 				references.push({ ...reference, target: targetKey })
 				if (reference.field === "subagent" || reference.field === "memory_stores") {
 					continue

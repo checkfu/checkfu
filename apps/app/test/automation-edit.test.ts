@@ -243,6 +243,7 @@ const editor = async ({
 	openEditor = true,
 	latestAgentVersion = automation.agent.version,
 	agentArchived = false,
+	experiment,
 	paginateChoices = false,
 	omitRevision,
 	beforeWrite,
@@ -252,6 +253,7 @@ const editor = async ({
 	readonly openEditor?: boolean
 	readonly latestAgentVersion?: number
 	readonly agentArchived?: boolean
+	readonly experiment?: { readonly baseline: number; readonly candidate: number }
 	readonly paginateChoices?: boolean
 	readonly omitRevision?: "opening" | "refresh"
 	readonly beforeWrite?: (
@@ -318,6 +320,20 @@ const editor = async ({
 				return { body: revisionless }
 			}
 			return { body }
+		}
+		if (request.path === "/v1/agents/agent_1/experiment") {
+			return experiment === undefined
+				? { status: 404, body: { error: { type: "not_found_error", message: "Not found." } } }
+				: {
+						body: {
+							id: "exp_1",
+							state: "running",
+							share: 50,
+							confirmation: "confirm_1",
+							baseline: { version: experiment.baseline },
+							candidate: { version: experiment.candidate },
+						},
+					}
 		}
 		if (request.path.split("?")[0] === "/v1/agents/agent_1") {
 			const requested = new URL(request.path, "https://app.test").searchParams.get("version")
@@ -1001,6 +1017,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 			["agent_unavailable", "The selected agent or version is unavailable"],
 			["environment_unavailable", "The selected environment is unavailable"],
 			["resource_unavailable", "An input required to start the session is unavailable"],
+			["graph_unusable", "A step of the workflow leads to a step that does not exist"],
 			["unrecognized_reason", "This automation is paused (unrecognized_reason)"],
 			[null, "This automation is paused. Check its latest run"],
 		] as const) {
@@ -1531,6 +1548,29 @@ it.each([{ latestAgentVersion: 2 }, { latestAgentVersion: 3, agentArchived: true
 			await settle()
 			expect(page.container.textContent).toContain("pinned to v2")
 			expect(page.container.textContent).not.toContain("Use v")
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it.each([
+	{ baseline: 2, offered: false },
+	{ baseline: 3, offered: true },
+])(
+	"offers the baseline of a running experiment and never its candidate (%j)",
+	async ({ baseline, offered }) => {
+		const page = await editor({
+			openEditor: false,
+			latestAgentVersion: 4,
+			experiment: { baseline, candidate: 4 },
+		})
+		try {
+			await settle()
+			await waitFor(() =>
+				expect(page.container.textContent?.includes("Use v3") ?? false).toBe(offered),
+			)
+			expect(page.container.textContent).not.toContain("Use v4")
 		} finally {
 			await page.unmount()
 		}

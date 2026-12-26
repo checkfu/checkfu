@@ -267,20 +267,19 @@ it.skipIf(!required && !chrome)(
 				await page.fill('input[id^="agent-server-"][id$="-tool-0"]', "echo")
 				await page.select('select[id^="agent-server-"][id$="-tool-permission-0"]', "always_allow")
 				await page.click("Save new version")
-
-				await expect
-					.poll(async () => (await api.apiJson(`/v1/agents/${agent}`)).body)
-					.toMatchObject({
-						version: 2,
-						tools: [
-							{
-								type: "mcp_toolset",
-								mcp_server_name: "reading",
-								default_config: { enabled: false },
-								configs: [{ name: "echo", enabled: true }],
-							},
-						],
-					})
+				// The sections return once the editor has closed on the answered save.
+				await page.shows('nav[aria-label="Agent sections"]', "Configuration")
+				expect((await api.apiJson(`/v1/agents/${agent}`)).body).toMatchObject({
+					version: 2,
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "reading",
+							default_config: { enabled: false },
+							configs: [{ name: "echo", enabled: true }],
+						},
+					],
+				})
 				const session = await createSession(api, stack.environmentId, { agent, credential })
 				await page.open(sessionPath(session.id))
 				await page.sendPrompt("Check tool access.")

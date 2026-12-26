@@ -408,7 +408,7 @@ it.skipIf(!required && !chrome).for([
 								])
 							await withDashboard(apiFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
-									const { click, choose, fill, text } = connectionControls(browser)
+									const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 									await browser.send("Page.navigate", {
 										url: `${origin}/automations/new?mode=recipes`,
 									})
@@ -457,12 +457,10 @@ it.skipIf(!required && !chrome).for([
 											),
 										).toBe(credential.id)
 										await choose("workflow-draft-criteria-credential", fallback.id)
-										await click("Save workflow")
-										await expect
-											.poll(() => sdk.automations.retrieve(saved.id))
-											.toMatchObject({
-												nodes: { draft: { criteria: { provider_credential_id: fallback.id } } },
-											})
+										await saveWorkflow()
+										expect(await sdk.automations.retrieve(saved.id)).toMatchObject({
+											nodes: { draft: { criteria: { provider_credential_id: fallback.id } } },
+										})
 									}
 								}),
 							)

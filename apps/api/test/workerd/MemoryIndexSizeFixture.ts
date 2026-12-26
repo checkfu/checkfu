@@ -8,10 +8,11 @@ import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 export class MemoryIndexSizeWorker extends Cloudflare.Worker<
 	MemoryIndexSizeWorker,
-	Record<never, never>
+	WorkerFixture
 >()("MemoryIndexSizeWorker") {}
 
 const workspaceId = "default"

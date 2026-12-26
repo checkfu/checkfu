@@ -386,11 +386,13 @@ const fetch = async (request, init) => {
 	assert.equal(url.origin, baseUrl)
 	assert.equal(`${sent.method} ${url.pathname}${url.search}`, route)
 	assert.equal(sent.headers.get("authorization"), `Bearer ${apiKey}`)
-	if (route === `POST ${mcpSubscriptions}`) {
-		const key = sent.headers.get("idempotency-key")
-		assert.ok(key === null || key.length > 0)
+	const key = sent.headers.get("idempotency-key")
+	// Both clients make a key for a create that takes one. Plain requests and the CLI send only a given one.
+	const client = group === "sdk" && calls <= expected.length * 2
+	if (client && [`POST ${mcpSubscriptions}`, `POST ${channelCollection}`].includes(route)) {
+		assert.ok(key, `${route} sent no Idempotency-Key`)
 	} else {
-		assert.equal(sent.headers.get("idempotency-key"), null)
+		assert.equal(key, null)
 	}
 	assert.deepEqual(sent.body === null ? undefined : await sent.json(), body)
 	return Response.json(answer, { status })

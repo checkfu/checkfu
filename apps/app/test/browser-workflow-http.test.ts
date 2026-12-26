@@ -219,7 +219,7 @@ it.skipIf(!required && !chrome)(
 									),
 								"the saved request in the read-only map",
 							)
-							await expect.poll(async () => (await read()).revision).toBe(initial.revision + 1)
+							expect((await read()).revision).toBe(initial.revision + 1)
 						}),
 					TEST_API_KEY,
 				)

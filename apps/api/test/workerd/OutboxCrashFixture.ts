@@ -43,6 +43,7 @@ import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
 import { TenantDOLive, TenantBytePurge, TenantFileExpired } from "../../src/Tenant/Tenant.do.ts"
 import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const WORKSPACE_ID = "ws_outbox_crash"
 const SESSION_ID = "sess_outbox_crash_1"
@@ -68,7 +69,7 @@ const REPLIED = {
 	text: "Hi",
 }
 
-export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Record<never, never>>()(
+export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, WorkerFixture>()(
 	"OutboxCrashWorker",
 ) {}
 
@@ -1144,7 +1145,7 @@ export default OutboxCrashWorker.make(
 				}
 
 				return HttpServerResponse.empty({ status: 404 })
-			}),
+			}).pipe(Effect.orDie),
 		}
 	}).pipe(
 		Effect.provide([

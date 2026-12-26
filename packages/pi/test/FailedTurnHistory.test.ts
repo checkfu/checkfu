@@ -1,0 +1,440 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
+import { CompactionEntry } from "@earendil-works/pi-durable"
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
+import * as Effect from "effect/Effect"
+import { describe, expect, it } from "vitest"
+import { changePiContext, exportPiContext } from "../src/Pi/PiDurableEngine.ts"
+import type { InMemoryStorage } from "../src/Testing/PiMemory.ts"
+import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
+import { HISTORY, count, makeProvider, openSession, setUp } from "./helpers/FailingTurns.ts"
+
+type Messages = ReturnType<typeof makeProvider>["contexts"][number]
+type State = ReturnType<typeof makeTestObjectState>
+
+const sqlOf = (state: State) => state.state.storage.sql
+
+const rowsOf = (state: State, table: string) => [...sqlOf(state).exec(`SELECT * FROM "${table}"`)]
+
+type Tables = ReadonlyArray<{
+	readonly sql: string
+	readonly rows: ReturnType<typeof rowsOf>
+	readonly name: string
+}>
+
+const readTables = (state: State): Tables =>
+	[
+		...sqlOf(state).exec(
+			"SELECT name, type, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid",
+		),
+	].map(({ name, type, sql }) => ({
+		name: String(name),
+		sql: String(sql),
+		rows: type === "table" ? rowsOf(state, String(name)) : [],
+	}))
+
+const stateFrom = (tables: Tables): State => {
+	const state = makeTestObjectState("session")
+	for (const { name, sql, rows } of tables) {
+		sqlOf(state).exec(sql)
+		for (const row of rows) {
+			const names = Object.keys(row)
+			sqlOf(state).exec(
+				`INSERT INTO "${name}" (${names.map((column) => `"${column}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+				...Object.values(row),
+			)
+		}
+	}
+	return state
+}
+
+/** The object's SQLite storage. After `seen.cut` statements the object is gone: every other one is refused. */
+const openStorage = async (state: State) => {
+	const sql = sqlOf(state)
+	const seen = { statements: 0, cut: Number.POSITIVE_INFINITY }
+	let lose = () => {}
+	const gone = new Promise<"gone">((resolve) => {
+		lose = () => resolve("gone")
+	})
+	const storage = await openDurableObjectSqliteStorage({
+		...state.state.storage,
+		sql: {
+			...sql,
+			exec: (query: string, ...bindings: ReadonlyArray<never>) => {
+				seen.statements++
+				if (seen.statements > seen.cut) {
+					lose()
+					throw new Error("The object is gone")
+				}
+				return sql.exec(query, ...bindings)
+			},
+		},
+	})
+	return {
+		seen,
+		gone,
+		storage: Object.assign(storage, {
+			cancelledOps: new Set<string>(),
+		}) as unknown as InMemoryStorage,
+	}
+}
+
+const shown = (messages: Messages | undefined) =>
+	(messages ?? []).filter(({ role }) => role !== "system")
+
+const FAILING = `failed-1. ${"y".repeat(5000)}`
+
+type Session = Awaited<ReturnType<typeof setUp>>
+
+/** Five large results fill the window, then the answer breaks off. */
+const failTurn = async (session: Session) => {
+	session.provider.reads = 1
+	session.provider.readsAtOnce = 5
+	session.provider.broken = true
+	const sent = await session.send(FAILING)
+	session.provider.broken = false
+	return sent
+}
+
+/** The tables of a session that answered every message so far. */
+const fullSession = async () => {
+	const state = makeTestObjectState("session")
+	const session = await setUp((await openStorage(state)).storage)
+	const full = { tables: readTables(state), window: session.provider.window + 40_000 }
+	await session.close()
+	return full
+}
+
+type Full = Awaited<ReturnType<typeof fullSession>>
+
+/** Opens the session on `tables`. Pi goes on at once with a turn it had begun, while the provider is still `broken`. */
+const open = async (tables: Tables, window: number, broken = false) => {
+	const state = stateFrom(tables)
+	const opened = await openStorage(state)
+	const provider = makeProvider()
+	provider.provider.window = window
+	provider.provider.broken = broken
+	const session = await openSession(provider, opened.storage, { turn: HISTORY, unpublished: [] })
+	return { ...provider, ...session, state, opened }
+}
+
+/** Waits until the refused statement's transaction is rolled back. */
+const rolledBack = () =>
+	new Promise<void>((resolve) => {
+		setTimeout(resolve, 5)
+	})
+
+/** Fails a turn and loses the object `cut` statements after its answer broke off. */
+const failAndLose = async ({ tables, window }: Full, cut: number) => {
+	const session = await open(tables, window)
+	const { opened, provider } = session
+	let brokenAt = 0
+	provider.onBroken = () => {
+		if (brokenAt === 0) {
+			brokenAt = opened.seen.statements
+			opened.seen.cut = brokenAt + cut
+		}
+	}
+	const result = await Promise.race([failTurn(session).catch(() => opened.gone), opened.gone])
+	await rolledBack()
+	return { result, tables: readTables(session.state) }
+}
+
+const endFailedTurn = async (session: Session) => {
+	expect(await session.send(FAILING)).toBe(false)
+	session.provider.broken = false
+}
+
+const entriesIn = (tables: Tables, text: string): number =>
+	tables.flatMap(({ rows }) => rows.filter((row) => String(row["record"]).includes(text))).length
+
+const historyAt = (session: Session, turn: number, unpublished: ReadonlyArray<string>) =>
+	Effect.runPromise(
+		exportPiContext(session.backend, { turn, unpublishedOperationIds: unpublished }),
+	)
+
+const published = (index: number): Messages[number] => ({
+	role: "user",
+	content: `published-${index}. ${"x".repeat(15_000)}`,
+	timestamp: index,
+})
+
+/** Puts `messages` into the one entry that starts the context, where a failed turn used to leave them. */
+const holdInOneEntry = async (session: Session, messages: Messages) => {
+	const conversation = await (await session.backend.pi()).root(BACKGROUND_CONTEXT)
+	const write = async (entry: Parameters<typeof conversation.submit>[0]) => {
+		await (await conversation.submit(entry, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT)
+	}
+	await write({
+		type: "write",
+		entry: {
+			kind: "test.summary",
+			head: "self",
+			model: [{ role: "user", content: "dropped", timestamp: 0 }],
+		},
+	})
+	const target = (await conversation.context(BACKGROUND_CONTEXT)).head?.id
+	if (target === undefined) {
+		throw new Error("The entry must start the context")
+	}
+	await write({
+		type: "write",
+		entry: {
+			kind: "checkfu.omit_unanswered",
+			edits: [{ target, action: "replace", messages: [...messages] }],
+		},
+	})
+}
+
+const callsAndResults = (messages: Messages) => ({
+	calls: messages.flatMap((message) =>
+		message.role === "assistant"
+			? message.content.flatMap((part) => (part.type === "toolCall" ? [part.id] : []))
+			: [],
+	),
+	results: messages.flatMap((message) =>
+		message.role === "toolResult" ? [message.toolCallId] : [],
+	),
+})
+
+describe("the history before a failed turn", () => {
+	it("can be summarized again when the failed turn's own results filled the window", async () => {
+		const session = await setUp()
+		try {
+			session.provider.window += 40_000
+			session.provider.reads = 1
+			session.provider.readsAtOnce = 5
+			session.provider.broken = true
+			expect(await session.send(`failed-1. ${"y".repeat(5000)}`)).toBe(false)
+			session.provider.broken = false
+			const before = session.contexts.at(HISTORY - 1)
+			expect(await session.send("next-0.")).toBe(true)
+			expect(shown(session.contexts.at(-1)).slice(0, -2)).toEqual(shown(before))
+			for (let index = 1; index <= 8; index++) {
+				expect(await session.send(`next-${index}. ${"z".repeat(8000)}`)).toBe(true)
+			}
+			const context = session.answered.at(-1)
+			expect(count(context, "next-8.")).toBe(1)
+			expect(count(context, "failed-")).toBe(0)
+		} finally {
+			await session.close()
+		}
+	})
+
+	it("is the same after a loss of the object at any statement after the failure", async () => {
+		const full = await fullSession()
+		const intact = await open(full.tables, full.window)
+		const history = await historyAt(intact, HISTORY, [])
+		expect(history).toHaveLength(HISTORY * 2)
+		await intact.close()
+		const expectHistoryOnce = (messages: Messages | undefined) => {
+			expect(shown(messages).slice(0, -1)).toEqual(history)
+			expect(shown(messages).at(-1)).toMatchObject({ role: "user", content: "again." })
+		}
+
+		const written = new Set<number>()
+		for (let cut = 0; ; cut++) {
+			const lost = await failAndLose(full, cut)
+			written.add(entriesIn(lost.tables, "checkfu.published-history"))
+
+			const next = await open(lost.tables, full.window, true)
+			await endFailedTurn(next)
+			expect(await next.send("again.")).toBe(true)
+			expectHistoryOnce(next.contexts.at(-1))
+			await next.close()
+
+			const forked = await open(lost.tables, full.window, true)
+			expect(await historyAt(forked, HISTORY, [])).toEqual(history)
+			await endFailedTurn(forked)
+			expect(await historyAt(forked, HISTORY + 1, [`turn:${HISTORY + 1}`])).toEqual(history)
+			expect(await forked.send("again.")).toBe(true)
+			expectHistoryOnce(forked.contexts.at(-1))
+			await forked.close()
+
+			const compacted = await open(lost.tables, full.window, true)
+			// Before the switch only the failed turn's results follow its summary: nothing is old enough to summarize.
+			const switched = entriesIn(lost.tables, "checkfu.published-history") > 0
+			expect(await Effect.runPromise(changePiContext(compacted.backend, { _tag: "Compact" }))).toBe(
+				switched ? "changed" : "unchanged",
+			)
+			await endFailedTurn(compacted)
+			expect(await compacted.send("again.")).toBe(true)
+			const last = JSON.stringify(compacted.contexts.at(-1))
+			expect(count(last, "failed-")).toBe(0)
+			expect(count(last, `published-${HISTORY}.`)).toBe(1)
+			expect(count(last, "published-1.")).toBe(switched ? 0 : 1)
+			expect(count(last, "summary-")).toBe(switched ? 1 : 0)
+			await compacted.close()
+			if (lost.result !== "gone") {
+				break
+			}
+		}
+		expect(written).toEqual(new Set([0, 5]))
+	}, 60_000)
+
+	it("keeps images, signed thoughts, and every call beside its results", async () => {
+		const provider = makeProvider()
+		const session = { ...provider, ...(await openSession(provider)) }
+		try {
+			for (let index = 1; index <= 8; index++) {
+				expect(await session.send(`published-${index}. ${"x".repeat(15_000)}`)).toBe(true)
+			}
+			session.provider.reads = 1
+			session.provider.readsAtOnce = 5
+			expect(await session.send("published-9.")).toBe(true)
+			expect(await session.send("published-10.")).toBe(true)
+			const before = shown(session.contexts.at(-1))
+			const held = callsAndResults(before)
+			expect(held.calls).toHaveLength(5)
+			expect(held.results).toEqual(held.calls)
+			expect(count(JSON.stringify(before), '"signed-thought"')).toBe(1)
+			expect(count(JSON.stringify(before), '"image/png"')).toBe(5)
+
+			session.provider.window = (session.answered.at(-1)?.length ?? 0) + 40_000
+			expect(await failTurn(session)).toBe(false)
+			const paid = session.summaries.length
+			expect(paid).toBeGreaterThan(0)
+			expect(await session.send("next-0.")).toBe(true)
+			expect(shown(session.contexts.at(-1)).slice(0, before.length)).toEqual(before)
+
+			for (let index = 1; index <= 12; index++) {
+				expect(await session.send(`next-${index}. ${"z".repeat(15_000)}`)).toBe(true)
+				const { calls, results } = callsAndResults(session.contexts.at(-1) ?? [])
+				expect(results).toEqual(calls)
+			}
+			expect(session.summaries.length).toBeGreaterThan(paid)
+		} finally {
+			await session.close()
+		}
+	})
+
+	it("is taken out of the one entry an earlier version left it in, after a loss at any statement too", async () => {
+		const state = makeTestObjectState("session")
+		const provider = makeProvider()
+		const stuck = {
+			...provider,
+			...(await openSession(provider, (await openStorage(state)).storage)),
+		}
+		expect(await stuck.send("first.")).toBe(true)
+		const history = Array.from({ length: HISTORY }, (_, index) => published(index + 1))
+		await holdInOneEntry(stuck, history)
+		stuck.provider.broken = true
+		expect(await stuck.send("failed-1.")).toBe(false)
+		const tables = readTables(state)
+		const progress = stuck.progress()
+		await stuck.close()
+
+		const written = new Set<number>()
+		for (let cut = 0; ; cut++) {
+			const lostState = stateFrom(tables)
+			const opened = await openStorage(lostState)
+			const lostProvider = makeProvider()
+			const lost = await openSession(lostProvider, opened.storage, progress)
+			opened.seen.cut = opened.seen.statements + cut
+			await Promise.race([lost.send("again.").catch(() => opened.gone), opened.gone])
+			await rolledBack()
+			const left = readTables(lostState)
+			// The message itself is in: the history was written before it.
+			if (entriesIn(left, "again.") > 0) {
+				break
+			}
+			written.add(entriesIn(left, "checkfu.published-history"))
+
+			const nextProvider = makeProvider()
+			const next = await openSession(
+				nextProvider,
+				(await openStorage(stateFrom(left))).storage,
+				progress,
+			)
+			expect(await next.send("again.")).toBe(true)
+			const context = shown(nextProvider.contexts.at(-1))
+			expect(context.slice(0, -1)).toEqual(history)
+			expect(context.at(-1)).toMatchObject({ role: "user", content: "again." })
+			await next.close()
+		}
+		expect(written).toEqual(new Set([0, 5]))
+	}, 60_000)
+
+	it("is summarized without a gap when that one entry held more than 1 MiB", async () => {
+		const provider = makeProvider()
+		const session = { ...provider, ...(await openSession(provider)) }
+		try {
+			expect(await session.send("first.")).toBe(true)
+			await holdInOneEntry(
+				session,
+				Array.from({ length: 80 }, (_, index) => published(index + 1)),
+			)
+			session.provider.broken = true
+			expect(await session.send("failed-1.")).toBe(false)
+			session.provider.broken = false
+			const paid = session.summaries.length
+			expect(await session.send("next-1.")).toBe(true)
+			expect(session.summaries.length).toBeGreaterThan(paid)
+			const seen = `${session.summaries.slice(paid).join("")}${session.answered.at(-1)}`
+			for (let index = 1; index <= 80; index++) {
+				expect(count(seen, `published-${index}.`)).toBe(1)
+			}
+			expect(count(session.answered.at(-1), "published-80.")).toBe(1)
+			expect(count(seen, "failed-")).toBe(0)
+		} finally {
+			await session.close()
+		}
+	})
+
+	it.each(["summary", "reset"] as const)(
+		"leaves the failed turn out when a %s lands while the history is written",
+		async (landing) => {
+			const session = await setUp()
+			try {
+				session.provider.window += 40_000
+				const before = shown(session.contexts.at(-1))
+				const pi = await session.backend.pi()
+				const conversationOf = pi.conversation.bind(pi)
+				let landed = 0
+				pi.conversation = async (...args) => {
+					const conversation = await conversationOf(...args)
+					if (conversation === undefined) {
+						return undefined
+					}
+					const contextOf = conversation.context.bind(conversation)
+					conversation.context = async (context, options) => {
+						const view = await contextOf(context, options)
+						// Only the history before the failed turn is read at an entry.
+						if (options?.at !== undefined && landed === 0) {
+							landed++
+							if (landing === "reset") {
+								await conversation.reset("fresh start", BACKGROUND_CONTEXT)
+								return view
+							}
+							const summary = await conversation.submit(
+								{
+									type: "write",
+									entry: {
+										kind: CompactionEntry.kind,
+										head: "self",
+										model: [{ role: "user", content: "other summary of failed-1.", timestamp: 0 }],
+									},
+								},
+								BACKGROUND_CONTEXT,
+							)
+							await summary.wait(BACKGROUND_CONTEXT)
+						}
+						return view
+					}
+					return conversation
+				}
+				expect(await failTurn(session)).toBe(false)
+				expect(landed).toBe(1)
+				expect(await session.send("again.")).toBe(true)
+				if (landing === "summary") {
+					expect(shown(session.contexts.at(-1)).slice(0, before.length)).toEqual(before)
+				} else {
+					expect(count(session.answered.at(-1), "fresh start")).toBe(1)
+					expect(count(session.answered.at(-1), "published-")).toBe(0)
+				}
+				expect(count(session.answered.at(-1), "failed-")).toBe(0)
+			} finally {
+				await session.close()
+			}
+		},
+	)
+})

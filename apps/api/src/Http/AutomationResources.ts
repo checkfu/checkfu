@@ -26,6 +26,7 @@ import {
 	parseRunTrigger,
 	toDomainTrigger,
 	storedTriggerContext,
+	withOpeningError,
 } from "../Workflow/AutomationRunRecords.ts"
 import type { AutomationInternalStats } from "../Workflow/AutomationRunRecords.ts"
 import type {
@@ -251,7 +252,7 @@ export const presentAutomationRun = (
 	const sessionId =
 		status === "started" ? (outcome?.session_id ?? trigger?.session_id ?? null) : null
 
-	let steps = progress.steps
+	let steps = withOpeningError(progress.steps, outcome?.error)
 	if (activeWait !== null) {
 		const graph = graphOfSnapshot(meta.graphJson === "" ? undefined : meta.graphJson)
 		steps = [

@@ -33,6 +33,7 @@ import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 import { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { TEST_MODEL } from "./TestModel.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 /** Workspace every session of the lifecycle kill fixture belongs to. */
 export const KILL_WORKSPACE_ID = WorkspaceId.make("ws_lifecycle_kills")
@@ -45,10 +46,9 @@ const RUNTIME_JSON = JSON.stringify({
 })
 
 /** Worker driving session lifecycle operations over real SessionDO, TenantDO, RepoLineageDO and R2. */
-export class LifecycleKillWorker extends Cloudflare.Worker<
-	LifecycleKillWorker,
-	Record<never, never>
->()("LifecycleKillWorker") {}
+export class LifecycleKillWorker extends Cloudflare.Worker<LifecycleKillWorker, WorkerFixture>()(
+	"LifecycleKillWorker",
+) {}
 
 // The test process keeps the remote state a teardown changes, so it outlives every kill.
 const reportTeardown = async (
@@ -293,7 +293,7 @@ export default LifecycleKillWorker.make(
 				}
 
 				return HttpServerResponse.empty({ status: 404 })
-			}),
+			}).pipe(Effect.orDie),
 		}
 	}).pipe(
 		Effect.provide([
