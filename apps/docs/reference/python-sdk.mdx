@@ -31,7 +31,7 @@ with Checkfu() as client:
                 break
 ```
 
-Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` (one that is `None` is left out) and an optional `idempotency_key=` on supported writes. If the operation does not declare an `Idempotency-Key` header, passing a key raises `TypeError` before any request is sent. A list call returns one page; `client.pages(client.agents.list, params={"limit": 100})` yields every item, reading pages as they are needed. Path values follow the method: `client.pages(client.sessions.events.list, session_id)`. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths.
+Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` (one that is `None` is left out) and an optional `idempotency_key=` on supported writes. If the operation does not declare an `Idempotency-Key` header, passing a key raises `TypeError` before any request is sent. A list call returns one page; `client.pages(client.agents.list, params={"limit": 100})` yields every item, reading pages as they are needed. Path values follow the method: `client.pages(client.sessions.events.list, session_id)`. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths. A query parameter the operation does not take raises `TypeError` before anything is sent, and the error lists those it takes. One that is newer than your SDK needs a newer SDK.
 
 ## Async calls
 

@@ -13,11 +13,13 @@ import tracemalloc
 import unittest
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from operator import attrgetter
 from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 
+import checkfu
 from checkfu import (
     APIError,
     AsyncCheckfu,
@@ -659,6 +661,55 @@ class Calls(BothClients):
             self.assertIn("agents has no get. It has: ", str(result))
             self.assertIn("retrieve", str(result))
             self.assertEqual(sent, [])
+
+    async def test_refuses_a_query_parameter_the_operation_does_not_take(self):
+        newer = " For a parameter this SDK version does not know, install a newer version."
+        for call, told in (
+            (
+                lambda api: api.sessions.events.list("ses_1", params={"after": 3, "turn": 2, "limit": 1}),
+                "sessions.events.list takes no query parameter after, turn. It takes page, limit, types, ",
+            ),
+            (
+                lambda api: api.sessions.events.stream("ses_1", params={"limit": 3}),
+                "sessions.events.stream takes no query parameter limit. It takes event_deltas[], include, after.",
+            ),
+            (
+                lambda api: api.webhooks.pause("wh_1", params={"force": True}),
+                "webhooks.pause takes no query parameter force. It takes none.",
+            ),
+            (
+                lambda api: api.artifacts.versions.download("art_1", 2, params={"path": "a"}),
+                "artifacts.versions.download takes no query parameter path. It takes file.",
+            ),
+            (
+                lambda api: api.pages(api.agents.list, params={"nme": "a"}),
+                "agents.list takes no query parameter nme. It takes ",
+            ),
+        ):
+            for result, sent, _ in await self.both([], call):
+                self.assertIsInstance(result, TypeError)
+                self.assertTrue(str(result).startswith(told), result)
+                self.assertTrue(str(result).endswith(newer), result)
+                self.assertEqual(sent, [])
+        gone = dict(status_code=200, json={})
+        for _, sent, _ in await self.both([gone], lambda api: api.agents.list(params={"nme": None})):
+            self.assertEqual(sent[0].url.query, b"")
+
+    async def test_pages_through_every_list(self):
+        table = json.loads(Path(checkfu.__file__).with_name("routes.json").read_text("utf-8"))
+        lists = {name: route for name, route in table.items() if "page" in route[5]}
+        self.assertGreater(len(lists), 30)
+        answers = [
+            dict(status_code=200, json={"data": [1], "next_page": "p2"}),
+            dict(status_code=200, json={"data": [2], "next_page": None}),
+        ]
+        for name, (_, path, *_, takes) in lists.items():
+            ids = ["id"] * path.count("{")
+            every = {parameter: "1" for parameter in takes if parameter != "page"}
+            walk = lambda api: api.pages(attrgetter(name)(api), *ids, params=every)
+            for result, sent, _ in await self.both(answers, walk):
+                self.assertEqual(result, [1, 2], name)
+                self.assertEqual([dict(request.url.params) for request in sent], [every, {**every, "page": "p2"}])
 
     async def test_leaves_out_a_none_parameter(self):
         page = dict(status_code=200, json={"data": [], "next_page": None})
