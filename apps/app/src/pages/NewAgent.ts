@@ -5,7 +5,8 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { agentStyles } from "../agent-styles.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import { Navigate, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
+import { RetryDiscardedNavigation } from "../effect-ui/DraftNavigation.ts"
+import { Navigate } from "../effect-ui/Navigation.ts"
 
 const AgentForm = Component.lazy("NewAgentForm", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),

@@ -602,6 +602,28 @@ describe("Uploadable bodies and toFile", () => {
 	const withUrl = (response: Response, url: string): Response =>
 		Object.defineProperty(response, "url", { value: url })
 
+	it("says what to pass instead of text", async () => {
+		const { client, seen } = recording()
+		const lines = {
+			async *[Symbol.asyncIterator]() {
+				yield "a line"
+			},
+		}
+		try {
+			for (const text of ["hello", lines]) {
+				await expect(
+					client.files.upload({ body: text as unknown as Blob, filename: "a.txt" }),
+				).rejects.toMatchObject({
+					_tag: "CheckfuConfigError",
+					message: expect.stringContaining("For text, pass new Blob([text])"),
+				})
+			}
+			expect(seen).toEqual([])
+		} finally {
+			await client.close()
+		}
+	})
+
 	it("infers the filename and type from each kind of body", async () => {
 		const { client, seen } = recording()
 		try {

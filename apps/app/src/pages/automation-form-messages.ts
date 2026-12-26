@@ -1,4 +1,4 @@
-import { Router, UiSchema } from "effect/ui"
+import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import { Approvals, Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
 import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
@@ -53,6 +53,7 @@ export const Message = UiSchema.TaggedEnum({
 	Submit: { confirmReview: Schema.Boolean },
 	DiscardAttempt: {},
 	Saved: { id: Schema.String },
+	SaveSettled: { id: Schema.String },
 	Review: { latest: Automation, draft: Draft, conflicts: Schema.Array(Conflict) },
 	Failed: {
 		message: Schema.String,
@@ -62,9 +63,5 @@ export const Message = UiSchema.TaggedEnum({
 		missing: Schema.Boolean,
 	},
 	Navigate: { href: Schema.String },
-	ReviewNavigation: { attempt: Router.Attempt },
-	KeepEditing: {},
-	DiscardDraft: {},
-	RetryBlocked: {},
 	Cancel: {},
 })

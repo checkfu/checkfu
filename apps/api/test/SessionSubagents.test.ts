@@ -481,11 +481,11 @@ describe("subagent_start", () => {
 				expect(yield* ask({ op: "diff", subagent_id: PARENT })).toMatchObject({ is_error: true })
 				return {
 					saved: saved.commit.commitId,
-					seed: memory.storeFor(childId).rebuildSeedForContainer(),
+					head: memory.storeFor(childId).getState().headCommitId,
 				}
 			}),
 		)
-		expect(child.seed.headCommitId).toBe(child.saved)
+		expect(child.head).toBe(child.saved)
 	})
 })
 

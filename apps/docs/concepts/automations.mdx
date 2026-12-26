@@ -252,7 +252,7 @@ Use `each` to run one HTTP request, tool call, script, resource action, or child
 
 For Memory, Files, Artifacts, Sessions, and Session messages, each result contains `exit` and `output`. The `missing`, `conflict`, and `none` resource exits are item outcomes you can check downstream. The run trace shows each resource exit in input order, including when an error ends the step. Reading Sessions requires concurrency of one so the Session cursor advances in order. Child workflows also require concurrency of one. Each item waits for its child outcome, and the ordered results include the child run ID, status, and any result.
 
-Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
+Use a `run` node to call another automation by `automation_id`. Its `input` can be JSON with workflow references. The child receives that value as `trigger.body` and records its `parent_run_id`. The parent waits for the child's outcome and can read `{{nodes.<id>.output.result}}` or `{{nodes.<id>.output.run_id}}` on `out`. The recorded step names the child in `child_run_id`, also when the child failed. A child that ends with an agent waits for the turn to finish and returns its reply. An unavailable child, failed or cancelled run, timeout, or cycle takes `error`. The `timeout` defaults to 24 hours.
 
 If the `run` node reaches its timeout, the workflow requests cancellation of that child before taking the `error` exit.
 
@@ -291,6 +291,8 @@ A `tool` node uses a vault credential for a public HTTPS target. Give an MCP tar
 ### Generate text or JSON with a model
 
 A `model` step sends one prompt to a model through a provider credential in the Automation's workspace whose provider serves Chat Completions. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
+
+A model step costs what the provider states, or else the model's listed price, as in a Session. A model without a listed price, such as every `vercel-ai-gateway` model, is [unpriced](/concepts/budgets#how-blocking-budgets-work): one such step under a blocking spend budget stops every later model request the budget covers.
 
 If Checkfu loses the reply after the request may have reached the provider, the step takes the `error` exit with `workflow_model_outcome_unconfirmed`. Checkfu sends at most one model request for that step, including after a Worker restart.
 

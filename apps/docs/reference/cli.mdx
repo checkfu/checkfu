@@ -161,6 +161,8 @@ Two commands check an Automation and exit `1` when they find a fault, with the r
 - `checkfu automations test`: when the `verdict` is `failed`. A preview of one step (`--step`) does the same when that step is wrong. A test that stops at a step it does not run, such as a tool call, has the `verdict` `waiting` and exits `0`; `stderr` then names the step, because nothing after it was checked. Scripts that declare no tools run when you pass `--automation-id`.
 - `checkfu automations test-tools`: when `problems` is not empty, because a tool is missing, its URL is not public HTTPS, or its server or credential did not answer.
 
+`checkfu environments rebuild` exits `1` when the setup failed, with the build and its `log_tail` on `stdout`.
+
 `checkfu webhooks test` exits `0` once the delivery is queued. Read how it went with `checkfu webhooks:deliveries list --webhook-id ID`.
 
 A request that gets no answer for ten minutes ends with exit code `7`. The time grows with what is uploaded, and a stream or a wait that has started is not cut.

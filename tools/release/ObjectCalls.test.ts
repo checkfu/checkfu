@@ -6,6 +6,7 @@ const release = (input: {
 	readonly answer?: string
 	readonly calls?: string
 	readonly inferred?: string
+	readonly provided?: string
 }) =>
 	new Map([
 		[
@@ -38,7 +39,7 @@ const release = (input: {
 				return { deliver ${input.inferred ?? ""} }
 			})
 			export const live = Effect.gen(function* () {
-				yield* host.declare("Channels", yield* channelObject)
+				yield* host.declare("Channels", yield* channelObject${input.provided ?? ""})
 			})`,
 		],
 	])
@@ -68,6 +69,13 @@ test("reports a new method of a Worker and of an object without a written shape"
 			inferred: ", close: () => Effect.void",
 		}),
 	).toEqual(["ApiWorker.wake is new", "Channels.close is new"])
+})
+
+test("reads an object that is built with a service of its own", () => {
+	const provided = ".pipe(Effect.provideService(Directory, directory))"
+	expect(changesTo({ provided, inferred: ", close: () => Effect.void" })).toEqual([
+		"Channels.close is new",
+	])
 })
 
 test("names an answer it cannot read", () => {

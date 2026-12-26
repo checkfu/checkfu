@@ -142,7 +142,7 @@ export const groups = {
 	clients: {
 		cwd: "tools/release",
 		script: "test:package",
-		filter: "acceptance",
+		filter: undefined,
 		files: ["Package.test.ts"],
 	},
 	ui: {

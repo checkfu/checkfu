@@ -1753,7 +1753,12 @@ describe("YAML projects", () => {
 					yield* fs.remove(automationFile)
 					const blocked = yield* apply("--prune", "--force", "--yes")
 					expect(blocked.exitCode).not.toBe(0)
-					expect(blocked.stderr).toContain("Archive the resource explicitly")
+					for (const command of [
+						`checkfu vaults archive --vault-id ${vault.id}`,
+						`checkfu memory-stores archive --memory-store-id ${store.id}`,
+					]) {
+						expect(blocked.stderr).toContain(command)
+					}
 					const activeVault = yield* cli.run(["vaults", "retrieve", "--vault-id", vault.id])
 					expect(JSON.parse(activeVault.stdout)).toMatchObject({ archived_at: null })
 					const activeStore = yield* cli.run([
@@ -2504,6 +2509,70 @@ describe("YAML projects", () => {
 						expect(JSON.parse(listed.stdout)).toMatchObject({ data: [{ config: expected }] })
 						expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
 					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("names the settings an Environment file leaves out, and blocks a change the API refuses", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "cloud.yaml")
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, file], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					const write = (name: string, config?: Schema.JsonObject) =>
+						fs.writeFileString(file, stringify({ type: "environment", name, config }))
+					const limited = {
+						type: "limited",
+						allowed_hosts: ["api.example.test"],
+						allow_mcp_servers: false,
+						allow_package_managers: false,
+					}
+					const packages = { apt: ["ripgrep"] }
+
+					yield* write("Cloud", { type: "cloud", networking: limited, packages })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{ action: "blocked", reason: expect.stringContaining("cannot reach deb.debian.org") },
+					])
+					yield* write("Cloud", {
+						type: "cloud",
+						networking: limited,
+						env: { NODE_ENV: "production" },
+						setup: { script: "true" },
+					})
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+					expect(plan(yield* apply("--dry-run"))[0]).not.toHaveProperty("reason")
+
+					const kept =
+						"The file leaves out config.networking, config.env, config.setup, so the saved values stay. Set config.networking to replace the whole config."
+					yield* write("Cloud")
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{ action: "unchanged", reason: kept },
+					])
+					yield* write("Renamed")
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update", reason: kept }])
+
+					yield* write("Renamed", { type: "cloud", packages })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{ action: "blocked", reason: expect.stringContaining("cannot reach deb.debian.org") },
+					])
+					yield* write("Renamed", { type: "self_hosted" })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{
+							action: "blocked",
+							reason: expect.stringContaining("config.type can only be set when"),
+						},
+					])
+					const refused = yield* apply("--yes")
+					expect(refused.exitCode).toBe(2)
+					expect(refused.stderr).toContain("config.type can only be set when")
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))

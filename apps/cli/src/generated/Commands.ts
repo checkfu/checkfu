@@ -1996,7 +1996,7 @@ const agentsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
+		"Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -4062,7 +4062,7 @@ const automationsCalibrationCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
+		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
 	),
 )
 
@@ -7543,7 +7543,7 @@ const evalRunsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
+		"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7831,7 +7831,7 @@ const evalSetsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalSetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. (accepts flags and/or JSON/YAML on stdin)",
+		"Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -9673,7 +9673,7 @@ const inboundChannelsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bind an agent to an incoming channel (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
+		"Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type. (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
 	),
 	CommandWithExamples([
 		{
@@ -9864,7 +9864,7 @@ const inboundChannelsListEventsCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsListEventsCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
+		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs.",
 	),
 )
 
@@ -10705,7 +10705,9 @@ const memoryStoresArchiveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresArchiveCommandSpec, flags),
 ).pipe(
-	CommandWithDescription("Make a memory store read-only and stop new sessions from attaching it"),
+	CommandWithDescription(
+		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+	),
 )
 
 const memoryStoresCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -11370,7 +11372,7 @@ const memoryStoresMemoriesUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresMemoriesUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Correct or replace a memory's content, optionally only if it is unchanged since it was read (accepts flags and/or JSON/YAML on stdin)",
+		"Change a memory: correct or replace its content, optionally only if it is unchanged since it was read (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
