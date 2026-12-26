@@ -145,13 +145,13 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						workspace,
 					),
 				),
-			/** Takes back, or steers to the running turn, the one message that waits in the first conversation. */
+			/** Takes back, or steers to the running turn, the oldest message that waits in the first conversation. */
 			unqueue: (how: "taken back" | "steered") =>
 				Effect.gen(function* () {
 					const { data } = yield* read(`${path}/conversations`, Conversations)
 					const inputs = `/v1/sessions/${data[0]?.session_id}/inputs`
 					const waiting = yield* read(inputs, Events)
-					expect(waiting.data).toHaveLength(1)
+					expect(waiting.data).not.toHaveLength(0)
 					const input = `${inputs}/${waiting.data[0]?.id}`
 					yield* how === "steered"
 						? call("POST", `${input}/steer`, undefined, workspace)
@@ -977,6 +977,29 @@ it(
 				yield* skip(24)
 				yield* pass(6)
 				expect(world.replies).toEqual(["both"])
+				expect((yield* log).toSorted()).toEqual(["received", "received", "replied"])
+			}),
+		),
+)
+
+it(
+	"sends no answer for a message that was taken back from a turn that another message keeps",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, write, unqueue, pass, log } = yield* openChannel(world)
+				const thinking = Promise.withResolvers<void>()
+				world.platform.thinks = thinking.promise
+				yield* say("1")
+				yield* pass(1)
+				yield* reply("2")
+				yield* pass(1)
+				yield* write("From the console")
+				yield* unqueue("taken back")
+				thinking.resolve()
+				yield* pass(2)
+				expect(world.replies).toEqual(["ok"])
 				expect((yield* log).toSorted()).toEqual(["received", "received", "replied"])
 			}),
 		),
