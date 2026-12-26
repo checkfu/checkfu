@@ -211,4 +211,15 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "scheduled_input_repeats",
 		statements: ["ALTER TABLE scheduled_inputs ADD COLUMN repeat_json TEXT"],
 	},
+	{
+		// The columns are empty for a subagent of v0.0.9: what it spent is read from it once.
+		version: 29,
+		name: "subagent_spend",
+		statements: [
+			"ALTER TABLE subagent_sessions ADD COLUMN spend_turn INTEGER",
+			"ALTER TABLE subagent_sessions ADD COLUMN run_limit_micro_usd INTEGER",
+			"ALTER TABLE subagent_sessions ADD COLUMN earlier_micro_usd INTEGER",
+			"CREATE TABLE subagent_model_requests (request_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn INTEGER NOT NULL, status TEXT NOT NULL, micro_usd INTEGER NOT NULL, priced INTEGER NOT NULL, started_at INTEGER NOT NULL)",
+		],
+	},
 ]

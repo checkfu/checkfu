@@ -1651,6 +1651,16 @@ export const makeSessionObjectController = (
 					),
 				)
 			}
+			if (typeof payload.subagentOf === "string" && options.sessionClient !== undefined) {
+				await runEffect(
+					options.sessionClient.forSession(payload.subagentOf).recordSubagentSpend({
+						session_id: payload.sessionId,
+						request_id: payload.requestId,
+						cost_micro_usd: payload.costMicroUsd ?? 0,
+						priced: payload.costMicroUsd !== null,
+					}),
+				)
+			}
 			return
 		}
 		const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
@@ -2534,6 +2544,9 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.sync(() => store().admitModelRequest(input, nowMs)),
 			),
+		admitSubagentRequest: (input) => Effect.sync(() => store().admitSubagentRequest(input)),
+		recordSubagentSpend: (report) => Effect.sync(() => store().recordSubagentSpend(report)),
+		spentLimit: (turn) => Effect.sync(() => store().spentLimit(turn)),
 		settleModelRequest: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -3047,6 +3060,9 @@ export const SessionDOLive = SessionDO.make(
 					getSessionOutputs: controller.getSessionOutputs,
 					listSessionOutputs: controller.listSessionOutputs,
 					admitModelRequest: controller.admitModelRequest,
+					admitSubagentRequest: controller.admitSubagentRequest,
+					recordSubagentSpend: controller.recordSubagentSpend,
+					spentLimit: controller.spentLimit,
 					settleModelRequest: controller.settleModelRequest,
 					getModelRequest: controller.getModelRequest,
 					listModelRequests: controller.listModelRequests,

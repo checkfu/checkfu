@@ -35,7 +35,6 @@ import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import type {
 	JournalStepSummary,
-	ModelAdmission,
 	OpenSessionInput,
 	SessionEnds,
 	SessionAction,
@@ -85,7 +84,9 @@ import type {
 	SessionUsageSummaryRecord,
 	SubmitUserInputRequest,
 	SubmitUserInputResult,
+	SpentLimit,
 } from "./SessionStore.ts"
+import type { SubagentSpendReport } from "./SubagentSpendStore.ts"
 
 /** Wire-safe input payload for `SessionDO.runnerSendInitialMessages`. */
 interface RunnerSendInitialMessagesInput {
@@ -393,7 +394,7 @@ export type SessionObjectShape = {
 	/** Who takes the turn's result when it ends: the run of an automation, or the agent that started a subagent. */
 	readonly resultTakenBy: (turn: number) => Effect.Effect<ResultTaker | null>
 	readonly countPendingInputs: () => Effect.Effect<number>
-	/** Records a session a subagent tool of this session started. */
+	/** Records a session a subagent tool of this session started or sent work, under the turn that did. */
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>
 	/** The sessions subagent tools of this session started, oldest first. */
 	readonly listSubagentSessions: () => Effect.Effect<ReadonlyArray<SubagentSessionRow>>
@@ -556,9 +557,17 @@ export type SessionObjectShape = {
 		readonly workspace_budget?: "open" | "guarded"
 		readonly unpriced_acks?: number
 		readonly max_cost_micro_usd?: number
-		/** What the session's subagent sessions have settled, counted against its own model spend limit. */
-		readonly subagents_spent_micro_usd?: number
-	}) => Effect.Effect<ModelAdmission>
+		/** The session's subagents were asked for what they had not reported. */
+		readonly checked?: boolean
+	}) => Effect.Effect<ReturnType<SessionStore["admitModelRequest"]>>
+	/** Admits a request of a subagent this session started under this session's limits, and holds the most it may cost. */
+	readonly admitSubagentRequest: (
+		input: Parameters<SessionStore["admitSubagentRequest"]>[0],
+	) => Effect.Effect<ReturnType<SessionStore["admitSubagentRequest"]>>
+	/** Records what a subagent's request cost, once however often it is told. */
+	readonly recordSubagentSpend: (report: SubagentSpendReport) => Effect.Effect<void>
+	/** Which limit of the session or of its run is spent, its subagents' spend counted. */
+	readonly spentLimit: (turn: number) => Effect.Effect<SpentLimit | null>
 	readonly settleModelRequest: (input: {
 		readonly request_id: string
 		readonly status: "settled" | "failed"

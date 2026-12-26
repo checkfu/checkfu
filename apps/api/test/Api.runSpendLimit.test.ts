@@ -12,11 +12,14 @@ import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { ToolEventsPollInterval } from "../src/Harness/SessionHarness.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
+import type { SessionObjectShape } from "../src/Session/SessionDoDef.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -127,6 +130,233 @@ it("holds a run's model requests under its own cap, counting requests in flight 
 		await world.closeAll()
 	}
 })
+
+/** A turn that waits, with two subagents whose turns wait too, so that a test makes their model requests. */
+const delegating = async (
+	test: (room: {
+		readonly parent: string
+		readonly first: string
+		readonly second: string
+		readonly holder: SessionObjectShape
+		readonly post: (path: string, body: unknown) => Effect.Effect<Response>
+		readonly begin: (
+			session: string,
+			request_id: string,
+			max_cost_micro_usd?: number,
+		) => Effect.Effect<unknown>
+		readonly settle: (session: string, request_id: string, cost: number) => Effect.Effect<unknown>
+	}) => Effect.Effect<void>,
+	limits: { readonly session?: number; readonly run?: number } = {},
+	/** What the parent's next answers to its subagents fail with. */
+	failures: Array<unknown> = [],
+) => {
+	const entered = Promise.withResolvers<void>()
+	const resume = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{
+			wrapSessionClient: (client) => ({
+				forSession: (id) => {
+					const object = client.forSession(id)
+					return {
+						...object,
+						admitSubagentRequest: (input) =>
+							Effect.suspend(() =>
+								failures.length === 0
+									? object.admitSubagentRequest(input)
+									: Effect.die(failures.shift()),
+							),
+					}
+				},
+			}),
+			beforePrepare: () =>
+				Effect.promise(async () => {
+					entered.resolve()
+					await resume.promise
+				}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const runner = yield* SessionRunner
+				const parent = (yield* createIdleSession(fetch)).id
+				const post = (path: string, body: unknown) =>
+					sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+				if (limits.session !== undefined) {
+					const changed = yield* post(`/v1/sessions/${parent}`, {
+						model_spend_limit_micro_usd: limits.session,
+					})
+					expect(changed.status).toBe(200)
+				}
+				const started = yield* post(`/v1/sessions/${parent}/runs`, {
+					prompt: "Delegate",
+					...(limits.run === undefined ? {} : { model_spend_limit_micro_usd: limits.run }),
+				})
+				expect(started.status).toBe(201)
+				yield* Effect.promise(() => entered.promise)
+				const subagent = (taskId: number) =>
+					Effect.map(
+						sessionSubagent(parent, 1, taskId, JSON.stringify({ op: "start", task: "Research" })),
+						(answer) => {
+							expect(answer.is_error, answer.text).toBe(false)
+							return answer.subagent_session_id!
+						},
+					)
+				yield* test({
+					parent,
+					first: yield* subagent(0),
+					second: yield* subagent(1),
+					holder: (yield* SessionClient).forSession(parent),
+					post,
+					begin: (session, request_id, max_cost_micro_usd = 500) =>
+						runner.beginModelUsage({
+							session_id: SessionId.make(session),
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							request_id,
+							turn: 1,
+							provider: "openai",
+							model: "gpt-4o-mini",
+							pricing_json: '{"type":"unknown"}',
+							max_cost_micro_usd,
+						}),
+					settle: (session, request_id, cost_micro_usd) =>
+						runner.settleModelUsage({
+							session_id: SessionId.make(session),
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							agent_id: "agnt_test",
+							request_id,
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 0,
+							output_tokens: 0,
+							total_tokens: 0,
+							cost_micro_usd,
+							priced: true,
+							record_workspace_budgets: true,
+						}),
+				})
+				resume.resolve()
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		vi.useRealTimers()
+		resume.resolve()
+		await world.closeAll()
+	}
+}
+
+const admitted = { allowed: true, capped: true }
+const refused = { allowed: false, reason: "budget_reached" }
+
+it.each([{ session: 1000 }, { run: 1000 }])(
+	"holds a turn and its subagents together to one limit: %o",
+	(limits) =>
+		delegating(
+			({ parent, first, second, begin, settle }) =>
+				Effect.gen(function* () {
+					for (const session of [first, second]) {
+						expect(yield* begin(session, `${session} one`)).toEqual(admitted)
+						yield* settle(session, `${session} one`, 500)
+					}
+					for (const session of [first, second, parent]) {
+						expect(yield* begin(session, `${session} two`)).toEqual(refused)
+					}
+				}),
+			limits,
+		),
+)
+
+it("gives the last money of a run to one of two subagents that ask at once", () =>
+	delegating(
+		({ parent, first, second, begin, settle }) =>
+			Effect.gen(function* () {
+				const answers = yield* Effect.all([begin(first, "one"), begin(second, "two")], {
+					concurrency: "unbounded",
+				})
+				expect(answers).toEqual([admitted, refused])
+				// The request of the first to ask, asked again after a lost answer, is the same money.
+				expect(yield* begin(first, "one")).toEqual(admitted)
+				yield* settle(first, "one", 100)
+				expect(yield* begin(parent, "parent", 700)).toEqual(admitted)
+			}),
+		{ run: 800 },
+	))
+
+it("lets a subagent's request go when the parent's object lacks the method, and only then", () => {
+	const failures: Array<unknown> = []
+	const reset = new Error("The object was reset.")
+	return delegating(
+		({ first, second, begin }) =>
+			Effect.gen(function* () {
+				failures.push(new ObjectUpdating({ method: "admitSubagentRequest" }))
+				expect(yield* begin(first, "updating", 5000)).toEqual({ allowed: true })
+				failures.push(reset)
+				expect(yield* begin(first, "lost once")).toEqual(admitted)
+				failures.push(reset, reset, reset)
+				expect(yield* begin(second, "unreachable")).toEqual({
+					allowed: false,
+					reason: "budget_unavailable",
+				})
+				expect(failures).toEqual([])
+			}),
+		{ run: 1000 },
+		failures,
+	)
+})
+
+it("frees what a subagent's request held when the subagent does not know the request", () => {
+	const started = Date.now()
+	vi.useFakeTimers({ toFake: ["Date"], now: started })
+	return delegating(
+		({ first, second, holder, begin }) =>
+			Effect.gen(function* () {
+				const lost = { session_id: first, request_id: "lost", settled_micro_usd: 0, checked: false }
+				expect(yield* holder.admitSubagentRequest({ ...lost, max_cost_micro_usd: 900 })).toEqual(
+					admitted,
+				)
+				expect(yield* begin(first, "too soon")).toEqual(refused)
+				vi.setSystemTime(started + 120_000)
+				expect(yield* begin(second, "later")).toEqual(admitted)
+			}),
+		{ run: 1000 },
+	)
+})
+
+it("keeps a limit that a person set on the subagent's own Session", () =>
+	delegating(
+		({ first, second, post, begin, settle }) =>
+			Effect.gen(function* () {
+				const changed = yield* post(`/v1/sessions/${first}`, { model_spend_limit_micro_usd: 100 })
+				expect(changed.status).toBe(200)
+				expect(yield* begin(first, "one")).toEqual(admitted)
+				yield* settle(first, "one", 100)
+				expect(yield* begin(first, "two")).toEqual(refused)
+				// The refused request holds nothing: all that is left goes to the other.
+				expect(yield* begin(second, "rest", 900)).toEqual(admitted)
+			}),
+		{ run: 1000 },
+	))
+
+it("counts what subagents spend against a blocking workspace budget", () =>
+	delegating(({ parent, first, second, post, begin, settle }) =>
+		Effect.gen(function* () {
+			const created = yield* post("/v1/budgets", {
+				name: "Everything",
+				scope_kind: "workspace",
+				metric: "total_spend_micro_usd",
+				window_kind: "lifetime",
+				hard_limit: 1000,
+				action: "block",
+			})
+			expect(created.status, yield* Effect.promise(() => created.clone().text())).toBe(201)
+			expect(yield* begin(first, "one")).toEqual(admitted)
+			yield* settle(first, "one", 1000)
+			expect(yield* begin(second, "two")).toEqual(refused)
+			expect(yield* begin(parent, "three")).toEqual(refused)
+		}),
+	))
 
 type SessionRunAnswer = {
 	readonly status?: string
