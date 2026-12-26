@@ -144,7 +144,7 @@ import { MEMORY_UNREAD, makeMachineMounts } from "./MachineMounts.ts"
 import {
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
-	withLeftOutMemory,
+	withLeftOutMounts,
 	withNotSavedMemory,
 } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
@@ -1142,10 +1142,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const repoStubs = placedStub(repoLineages, where)
 				const runObject = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Promise<A> =>
 					runPromise(effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie))
-				const readStoredObject = (key: string): Promise<ReadableStream<Uint8Array> | null> =>
+				const readStoredObject = (key: string) =>
 					runObject(
 						Effect.map(artifactBucket.get(key), (obj) =>
-							obj === null ? null : (obj.readable ?? Stream.toReadableStream(obj.body)),
+							obj === null
+								? null
+								: { size: obj.size, body: obj.readable ?? Stream.toReadableStream(obj.body) },
 						),
 					)
 				const resolveStorageRepo = (lineageId: string): WorkspaceStorageRepoPort => {
@@ -1159,8 +1161,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
 						openBlob: async (refName, sha256) => {
 							const blob = await runObject(stub.getRefBlob(refName, sha256))
-							const body = blob === null ? null : (blob.bytes ?? (await readStoredObject(blob.key)))
-							return blob === null || body === null ? null : { size: blob.size, body }
+							const body =
+								blob === null ? undefined : (blob.bytes ?? (await readStoredObject(blob.key))?.body)
+							return blob === null || body === undefined ? null : { size: blob.size, body }
 						},
 						uploadBlob: (refName, sha256, size, body) =>
 							runObject(stub.uploadBlob(refName, sha256, size, body)),
@@ -1434,7 +1437,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					return machineMounts
 						.use(signal, async (unsaved, leftOut) =>
-							withLeftOutMemory(
+							withLeftOutMounts(
 								withNotSavedMemory(
 									await commandThenMemory(
 										run,
@@ -1755,20 +1758,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (call.name.startsWith("process_")) {
 						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")
 						if (isProcessTool(call.name)) {
-							const result = await runProcessTool(
-								call.name,
-								call.arguments,
-								machineScript,
-								{
-									workingDirectory: WORKING_DIRECTORY,
-									newId: newProcessId,
-									sleep: pause,
-									wake: (id, command) => holdWake({ id, command, turn }, signal),
-									sawEnd: dropWake,
-								},
-								signal,
-							).catch((error: unknown) => failed(messageOf(error)))
-							if (call.name === "process_start") {
+							const { name } = call
+							const starts = name === "process_start"
+							const result = await (starts ? machineMounts.ensure(signal) : Promise.resolve())
+								.then(() =>
+									runProcessTool(
+										name,
+										call.arguments,
+										machineScript,
+										{
+											workingDirectory: WORKING_DIRECTORY,
+											newId: newProcessId,
+											sleep: pause,
+											wake: (id, command) => holdWake({ id, command, turn }, signal),
+											sawEnd: dropWake,
+										},
+										signal,
+									),
+								)
+								.catch((error: unknown) => failed(messageOf(error)))
+							if (starts) {
 								processStarted()
 							}
 							if (call.name !== "process_list" || result.isError) {
@@ -2483,6 +2492,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										const starts = call.type === "start"
 										if (starts) {
 											await initializeWorkspace((await workspace()).fs)
+											await machineMounts.ensure(signal)
 										} else {
 											await runPromise(checkLater)
 										}

@@ -52,6 +52,19 @@ Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib
 
 The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number; without it the stream starts at the Session's first event. To follow a later message once the turn before it has ended, read the newest event's `seq` with `client.sessions.events.list(session_id, params={"limit": 1, "order": "desc"})`, send the message, then stream with that `after`. Otherwise a loop that stops at `session.status_idle` stops at the first turn's. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
 
+To show the text while the model writes it, name the event types to preview in `event_deltas[]`. A preview is not saved and has no `seq`; the `agent.message` that follows holds the whole text ([Live previews](/reference/events#live-previews)).
+
+```python
+with closing(client.sessions.events.stream(
+    session["id"], params={"event_deltas[]": ["agent.message"]},
+)) as events:
+    for event in events:
+        if event["type"] == "event_delta":
+            print(event["delta"]["content"]["text"], end="", flush=True)
+        if event["type"] in ("session.status_idle", "session.status_terminated"):
+            break
+```
+
 ## Wait for a run
 
 `client.sessions.runs.create` with `"wait": True` sends a prompt to a Session and returns the run when it has ended. A run that failed, was refused or ran out of time raises nothing. Check it before you use its text:

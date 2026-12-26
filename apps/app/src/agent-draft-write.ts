@@ -1,6 +1,7 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
+import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import {
 	parseCustomToolSchema,
@@ -25,7 +26,7 @@ const serversOf = (draft: AgentDraft, preserveSaved: boolean) =>
 	draft.servers.map((server) => serverOf(server, preserveSaved))
 
 const customToolOf = (tool: CustomToolDraft) => {
-	const parsed = parseCustomToolSchema(tool.schema)
+	const parsed = parseCustomToolSchema(tool.schema, duplicateJsonMember)
 	if ("error" in parsed) {
 		throw new Error(parsed.error)
 	}

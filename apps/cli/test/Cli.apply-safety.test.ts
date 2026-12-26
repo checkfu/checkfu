@@ -299,7 +299,7 @@ it("checks tool-shaped Agent metadata and nested schema values for independent d
 				})
 				expect(refused.exitCode).not.toBe(0)
 				expect(refused.stderr).toMatch(
-					/Remote configuration changed\. This file differs from it in .*metadata/u,
+					/Remote configuration changed\. This file differs from it in .*metadata.* pull their commit/u,
 				)
 				expect(refused.stderr).toContain("--dry-run prints both values")
 				expect(rows(yield* apply([reporter], ["--dry-run"]))[0]).toMatchObject({
@@ -2406,8 +2406,9 @@ it("blocks pruning a dependency used by an on-demand automation outside the proj
 				})
 				expect(cursors).toEqual([null, "1:fixture"])
 				expect(rejected.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(rejected.stderr).toContain(`./${reporter}: Automation dependencies in ${external}`)
-				expect(rejected.stderr).toContain(`./${cloud}: Automation dependencies in ${external}`)
+				expect(rejected.stderr).toContain(
+					`./${reporter}, ./${cloud}: Automation dependencies in ${external}`,
+				)
 
 				let listings = 0
 				const late = yield* apply([reporter], ["--yes", "--prune"], {

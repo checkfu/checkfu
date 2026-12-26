@@ -1,8 +1,10 @@
 import { DatabaseSync } from "node:sqlite"
+import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 import { makeNodeDoSql } from "../Sqlite/NodeSqlStorage.ts"
-import { RepoClient, makeRepoClientFromStores } from "./RepoClient.ts"
-import { makeRepoStore, putStreamBuffered } from "./RepoStore.ts"
+import { LineageBlobs, RepoClient, makeRepoClientFromStores } from "./RepoClient.ts"
+import { lineageBlobKey, makeRepoStore, putStreamBuffered } from "./RepoStore.ts"
 import type { RepoR2Port, RepoStore } from "./RepoStore.ts"
 
 const makeNodeMemoryDoSql = () => {
@@ -53,9 +55,19 @@ export const makeRepoClientMemory = (now: () => number = Date.now) => {
 
 	const service = makeRepoClientFromStores((lineageId) => entryFor(lineageId).store)
 
+	const blobs = Layer.succeed(LineageBlobs, {
+		read: ({ tenantId, lineageId, sha256 }, range) =>
+			Effect.sync(() => {
+				const bytes = r2Objects.get(lineageBlobKey(tenantId, lineageId, sha256))
+				return bytes === undefined
+					? null
+					: Stream.succeed(bytes.slice(range?.offset, range && range.offset + range.length))
+			}),
+	})
+
 	return {
 		service,
-		layer: Layer.succeed(RepoClient, service),
+		layer: Layer.merge(Layer.succeed(RepoClient, service), blobs),
 		r2Objects,
 		storeFor: (lineageId: string): RepoStore => entryFor(lineageId).store,
 		dbFor: (lineageId: string): DatabaseSync => entryFor(lineageId).db,

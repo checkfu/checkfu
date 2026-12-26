@@ -84,6 +84,17 @@ describe("chat attachments", () => {
 		expect(channelFileName("..")).toBe("attachment")
 		expect(channelFileName(null)).toBe("attachment")
 	})
+
+	it("shortens a name to what a machine can hold, and keeps its ending", () => {
+		const bytes = (name: string) => new TextEncoder().encode(name).byteLength
+		expect(channelFileName(`${"議".repeat(90)}.pdf`)).toBe(`${"議".repeat(83)}.pdf`)
+		expect(channelFileName(`${"n".repeat(300)}.csv`)).toBe(`${"n".repeat(251)}.csv`)
+		expect(channelFileName(`${"n".repeat(251)}.csv`)).toBe(`${"n".repeat(251)}.csv`)
+		const pairs = channelFileName("🗂".repeat(80))
+		expect(pairs).toBe("🗂".repeat(63))
+		expect(bytes(pairs)).toBeLessThanOrEqual(255)
+		expect(channelFileName(`a.${"議".repeat(90)}`)).toBe(`a.${"議".repeat(84)}`)
+	})
 })
 
 describe("waiting for a message's attachments", () => {

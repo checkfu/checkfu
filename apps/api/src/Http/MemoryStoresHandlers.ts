@@ -149,6 +149,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			path: string,
 			content: string,
 			precondition: WritePrecondition,
+			redaction?: true,
 		) =>
 			Effect.gen(function* () {
 				const measured = yield* measureContent(digest, content)
@@ -166,6 +167,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						content,
 						...measured,
 						precondition,
+						...(redaction === undefined ? {} : { redaction }),
 						sessionId: null,
 						workspaceId,
 					})
@@ -544,10 +546,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const storeId = params.memory_store_id
-					const store = yield* requireStore(storeId, workspaceId)
-					if (store.status !== "active") {
-						return yield* rejectArchived("Memory store is archived and read-only.", storeId)
-					}
+					yield* requireStore(storeId, workspaceId)
 					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
 					const current = yield* access.currentVersionId(storeId, params.memory_id, workspaceId)
 					const target = payload.version_id ?? current
@@ -582,6 +581,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							memory.path,
 							redactedContent(payload.reason),
 							{ type: "content_sha256", content_sha256: memory.content_sha256 },
+							true,
 						)
 					}
 					const found = yield* readVersion(storeId, memory.path, target, { workspaceId })

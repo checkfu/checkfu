@@ -1364,7 +1364,7 @@ describe("An artifact the agent saves", () => {
 				const session = yield* createSessionWith([{ type: "artifact", artifact_id: id }])
 				workspaceFiles(session.id).set("/workspace/out/content.md", "# Report")
 				expect(yield* save(session.id, "Report", "/workspace/out", "/mnt/artifacts/template")).toBe(
-					`An artifact holds 1 to ${MAX_TOOL_ARTIFACT_FILES} files.`,
+					`Nothing was saved. The artifact would hold ${MAX_TOOL_ARTIFACT_FILES + 1} files, and save_artifact saves at most ${MAX_TOOL_ARTIFACT_FILES}. An artifact with more is saved through the API.`,
 				)
 				const ids = yield* captureIds(
 					session.id,
@@ -1375,6 +1375,33 @@ describe("An artifact the agent saves", () => {
 				)
 				expect((yield* request(apiFetch, "GET", `/v1/files/${ids.file}`)).status).toBe(404)
 				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${ids.artifact}`)).status).toBe(404)
+			}),
+		))
+
+	it("says how many files a mounted artifact holds when that is more than the tool saves", () =>
+		withSessions((apiFetch, { createSessionWith, workspaceFiles, saveTo }) =>
+			Effect.gen(function* () {
+				const count = MAX_TOOL_ARTIFACT_FILES + 44
+				const { id } = yield* json<{ id: string }>(
+					yield* request(apiFetch, "POST", "/v1/artifacts", {
+						name: "notes",
+						files: Array.from({ length: count }, (_, index) => ({
+							path: `file-${index}.txt`,
+							content: "note",
+						})),
+					}),
+				)
+				const session = yield* createSessionWith([
+					{ type: "artifact", artifact_id: id, access: "read_write" },
+				])
+				workspaceFiles(session.id).set("/workspace/out/file-0.txt", "changed")
+				expect(yield* saveTo(session.id, "/workspace/out")).toBe(
+					`Nothing was saved. The artifact would hold ${count} files, and save_artifact saves at most ${MAX_TOOL_ARTIFACT_FILES}. An artifact with more is saved through the API.`,
+				)
+				const kept = yield* json<{ version: number }>(
+					yield* request(apiFetch, "GET", `/v1/artifacts/${id}`),
+				)
+				expect(kept.version).toBe(1)
 			}),
 		))
 
@@ -1739,5 +1766,102 @@ describe("saving the next version of a mounted artifact", () => {
 						expect((yield* send(savesToo)).status, path).not.toBe(403)
 					}
 				}),
+		))
+
+	it("keeps a workflow step that saves an artifact only for a caller who may save artifacts", () =>
+		withSessions((apiFetch) =>
+			Effect.gen(function* () {
+				const { id } = yield* createFolder(apiFetch, [{ path: "todo.md", content: "- first" }])
+				const keyOf = (scopes: ReadonlyArray<string>) =>
+					Effect.map(
+						Effect.flatMap(
+							request(apiFetch, "POST", "/v1/api_keys", { name: scopes.join(" "), scopes }),
+							json<{ readonly secret: string }>,
+						),
+						({ secret }) => ({ authorization: `Bearer ${secret}` }),
+					)
+				const automationsOnly = yield* keyOf(["automations:write"])
+				const savesToo = yield* keyOf(["automations:write", "artifacts:write"])
+				const send = (
+					headers: Record<string, string>,
+					method: string,
+					path: string,
+					body: unknown,
+				) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(apiFetch, { method, path, headers, body })
+						const text = yield* Effect.promise(() => response.text())
+						return { status: response.status, text }
+					})
+				const save = {
+					type: "artifact",
+					action: "save",
+					artifact_id: id,
+					expected_version: 1,
+					files: [{ path: "todo.md", content: "- second" }],
+				} as const
+				const done = { type: "end" } as const
+				const then = { out: "done", conflict: null, error: null }
+				const workflows = {
+					step: { start: "save", nodes: { save: { ...save, then }, done } },
+					"each item": {
+						start: "each",
+						nodes: {
+							each: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								do: save,
+								then: { out: "done", error: null },
+							},
+							done,
+						},
+					},
+					"inline branch": {
+						start: "fork",
+						nodes: {
+							fork: {
+								type: "parallel",
+								branches: {
+									notes: { type: "inline", start: "save" },
+									nothing: { type: "inline", start: "idle" },
+								},
+								then: { out: "done", error: null },
+							},
+							save: { ...save, then: { ...then, out: "saved" } },
+							saved: done,
+							idle: done,
+							done,
+						},
+					},
+				}
+				const waits = { start: "done", nodes: { done } }
+				for (const [name, workflow] of Object.entries(workflows)) {
+					const plain = yield* send(automationsOnly, "POST", "/v1/automations", { name, ...waits })
+					expect(plain.status, plain.text).toBe(201)
+					const path = `/v1/automations/${(JSON.parse(plain.text) as { id: string }).id}`
+					const draft = { revision: 0, base_revision: 1, definition: { name, ...workflow } }
+					const changes = [
+						["POST", "/v1/automations", { name, ...workflow }],
+						["PUT", `${path}/draft`, draft],
+						["POST", `${path}/draft/publish`, { revision: 1 }],
+						// The save step is as it was published; only the end of the workflow changes.
+						[
+							"POST",
+							path,
+							{ ...workflow, nodes: { ...workflow.nodes, done: { ...done, result: "Kept" } } },
+						],
+					] as const
+					for (const [method, at, body] of changes) {
+						const refused = yield* send(automationsOnly, method, at, body)
+						expect(refused.status, `${name} ${method} ${at} ${refused.text}`).toBe(403)
+						expect(refused.text).toContain("artifacts:write")
+						const saved = yield* send(savesToo, method, at, body)
+						expect(saved.status, `${name} ${method} ${at} ${saved.text}`).toBeLessThan(300)
+					}
+					// The saved step stays while something else changes.
+					const renamed = yield* send(automationsOnly, "POST", path, { name: `${name} 2` })
+					expect(renamed.status, renamed.text).toBe(200)
+				}
+			}),
 		))
 })

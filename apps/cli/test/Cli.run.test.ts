@@ -1260,6 +1260,10 @@ describe("checkfu run", () => {
 				expect(badTimeout.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(badTimeout.errorMessage).toContain("--timeout")
 
+				const dash = yield* cli.run(["run", "-"], { env, stdin: "Summarize this." })
+				expect(dash.exitCode).toBe(2)
+				expect(dash.stderr).toContain("`checkfu run` does not read stdin")
+
 				const emptyPrompt = yield* cli.run(["run", "   "], { env })
 				expect(emptyPrompt.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(emptyPrompt.errorMessage).toContain("Prompt")

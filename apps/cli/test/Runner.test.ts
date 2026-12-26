@@ -20,7 +20,7 @@ import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as TestClock from "effect/testing/TestClock"
 import * as Fiber from "effect/Fiber"
-import { httpFailure } from "../src/Errors.ts"
+import { httpFailure, networkFailure } from "../src/Errors.ts"
 import type { CliFailure } from "../src/Errors.ts"
 import { MachineFailed } from "../src/SelfHosted/Machines.ts"
 import type { MachineCommand, Machines, Ran } from "../src/SelfHosted/Machines.ts"
@@ -275,6 +275,74 @@ describe("checkfu runner", () => {
 			expect(fake.calls).toEqual(["exec sesn_1 echo ok"])
 			expect(fake.reports).toHaveLength(1)
 			expect(attempts).toEqual([fake.reports[0], fake.reports[0]])
+		}),
+	)
+	it.effect(
+		"reports a finished command once a connection that was cut for 20 seconds is back",
+		() =>
+			Effect.gen(function* () {
+				const fake = fakes({ batches: [[item("work_cut", "exec", { argv: ["echo", "ok"] })]] })
+				const work: WorkClient = {
+					...fake.work,
+					report: (id, result) =>
+						Effect.flatMap(Clock.currentTimeMillis, (now) =>
+							now < 20_000 ? Effect.fail(networkFailure("cut")) : fake.work.report(id, result),
+						),
+				}
+				const serving = yield* Effect.forkChild(
+					serve({
+						work,
+						machines: fake.machines,
+						capacity: 4,
+						heartbeatEvery: "10 seconds",
+						retryAfter: "2 seconds",
+						stop: Effect.sleep("30 seconds"),
+						log: () => Effect.void,
+					}),
+				)
+				yield* TestClock.adjust("31 seconds")
+				yield* Fiber.join(serving)
+				expect(fake.calls).toEqual(["exec sesn_1 echo ok"])
+				expect(fake.reports).toEqual([
+					{ id: "work_cut", result: { exit_code: 0, stdout: "", stderr: "" } },
+				])
+			}),
+	)
+	it.effect("stops reporting work Checkfu no longer waits for, and ends in time when stopped", () =>
+		Effect.gen(function* () {
+			const attempts: Array<string> = []
+			const fake = fakes({
+				batches: [[item("work_old", "exec"), item("work_new", "exec")]],
+				beat: () => ({ cancel: [], expired: ["work_old"] }),
+			})
+			const work: WorkClient = {
+				...fake.work,
+				report: (id) =>
+					Effect.suspend(() => {
+						attempts.push(id)
+						return Effect.fail(networkFailure("cut"))
+					}),
+			}
+			const stop = yield* Deferred.make<void>()
+			const serving = yield* Effect.forkChild(
+				serve({
+					work,
+					machines: fake.machines,
+					capacity: 4,
+					heartbeatEvery: "10 seconds",
+					retryAfter: "2 seconds",
+					stop: Deferred.await(stop),
+					log: () => Effect.void,
+				}),
+			)
+			yield* TestClock.adjust("11 seconds")
+			attempts.length = 0
+			yield* TestClock.adjust("20 seconds")
+			expect(new Set(attempts)).toEqual(new Set(["work_new"]))
+			yield* Deferred.succeed(stop, undefined)
+			yield* TestClock.adjust("11 seconds")
+			yield* Fiber.join(serving)
+			expect(fake.removedAll()).toBe(1)
 		}),
 	)
 	it.effect("backs off failed polls and resets the delay after a successful lease", () =>

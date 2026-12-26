@@ -10,6 +10,8 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import { allProviders } from "../Host/Providers.ts"
 import { buildPiProvider, withDynamicModelLookup } from "../Providers/Runtime.ts"
 import type { ProviderSpec } from "../Providers/Types.ts"
+import { observedProviderFetch } from "../Providers/RequestObserver.ts"
+import type { MutableModels } from "@earendil-works/pi-ai/models"
 
 export const extractSystemText = (context: TranscriptContext): string =>
 	context.messages
@@ -144,4 +146,36 @@ export const makeAssistantReply = (
 	},
 	stopReason: "stop",
 	timestamp: 0,
+})
+
+/** Sends each request of `models` to a provider that answers with `statusOf`, and refuses it from 400 on. */
+export const answeringWithStatus = (
+	models: MutableModels,
+	statusOf: (model: Model<Api>) => number,
+): MutableModels => ({
+	...models,
+	streamSimple: (model, context, options) => {
+		const output = createAssistantMessageEventStream()
+		void (async () => {
+			const status = statusOf(model)
+			const send = observedProviderFetch(options, () =>
+				Promise.resolve(Response.json({ error: { message: "Refused" } }, { status })),
+			)
+			await send("https://provider.test/v1/responses")
+			if (status >= 400) {
+				const error: AssistantMessage = {
+					...makeAssistantReply(model, null, "", 0, 0),
+					content: [],
+					stopReason: "error",
+					errorMessage: `${status} Refused`,
+				}
+				output.push({ type: "error", reason: "error", error })
+				return
+			}
+			for await (const event of models.streamSimple(model, context, options)) {
+				output.push(event)
+			}
+		})()
+		return output
+	},
 })

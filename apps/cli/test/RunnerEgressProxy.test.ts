@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { WORKSPACE_STORAGE_ORIGIN } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
@@ -838,6 +839,72 @@ describe("self-hosted runner egress and relay proxy", () => {
 			await proxy.close()
 		}
 	})
+
+	it.each([
+		["with a Content-Length", { "content-length": "10" }],
+		["without a Content-Length", {}],
+	])(
+		"breaks off a download %s when the upstream does, and answers 502 when it never began",
+		async (_, sized) => {
+			let begins = true
+			const upstream = createHttpServer((request, response) => {
+				if (!begins) {
+					request.socket.destroy()
+					return
+				}
+				response.writeHead(200, { "content-type": "application/gzip", ...sized })
+				response.write("half-", () => setTimeout(() => request.socket.destroy(), 50))
+			})
+			await new Promise<void>((resolve) => {
+				upstream.listen(0, "127.0.0.1", resolve)
+			})
+			const address = upstream.address()
+			const port = address !== null && typeof address === "object" ? address.port : 0
+			const proxy = await startRunnerEgressProxy({
+				baseUrl: `http://127.0.0.1:${port}`,
+				environmentId: "env_self_1",
+				runnerKey: Redacted.make("ckr_secret_runner_key"),
+				allowedHosts: () => [],
+			})
+			const download = () =>
+				new Promise<{ readonly status: number; readonly body: string; readonly whole: boolean }>(
+					(resolve, reject) => {
+						const request = httpRequest(
+							{
+								host: "127.0.0.1",
+								port: proxy.port,
+								path: `${WORKSPACE_STORAGE_ORIGIN}/dep-cache/session`,
+								headers: {
+									"proxy-authorization": `Basic ${Buffer.from("sess_1:").toString("base64")}`,
+								},
+							},
+							(response) => {
+								let body = ""
+								response.on("data", (chunk: Buffer) => {
+									body += chunk.toString("utf8")
+								})
+								response.on("error", () => undefined)
+								response.on("close", () =>
+									resolve({ status: response.statusCode ?? 0, body, whole: response.complete }),
+								)
+							},
+						)
+						request.on("error", reject)
+						request.end()
+					},
+				)
+			try {
+				expect(await download()).toEqual({ status: 200, body: "half-", whole: false })
+				begins = false
+				const refused = await download()
+				expect(refused).toMatchObject({ status: 502, whole: true })
+				expect(refused.body).not.toBe("")
+			} finally {
+				await proxy.close()
+				upstream.close()
+			}
+		},
+	)
 
 	it("closes CONNECT upstream sockets when the client disconnects and enforces connect/idle timeouts", async () => {
 		const upstreamSockets: Array<Socket> = []
