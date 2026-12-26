@@ -73,6 +73,8 @@ export default SessionHostWorker.make(
 					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).updateOAuthClient(...args)),
 				oauthClientForService: (...args) =>
 					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).oauthClientForService(...args)),
+				recordConnectSignIn: (...args) =>
+					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).recordConnectSignIn(...args)),
 				beginConnectSignIn: (vaultId, attempt) =>
 					Effect.orDie(connection(vaultId).beginConnectSignIn(attempt)),
 				takeConnectSignIn: (vaultId, id, nonce) =>

@@ -3637,6 +3637,21 @@ export const OAuthClientScopes = Schema.Array(
 	.check(Schema.isMaxLength(100))
 	.annotate({ description: "Scopes to request. Null requests the service's default scopes." })
 
+/** Why the last connect page sign-in with an OAuth client did not finish. */
+export const OAuthSignInFailure = Schema.Struct({
+	reason: Schema.Literals([
+		"authorization_refused",
+		"token_refused",
+		"service_unavailable",
+		"unusable_answer",
+	]).annotate({
+		description:
+			"authorization_refused: the service sent the person back with an error, such as for a scope it does not know. token_refused: the service answered the code exchange with an error, most often for a wrong client secret. service_unavailable: no answer, or status 408, 429 or 5xx. unusable_answer: an answer without tokens Checkfu can use.",
+	}),
+	at: Schema.String.annotate({ format: "date-time" }),
+})
+export type OAuthSignInFailure = typeof OAuthSignInFailure.Type
+
 export const OAuthClient = Schema.Struct({
 	id: OAuthClientId,
 	type: Schema.Literal("oauth_client"),
@@ -3652,6 +3667,12 @@ export const OAuthClient = Schema.Struct({
 	metadata: ResourceMetadata,
 	created_at: Schema.String.annotate({ format: "date-time" }),
 	updated_at: Schema.String.annotate({ format: "date-time" }),
+	last_sign_in_failure: Schema.NullOr(OAuthSignInFailure)
+		.annotate({
+			description:
+				"Why the last sign-in with this client failed. Null after a sign-in succeeds or after its client ID, client secret, settings or scopes are updated. A person who denies access is not a failure.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 }).annotate({ identifier: "OAuthClient" })
 export type OAuthClient = typeof OAuthClient.Type
 

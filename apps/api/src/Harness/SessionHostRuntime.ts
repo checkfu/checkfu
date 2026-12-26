@@ -113,6 +113,8 @@ export const sessionHostRoutes = (
 				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).deleteOAuthClient(...args)),
 			oauthClientForService: (...args) =>
 				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).oauthClientForService(...args)),
+			recordConnectSignIn: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).recordConnectSignIn(...args)),
 			beginConnectSignIn: (vaultId, attempt) =>
 				Effect.orDie(connection(vaultId).beginConnectSignIn(attempt)),
 			takeConnectSignIn: (vaultId, id, nonce) =>

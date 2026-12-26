@@ -46,7 +46,10 @@ const world = async <A, E>(
 		vendor: ReturnType<typeof fakeService>,
 		sent: ReadonlyArray<Request>,
 		grantOf: ReturnType<typeof makeVaultsTestLayer>["grantOf"],
-		serve: (next: Parameters<typeof fakeService>[0]) => ReturnType<typeof fakeService>,
+		serve: (
+			next: Parameters<typeof fakeService>[0],
+			answer?: typeof fetch,
+		) => ReturnType<typeof fakeService>,
 	) => Effect.Effect<A, E>,
 	definition: Parameters<typeof fakeService>[0] = github,
 	credential = "app",
@@ -59,6 +62,7 @@ const world = async <A, E>(
 	const vendor = serviceOf(definition)
 	const served = new Map([[definition, vendor]])
 	let current = vendor
+	let answerInstead: typeof fetch | undefined
 	const sent: Array<Request> = []
 	const store = makeOAuthClientTestStore()
 	const transcript: Array<string> = []
@@ -78,7 +82,7 @@ const world = async <A, E>(
 					Effect.provideService(CatalogCredentialNetwork, (input, init) => {
 						const request = new Request(input, init)
 						sent.push(request.clone())
-						return current(request)
+						return (answerInstead ?? current)(request)
 					}),
 				)
 				return yield* body(
@@ -112,7 +116,8 @@ const world = async <A, E>(
 					vendor,
 					sent,
 					vaults.grantOf,
-					(next) => {
+					(next, answer) => {
+						answerInstead = answer
 						current = served.get(next) ?? serviceOf(next)
 						served.set(next, current)
 						return current
@@ -384,6 +389,79 @@ describe("Connect page OAuth sign-in", () => {
 				takeConnectSignIn: () =>
 					Effect.die(new RpcCallError({ method: "takeConnectSignIn", cause: lost })),
 			},
+		)
+	})
+
+	it("says on the OAuth client why its last sign-in failed, until one succeeds or the client changes", async () => {
+		const { transcript } = await world((send, vendor, _sent, _grantOf, serve) =>
+			Effect.gen(function* () {
+				const client = yield* registerClient(send)
+				const { path } = yield* setup(send, ["github"])
+				const failure = Effect.gen(function* () {
+					const read = yield* json<{ last_sign_in_failure: { reason: string; at: string } | null }>(
+						yield* send("GET", `/v1/oauth_clients/${client.id}`),
+					)
+					return read.last_sign_in_failure
+				})
+				const change = (body: unknown) => send("POST", `/v1/oauth_clients/${client.id}`, body)
+				const finish = (error?: string) =>
+					Effect.gen(function* () {
+						const query = (yield* signIn(send, path)).searchParams
+						const back = new URL(vendor.authorize("app", query).redirectUrl ?? "")
+						if (error !== undefined) {
+							back.searchParams.delete("code")
+							back.searchParams.set("error", error)
+						}
+						return (yield* html(send, "GET", back.pathname + back.search)).status
+					})
+				expect(yield* failure).toBeNull()
+
+				yield* change({ client_secret: "not-the-secret-the-service-issued" })
+				expect(yield* finish()).toBe(502)
+				const refused = yield* failure
+				expect(refused).toEqual({ reason: "token_refused", at: expect.any(String) })
+				const listed = yield* json<{ data: ReadonlyArray<unknown> }>(
+					yield* send("GET", "/v1/oauth_clients"),
+				)
+				expect(listed.data).toEqual([expect.objectContaining({ last_sign_in_failure: refused })])
+				yield* change({ display_name: "GitHub" })
+				expect(yield* failure).toEqual(refused)
+				expect(yield* finish("access_denied")).toBe(400)
+				expect(yield* failure).toEqual(refused)
+				yield* change({ client_secret: CLIENT.clientSecret })
+				expect(yield* failure).toBeNull()
+
+				expect(yield* finish("invalid_scope")).toBe(400)
+				expect(yield* failure).toMatchObject({ reason: "authorization_refused" })
+				expect(yield* finish()).toBe(200)
+				expect(yield* failure).toBeNull()
+
+				const answer = (response: () => Response) => serve(github, async () => response())
+				answer(() => new Response("down", { status: 503 }))
+				expect(yield* finish()).toBe(502)
+				expect(yield* failure).toMatchObject({ reason: "service_unavailable" })
+				answer(() => Response.json({ hello: "vendor-WORDS-stay-out" }))
+				expect(yield* finish()).toBe(502)
+				expect(yield* failure).toMatchObject({ reason: "unusable_answer" })
+			}),
+		)
+		expect(transcript.join("\n")).not.toContain("vendor-WORDS-stay-out")
+	})
+
+	it("shows the same page when the reason cannot be written", async () => {
+		await world(
+			(send, vendor) =>
+				Effect.gen(function* () {
+					yield* registerClient(send)
+					const { path } = yield* setup(send, ["github"])
+					const query = (yield* signIn(send, path)).searchParams
+					const back = new URL(vendor.authorize("app", query).redirectUrl ?? "")
+					expect((yield* html(send, "GET", back.pathname + back.search)).status).toBe(200)
+				}),
+			github,
+			"app",
+			"http://localhost",
+			{ recordConnectSignIn: () => Effect.die(new Error("an older session host")) },
 		)
 	})
 
