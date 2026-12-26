@@ -101,6 +101,9 @@ with Checkfu() as api:
 async def same():
     async with AsyncCheckfu() as api:
         small = await api.files.upload(b"hi", filename="hi.txt")
+        empty = await api.files.upload(b"", filename="empty.csv")
+        assert (empty["size"], empty["content_type"]) == (0, "text/csv"), empty
+        assert await api.files.download(empty["id"]) == b""
         assert await api.files.download(small["id"]) == b"hi"
         assert (await api.run_with_local_tools(session["id"], "Third", {})).text == "Echo: Third"
         assert [agent["id"] async for agent in api.pages(api.agents.list, params={"limit": 1})] == listed

@@ -45,6 +45,7 @@ type Route = readonly [
 	kind: Kind,
 	keyed: boolean,
 	repeatable: boolean,
+	query: ReadonlyArray<string>,
 ]
 
 const results: Readonly<Record<Kind, string>> = {
@@ -60,7 +61,7 @@ const upload = `    def upload(
         "Upload bytes or an open binary file"
 `
 
-const signature = (name: string, [, path, kind, keyed]: Route, op: Operation) => {
+const signature = (name: string, [, path, kind, keyed, , query]: Route, op: Operation) => {
 	const ids = path
 		.split("/")
 		.flatMap((part) => (part.startsWith("{") ? [`${part.slice(1, -1)}: str | int`] : []))
@@ -68,9 +69,7 @@ const signature = (name: string, [, path, kind, keyed]: Route, op: Operation) =>
 		...(kind === "body"
 			? [`body: Mapping[str, Any]${op.requestBody?.required === true ? "" : " = ..."}`]
 			: []),
-		...(op.parameters?.some((p) => p.in === "query")
-			? ["params: Mapping[str, Any] | None = ..."]
-			: []),
+		...(query.length > 0 ? ["params: Mapping[str, Any] | None = ..."] : []),
 		...(keyed ? ["idempotency_key: str | None = ..."] : []),
 		...(kind === "stream" ? ["max_reconnect_attempts: int | None = ..."] : []),
 	]
@@ -149,7 +148,8 @@ export const pythonClient = (document: string) => {
 					(p) => p.in === "header" && p.name.toLowerCase() === "idempotency-key",
 				) ?? false
 			const repeatable = op["x-checkfu-idempotent"] ?? ["get", "put", "delete"].includes(method)
-			routes.set(key, [[method.toUpperCase(), path, kind, keyed, repeatable], op])
+			const query = (op.parameters ?? []).flatMap((p) => (p.in === "query" ? [p.name] : []))
+			routes.set(key, [[method.toUpperCase(), path, kind, keyed, repeatable, query], op])
 		}
 	}
 	const table = Object.fromEntries(Array.from(routes, ([key, [route]]) => [key, route]))
