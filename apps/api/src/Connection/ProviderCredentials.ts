@@ -62,9 +62,8 @@ const listedPrice = async (
 		: {
 				input: cost.input,
 				output: cost.output,
-				// Many lists say zero for a cache price they do not have: those tokens count as input.
-				...(cost.cacheRead > 0 ? { cache_read: cost.cacheRead } : {}),
-				...(cost.cacheWrite > 0 ? { cache_write: cost.cacheWrite } : {}),
+				cache_read: cost.cacheRead,
+				cache_write: cost.cacheWrite,
 			}
 }
 
