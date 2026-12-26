@@ -13,6 +13,7 @@ import { CheckfuApi } from "./Api.ts"
 import { apiKeyResource } from "./ApiKeysHandlers.ts"
 import { hashApiKey, apiKeyIdOf, NAMED_KEY_PREFIX } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject } from "./HttpHelpers.ts"
+import { invitePage } from "./InvitePage.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
 
 const resource = (row: NonNullable<ReturnType<TenantStore["listInvites"]>>[number]) => ({
@@ -137,44 +138,20 @@ export const InvitationLive = HttpApiBuilder.group(CheckfuApi, "invitation", (ha
 	}),
 )
 
-const script = `
-const token=location.hash.slice(1)
-history.replaceState(null,"",location.pathname)
-const button=document.querySelector("button")
-const status=document.querySelector("p")
-if(!token){button.disabled=true;status.textContent="Open the complete invitation link."}
-button.onclick=async()=>{
- button.disabled=true
- status.textContent="Accepting…"
- try{
- const reply=await fetch(location.pathname,{method:"POST",headers:{"content-type":"application/json"},credentials:"omit",redirect:"error",body:JSON.stringify({token})})
- if(!reply.ok) throw new Error()
- const result=await reply.json()
- status.textContent="You joined "+result.api_key.workspace_id+" as "+result.member.role+". Copy your API key now. It won’t appear again."
- const key=document.querySelector("textarea")
- key.hidden=false
- key.value=result.api_key.secret
- key.select()
- button.hidden=true
- }catch{status.textContent="Could not accept this invitation. Ask the workspace owner for a new link."}
-}`
 export const InvitePageLive = HttpApiBuilder.group(CheckfuApi, "invite_page", (handlers) =>
 	Effect.gen(function* () {
 		const random = yield* SecureRandom.SecureRandom
 		return handlers.handleRaw("show", () =>
 			Effect.gen(function* () {
 				const nonce = Base64Url.encode(yield* random.randomBytes(24))
-				return HttpServerResponse.text(
-					`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace invitation · Checkfu</title><style nonce="${nonce}">html{color-scheme:light dark;font:17px/1.55 system-ui}main{max-width:32rem;margin:12vh auto;padding:1.5rem}button,textarea{font:inherit;padding:.7rem;border-radius:.4rem}button{cursor:pointer}textarea{width:95%;font-family:monospace}</style><main><strong>Checkfu</strong><h1>Workspace invitation</h1><p>Accept to join the workspace and receive a personal API key. Keep the key private.</p><button>Accept invitation</button><textarea hidden readonly aria-label="API key" rows="3"></textarea></main><script nonce="${nonce}">${script}</script></html>`,
-					{
-						contentType: "text/html; charset=utf-8",
-						headers: {
-							"content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
-							"referrer-policy": "no-referrer",
-							"x-content-type-options": "nosniff",
-						},
+				return HttpServerResponse.text(invitePage(nonce), {
+					contentType: "text/html; charset=utf-8",
+					headers: {
+						"content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+						"referrer-policy": "no-referrer",
+						"x-content-type-options": "nosniff",
 					},
-				)
+				})
 			}),
 		)
 	}),
