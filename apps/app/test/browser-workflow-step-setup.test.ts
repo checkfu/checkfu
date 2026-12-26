@@ -175,7 +175,8 @@ it.skipIf(!required && !chrome)(
 							// The step has Greeter. Helper is chosen, and its version takes a while.
 							const refusal = Promise.withResolvers<Response | null>()
 							const found = Promise.withResolvers<Response | null>()
-							lookups.push(refusal.promise, found.promise)
+							const late = Promise.withResolvers<Response | null>()
+							lookups.push(late.promise, refusal.promise, found.promise)
 							const saveHeld = () =>
 								evaluate<boolean>(
 									`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Save workflow")?.disabled === true`,
@@ -185,6 +186,23 @@ it.skipIf(!required && !chrome)(
 								async () => (await shown("workspace-environment")) === "Lab",
 								"the saved environment",
 							)
+							await choose("workspace-agent", helper.id)
+							await text("Checking the chosen Agent…")
+							await click("Remove agent_1")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Remove step")?.disabled === true`,
+									),
+								"the removal held during the lookup",
+							)
+							await click("Keep step")
+							// Back to Greeter: the step keeps the version it names, though a newer one exists.
+							await choose("workspace-agent", agent.id)
+							await until(async () => !(await saveHeld()), "the save free again")
+							late.resolve(null)
+							expect(await shown("workspace-agent")).toContain(`Greeter v${agent.version}`)
+
 							await choose("workspace-agent", helper.id)
 							await text("Checking the chosen Agent…")
 							expect(await saveHeld()).toBe(true)
