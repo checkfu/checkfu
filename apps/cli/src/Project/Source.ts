@@ -16,6 +16,7 @@ import { maxProjectSourceBytes, projectKinds } from "@checkfu/authoring/project"
 import type { ProjectKind, ResourceKind } from "@checkfu/authoring/project"
 import {
 	automationScheduleProblem,
+	DEFAULT_GRAPH,
 	encodeGraph,
 	graphProblems,
 	scheduleFromPublic,
@@ -101,12 +102,25 @@ export const decodeDefinition = (kind: ResourceKind, body: unknown, label: strin
 									nodes: body.nodes,
 									...(body.connections === undefined ? {} : { connections: body.connections }),
 								}
+					const startingText = body.initial_events
+						?.flatMap(({ content }) => content)
+						.map(({ text }) => text)
+						.join("\n")
 					const scheduleProblem = automationScheduleProblem(
 						scheduleFromPublic(body.schedule ?? null),
 						graph === undefined ? undefined : encodeGraph(graph),
 					)
+					const nodeProblems = graphProblems(graph ?? DEFAULT_GRAPH, startingText, {
+						agent_id: body.agent === undefined ? null : "named",
+						environment_id: body.environment_id ?? null,
+					})
 					const problems = [
-						...(graph === undefined ? [] : graphProblems(graph)),
+						...nodeProblems,
+						...(nodeProblems.some((problem) => problem.includes("choose an Environment"))
+							? [
+									'An Environment is a file of its own, such as environments/cloud.yaml with the line "name: Cloud". Name it here as environment_id: ../environments/cloud.yaml.',
+								]
+							: []),
 						...(scheduleProblem === null ? [] : [scheduleProblem]),
 					]
 					return problems.length === 0
@@ -155,6 +169,8 @@ const wrongKind = (
 			: `${referencedBy} must name a file of type ${expected}, but ${key} is of type ${found}.`,
 	)
 
+const kindOfFolder = (folder: string) => projectKinds.find((kind) => directories[kind] === folder)
+
 export const readSource = (
 	file: string,
 	key: string,
@@ -167,12 +183,17 @@ export const readSource = (
 		const named = selection !== "discovered"
 		const markdown = markdownExtension.test(file)
 		const filename = path.basename(file, path.extname(file)).toLowerCase()
-		const directory = path.basename(path.dirname(file))
 		const located =
-			projectKinds.find((kind) => directories[kind] === directory) ??
+			kindOfFolder(path.basename(path.dirname(file))) ??
 			projectKinds.find(
 				(kind) => filename === kind || new RegExp(`^${kind}[-_.].+`, "u").test(filename),
-			)
+			) ??
+			key
+				.split("/")
+				.slice(0, -1)
+				.reverse()
+				.map(kindOfFolder)
+				.find((kind) => kind !== undefined)
 		if (!sourceExtension.test(file)) {
 			return yield* usageError(
 				`${key}: expected a .yaml, .yml, .json, .md or .markdown resource file.`,
@@ -250,6 +271,93 @@ export const readSource = (
 		return { key, kind, body: filled } satisfies Source
 	})
 
+/** A file that discovery left out although it may be a resource. Without a body, it could not be read. */
+export interface SkippedSource {
+	readonly key: string
+	readonly body: Schema.JsonObject | undefined
+	/** A Skill may hold files of any form, so only --prune looks at them. */
+	readonly inSkill: boolean
+}
+
+const skillFile = "SKILL.md"
+
+const skippedSource = (file: string, key: string, inSkill: boolean) =>
+	Effect.gen(function* () {
+		const path = yield* Path.Path
+		if (path.basename(file) === skillFile) {
+			return undefined
+		}
+		const markdown = markdownExtension.test(file)
+		const parsed = yield* Effect.result(
+			Effect.flatMap(resolveTextOrFile(`@${file}`, maxProjectSourceBytes), (text) =>
+				withSourceError(key, () => parseProjectDocument(text, markdown ? "markdown" : "mapping")),
+			),
+		)
+		if (parsed._tag === "Failure") {
+			return { key, body: undefined, inSkill } satisfies SkippedSource
+		}
+		const { body, hasFrontmatter, isJsonSchema } = parsed.success
+		return isJsonSchema || (markdown && !hasFrontmatter)
+			? undefined
+			: ({ key, body, inSkill } satisfies SkippedSource)
+	})
+
+/** The fields that together tell a kind. A lone name also fits other files, so those kinds allow no foreign field. */
+const tellingFields = {
+	agent: [["name", "model"]],
+	environment: [["name"]],
+	memory_store: [["name"]],
+	vault: [["display_name"]],
+	automation: [
+		["name", "nodes"],
+		["name", "initial_events"],
+		["name", "agent"],
+	],
+	webhook: [["url", "event_types"]],
+	budget: [["name", "hard_limit"]],
+	channel: [["channel", "token_env"]],
+} as const satisfies Readonly<Record<ProjectKind, ReadonlyArray<ReadonlyArray<string>>>>
+
+const knownFields: Partial<Record<ProjectKind, ReadonlySet<string>>> = {
+	environment: new Set(Object.keys(CreateEnvironmentBody.fields)),
+	memory_store: new Set(Object.keys(CreateMemoryStoreBody.fields)),
+	vault: new Set(Object.keys(CreateVaultBody.fields)),
+}
+
+const looksLikeKind = (kind: ProjectKind, body: Schema.JsonObject) =>
+	tellingFields[kind].some((fields) => fields.every((field) => Object.hasOwn(body, field))) &&
+	Object.keys(body).every((field) => knownFields[kind]?.has(field) ?? true)
+
+const folderStem = (name: string) =>
+	name
+		.toLowerCase()
+		.replaceAll(/[^a-z]/gu, "")
+		.replace(/s$/u, "")
+const folderStems = new Set(projectKinds.map(folderStem))
+const keyFolder = (key: string) => key.split("/").at(-2) ?? ""
+const keyFile = (key: string) => key.split("/").at(-1)
+
+/** Whether a skipped file was probably meant as a resource: by its folder's name, or by its fields. */
+export const probablyResource = ({ key, body, inSkill }: SkippedSource) =>
+	!inSkill &&
+	(folderStems.has(folderStem(keyFolder(key))) ||
+		(body !== undefined &&
+			projectKinds.some(
+				(kind) => kind !== "environment" && kind !== "memory_store" && looksLikeKind(kind, body),
+			)))
+
+/** The skipped files that may be the tracked file that is missing, moved: those of its name, or else those that fit its kind. */
+export const movedCandidates = (
+	skipped: ReadonlyArray<SkippedSource>,
+	missing: string,
+	kind: ProjectKind,
+) => {
+	const sameName = skipped.filter(({ key }) => keyFile(key) === keyFile(missing))
+	return sameName.length > 0
+		? sameName
+		: skipped.filter(({ body }) => body !== undefined && looksLikeKind(kind, body))
+}
+
 export const fileType = (file: string) =>
 	Effect.flatMap(FileSystem.FileSystem, (fs) =>
 		fs.lstat(file).pipe(
@@ -265,11 +373,18 @@ export const fileType = (file: string) =>
 const skippedDirectory = (name: string) =>
 	name.startsWith(".") || name === "node_modules" || name === "evals"
 
+interface DiscoveredFile {
+	readonly file: string
+	/** The file lies in a Skill's folder and belongs to the Skill, so apply does not read it as a resource. */
+	readonly inSkill: boolean
+}
+
 function* discover(
 	directory: string,
 	lockFile: string,
+	inSkill: boolean,
 ): Effect.fn.Return<
-	ReadonlyArray<string>,
+	ReadonlyArray<DiscoveredFile>,
 	ReturnType<typeof usageError>,
 	FileSystem.FileSystem | Path.Path
 > {
@@ -278,7 +393,7 @@ function* discover(
 	const entries = yield* fs
 		.readDirectoryEntries(directory)
 		.pipe(Effect.mapError((error) => usageError(`Could not read ${directory}: ${error.message}`)))
-	const files: Array<string> = []
+	const files: Array<DiscoveredFile> = []
 	for (const { name, type } of [...entries].sort((left, right) =>
 		left.name.localeCompare(right.name),
 	)) {
@@ -289,10 +404,11 @@ function* discover(
 		const entryType = type === "Unknown" ? yield* fileType(file) : type
 		if (entryType === "Directory") {
 			if ((yield* fileType(path.join(file, projectLockfileName))) === undefined) {
-				files.push(...(yield* Effect.gen(() => discover(file, lockFile))))
+				const skill = inSkill || (yield* fileType(path.join(file, skillFile))) !== undefined
+				files.push(...(yield* Effect.gen(() => discover(file, lockFile, skill))))
 			}
 		} else if (entryType === "File" && file !== lockFile && sourceExtension.test(name)) {
-			files.push(file)
+			files.push({ file, inSkill })
 		}
 	}
 	return files
@@ -831,6 +947,7 @@ export const loadProject = (
 		const resources = new Map<string, ProjectResource>()
 		const channels = new Map<string, ProjectChannel>()
 		const missing = new Set<string>()
+		const skipped: Array<SkippedSource> = []
 		const rootPath = yield* fs
 			.realPath(root)
 			.pipe(
@@ -991,6 +1108,10 @@ export const loadProject = (
 			yield* checkBoundary(file, false)
 			const source = yield* readSource(file, key, selection, expected, referencedBy)
 			if (source === undefined) {
+				const left = selection === "discovered" ? yield* skippedSource(file, key, false) : undefined
+				if (left !== undefined) {
+					skipped.push(left)
+				}
 				return
 			}
 			if (source.kind === "channel") {
@@ -1033,8 +1154,13 @@ export const loadProject = (
 										? `memory_stores[${reference.index}].memory_store_id`
 										: reference.field
 				if (targetKey === undefined || (yield* fileType(target)) !== "File") {
+					const fromRoot = path.resolve(root, reference.target)
+					const meant =
+						keyOf(fromRoot) !== undefined && (yield* fileType(fromRoot)) === "File"
+							? ` A path starts at the folder of the file it is in. Did you mean ${path.relative(path.dirname(file), fromRoot)}?`
+							: ""
 					return yield* usageError(
-						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
+						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).${meant}`,
 					)
 				}
 				yield* load(target, "explicit", reference.kind, `${key}: ${field}`)
@@ -1108,6 +1234,7 @@ export const loadProject = (
 
 		const selected = new Map<string, boolean>()
 		const scopes: Array<string> = []
+		const skillFiles = new Set<string>()
 		for (const input of paths) {
 			const file = yield* checkPath(yield* resolveInput(input))
 			const key = keyOf(file)
@@ -1115,9 +1242,11 @@ export const loadProject = (
 			if (type === "Directory") {
 				yield* checkBoundary(file, true)
 				scopes.push(file)
-				for (const child of yield* Effect.gen(() => discover(file, physicalLock))) {
-					if (!selected.has(child)) {
-						selected.set(child, false)
+				for (const child of yield* Effect.gen(() => discover(file, physicalLock, false))) {
+					if (child.inSkill) {
+						skillFiles.add(child.file)
+					} else if (!selected.has(child.file)) {
+						selected.set(child.file, false)
 					}
 				}
 			} else if (type === "File" || (type === undefined && key !== undefined && tracked.has(key))) {
@@ -1203,9 +1332,20 @@ export const loadProject = (
 				references: [...channel.references, { field: "environment", target: only }],
 			})
 		}
+		if (prune && missing.size > 0) {
+			for (const file of skillFiles) {
+				const key = keyOf(file)
+				const left = key === undefined ? undefined : yield* skippedSource(file, key, true)
+				if (left !== undefined) {
+					skipped.push(left)
+				}
+			}
+		}
 		return {
 			resources: Array.from(resources.values()),
 			channels: Array.from(channels.values()),
 			missing,
+			// A file that another one names is applied, also when discovery passed it over.
+			skipped: skipped.filter(({ key }) => !resources.has(key) && !channels.has(key)),
 		}
 	})

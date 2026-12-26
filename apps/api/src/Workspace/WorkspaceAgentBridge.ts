@@ -1,4 +1,7 @@
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 
@@ -111,6 +114,41 @@ type WorkspaceAgentCommitResult = typeof CommitResponseSchema.Type
 type DepCacheRestoreResult = typeof DepCacheRestoreResponseSchema.Type
 type DepCacheSaveResult = typeof DepCacheSaveResponseSchema.Type
 
+const decodeRefusal = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ code: Schema.String })),
+)
+
+/** The workspace agent answered a request with an error. */
+class WorkspaceAgentRefused extends Data.TaggedError("WorkspaceAgentRefused")<{
+	readonly message: string
+	readonly code: string
+}> {}
+
+const isWorkspaceAgentRefused = (error: unknown): error is WorkspaceAgentRefused =>
+	Predicate.isTagged(error, "WorkspaceAgentRefused")
+
+const UNUSABLE_ARCHIVE_CODES = new Set([
+	"archive_unusable",
+	"archive_limit_exceeded",
+	"path_traversal",
+	"symlink_escape",
+	"unsupported_entry",
+])
+
+/**
+ * What a failed restore says of the dependency archive. An `unusable` one fails at every start. After an
+ * `unknown` failure, such as a full disk, or a broken download on an earlier agent image, it may be good.
+ * Undefined when the storage or the agent did not answer: the next start can restore it.
+ */
+export const failedDepRestore = (error: unknown): "unusable" | "unknown" | undefined =>
+	!isWorkspaceAgentRefused(error)
+		? undefined
+		: UNUSABLE_ARCHIVE_CODES.has(error.code)
+			? "unusable"
+			: error.code === "internal_error"
+				? "unknown"
+				: undefined
+
 export interface WorkspaceAgentTransport {
 	readonly request: (input: {
 		readonly method: "GET" | "POST"
@@ -192,7 +230,11 @@ export const makeWorkspaceAgentClient = (
 			...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
 		})
 		if (res.status < 200 || res.status >= 300) {
-			throw new Error(`workspace-agent ${method} ${path} failed (${res.status}): ${res.body}`)
+			const refusal = Option.getOrUndefined(decodeRefusal(res.body))
+			throw new WorkspaceAgentRefused({
+				message: `workspace-agent ${method} ${path} failed (${res.status}): ${res.body}`,
+				code: refusal?.code ?? "",
+			})
 		}
 		return res.body
 	}

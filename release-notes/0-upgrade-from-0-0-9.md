@@ -37,7 +37,7 @@ Before you deploy:
     An Automation no longer starts from the end of a turn that its own workflow's message or its session's subagent caused (`session.status_idled`, `session.status_terminated`), and the runs that a workflow starts in other Automations count in its chain of three.
 12. Before you upgrade the command in a script, search "Breaking changes" for `checkfu`: some flags are gone, `checkfu apply .` reads more files, and some commands now exit with an error. Among them are the commands that wait for a run, such as `checkfu runs create`, when the run fails, and `checkfu automations test` and `checkfu automations test-tools` when they find a fault.
 13. Look for these requests in your apps. They need no client upgrade to change:
-    - Archiving an agent or environment, or deleting an environment, answers 409 while an automation uses it, even a paused one. Archive that automation first, or point it elsewhere.
+    - Archiving an agent, environment or memory store, or deleting an environment or memory store, answers 409 while an automation uses it, even a paused one. Archive that automation first, or point it elsewhere.
     - Archiving an agent, environment, automation, memory store or vault over plain HTTP with a body, even `{}`, answers 400. Send no body.
     - `POST /v1/runs` answers `status: stopped` with an `error` of type `timeout` for a run still going at its `timeout_ms`. 0.0.9 answers `running`.
     - A rerun of a workflow without `start` begins at its first step. 0.0.9 begins at the agent. Name `start` in scripts that rerun a workflow whose agent is not the first step: 0.0.9 accepts it too, so do it now.

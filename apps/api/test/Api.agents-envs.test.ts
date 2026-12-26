@@ -858,6 +858,120 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			await closeAll()
 		}
 	})
+	it("saves the default readiness timeout and restart of a service that leaves them out", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const send = (path: string, body: Schema.JsonObject) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path,
+								body,
+								headers: AUTH_HEADERS,
+							})
+							const answer = (yield* Effect.promise(() => response.json())) as { id: string }
+							return { status: response.status, body: answer }
+						})
+					const service = { name: "cache", command: "serve", ready: { tcp_port: 3000 } }
+					const saved = {
+						...service,
+						ready: { tcp_port: 3000, timeout_seconds: 30 },
+						restart: "on_failure",
+					}
+					const created = yield* send("/v1/environments", {
+						name: "Services",
+						config: { type: "cloud", services: [service] },
+					})
+					expect(created).toMatchObject({ status: 201, body: { config: { services: [saved] } } })
+					const path = `/v1/environments/${created.body.id}`
+					const renamed = { ...service, name: "queue" }
+					expect(yield* send(path, { config: { services: [renamed] } })).toMatchObject({
+						status: 200,
+						body: { version: 2, config: { services: [{ ...saved, name: "queue" }] } },
+					})
+					const full = { networking: { type: "unrestricted" }, services: [service] }
+					expect(yield* send(path, { config: full })).toMatchObject({
+						status: 200,
+						body: { version: 3, config: { services: [saved] } },
+					})
+
+					// Together with the defaults, what is saved would no longer fit.
+					const wide = Array.from({ length: 7 }, (_, index) => ({
+						...service,
+						name: `s${index}`,
+						env: { A: "x".repeat(4096), B: "x".repeat(4096) },
+					}))
+					const room = 65_536 - JSON.stringify([...wide, { ...service, command: "" }]).length
+					expect(
+						yield* send(path, {
+							config: { services: [...wide, { ...service, command: "x".repeat(room) }] },
+						}),
+					).toMatchObject({ status: 400 })
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("keeps the version of an environment when an update changes nothing", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const send = (path: string, body: Schema.JsonObject) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path,
+								body,
+								headers: AUTH_HEADERS,
+							})
+							return (yield* Effect.promise(() => response.json())) as {
+								id: string
+								version: number
+								updated_at: string
+							}
+						})
+					const config = {
+						type: "cloud",
+						networking: { type: "unrestricted" },
+						env: { B: "2", A: "1" },
+					}
+					const created = yield* send("/v1/environments", {
+						name: "Same",
+						description: "As it was",
+						metadata: { team: "core" },
+						config,
+					})
+					const path = `/v1/environments/${created.id}`
+					for (const body of [
+						{},
+						{ config: {} },
+						{ version: 1, name: "Same", description: "As it was" },
+						{ metadata: { team: "core" } },
+						{ config: { env: { A: "1", B: "2" } } },
+						{ config },
+					]) {
+						expect(yield* send(path, body)).toEqual(created)
+					}
+					expect(yield* send(path, { config: { env: {} } })).toMatchObject({ version: 2 })
+					expect(yield* send(path, { description: null })).toMatchObject({ version: 3 })
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("reports cloud builds before a first session and refuses rebuilds without setup", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
@@ -1973,7 +2087,6 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							{ name: "Locked Down", config: limited },
 							{ name: "Locked Down", description: null, config: limited },
 						],
-						[{}, { name: "Locked Down", description: null, config: limited }],
 					] as const
 					for (const [index, [fields, expected]] of steps.entries()) {
 						const res = yield* update(env.id, { version: index + 1, ...fields })
@@ -1985,6 +2098,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							...expected,
 						})
 					}
+
+					const same = yield* update(env.id, { version: 6 })
+					expect(same.status).toBe(200)
+					expect(yield* Effect.promise(() => same.json())).toMatchObject({ version: 6 })
 
 					const missing = yield* update("env_never_created", { version: 1, name: "Missing" })
 					expect(missing.status).toBe(404)
@@ -1998,13 +2115,13 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const stale = yield* update(env.id, { version: 1, name: "Stale" })
 					expect(stale.status).toBe(409)
 					expect((yield* errorOf(stale)).message).toBe(
-						"Environment version does not match. The current version is 7; read the environment and send that version.",
+						"Environment version does not match. The current version is 6; read the environment and send that version.",
 					)
 
-					const unversioned = yield* update(env.id, { name: "Locked Down" })
+					const unversioned = yield* update(env.id, { name: "Locked Down", description: "Last" })
 					expect(unversioned.status).toBe(200)
 					expect(yield* Effect.promise(() => unversioned.json())).toMatchObject({
-						version: 8,
+						version: 7,
 						name: "Locked Down",
 						config: limited,
 					})
@@ -2014,7 +2131,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					for (const [query, body] of [
 						["", { version: 1 }],
 						["", {}],
-						["?version=8", { version: 1 }],
+						["?version=7", { version: 1 }],
 					] as const) {
 						const misplaced = yield* sendRequest(apiFetch, {
 							method: "POST",
@@ -2043,7 +2160,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 					})
 					expect(yield* Effect.promise(() => live.json())).toMatchObject({
-						version: 8,
+						version: 7,
 						archived_at: null,
 					})
 					expect(
@@ -2060,7 +2177,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 					})
 					expect(archiveRes.status).toBe(200)
-					const archived = yield* update(env.id, { version: 8, name: "After Archive" })
+					const archived = yield* update(env.id, { version: 7, name: "After Archive" })
 					expect(archived.status).toBe(409)
 					expect((yield* errorOf(archived)).message).toBe(
 						"Environment is archived and cannot be modified.",
@@ -2072,9 +2189,9 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 					})
 					expect(yield* Effect.promise(() => getRes.json())).toMatchObject({
-						version: 8,
+						version: 7,
 						name: "Locked Down",
-						description: null,
+						description: "Last",
 						config: limited,
 					})
 
@@ -2084,7 +2201,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						headers: AUTH_HEADERS,
 					})
 					expect(deleteRes.status).toBe(200)
-					expect((yield* update(env.id, { version: 8, name: "After Delete" })).status).toBe(404)
+					expect((yield* update(env.id, { version: 7, name: "After Delete" })).status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

@@ -7041,6 +7041,21 @@ it(
 			expect(yield* Effect.promise(() => tested.text())).toContain("pending")
 			const events = yield* api("GET", `/v1/inbound_channels/${created.id}/events`)
 			expect(yield* Effect.promise(() => events.json())).toMatchObject({ data: [] })
+			for (const list of ["conversations", "identities"]) {
+				const empty = yield* api("GET", `/v1/inbound_channels/${created.id}/${list}`)
+				expect(empty.status, list).toBe(200)
+				expect(yield* Effect.promise(() => empty.json())).toEqual({ data: [], next_page: null })
+				const absent = yield* api("GET", `/v1/inbound_channels/inc_${"0".repeat(24)}/${list}`)
+				expect(absent.status, list).toBe(404)
+			}
+			for (const [link, body] of [
+				["identities", { sender: "U1", vault_ids: ["vault-fixture"] }],
+				["pairing_codes", { vault_ids: ["vault-fixture"] }],
+			] as const) {
+				const early = yield* api("POST", `/v1/inbound_channels/${created.id}/${link}`, body)
+				expect(early.status, link).toBe(409)
+				expect(yield* Effect.promise(() => early.text())).toContain("The channel is pending.")
+			}
 			const sessions = yield* api("GET", "/v1/sessions")
 			expect(yield* Effect.promise(() => sessions.json())).toMatchObject({ data: [] })
 

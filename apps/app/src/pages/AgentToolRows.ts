@@ -15,8 +15,10 @@ import type {
 	ServerProblem,
 } from "../agent-draft.ts"
 import { AgentTestAccount } from "../agent-test-setup.ts"
+import { addCustomToolId, addServerId } from "../agent-styles.ts"
 import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import {
 	CustomToolDraft as CustomDraftSchema,
 	ServerDraft as ServerDraftSchema,
@@ -46,6 +48,7 @@ function textField<M>(
 		readonly width?: Style
 		readonly error?: string | undefined
 		readonly url?: boolean
+		readonly openedBy?: string
 	} = {},
 ) {
 	return Field(
@@ -64,6 +67,7 @@ function textField<M>(
 					placeholder: options.placeholder,
 					type: options.url ? "url" : "text",
 				})
+				.onMount(takesFocusFrom(options.openedBy))
 				.value(value)
 				.on("input", ({ value }) => change(value)),
 		],
@@ -75,6 +79,9 @@ const remove = <M>(h: Html.H<M>, label: string, message: M) =>
 		.attr("aria-label", label)
 		.on("click", message)
 		.children(h.span.attr("aria-hidden", "true").children("×"))
+
+const takesFocusFrom = (id: string | undefined) =>
+	FocusOnMount(id === undefined ? { enabled: false } : { enabled: true, onlyFromId: id })
 
 const connectorFor = (url: string) =>
 	url === SESSION_AUTOMATION_MCP_SERVER.url
@@ -108,6 +115,7 @@ function ServerFields<M>(
 				: Field(h, { id: `${id}-connector`, label: "Connector" }, (attrs) => [
 						Select(h)
 							.attrs(attrs)
+							.onMount(takesFocusFrom(addServerId))
 							.value(selected)
 							.on("change", ({ value }) => {
 								if (value === SESSION_AUTOMATION_MCP_SERVER.name) {
@@ -297,6 +305,7 @@ function CustomToolFields<M>(
 			h.div.attrs(sx(styles.row, styles.topAligned)).children(
 				textField(h, `${id}-name`, "Name", tool.name, (name) => change({ ...tool, name }), {
 					placeholder: "lookup_customer",
+					openedBy: addCustomToolId,
 					width: ui.fill,
 					error: errorFor("name"),
 				}),

@@ -5,7 +5,11 @@ import type { ResolvedProviderModelPlan } from "./ModelPlans.ts"
 import { isFreeVariantId, resolveProviderModelPlan } from "./ModelResolution.ts"
 import { correctedPriceSource } from "./PriceCorrections.ts"
 import { allProviders, findProvider } from "./Providers.ts"
-import { OPERATOR_PRICE_SOURCE, refreshedRates } from "../Protocol/Pricing.ts"
+import {
+	OPERATOR_PRICE_SOURCE,
+	refreshedRates,
+	withListedCachePrices,
+} from "../Protocol/Pricing.ts"
 import type { RefreshedModelRates, RefreshedPriceTable } from "../Protocol/Pricing.ts"
 import type { ProviderRuntimeConfig, ProviderSpec } from "./Types.ts"
 
@@ -42,10 +46,10 @@ const keepsCatalogPrice = (cost: Model<Api>["cost"]): boolean =>
 const listedPlan = (plan: ResolvedProviderModelPlan | undefined) =>
 	plan === undefined || plan.kind === "synthesized" || !plan.cataloged ? undefined : plan
 
-/** What the catalog lists for a provider's model, once its table has loaded, zero included. */
+/** What a provider's listed model costs, once its table has loaded: zero where the list says so throughout. */
 export const listedCost = (spec: ProviderSpec, modelId: string): Model<Api>["cost"] | undefined => {
 	const plan = listedPlan(resolveProviderModelPlan(spec, modelId, 0))
-	return plan === undefined ? undefined : catalogCost(plan)
+	return plan === undefined ? undefined : withListedCachePrices(catalogCost(plan))
 }
 
 /** The models of a refreshed table that keep a catalog price whose four base rates differ from the table's. */

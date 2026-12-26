@@ -3,6 +3,7 @@ import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -716,6 +717,84 @@ it("lists as many of a turn's files as a delivery can hold, and counts them all"
 	expect(new TextEncoder().encode(JSON.stringify(long)).byteLength).toBeLessThan(40 * 1024)
 	expect(long.files.length).toBeGreaterThan(5)
 })
+
+it(
+	"does not start an Automation on the end of a Session that its own message ended",
+	{ timeout: 60_000 },
+	() =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				const provider = yield* world.call("POST", "/v1/provider_credentials", {
+					provider: "acme",
+					display_name: "Acme",
+					key: "sk-acme-test-0001",
+					definition: {
+						name: "Acme",
+						base_url: "https://models.acme.example/v1",
+						format: "openai-completions",
+						auth: { type: "header", name: "x-acme-key" },
+					},
+				})
+				const agent = yield* world.call("POST", "/v1/agents", {
+					name: "Writer",
+					model: "acme/writer-1",
+				})
+				const environment = yield* world.call("POST", "/v1/environments", { name: "Acme" })
+				const { id } = yield* world.call("POST", "/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				// Without its provider the model is unknown, which ends the Session with the turn.
+				yield* world.call("DELETE", `/v1/provider_credentials/${provider.id}`)
+				const ended = [{ event: "session.status_terminated" }]
+				const messenger = yield* world.automation(
+					"Messenger",
+					{
+						first: {
+							type: "message",
+							session_id: id,
+							text: "Anything left?",
+							then: { out: "end", error: null },
+						},
+						end: { type: "end", result: "Sent" },
+					},
+					ended,
+				)
+				const observer = yield* world.automation(
+					"Observer",
+					{ first: { type: "end", result: "{{trigger.body.automation_id}}" } },
+					ended,
+				)
+				yield* world.call("POST", `/v1/automations/${messenger.id}/run`)
+				const sends = Effect.sync(() =>
+					published.filter(({ event_type }) => event_type === "session.status_terminated"),
+				)
+				const sent = (count: number) =>
+					sends.pipe(
+						Effect.repeat({
+							until: (events) => events.length >= count,
+							schedule: Schedule.spaced("20 millis"),
+							times: 250,
+						}),
+					)
+				yield* sent(1)
+				// The object sends the event again from its alarm.
+				const later = (yield* Clock.currentTimeMillis) + 180_000
+				yield* Effect.promise(() => world.harness.sessionClient.controllerFor(id).fireAlarm(later))
+				const events = yield* sent(2)
+				expect(events.map(({ event_id }) => event_id)).toEqual([
+					events[0]?.event_id,
+					events[0]?.event_id,
+				])
+				yield* announce(events)
+				yield* Effect.sleep("1 second")
+				expect({
+					messenger: yield* resultsOf(world, messenger.id),
+					observer: yield* resultsOf(world, observer.id),
+				}).toEqual({ messenger: ["Sent"], observer: [messenger.id] })
+			}),
+		),
+)
 
 it(
 	"starts an Automation when a person archives a Session after its message's turn",

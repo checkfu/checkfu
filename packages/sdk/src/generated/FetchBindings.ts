@@ -556,7 +556,7 @@ export class ArtifactsVersionsResource {
 		this.#runtime = runtime
 	}
 
-	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PromiseOperationTypes["artifacts.versions.create"]["path"]["artifact_id"],
 		params: PromiseOperationTypes["artifacts.versions.create"]["body"],
@@ -648,7 +648,7 @@ export class ArtifactsResource {
 		this.versions = new ArtifactsVersionsResource(runtime)
 	}
 
-	/** Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		params: PromiseOperationTypes["artifacts.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -791,7 +791,7 @@ export class AuditResource {
 		)
 	}
 
-	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	list(
 		params?: PromiseOperationTypes["audit.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -1987,7 +1987,7 @@ export class EnvironmentsResource {
 		)
 	}
 
-	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. */
+	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list. */
 	create(
 		params: PromiseOperationTypes["environments.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -3461,7 +3461,7 @@ export class MemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
+	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. An archived store takes a redaction too, and no other change. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
 	redact(
 		memoryId: PromiseOperationTypes["memoryStores.memories.redact"]["path"]["memory_id"],
 		params: {
@@ -3545,7 +3545,7 @@ export class MemoryStoresResource {
 		this.memories = new MemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it. */
 	archive(
 		memoryStoreId: PromiseOperationTypes["memoryStores.archive"]["path"]["memory_store_id"],
 		params?: PromiseOperationTypes["memoryStores.archive"]["query"],
@@ -3584,7 +3584,7 @@ export class MemoryStoresResource {
 		)
 	}
 
-	/** Delete a memory store and make its memories unreachable */
+	/** Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it. */
 	delete(
 		memoryStoreId: PromiseOperationTypes["memoryStores.delete"]["path"]["memory_store_id"],
 		options?: PromiseRequestOptions<never>,
@@ -5633,7 +5633,7 @@ export class WebhooksDeliveriesResource {
 				method: "GET",
 				path: "/v1/webhooks/{webhook_id}/deliveries",
 				safety: "idempotent",
-				query: ["page", "limit"],
+				query: ["status", "page", "limit"],
 			},
 			{ path: { webhook_id: webhookId }, query: params },
 			options,
@@ -9144,7 +9144,7 @@ export type JsonEnvironmentSetupStepInput = {
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
 }
-export type JsonEnvironmentServiceInput = {
+export type JsonEnvironmentServiceInputInput = {
 	readonly command: string
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
@@ -9152,9 +9152,9 @@ export type JsonEnvironmentServiceInput = {
 	readonly ready: {
 		readonly command?: string | undefined
 		readonly tcp_port?: number | undefined
-		readonly timeout_seconds: number
+		readonly timeout_seconds?: number | undefined
 	}
-	readonly restart: "never" | "on_failure" | "always"
+	readonly restart?: "never" | "on_failure" | "always" | undefined
 }
 export type JsonCreateEnvironmentBodyInput = {
 	readonly name: string
@@ -9189,7 +9189,7 @@ export type JsonCreateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }
@@ -9214,6 +9214,18 @@ export type JsonImportDockerfileBodyInput = {
 	readonly dockerfile: string
 	readonly strict?: boolean | undefined
 	readonly context_files?: { readonly [key: string]: string } | undefined
+}
+export type JsonEnvironmentServiceInput = {
+	readonly command: string
+	readonly cwd?: string
+	readonly env?: { readonly [key: string]: string }
+	readonly name: string
+	readonly ready: {
+		readonly command?: string
+		readonly tcp_port?: number
+		readonly timeout_seconds?: number
+	}
+	readonly restart?: "never" | "on_failure" | "always"
 }
 export type JsonDockerfileUnmappedLine = {
 	readonly line: number
@@ -9245,7 +9257,7 @@ export type JsonDockerfileImportResult = {
 			readonly script?: string
 			readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 		}
-		readonly services?: ReadonlyArray<JsonEnvironmentService>
+		readonly services?: ReadonlyArray<JsonEnvironmentServiceInput>
 		readonly browser?: { readonly type: "cloud" } | { readonly type: "cdp"; readonly url: string }
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
@@ -9301,7 +9313,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }
@@ -9391,6 +9403,7 @@ export type JsonEvalCaseResult = {
 		| "failed"
 		| null
 	readonly passed: boolean | null
+	readonly waiting_reason?: string
 	readonly grades: ReadonlyArray<JsonEvalGrade>
 	readonly text: string | null
 	readonly latency_ms: number | null
@@ -19329,7 +19342,11 @@ export interface PromiseOperationTypes {
 	}
 	"webhooks.deliveries.list": {
 		readonly path: { readonly webhook_id: string }
-		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly query: {
+			readonly status?: "pending" | "succeeded" | "failed" | "skipped" | undefined
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+		}
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{

@@ -115,7 +115,10 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			}),
 			resolveRepo: () => makeRepoStoragePortFromStore(repo, r2.get),
 			depCache: {
-				get: async (key) => depCacheObjects.get(key) ?? null,
+				get: async (key) => {
+					const body = depCacheObjects.get(key)
+					return body === undefined ? null : { size: body.byteLength, body }
+				},
 				putSession: memoryArchives(depCacheObjects),
 			},
 		})
@@ -334,12 +337,15 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 							const v = dep.get(k)
 							return v === undefined
 								? null
-								: new ReadableStream<Uint8Array>({
-										start(c) {
-											c.enqueue(v)
-											c.close()
-										},
-									})
+								: {
+										size: v.byteLength,
+										body: new ReadableStream<Uint8Array>({
+											start(c) {
+												c.enqueue(v)
+												c.close()
+											},
+										}),
+									}
 						},
 						putSession: memoryArchives(dep, 16),
 					},
@@ -493,6 +499,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 
 			// Streamed dep-cache reads + Content-Length / streaming 413 caps + digest count cap + unconfigured 503.
 			const sessionArchive = await req("/dep-cache/session")
+			expect(sessionArchive.headers.get("x-checkfu-archive-size")).toBe("3")
 			expect([sessionArchive.status, await sessionArchive.text()]).toEqual([200, "tgz"])
 			for (const path of ["/dep-cache/seed", "/dep-cache/t1/other/e1.tar.gz"]) {
 				expect((await req(path)).status, path).toBe(404)

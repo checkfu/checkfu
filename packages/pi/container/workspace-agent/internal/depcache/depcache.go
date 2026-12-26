@@ -24,6 +24,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,10 @@ var (
 	ErrUnsupportedEntry = errors.New("depcache: unsupported archive entry type")
 	// ErrArchiveLimitExceeded is returned when an archive exceeds the decompressed byte or entry count cap.
 	ErrArchiveLimitExceeded = errors.New("depcache: archive decompression limit exceeded")
-	// ErrUpstream indicates a non-success HTTP response from the host storage proxy.
+	// ErrArchiveUnusable is returned when the archive arrived but its content cannot be unpacked, so asking
+	// for it again gives the same result. A failure to write it to this machine's disk is not one.
+	ErrArchiveUnusable = errors.New("depcache: the dependency archive cannot be unpacked")
+	// ErrUpstream indicates that the host storage proxy refused a request or broke off its answer.
 	ErrUpstream = errors.New("depcache: upstream storage error")
 )
 
@@ -221,7 +225,8 @@ func (c *Client) Restore(ctx context.Context, req RestoreRequest) (*RestoreRespo
 }
 
 // Save packs dependency directories inside req.TargetDir as streaming tar.gz and uploads
-// via HTTP PUT ONLY to {storageBaseURL}/dep-cache/session.
+// via HTTP PUT ONLY to {storageBaseURL}/dep-cache/session. Without any such directory it stores an
+// empty archive, so the next machine restores none that is gone.
 func (c *Client) Save(ctx context.Context, req SaveRequest) (*SaveResponse, error) {
 	start := time.Now()
 	if req.TargetDir == "" {
@@ -251,13 +256,6 @@ func (c *Client) Save(ctx context.Context, req SaveRequest) (*SaveResponse, erro
 	foundDirs, err := findDepDirs(ctx, realTarget, depDirs)
 	if err != nil {
 		return nil, err
-	}
-	if len(foundDirs) == 0 {
-		return &SaveResponse{
-			Saved:       false,
-			Directories: []string{},
-			DurationMS:  time.Since(start).Milliseconds(),
-		}, nil
 	}
 
 	pr, pw := io.Pipe()
@@ -322,6 +320,25 @@ func (c *Client) Save(ctx context.Context, req SaveRequest) (*SaveResponse, erro
 	}, nil
 }
 
+// archiveSizeHeader carries the stored size of the archive. A proxy can end a broken-off download as if
+// it were complete, so only an archive that arrived with this many bytes is judged by its content.
+const archiveSizeHeader = "X-Checkfu-Archive-Size"
+
+type downloadReader struct {
+	r   io.Reader
+	n   int64
+	err error
+}
+
+func (d *downloadReader) Read(p []byte) (int, error) {
+	n, err := d.r.Read(p)
+	d.n += int64(n)
+	if err != nil && err != io.EOF {
+		d.err = err
+	}
+	return n, err
+}
+
 func (c *Client) fetchAndUnpack(ctx context.Context, targetURL *url.URL, targetDir string) (UnpackStats, bool, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL.String(), nil)
 	if err != nil {
@@ -330,7 +347,7 @@ func (c *Client) fetchAndUnpack(ctx context.Context, targetURL *url.URL, targetD
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return UnpackStats{}, false, fmt.Errorf("depcache: download from %s failed: %w", sanitizeURL(targetURL), sanitizeNetworkErr(err, targetURL))
+		return UnpackStats{}, false, fmt.Errorf("%w: download from %s failed: %w", ErrUpstream, sanitizeURL(targetURL), sanitizeNetworkErr(err, targetURL))
 	}
 	defer resp.Body.Close()
 
@@ -347,9 +364,20 @@ func (c *Client) fetchAndUnpack(ctx context.Context, targetURL *url.URL, targetD
 		}
 	}
 
-	stats, err := UnpackStreamWithOptions(ctx, resp.Body, targetDir, c.unpackOpts)
+	body := &downloadReader{r: resp.Body}
+	stats, err := UnpackStreamWithOptions(ctx, body, targetDir, c.unpackOpts)
 	if err != nil {
-		return stats, false, err
+		var pathErr *fs.PathError
+		var linkErr *os.LinkError
+		if body.err == nil && (ctx.Err() != nil || errors.As(err, &pathErr) || errors.As(err, &linkErr)) {
+			return stats, false, err
+		}
+		_, _ = io.Copy(io.Discard, body)
+		stored, sizeErr := strconv.ParseInt(resp.Header.Get(archiveSizeHeader), 10, 64)
+		if body.err != nil || sizeErr != nil || body.n != stored {
+			return stats, false, fmt.Errorf("%w: received %d bytes of an archive of %q: %v", ErrUpstream, body.n, resp.Header.Get(archiveSizeHeader), err)
+		}
+		return stats, false, fmt.Errorf("%w: %w", ErrArchiveUnusable, err)
 	}
 	return stats, true, nil
 }
@@ -442,7 +470,7 @@ func packFoundDirs(ctx context.Context, realTarget string, foundDirs []string, w
 	tw := tar.NewWriter(gz)
 
 	stats := PackStats{
-		Directories: append([]string(nil), foundDirs...),
+		Directories: append([]string{}, foundDirs...),
 	}
 	buf := make([]byte, streamBufSize)
 
@@ -568,7 +596,7 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 
 // UnpackStreamWithOptions safely streams a gzip-compressed tar archive into targetDir
 // with explicit decompression byte and entry-count limits.
-func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string, opts UnpackOptions) (UnpackStats, error) {
+func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string, opts UnpackOptions) (stats UnpackStats, err error) {
 	if targetDir == "" {
 		return UnpackStats{}, fmt.Errorf("%w: targetDir is required", ErrInvalidRequest)
 	}
@@ -599,6 +627,23 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 	}
 	defer root.Close()
 
+	// A package manager can take a half-restored folder for a whole one.
+	var created []string
+	defer func() {
+		if err != nil {
+			for _, dir := range created {
+				_ = root.RemoveAll(dir)
+			}
+		}
+	}()
+	ensureDirs := func(relDir string, pendingSymlinks map[string]string) error {
+		first, err := ensureSafeDirsInRoot(root, relDir, pendingSymlinks)
+		if first != "" {
+			created = append(created, first)
+		}
+		return err
+	}
+
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return UnpackStats{}, fmt.Errorf("depcache: open gzip stream: %w", err)
@@ -613,7 +658,6 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 	buf := make([]byte, streamBufSize)
 	tmpPrefix := randomHexPrefix()
 	var tmpSeq uint64
-	var stats UnpackStats
 	entriesProcessed := 0
 
 	// Defer symlink materialization until all archive entries are processed so
@@ -659,7 +703,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := ensureSafeDirsInRoot(root, relPath, pendingSymlinks); err != nil {
+			if err := ensureDirs(relPath, pendingSymlinks); err != nil {
 				return stats, err
 			}
 			mode := fs.FileMode(hdr.Mode & 0o777)
@@ -680,7 +724,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 
 			parent := path.Dir(relPath)
 			if parent != "." && parent != "" {
-				if err := ensureSafeDirsInRoot(root, parent, pendingSymlinks); err != nil {
+				if err := ensureDirs(parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
 			}
@@ -751,7 +795,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 		case tar.TypeSymlink:
 			parent := path.Dir(relPath)
 			if parent != "." && parent != "" {
-				if err := ensureSafeDirsInRoot(root, parent, pendingSymlinks); err != nil {
+				if err := ensureDirs(parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
 			}
@@ -768,7 +812,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 		case tar.TypeLink:
 			parent := path.Dir(relPath)
 			if parent != "." && parent != "" {
-				if err := ensureSafeDirsInRoot(root, parent, pendingSymlinks); err != nil {
+				if err := ensureDirs(parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
 			}
@@ -842,7 +886,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 		}
 		parent := path.Dir(relPath)
 		if parent != "." && parent != "" {
-			if err := ensureSafeDirsInRoot(root, parent, nil); err != nil {
+			if err := ensureDirs(parent, nil); err != nil {
 				rollbackSymlinks()
 				return stats, err
 			}
@@ -908,8 +952,9 @@ func sanitizeTarPath(raw string) (rel string, isRoot bool, err error) {
 }
 
 // ensureSafeDirsInRoot creates every directory component of relDir inside root,
-// refusing to traverse through any existing or pending symlink component.
-func ensureSafeDirsInRoot(root *os.Root, relDir string, pendingSymlinks map[string]string) error {
+// refusing to traverse through any existing or pending symlink component. It returns the topmost
+// directory it created, or "" when all of them existed.
+func ensureSafeDirsInRoot(root *os.Root, relDir string, pendingSymlinks map[string]string) (created string, err error) {
 	parts := strings.Split(relDir, "/")
 	cur := ""
 	for _, part := range parts {
@@ -919,30 +964,35 @@ func ensureSafeDirsInRoot(root *os.Root, relDir string, pendingSymlinks map[stri
 			cur = cur + "/" + part
 		}
 		if _, isPending := pendingSymlinks[cur]; isPending {
-			return fmt.Errorf("%w: parent component %q is a symlink", ErrSymlinkEscape, cur)
+			return created, fmt.Errorf("%w: parent component %q is a symlink", ErrSymlinkEscape, cur)
 		}
 		info, err := root.Lstat(cur)
 		if err == nil {
 			if info.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("%w: parent component %q is a symlink", ErrSymlinkEscape, cur)
+				return created, fmt.Errorf("%w: parent component %q is a symlink", ErrSymlinkEscape, cur)
 			}
 			if !info.IsDir() {
-				return fmt.Errorf("depcache: parent component %q is not a directory", cur)
+				return created, fmt.Errorf("depcache: parent component %q is not a directory", cur)
 			}
 			continue
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("depcache: lstat %q: %w", cur, err)
+			return created, fmt.Errorf("depcache: lstat %q: %w", cur, err)
 		}
 		if err := root.Mkdir(cur, 0o775); err != nil {
 			if !errors.Is(err, fs.ErrExist) {
-				return fmt.Errorf("depcache: mkdir %q: %w", cur, err)
+				return created, fmt.Errorf("depcache: mkdir %q: %w", cur, err)
 			}
-		} else if err := safefs.ChmodDir(root, cur, 0o775); err != nil {
-			return fmt.Errorf("depcache: chmod dir %q: %w", cur, err)
+			continue
+		}
+		if created == "" {
+			created = cur
+		}
+		if err := safefs.ChmodDir(root, cur, 0o775); err != nil {
+			return created, fmt.Errorf("depcache: chmod dir %q: %w", cur, err)
 		}
 	}
-	return nil
+	return created, nil
 }
 
 func verifyNoSymlinkAncestors(root *os.Root, relPath string, pendingSymlinks map[string]string) error {

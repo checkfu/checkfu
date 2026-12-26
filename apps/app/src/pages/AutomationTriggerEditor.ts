@@ -19,6 +19,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Layer, Option, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { GetAutomation } from "../effect-ui/AutomationReads.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListVaultCredentials } from "../effect-ui/VaultData.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
@@ -452,7 +453,10 @@ export const AutomationTriggerEditor = Html.component({
 						.children("Remove catalog poll"),
 				)
 			return h.div.children(
-				h.h3.attrs(sx(ui.label)).children("Platform events"),
+				h.h3
+					.attrs({ tabindex: "-1", ...sx(ui.label) })
+					.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+					.children("Platform events"),
 				triggers.length === 0
 					? h.p.attrs(sx(ui.hint)).children("No platform events are configured.")
 					: h.ul.children(

@@ -35,7 +35,11 @@ import {
 	lockedProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
-import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
+import {
+	environmentMetadata,
+	materializeEnvironmentConfig,
+	updatedEnvironmentConfig,
+} from "@checkfu/sdk/EnvironmentDefaults"
 import {
 	AgentId,
 	ArtifactId,
@@ -277,11 +281,10 @@ export const desiredBody = (
 			const { name, description, config } = definition.body
 			const metadata = environmentMetadata(definition.body.metadata)
 			const currentConfig = current?.type === "environment" ? current.config : undefined
-			const { networking, ...sent } = config ?? {}
 			const effectiveConfig =
-				currentConfig === undefined || networking !== undefined
+				currentConfig === undefined
 					? materializeEnvironmentConfig(config)
-					: { ...currentConfig, ...sent }
+					: updatedEnvironmentConfig(currentConfig, config ?? {})
 			return {
 				kind: "environment",
 				body: {

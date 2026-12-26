@@ -24,8 +24,8 @@ import { detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
 import { listResources } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
-import { directories, loadProject } from "../Project/Source.ts"
-import type { Definition } from "../Project/Source.ts"
+import { directories, loadProject, movedCandidates, probablyResource } from "../Project/Source.ts"
+import type { Definition, SkippedSource } from "../Project/Source.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
@@ -170,12 +170,48 @@ const blockRows = (plan: ProjectPlan, reasons: ReadonlyMap<string, string>): Pro
 		const reason = reasons.get(row.file)
 		return reason === undefined ? row : { ...row, action: "blocked", reason }
 	}
+	const blockAll = <A extends { readonly row: PlanRow }>(items: ReadonlyArray<A>) =>
+		items.map((item) => ({ ...item, row: block(item.row) }))
 	return {
-		...plan,
-		resources: plan.resources.map((resource) => ({ ...resource, row: block(resource.row) })),
+		resources: blockAll(plan.resources),
+		removed: blockAll(plan.removed),
+		channels: {
+			channels: blockAll(plan.channels.channels),
+			removed: blockAll(plan.channels.removed),
+		},
 		rows: plan.rows.map(block),
 	}
 }
+
+const removals: ReadonlySet<PlanRow["action"]> = new Set(["archive", "delete", "revoke"])
+
+/** Why --prune must not remove a resource: a file that apply skipped may be its file, moved. */
+const movedSources = (
+	plan: ProjectPlan,
+	skipped: ReadonlyArray<SkippedSource>,
+	tracked: ReadonlyMap<string, ProjectKind>,
+	lockFileName: string,
+) =>
+	new Map(
+		plan.rows.flatMap(({ file, action }) => {
+			const kind = tracked.get(file)
+			const found =
+				kind === undefined || !removals.has(action)
+					? []
+					: movedCandidates(skipped, file, kind).map(({ key }) => key)
+			const [only, ...others] = found
+			if (only === undefined) {
+				return []
+			}
+			const newKey = others.length === 0 ? JSON.stringify(only) : "the path it has now"
+			return [
+				[
+					file,
+					`The file is missing, but apply skipped ${found.join(", ")}, which may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
+				] as const,
+			]
+		}),
+	)
 
 const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof flags>) =>
 	Effect.gen(function* () {
@@ -196,6 +232,12 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			tracked.set(key, entry.kind)
 		}
 		const project = yield* loadProject(root, lockFile, options.paths, tracked, options.prune)
+		const likely = project.skipped.filter(probablyResource)
+		if (likely.length > 0) {
+			yield* writeStderrLine(
+				`Skipped ${likely.map(({ key }) => key).join(", ")}: apply reads a file in a folder such as agents/ or automations/, or with a type field such as type: agent.`,
+			)
+		}
 		if (
 			options.paths.length > 0 &&
 			project.resources.length === 0 &&
@@ -241,7 +283,13 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 				yield* writeStderrLine(waysOut)
 			}
 		}
-		const plan = options.force ? planned : blockRows(planned, reasons)
+		const plan = blockRows(
+			planned,
+			new Map([
+				...(options.force ? [] : reasons),
+				...movedSources(planned, project.skipped, tracked, lockFileName),
+			]),
+		)
 		if (options.dryRun) {
 			return yield* renderOutput(detailedPlan(plan))
 		}
@@ -249,7 +297,10 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 		if (blocked.length > 0) {
 			return yield* usageError(
 				[
-					...blocked.map(({ file, reason }) => `${file}: ${reason}`),
+					...Array.from(
+						Map.groupBy(blocked, ({ reason }) => reason),
+						([reason, rows]) => `${rows.map(({ file }) => file).join(", ")}: ${reason}`,
+					),
 					...(reasons.size > 0 && !options.force ? [waysOut] : []),
 				].join("\n"),
 			)

@@ -4,26 +4,18 @@ import * as Schema from "effect/Schema"
 import type { ModelRequestCost } from "../Protocol/ProtocolSchemas.ts"
 import type { ModelPriceEvidence } from "../Providers/Runtime.ts"
 import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
-import { OPERATOR_PRICE_SOURCE } from "../Protocol/Pricing.ts"
+import { OPERATOR_PRICE_SOURCE, withListedCachePrices } from "../Protocol/Pricing.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import type { Api, Model, Usage } from "@earendil-works/pi-ai"
 
 const validPrice = (value: number) => Number.isFinite(value) && value >= 0
 
-const statedRates = (cost: Model<Api>["cost"]) => ({
+const rate = (cost: Model<Api>["cost"]) => ({
 	input: cost.input,
 	output: cost.output,
 	cache_read: cost.cacheRead,
 	cache_write: cost.cacheWrite,
 })
-
-// Many lists say zero for a cache price they do not have: those tokens count as input.
-const listedRates = (cost: Model<Api>["cost"]) =>
-	statedRates({
-		...cost,
-		cacheRead: cost.cacheRead === 0 ? cost.input : cost.cacheRead,
-		cacheWrite: cost.cacheWrite === 0 ? cost.input : cost.cacheWrite,
-	})
 
 // Copy every rate before dispatch. Never retain a mutable catalog/model object
 // or recalculate an old request using the catalog available when it is read.
@@ -38,15 +30,21 @@ export const snapshotRequestPricing = (
 
 	const refreshed = evidence.refreshed
 	// An operator states all four rates, so a zero there is meant.
-	const rate = evidence.source === OPERATOR_PRICE_SOURCE ? statedRates : listedRates
+	const cost =
+		evidence.source === OPERATOR_PRICE_SOURCE
+			? model.cost
+			: {
+					...withListedCachePrices(model.cost),
+					tiers: (model.cost.tiers ?? []).map(withListedCachePrices),
+				}
 	const prices = {
 		type: "catalog" as const,
 		currency: "USD" as const,
 		source: evidence.source,
-		per_million_tokens: refreshed === undefined ? rate(model.cost) : { ...refreshed },
+		per_million_tokens: refreshed === undefined ? rate(cost) : { ...refreshed },
 		tiers:
 			refreshed === undefined
-				? (model.cost.tiers ?? []).map((tier) => ({
+				? (cost.tiers ?? []).map((tier) => ({
 						input_tokens_above: tier.inputTokensAbove,
 						...rate(tier),
 					}))
@@ -218,9 +216,11 @@ export const possibleRequestCost = (
 		totalTokens: input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	}
-	const shapes: ReadonlyArray<Usage> = [0, pricing.per_million_tokens.input].includes(
-		pricing.per_million_tokens.cache_write,
-	)
+	const { input: inputRate, cache_write } = pricing.per_million_tokens
+	// A list without a write price has the input price there, which an operator may also mean.
+	const pricesWrites =
+		cache_write !== 0 && (cache_write !== inputRate || pricing.source === OPERATOR_PRICE_SOURCE)
+	const shapes: ReadonlyArray<Usage> = !pricesWrites
 		? [uncached]
 		: [
 				uncached,

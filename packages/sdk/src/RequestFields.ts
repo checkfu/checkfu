@@ -48,12 +48,18 @@ const hintFor = (ast: SchemaAST.AST, key: string) => {
 		: ""
 }
 
+/** The members of a union, also of one inside it, without `null`. */
+const objectForms = (ast: SchemaAST.Union): ReadonlyArray<SchemaAST.AST> =>
+	ast.types.flatMap((type) =>
+		SchemaAST.isUnion(type) ? objectForms(type) : SchemaAST.isNull(type) ? [] : [type],
+	)
+
 /** The one field whose literal value tells a union's object members apart. */
 const discriminator = (ast: SchemaAST.AST) => {
 	if (!SchemaAST.isUnion(ast) || ast.annotations?.message !== undefined) {
 		return undefined
 	}
-	const members = ast.types.map((type) =>
+	const members = objectForms(ast).map((type) =>
 		SchemaAST.isObjects(type)
 			? new Map(
 					type.propertySignatures.flatMap(({ name, type: value }) =>
