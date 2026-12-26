@@ -15,7 +15,7 @@ import {
 	desiredBody,
 	environmentProblem,
 	fingerprint,
-	invalidAutomationSkill,
+	invalidSkill,
 	keptSettings,
 	savedFields,
 	unnamedCredential,
@@ -379,7 +379,20 @@ export const planProject = (
 								Object.hasOwn(AutomationSessionInputs.fields, field),
 						)))
 			) {
-				const reason = yield* invalidAutomationSkill(api, desired)
+				const reason = yield* invalidSkill(
+					api,
+					(desired.body.resources ?? []).filter((resource) => resource.type === "skill"),
+				)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
+				}
+			}
+			if (
+				pending === undefined &&
+				desired.kind === "agent" &&
+				(row.action === "create" || (row.action === "update" && row.fields?.includes("skills")))
+			) {
+				const reason = yield* invalidSkill(api, desired.body.skills ?? [])
 				if (reason !== undefined) {
 					row = { ...row, action: "blocked", reason }
 				}

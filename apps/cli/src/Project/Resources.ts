@@ -587,28 +587,32 @@ export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capaci
 		}
 	})
 
-export const invalidAutomationSkill = (
+export const invalidSkill = (
 	api: CheckfuClient["api"],
-	definition: Extract<Definition, { kind: "automation" }>,
+	skills: ReadonlyArray<{ readonly artifact_id: string; readonly version?: number }>,
 ) =>
 	Effect.gen(function* () {
-		for (const resource of definition.body.resources ?? []) {
-			if (resource.type !== "skill") {
-				continue
-			}
-			const { artifact_id, version } = resource
+		for (const { artifact_id, version } of skills) {
 			const inspection = yield* api.artifacts
 				.inspectSkill({
 					params: { artifact_id: ArtifactId.make(artifact_id) },
 					query: version === undefined ? {} : { version },
 				})
 				.pipe(
-					Effect.catch((error) =>
-						isApiErrorEnvelope(error) && error.error.type === "not_found_error"
-							? Effect.succeed(error.error.message)
-							: Effect.fail(formatClientError(error)),
-					),
+					Effect.catch((error) => {
+						if (isApiErrorEnvelope(error) && error.error.type === "not_found_error") {
+							return Effect.succeed(error.error.message)
+						}
+						// A key may write the resource without reading Artifacts. The API checks the Skill then.
+						if (isApiErrorEnvelope(error) && error.error.type === "permission_error") {
+							return Effect.undefined
+						}
+						return Effect.fail(formatClientError(error))
+					}),
 				)
+			if (inspection === undefined) {
+				continue
+			}
 			if (typeof inspection === "string") {
 				return inspection
 			}
