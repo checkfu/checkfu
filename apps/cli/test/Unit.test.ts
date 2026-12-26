@@ -27,6 +27,7 @@ import {
 import { evaluateTransform, formatOutput, parseTransform } from "../src/Transform.ts"
 import { configurationChanges, desiredBody } from "../src/Project/Resources.ts"
 import type { Agent, Automation, Environment } from "@checkfu/sdk/Api"
+import { EnvironmentConfigInput } from "@checkfu/sdk/Schemas"
 
 const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request =>
 	typeof input === "string" || "href" in input ? new Request(input, init) : input
@@ -1748,6 +1749,25 @@ describe("environment desiredBody", () => {
 		)
 		expect(unchanged.body).toMatchObject({ config: { machine } })
 		expect(configurationChanges(current, unchanged.body)).toEqual({})
+	})
+
+	it("carries over every config field a file can set when networking is omitted", () => {
+		const existing = saved({ type: "cloud", networking: { type: "unrestricted" } })
+		for (const field of Object.keys(EnvironmentConfigInput.fields)) {
+			if (field === "type" || field === "networking") {
+				continue
+			}
+			const value = { set: field }
+			const desired = desiredBody(
+				{
+					kind: "environment",
+					body: { name: "Cloud", config: { type: "cloud", [field]: value } },
+				},
+				existing,
+			)
+			expect(desired.body).toMatchObject({ config: { [field]: value } })
+			expect(Object.keys(configurationChanges(existing, desired.body))).toEqual(["config"])
+		}
 	})
 
 	it("clears browser when networking is explicitly specified without browser", () => {
