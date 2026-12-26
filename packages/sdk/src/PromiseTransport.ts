@@ -22,6 +22,7 @@ import {
 	attemptMayBeDone,
 	computeRetryDelayMs,
 	connectionFailureMessage,
+	errorBodyLine,
 	hasRequestKey,
 	idempotencyKeyRefusal,
 	invalidRequest,
@@ -361,16 +362,11 @@ export const errorFromResponse = async (
 			requestId: requestIdOf(headers),
 		})
 	}
-	const firstLine = detail.split(/\r?\n/u, 1)[0] ?? detail
-	return makeApiStatusError(
-		response.status,
-		`HTTP ${response.status}: ${firstLine.slice(0, 300)}`,
-		{
-			headers,
-			requestId: requestIdOf(headers),
-			body: detail,
-		},
-	)
+	return makeApiStatusError(response.status, `HTTP ${response.status}: ${errorBodyLine(detail)}`, {
+		headers,
+		requestId: requestIdOf(headers),
+		body: detail,
+	})
 }
 
 /** An error thrown while a response is read, as the SDK error it stands for. */
@@ -651,7 +647,15 @@ export const sendRequest = async <A>(
 			if (controller.signal.aborted) {
 				throw aborted()
 			}
-			throw isTransportFailure(error) ? error.error : asSdkError(error)
+			if (isTransportFailure(error)) {
+				throw error.error
+			}
+			throw isCheckfuError(error)
+				? error
+				: new APIConnectionError({
+						message: connectionFailureMessage(error, describe, callerKeyed),
+						cause: error,
+					})
 		} finally {
 			clearTimeout(timer)
 			release()

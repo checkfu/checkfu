@@ -35,6 +35,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
@@ -60,7 +61,7 @@ export { DEFAULT_API_URL }
 export type { SessionEvent as SessionStreamEvent, UnknownSessionEvent }
 
 const VERIFY_MAX_BODY_BYTES = 16 * 1024
-const VERIFY_BODY_TIMEOUT_MS = 2000
+const SHORT_BODY_TIMEOUT_MS = 2000
 
 export const normalizeApiUrl = (raw: string): Effect.Effect<string, CliFailure> =>
 	sdkNormalizeApiUrl(raw).pipe(Effect.mapError((err) => configError(err.message)))
@@ -219,7 +220,7 @@ const probeProtectedRoute = (baseUrl: string, apiKey: Option.Option<string>) =>
 		const text = yield* readBoundedResponseText(
 			response,
 			VERIFY_MAX_BODY_BYTES,
-			VERIFY_BODY_TIMEOUT_MS,
+			SHORT_BODY_TIMEOUT_MS,
 		)
 		const body = Option.getOrNull(decodeJsonOption(text))
 		const refusal = Option.getOrUndefined(decodeApiErrorEnvelope(body))
@@ -263,7 +264,7 @@ export const readServerHealth = (baseUrl: string) =>
 		const text = yield* readBoundedResponseText(
 			response,
 			VERIFY_MAX_BODY_BYTES,
-			VERIFY_BODY_TIMEOUT_MS,
+			SHORT_BODY_TIMEOUT_MS,
 		)
 		const answer = yield* Schema.decodeEffect(HealthAnswer)(text)
 		return {
@@ -375,13 +376,32 @@ export const FirstAnswerLimit = Context.Reference<Duration.Duration>(
 
 const SLOWEST_UPLOAD_BYTES_PER_SECOND = 32 * 1024
 
+/** An error answer whose body stops coming fails soon: its status already says what happened. */
+const withErrorBodyLimit = (
+	response: HttpClientResponse.HttpClientResponse,
+): HttpClientResponse.HttpClientResponse => {
+	const web = Option.getOrUndefined(HttpClientResponse.toWeb(response))
+	if (response.status < 400 || web === undefined || web.body === null) {
+		return response
+	}
+	const waited = Duration.millis(SHORT_BODY_TIMEOUT_MS)
+	const body = Stream.timeoutOrElse(response.stream, {
+		duration: waited,
+		orElse: () => Stream.fail(new NoAnswer({ waited: Duration.format(waited) })),
+	})
+	return HttpClientResponse.fromWeb(
+		response.request,
+		new Response(Stream.toReadableStream(body), { status: web.status, headers: web.headers }),
+	)
+}
+
 const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Duration) =>
 	HttpClient.transform(http, (answer, request) => {
 		// No answer can start before the whole body has arrived.
 		const { body } = request
 		const bytes = body._tag === "Empty" ? 0 : (body.contentLength ?? 0)
 		const waited = Duration.sum(limit, Duration.seconds(bytes / SLOWEST_UPLOAD_BYTES_PER_SECOND))
-		return Effect.timeoutOrElse(answer, {
+		return Effect.timeoutOrElse(Effect.map(answer, withErrorBodyLimit), {
 			duration: waited,
 			orElse: () =>
 				Effect.fail(
