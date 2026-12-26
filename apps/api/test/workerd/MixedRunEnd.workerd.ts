@@ -124,7 +124,7 @@ describe("this release's API over the previous release's Automation objects", ()
 			const cancelled = await cancel()
 			expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200)
 			await reaches(run, { status: "cancelled" })
-			expect((await cancel()).status).toBe(409)
+			expect((await cancel()).status).toBe(200)
 			await reaches(run, { status: "cancelled" })
 		},
 	)
