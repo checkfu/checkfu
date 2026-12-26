@@ -1,6 +1,6 @@
 import type { ActivityToolCall } from "@checkfu/sdk/Api"
 import { MAX_ACTIVITY_DAYS, MAX_ACTIVITY_INPUT_LENGTH } from "@checkfu/sdk/Limits"
-import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
+import { AgentId, SessionId, truncateText } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -118,7 +118,7 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 								approved_by: null,
 								is_error: null,
 								...(withInputs
-									? { input: JSON.stringify(event.input).slice(0, MAX_ACTIVITY_INPUT_LENGTH) }
+									? { input: truncateText(JSON.stringify(event.input), MAX_ACTIVITY_INPUT_LENGTH) }
 									: {}),
 							})
 						} else if (event.type === "user.tool_confirmation") {
