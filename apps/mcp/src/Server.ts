@@ -594,6 +594,7 @@ const makeCodeMode = (
 							description: tool.description,
 							readOnly: tool.readOnly,
 							...(tool.query === undefined ? {} : { query: tool.query }),
+							...(exact && tool.queryFields !== undefined ? { queryFields: tool.queryFields } : {}),
 							...(tool.body === undefined
 								? {}
 								: { body: exact ? tool.body : outlineBody(tool.body) }),

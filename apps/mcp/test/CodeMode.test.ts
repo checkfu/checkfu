@@ -274,6 +274,18 @@ describe("Code Mode MCP", () => {
 		expect(await bodyFields("agents_archiveAgent", "agents_archiveAgent")).toBeUndefined()
 	})
 
+	it("says what each query parameter means when an endpoint is searched by name, and not in a list", async () => {
+		const queryFields = async (query: string) => {
+			const { result } = await callServedTool("search", { query, limit: 25 })
+			const { endpoints } = result.structuredContent as {
+				endpoints: Array<{ name: string; queryFields?: string }>
+			}
+			return endpoints.find((endpoint) => endpoint.name === "usage_listUsage")?.queryFields
+		}
+		expect(await queryFields("usage_listUsage")).toMatch(/^from: Inclusive start/mu)
+		expect(await queryFields("list workspace usage")).toBeUndefined()
+	})
+
 	it("finds endpoints under a prefix that names a resource or leaves out /v1", async () => {
 		const names = async (path_prefix: string) => {
 			const { result } = await callServedTool("search", { path_prefix, limit: 25 })
