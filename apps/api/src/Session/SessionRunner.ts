@@ -125,13 +125,7 @@ import {
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
 import type { OpenSessionInput, SessionCoreState } from "./SessionState.ts"
-import {
-	admitUnderLimits,
-	admitWithParent,
-	reportToParent,
-	startedByParent,
-	subagentParentOf,
-} from "./SubagentSpend.ts"
+import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import { mountsForCopy } from "./SessionMountChange.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
@@ -742,13 +736,19 @@ const summaryRefusal = (
 				}
 			}
 		}
-		const own = yield* deps.sessions.forSession(sessionId).spentLimit(state.turn)
-		return own?.limit !== "session"
+		const children = yield* deps.sessions.forSession(sessionId).listSubagentSessions()
+		const own = checkSpendAdmission({
+			...state.spend,
+			tenantBudgetBlocked: false,
+			settledMicroUsd:
+				state.spend.settledMicroUsd + (yield* subagentsSettledSpend(deps.sessions, children)),
+		})
+		return own.ok
 			? { limit: "unknown" as const }
 			: {
 					limit: "session" as const,
 					reason:
-						own.reason === "budget_reached"
+						own.stopReason === "budget_reached"
 							? ("limit_reached" as const)
 							: ("unpriced_request" as const),
 				}
@@ -3416,23 +3416,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return yield* refuse(run)
 			}
-			const parent = subagentParentOf(snapshot)
-			const held =
-				parent === undefined
-					? undefined
-					: yield* admitWithParent(sessions, parent, {
-							session_id: input.session_id,
-							request_id: input.request_id,
-							from_parent: yield* startedByParent(stub, input),
-							...(input.max_cost_micro_usd === undefined
-								? {}
-								: { max_cost_micro_usd: input.max_cost_micro_usd }),
-						})
-			if (held?.allowed === false) {
-				return held.reason === "turn_ended" ? held : yield* refuse(held.reason)
-			}
+			const subagentsSpent =
+				snapshot.state.spend.limitMicroUsd === undefined
+					? 0
+					: yield* subagentsSettledSpend(sessions, yield* stub.listSubagentSessions())
 			// Admission is checked again with the request recorded in one step, after the await above.
-			const request = {
+			return yield* stub.admitModelRequest({
+				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),
 				request_id: input.request_id,
 				turn: input.turn,
 				provider: input.provider,
@@ -3443,21 +3433,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				workspace_budget: run === "within" ? "guarded" : budget,
 				unpriced_acks: snapshot.unpricedAcks ?? 0,
-			}
-			const own = yield* admitUnderLimits(sessions, stub, (checked) =>
-				stub.admitModelRequest({ ...request, checked }),
-			)
-			if (parent !== undefined && !own.allowed) {
-				yield* reportToParent(sessions, parent, {
-					type: "released",
-					session_id: input.session_id,
-					request_id: input.request_id,
-				})
-			}
-			if (!own.allowed) {
-				return own.reason === "turn_ended" ? own : yield* refuse(own.reason)
-			}
-			return held?.capped === true ? { ...own, capped: true as const } : own
+			})
 		})
 
 	const settleModelUsage: SessionRunnerService["settleModelUsage"] = (input) =>
@@ -3478,15 +3454,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.
 				const existing = yield* stub.getModelRequest(input.request_id)
-				const snapshot = existing === null ? yield* stub.getSnapshot() : null
-				const parent = snapshot === null ? undefined : subagentParentOf(snapshot)
-				if (parent !== undefined) {
-					yield* reportToParent(sessions, parent, {
-						type: "released",
-						session_id: input.session_id,
-						request_id: input.request_id,
-					})
-				}
 				return {
 					ok: existing !== null || input.status === "failed",
 					abortRunaway: isStoppedBySpend(yield* stub.getState()),
@@ -3497,14 +3464,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 			// A report that is lost is sent again with the request's debit.
 			if (settledRequest.runBudget) {
 				yield* reportToRun(settledRequest.runBudget.runId, settledRequest.runBudget.report)
-			}
-			if (settledRequest.subagentOf !== null) {
-				yield* reportToParent(sessions, settledRequest.subagentOf, {
-					type: "settled",
-					session_id: input.session_id,
-					request_id: input.request_id,
-					cost_micro_usd: input.priced ? input.cost_micro_usd : null,
-				})
 			}
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)

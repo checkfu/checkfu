@@ -54,7 +54,7 @@ export default MixedProbe.make(
 					})
 					return HttpServerResponse.jsonUnsafe({
 						request_id,
-						admitted: "allowed" in admitted && admitted.allowed,
+						admitted: admitted.allowed,
 						turn: state.turn,
 					})
 				}

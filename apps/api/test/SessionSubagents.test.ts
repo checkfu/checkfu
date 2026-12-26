@@ -65,14 +65,6 @@ const startSubagent = async (
 		await store.appendEvent({ eventId: "evt_task", turn: 1, type: "user.message", payload: {} })
 		for (const child of Object.keys(children)) {
 			store.recordSubagentSession(child, 1)
-			if (spend !== undefined) {
-				store.recordSubagentSpend({
-					type: "settled",
-					session_id: child,
-					request_id: `req_${child}`,
-					cost_micro_usd: spend.childSpent,
-				})
-			}
 		}
 		for (const commitId of saved) {
 			await store.recordStep({
@@ -92,11 +84,20 @@ const startSubagent = async (
 				return Effect.succeed({ ok: true }) as never
 			},
 		}
+		const stores = memory.service
+		const sessionClient: typeof stores = {
+			forSession: (id) =>
+				id === PARENT || spend === undefined
+					? stores.forSession(id)
+					: ({
+							getSettledSpend: () => Effect.succeed(spend.childSpent),
+						} as never),
+		}
 		const reply = await Effect.runPromise(
 			sessionSubagent(PARENT, 1, 0, JSON.stringify({ op: "start", ...start })).pipe(
 				Effect.provide([
 					tenant,
-					memory.layer,
+					Layer.succeed(SessionClient, sessionClient),
 					Layer.mock(SessionRunner, {
 						getSession: (id) =>
 							Effect.succeed(
@@ -123,7 +124,7 @@ const startSubagent = async (
 		})
 		const trace = await Effect.runPromise(
 			Digest.Digest.use((digest) =>
-				readTurnTrace(digest, memory.service.forSession(PARENT), PARENT, 1),
+				readTurnTrace(digest, stores.forSession(PARENT), PARENT, 1),
 			).pipe(Effect.provide(Digest.layerWebCrypto)),
 		)
 		return { reply, forked, opened, sent, trace, recorded: store.listSubagentSessions() }
@@ -347,7 +348,7 @@ describe("subagent_start", () => {
 		expect(room.opened).toHaveLength(1)
 	})
 
-	it("starts no subagent once the parent's model spend limit is spent, and leaves the limit with the parent", async () => {
+	it("gives a subagent what is left of its parent's model spend limit, and starts none when nothing is", async () => {
 		const room = await startSubagent(
 			[],
 			undefined,
@@ -360,7 +361,7 @@ describe("subagent_start", () => {
 			},
 		)
 		expect(room.reply.is_error, room.reply.text).toBe(false)
-		expect(room.opened[0]).not.toHaveProperty("model_spend_limit_micro_usd")
+		expect(room.opened[0]?.model_spend_limit_micro_usd).toBe(6000)
 		const spent = await startSubagent(
 			[],
 			undefined,
@@ -373,6 +374,8 @@ describe("subagent_start", () => {
 			text: "This session's model spend limit is spent, its subagents' spend counted, so no subagent starts.",
 		})
 		expect(spent.opened).toEqual([])
+		const unlimited = await startSubagent([])
+		expect(unlimited.opened[0]?.model_spend_limit_micro_usd).toBeUndefined()
 	})
 
 	it("puts the child's turn under its own call in the parent's trace", async () => {
@@ -487,7 +490,7 @@ describe("subagent_start", () => {
 })
 
 describe("a session with a model spend limit", () => {
-	it("counts what a subagent settled on old code, read again until its object is updated, and each later report once", async () => {
+	it("counts what its subagent sessions settled against its own limit, reading only their spend", async () => {
 		const workspaceId = WorkspaceId.make("wksp_subagent_spend")
 		const tenants = makeTenantClientMemory()
 		const repos = makeRepoClientMemory()
@@ -498,7 +501,6 @@ describe("a session with a model spend limit", () => {
 		const childId = SessionId.make("sess_subagentchild")
 		const updatingId = SessionId.make("sess_subagentupdating")
 		const snapshotReads: Array<string> = []
-		let updating = true
 		const forSession: typeof memory.service.forSession = (id) => {
 			const stub = memory.service.forSession(id)
 			return {
@@ -507,15 +509,12 @@ describe("a session with a model spend limit", () => {
 					snapshotReads.push(id)
 					return stub.getSnapshot()
 				},
-				...(id === updatingId && updating
-					? {
-							getUnreportedSpend: () =>
-								Effect.die(new ObjectUpdating({ method: "getUnreportedSpend" })),
-						}
+				...(id === updatingId
+					? { getSettledSpend: () => Effect.die(new ObjectUpdating({ method: "getSettledSpend" })) }
 					: {}),
 			}
 		}
-		await Effect.runPromise(
+		const answers = await Effect.runPromise(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				const services = yield* Layer.buildWithScope(
@@ -532,7 +531,7 @@ describe("a session with a model spend limit", () => {
 					scope,
 				)
 				const runner = yield* SessionRunner.pipe(Effect.provide(services))
-				const open = (id: SessionId, limit: number | undefined, metadata_json = "{}") =>
+				const open = (id: SessionId, limit: number | undefined) =>
 					runner.openSession({
 						session_id: id,
 						workspace_id: workspaceId,
@@ -544,8 +543,7 @@ describe("a session with a model spend limit", () => {
 						agent_default_model_spend_limit_micro_usd: null,
 						...(limit === undefined ? {} : { model_spend_limit_micro_usd: limit }),
 						title: null,
-						metadata_json,
-						...(metadata_json === "{}" ? {} : { parent_session_id: PARENT }),
+						metadata_json: "{}",
 						resources: [],
 						mcp_server_credentials: [],
 						machine_credentials: [],
@@ -554,105 +552,40 @@ describe("a session with a model spend limit", () => {
 				const parentId = SessionId.make(PARENT)
 				yield* open(parentId, 20_000)
 				yield* open(childId, 20_000)
-				yield* open(updatingId, 20_000, JSON.stringify({ parent_session_id: PARENT }))
+				yield* open(updatingId, 20_000)
 				const parent = memory.storeFor(parentId)
 				parent.applyAction({ type: "start_turn", runId: "run_1" })
 				parent.recordSubagentSession(childId, 1)
 				parent.recordSubagentSession(updatingId, 1)
 				// Recorded before it is opened, as a start that stopped halfway leaves it.
 				parent.recordSubagentSession("sess_subagentunopened", 1)
-				const begin = (requestId: string, session_id = parentId) =>
+				const begin = (requestId: string) =>
 					runner.beginModelUsage({
-						session_id,
+						session_id: parentId,
 						workspace_id: workspaceId,
 						request_id: requestId,
 						turn: 1,
 						provider: "openai",
 						model: "gpt-4o-mini",
 					})
-				// Spent on the code of the release before, which tells nobody.
 				const spend = (id: SessionId, costMicroUsd: number) => {
 					const child = memory.storeFor(id)
 					child.applyAction({ type: "start_turn", runId: `run_${id}` })
 					child.applyAction({ type: "model_started" })
 					child.applyAction({ type: "model_settled", costMicroUsd })
 				}
-				const update = (id: SessionId) =>
-					memory
-						.dbFor(id)
-						.exec(
-							"UPDATE session_meta SET unreported_micro_usd = json_extract(state_json, '$.spend.settledMicroUsd')",
-						)
-				const admitted = { allowed: true, capped: true }
-				const readBy = (requestId: string) =>
-					Effect.gen(function* () {
-						snapshotReads.length = 0
-						expect(yield* begin(requestId)).toEqual(admitted)
-						return new Set(snapshotReads)
-					})
-				const report = (requestId: string, cost_micro_usd: number) =>
-					Effect.gen(function* () {
-						expect(yield* begin(requestId, updatingId)).toEqual(admitted)
-						yield* runner.settleModelUsage({
-							session_id: updatingId,
-							workspace_id: workspaceId,
-							agent_id: "agnt_1",
-							request_id: requestId,
-							model: "gpt-4o-mini",
-							status: "settled",
-							input_tokens: 0,
-							output_tokens: 0,
-							total_tokens: 0,
-							cost_micro_usd,
-							priced: true,
-						})
-					})
 				spend(childId, 12_000)
-				update(childId)
-				expect(yield* readBy("one")).toEqual(new Set([parentId, updatingId]))
-				spend(updatingId, 3000)
-				expect(yield* readBy("two")).toEqual(new Set([parentId, updatingId]))
-				update(updatingId)
-				updating = false
-				yield* report("reported", 4000)
-				expect(yield* readBy("three")).toEqual(new Set([parentId]))
-				yield* report("last", 1000)
-				expect(yield* begin("four")).toEqual({ allowed: false, reason: "budget_reached" })
+				snapshotReads.length = 0
+				const before = yield* begin("req_before")
+				expect(new Set(snapshotReads)).toEqual(new Set([parentId, updatingId]))
+				spend(updatingId, 8000)
+				const after = yield* begin("req_after")
+				return { before, after }
 			}),
 		)
+		expect(answers.before).toEqual({ allowed: true, capped: true })
+		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
 	})
-})
-
-it("holds a subagent to the cap of the run that last sent it work, also once that run is over", () => {
-	const memory = makeSessionClientMemory()
-	try {
-		const store = memory.storeFor(PARENT)
-		store.initSession({
-			sessionId: PARENT,
-			tenantId: "default",
-			agentId: "agnt_1",
-			agentVersion: 1,
-			environmentId: "env_1",
-			harness: "pi",
-			model: "openrouter/test",
-		})
-		const ask = (request_id: string) =>
-			store.admitSubagentRequest({
-				session_id: "sess_child",
-				request_id,
-				from_parent: true,
-				max_cost_micro_usd: 1100,
-				checked: false,
-			})
-		store.patchDetails({ system_context_json: JSON.stringify({ run_spend_limits: { "1": 1000 } }) })
-		store.recordSubagentSession("sess_child", 1)
-		store.patchDetails({ system_context_json: "{}" })
-		expect(ask("one")).toEqual({ allowed: false, reason: "budget_reached" })
-		store.recordSubagentSession("sess_child", 2)
-		expect(ask("two")).toEqual({ allowed: true })
-	} finally {
-		memory.close()
-	}
 })
 
 const WAITS =

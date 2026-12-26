@@ -535,12 +535,12 @@ export const makeSessionRuntimeStore = (
 		return row === undefined ? null : decodeModelRequest(row)
 	}
 
-	/** What a turn's model requests have cost so far, counting each one in flight or of unknown cost at the most it may cost. */
+	/** What a turn's model requests have cost so far, counting each one still in flight at the most it may cost. */
 	const turnModelSpend = (turn: number): number =>
 		rowNumber(
 			sqlOne(
 				sql,
-				`SELECT COALESCE(SUM(CASE WHEN status = 'started' OR priced = 0 THEN reserved_micro_usd ELSE cost_micro_usd END), 0) AS spent FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
+				`SELECT COALESCE(SUM(CASE WHEN status = 'started' THEN reserved_micro_usd ELSE cost_micro_usd END), 0) AS spent FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 				turn,
 			) ?? { spent: 0 },
 			"spent",

@@ -17,13 +17,8 @@ import { toolTraceparent } from "./TurnTrace.ts"
 import { mountsForCopy } from "./SessionMountChange.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
-import type { SessionEventRow, SessionSnapshot, SpentLimit } from "./SessionStore.ts"
-import {
-	SUBAGENT_MESSAGE_PREFIX,
-	SUBAGENT_PARENT_KEY,
-	SUBAGENT_TASK_PREFIX,
-} from "./SubagentSpend.ts"
-import { isObjectUpdating } from "../Placement.ts"
+import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
+import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import { settledVersion } from "./UnpinnedVersion.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import {
@@ -33,8 +28,10 @@ import {
 	SubagentToolArguments,
 } from "../Workspace/SubagentTools.ts"
 
-const subagentMessageId = (turn: number, taskId: number) =>
-	`${SUBAGENT_MESSAGE_PREFIX}${turn}_${taskId}`
+/** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
+export const SUBAGENT_PARENT_KEY = "parent_session_id"
+
+const subagentMessageId = (turn: number, taskId: number) => `subagent_message_${turn}_${taskId}`
 
 /** The turn in which the parent sent this message, when it is one a parent sent. */
 export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {
@@ -104,11 +101,6 @@ const NOTHING_SAVED = "It starts with an empty workspace: this session has saved
 const NO_COPY =
 	"It starts with an empty workspace: a copy of this session's workspace could not be made."
 
-const limitText = ({ limit, reason }: SpentLimit): string =>
-	reason === "budget_reached"
-		? `This ${limit}'s model spend limit is spent, its subagents' spend counted`
-		: `This ${limit} has a model spend limit and an earlier request whose price is unknown`
-
 const isRunningTurn = ({ state, details }: SessionSnapshot, turn: number): boolean =>
 	state.status === "running" &&
 	state.turn === turn &&
@@ -170,14 +162,6 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		}
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
 		const children = yield* parent.listSubagentSessions()
-		// A parent object still on v0.0.9 cannot say; it lets the subagent's requests go too.
-		const spentLimit = parent
-			.spentLimit(turn)
-			.pipe(
-				Effect.catchDefect((defect) =>
-					isObjectUpdating(defect) ? Effect.succeed(null) : Effect.die(defect),
-				),
-			)
 		const childOf = (id: string) => children.find((child) => child.sessionId === id)
 		const traceparent = Digest.Digest.use((digest) =>
 			toolTraceparent(digest, parent, sessionId, turn, toolUseId(turn, taskId)),
@@ -269,6 +253,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					`subagent:${sessionId}:${turn}:${taskId}`,
 					workspaceId,
 				)
+				let spendLimit: number | undefined
 				if (childOf(childId) === undefined) {
 					if (children.length >= MAX_SUBAGENT_SESSIONS) {
 						return failed(`A session starts at most ${MAX_SUBAGENT_SESSIONS} subagents.`)
@@ -287,9 +272,19 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 							`At most ${limit} subagents run at once. Wait for one with subagent_wait or stop one with subagent_stop, then start another.`,
 						)
 					}
-					const spent = yield* spentLimit
-					if (spent !== null) {
-						return failed(`${limitText(spent)}, so no subagent starts.`)
+					// A subagent spends from what is left of its parent's model spend limit, its other subagents' spend counted.
+					const parentLimit = parentSnapshot.state.spend.limitMicroUsd
+					if (parentLimit !== undefined) {
+						const left =
+							parentLimit -
+							parentSnapshot.state.spend.settledMicroUsd -
+							(yield* subagentsSettledSpend(sessions, children))
+						if (left <= 0) {
+							return failed(
+								"This session's model spend limit is spent, its subagents' spend counted, so no subagent starts.",
+							)
+						}
+						spendLimit = left
 					}
 				}
 				const existing = yield* runner.getSession(childId, workspaceId)
@@ -327,6 +322,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						...agent,
 						// A subagent session is opened by its parent's turn and takes no default limit of its own.
 						agent_default_model_spend_limit_micro_usd: null,
+						...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
 						metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),
@@ -370,7 +366,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					session_id: childId,
 					workspace_id: workspaceId,
 					text: request.task,
-					event_id: `${SUBAGENT_TASK_PREFIX}${taskId}`,
+					event_id: `subagent_task_${taskId}`,
 					...(person === null ? {} : { started_for: person }),
 					traceparent: yield* traceparent,
 				})
@@ -422,7 +418,6 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					return unknownChild(request.subagent_id)
 				}
 				const person = yield* parent.getTurnActor(turn)
-				yield* parent.recordSubagentSession(request.subagent_id, turn)
 				const sent = yield* runner.sendUserMessage({
 					session_id: SessionId.make(request.subagent_id),
 					workspace_id: workspaceId,

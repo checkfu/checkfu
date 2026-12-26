@@ -521,13 +521,11 @@ describe("run summaries", () => {
 					environmentId: "env_1",
 					harness: "pi",
 					model: "fake/fake-1",
-					...(sessionId === "sess_child" ? { parentSessionId: "sess_parent" } : {}),
 				})
 				return controller
 			}
 			const parent = open("sess_parent", parentDb.sql)
 			parent.store.recordSubagentSession("sess_child", 1)
-			parent.store.applyAction({ type: "set_spend_limit", limitMicroUsd: 570 })
 			const { store, flushTenantOutbox, settleModelRequest } = open("sess_child", child.sql)
 			store.patchDetails({ metadata_json: JSON.stringify({ parent_session_id: "sess_parent" }) })
 			const tenant = tenants.service.forTenant("ws_1")
@@ -587,14 +585,11 @@ describe("run summaries", () => {
 			}
 			const before = await runs()
 			expect(before).toEqual([expect.objectContaining({ cost_micro_usd: 70, first_token_ms: 7 })])
-			expect(parent.store.spentLimit(1)).toBeNull()
 
 			await Effect.runPromise(settleModelRequest(settled("req_late", 500)))
 			expect(await runs()).toEqual([
 				{ ...before[0], cost_micro_usd: 570, input_tokens: 20, output_tokens: 10 },
 			])
-			// Nobody but the outbox told the parent what its subagent spent.
-			expect(parent.store.spentLimit(1)).toEqual({ limit: "session", reason: "budget_reached" })
 			expect(sent).toEqual(["collector"])
 			expect(
 				(await Effect.runPromise(parent.listEvents())).data.filter(

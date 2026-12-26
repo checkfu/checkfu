@@ -51,7 +51,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getMeta: () => call("getMeta", (s) => s.getMeta()),
 			getState: () => call("getState", (s) => s.getState()),
 			getSnapshot: () => call("getSnapshot", (s) => s.getSnapshot()),
-			getUnreportedSpend: () => call("getUnreportedSpend", (s) => s.getUnreportedSpend()),
+			getSettledSpend: () => call("getSettledSpend", (s) => s.getSettledSpend()),
 			slot: () => call("slot", (s) => s.slot()),
 			failInterruptedTurn: (fence) =>
 				call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
@@ -90,7 +90,6 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
 			findInput: (inputId) => call("findInput", (s) => s.findInput(inputId)),
 			getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
-			getTurnOpener: (turn) => call("getTurnOpener", (s) => s.getTurnOpener(turn)),
 			getFirstTurn: () => call("getFirstTurn", (s) => s.getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>
 				call("readTurnEvents", (s) => s.readTurnEvents(turn, payloadTypes)),
@@ -138,11 +137,6 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			listSessionOutputs: (options) =>
 				call("listSessionOutputs", (s) => s.listSessionOutputs(options)),
 			admitModelRequest: (input) => call("admitModelRequest", (s) => s.admitModelRequest(input)),
-			admitSubagentRequest: (input) =>
-				call("admitSubagentRequest", (s) => s.admitSubagentRequest(input)),
-			recordSubagentSpend: (report) =>
-				call("recordSubagentSpend", (s) => s.recordSubagentSpend(report)),
-			spentLimit: (turn) => call("spentLimit", (s) => s.spentLimit(turn)),
 			settleModelRequest: (input) => call("settleModelRequest", (s) => s.settleModelRequest(input)),
 			getModelRequest: (requestId) => call("getModelRequest", (s) => s.getModelRequest(requestId)),
 			listModelRequests: (options) =>
