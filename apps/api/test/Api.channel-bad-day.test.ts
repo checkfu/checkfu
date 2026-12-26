@@ -2,7 +2,15 @@ import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { afterEach, expect, it, vi } from "vitest"
-import { channelIn, idIn, inWorld, message, openWorkspace, press } from "./helpers/ChannelWorld.ts"
+import {
+	channelIn,
+	idIn,
+	inWorld,
+	mention,
+	message,
+	openWorkspace,
+	press,
+} from "./helpers/ChannelWorld.ts"
 import type { World } from "./helpers/ChannelWorld.ts"
 
 const Conversations = Schema.Struct({
@@ -74,12 +82,12 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 					},
 				),
 			/** `user` presses Approve under the approval request that was sent `nth`. */
-			approve: (nth: number, user = "UONE") =>
+			approve: (nth: number, user = "UONE", room?: string) =>
 				Effect.map(
 					world.deliver(
 						channel.path,
 						secret,
-						press(user, world.platform.buttons[nth]?.[0] ?? "", `1760000009.0000${10 + nth}`),
+						press(user, world.platform.buttons[nth]?.[0] ?? "", `1760000009.0000${10 + nth}`, room),
 					),
 					(status) => {
 						expect(status).toBe(200)
@@ -112,6 +120,23 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
 				data.map(({ session_id }) => session_id),
 			),
+			/** A message in a room that mentions the bot. */
+			mention: (id: string, user = "UONE") =>
+				Effect.map(
+					world.deliver(
+						channel.path,
+						secret,
+						mention(`1760000001.00000${id}`, user, `Message ${id}`),
+					),
+					(status) => {
+						expect(status).toBe(200)
+					},
+				),
+			/** Lets time go by while the channel does nothing. */
+			skip: (hours: number) =>
+				Effect.sync(() => {
+					passed += hours * 60 * 60_000
+				}),
 			passed: () => passed,
 			/** Lets the channel work while `minutes` of its clock go by. */
 			pass: (minutes: number) =>
@@ -327,6 +352,8 @@ it("answers the next message once a paused workspace takes work again", { timeou
 )
 
 const asking = "I need approval to use publish"
+const request = "Request to use publish\n\n"
+const approved = `${request}Approved.`
 
 it.each([{ status: "throttled" }, { status: "unavailable" }] as const)(
 	"asks for approval once the platform stops answering %o, and the first request's button still works",
@@ -346,7 +373,7 @@ it.each([{ status: "throttled" }, { status: "unavailable" }] as const)(
 				expect(new Set(world.platform.buttons.map(String)).size).toBe(1)
 				yield* approve(0)
 				yield* pass(1)
-				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
+				expect(world.replies.slice(1)).toEqual([approved, "ok"])
 				expect((yield* log).toSorted()).toEqual(["received", "replied"])
 			}),
 		),
@@ -369,7 +396,7 @@ it(
 				expect(yield* failedSessions).toEqual(yield* sessions)
 				yield* approve(0)
 				yield* pass(1)
-				expect(world.replies).toEqual(["Approved.", "ok"])
+				expect(world.replies).toEqual([approved, "ok"])
 			}),
 		),
 )
@@ -391,7 +418,7 @@ it(
 				expect(world.replies).toEqual([expect.stringContaining(asking)])
 				yield* approve(world.platform.buttons.length - 1)
 				yield* pass(1)
-				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
+				expect(world.replies.slice(1)).toEqual([approved, "ok"])
 				expect((yield* log).toSorted()).toEqual(["received", "replied"])
 			}),
 		),
@@ -463,8 +490,50 @@ it("asks about two waiting calls in order after an outage, once each", { timeout
 			yield* approve(world.platform.buttons.length - 1)
 			yield* approve(0)
 			yield* pass(1)
-			expect(world.replies.slice(2)).toEqual(["Approved.", "Approved.", "ok"])
+			expect(world.replies.slice(2)).toEqual([approved, approved, "ok"])
 			expect((yield* log).toSorted()).toEqual(["received", "replied"])
 		}),
 	),
+)
+
+it(
+	"keeps the request in a room's answered message, says who answered, and calls nobody by its text",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { mention, approve, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.input = { note: "<!channel> & <@UTHREE>" }
+				yield* mention("1")
+				yield* pass(1)
+				yield* approve(0, "UTWO", "CROOM")
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual([
+					'Request to use publish\n{"note":"&lt;!channel&gt; &amp; &lt;@UTHREE&gt;"}\n\nApproved by <@UTWO>.',
+					"ok",
+				])
+			}),
+		),
+)
+
+it(
+	"says that a request expired when its button is pressed a day later, and runs nothing",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, skip, pass } = yield* openChannel(world)
+				world.platform.asks = 1
+				yield* say("1")
+				yield* pass(1)
+				yield* skip(25)
+				yield* pass(1)
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual([
+					`${request}This request expired: nobody answered it here within 24 hours. Someone with access to this workspace can still approve or deny it.`,
+				])
+			}),
+		),
 )

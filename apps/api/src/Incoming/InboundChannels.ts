@@ -609,6 +609,11 @@ interface ApprovalPrompt {
 	readonly thread: string
 	readonly receivedAt: number
 	readonly address?: ChannelAddress
+	/** What was asked, which the message keeps once it is answered. */
+	readonly question?: string
+	/** What the message says about the answer a press gave. */
+	readonly decision?: string
+	/** Set by an earlier release in place of `decision`. */
 	readonly answered?: true
 }
 
@@ -619,6 +624,8 @@ interface PressJob {
 	readonly address: ChannelAddress
 	readonly message: string | null
 	readonly receivedAt: number
+	/** Names who pressed, in a conversation of several people whose platform can show it. */
+	readonly by?: string
 	/** The text the pressed message shows once the press is answered. */
 	readonly decision?: string
 }
@@ -702,12 +709,14 @@ const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json
 const inputOf = (json: string): Schema.Json => Option.getOrNull(decodeInput(json))
 /** A message ends a waiting turn, so a typed answer cancels the calls it means to approve. */
 const TYPED_ANSWER_CANCELS = 'A message to me here, even "yes", cancels this request.'
-const actionPrompt = (pending: ApprovalAsk) => {
-	const summary = approvalSummary({
+const summaryOf = (pending: ApprovalAsk) =>
+	approvalSummary({
 		name: pending.tool_name,
 		server: pending.server_name,
 		input: inputOf(pending.input_json),
 	})
+const actionPrompt = (pending: ApprovalAsk) => {
+	const summary = summaryOf(pending)
 	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
 }
@@ -725,11 +734,34 @@ const approvalButtons = (
 		? { text: truncateText(actionPrompt(pending), maxText), actions }
 		: null
 }
-const APPROVED_TEXT = "Approved."
-const DENIED_TEXT = "Denied."
+const requestQuestion = (pending: ApprovalAsk) => {
+	const summary = summaryOf(pending)
+	const asked = `Request to use ${pending.tool_name}`
+	return summary === null ? asked : `${asked}\n${summary}`
+}
+/** `text` as the platform shows it, where a part of it could call people. */
+const withoutMentions = (type: string, text: string) =>
+	type === "slack"
+		? text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+		: type === "google-chat"
+			? text.replaceAll("<", "‹")
+			: text
+/** Shows a person by the ID a press names; undefined where the platform would show the bare ID. */
+const mentionOf = (type: string, sender: string) =>
+	type === "slack" || type === "discord"
+		? `<@${sender}>`
+		: type === "google-chat"
+			? `<${sender}>`
+			: undefined
+const decisionText = (allow: boolean, by: string | undefined) =>
+	`${allow ? "Approved" : "Denied"}${by === undefined ? "" : ` by ${by}`}.`
 const ANSWERED_TEXT = "This request was already answered."
 const UNANSWERED_TEXT = "This request ended before anyone answered it. The call did not run."
+const EXPIRED_TEXT =
+	"This request expired: nobody answered it here within 24 hours. Someone with access to this workspace can still approve or deny it."
 const CLOSED_TEXT = "This request can no longer be answered."
+/** How long a press of old buttons can still be told what became of the request. */
+const PROMPT_MS = 7 * REPLY_MS
 const promptKey = (token: string) => `approval:${token}`
 const pressKey = (id: string) => `press:${id}`
 const readActionId = (id: string) => {
@@ -752,14 +784,7 @@ const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAdd
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
 const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
 	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it. ${TYPED_ANSWER_CANCELS}`
-	const summary =
-		only === undefined
-			? null
-			: approvalSummary({
-					name: only.tool_name,
-					server: only.server_name,
-					input: inputOf(only.input_json),
-				})
+	const summary = only === undefined ? null : summaryOf(only)
 	return summary === null ? notice : `${notice}\n${summary}`
 }
 /** With the doubling waits, about 18 minutes. */
@@ -2156,19 +2181,20 @@ const channelObject = Effect.gen(function* () {
 			/** Stores what a press of the buttons of `token` answers. */
 			const keepPrompt = Effect.fnUntraced(function* (
 				job: ReplyJob,
-				toolUseId: string,
+				pending: ApprovalAsk,
 				token: string,
 			) {
 				yield* storage.put(promptKey(token), {
 					session: job.session,
 					turn: job.turn,
-					toolUseId,
+					toolUseId: pending.tool_use_id,
+					question: requestQuestion(pending),
 					thread: job.thread,
 					receivedAt: job.receivedAt,
 					...(job.address === undefined ? {} : { address: job.address }),
 				} satisfies ApprovalPrompt)
 				yield* forget.schedule(promptKey(token), {
-					after: Duration.millis(REPLY_MS),
+					after: Duration.millis(PROMPT_MS),
 					payload: promptKey(token),
 				})
 			})
@@ -2229,7 +2255,7 @@ const channelObject = Effect.gen(function* () {
 					if (limits !== null && call !== undefined && request.text !== true) {
 						token ??= yield* randomId(random, PROMPT_TOKEN)
 						if (request.token === undefined) {
-							yield* keepPrompt(job, call.tool_use_id, token)
+							yield* keepPrompt(job, call, token)
 						}
 					}
 					const { token: _, ...plain } = request
@@ -2785,38 +2811,37 @@ const channelObject = Effect.gen(function* () {
 				if (decision === undefined) {
 					const status = (yield* tenants.directory.getWorkspace(owned.workspaceId))?.status
 					const closed = status === "erasing" || status === "erased"
-					decision = closed ? CLOSED_TEXT : ANSWERED_TEXT
-					if (
-						!closed &&
-						prompt !== undefined &&
-						prompt.answered === undefined &&
-						prompt.address?.space === job.address.space
-					) {
+					const asked = !closed && prompt?.address?.space === job.address.space ? prompt : undefined
+					decision = asked?.decision ?? (asked?.answered === true ? ANSWERED_TEXT : undefined)
+					if (asked !== undefined && decision === undefined) {
+						const expired = job.receivedAt - asked.receivedAt >= REPLY_MS
 						// The same answer the session API's tool confirmation event gives.
-						const answered = yield* sessionRunner
-							.answerToolConfirmation({
-								session_id: prompt.session,
-								workspace_id: owned.workspaceId,
-								tool_use_id: prompt.toolUseId,
-								allow: job.allow,
-								deny_message: null,
-								event_id: yield* idempotentCommandId(digest, "channel-press", [
-									owned.channel.id,
-									id,
-								]),
-							})
-							.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+						const answered = expired
+							? undefined
+							: yield* sessionRunner
+									.answerToolConfirmation({
+										session_id: asked.session,
+										workspace_id: owned.workspaceId,
+										tool_use_id: asked.toolUseId,
+										allow: job.allow,
+										deny_message: null,
+										event_id: yield* idempotentCommandId(digest, "channel-press", [
+											owned.channel.id,
+											id,
+										]),
+									})
+									.pipe(Effect.catchDefect(() => Effect.succeed(null)))
 						if (answered === null) {
 							yield* reschedule(press, id, id)
 							return
 						}
-						if (answered.status === "ok") {
-							decision = job.allow ? APPROVED_TEXT : DENIED_TEXT
+						if (answered?.status === "ok") {
+							decision = decisionText(job.allow, job.by)
 							yield* storage.put(promptKey(job.token), {
-								...prompt,
-								answered: true,
+								...asked,
+								decision,
 							} satisfies ApprovalPrompt)
-							const waiting = replyKey(prompt.session, prompt.turn)
+							const waiting = replyKey(asked.session, asked.turn)
 							const waitingJob = yield* storage.get<ReplyJob>(waiting)
 							if (waitingJob !== undefined) {
 								yield* storage.put(waiting, {
@@ -2827,17 +2852,26 @@ const channelObject = Effect.gen(function* () {
 							}
 						} else {
 							const call = yield* sessionClient
-								.forSession(prompt.session)
-								.getToolConfirmation(toolConfirmationId(prompt.session, prompt.toolUseId))
+								.forSession(asked.session)
+								.getToolConfirmation(toolConfirmationId(asked.session, asked.toolUseId))
 								.pipe(Effect.catchDefect(() => Effect.succeed("unread" as const)))
 							if (call === "unread") {
 								yield* reschedule(press, id, id)
 								return
 							}
-							if (call !== null && call.status !== "approved" && call.status !== "denied") {
-								decision = UNANSWERED_TEXT
-							}
+							decision =
+								call === null
+									? CLOSED_TEXT
+									: call.status === "approved" || call.status === "denied"
+										? ANSWERED_TEXT
+										: call.status === "pending" && expired
+											? EXPIRED_TEXT
+											: UNANSWERED_TEXT
 						}
+					}
+					decision ??= CLOSED_TEXT
+					if (asked?.question !== undefined) {
+						decision = `${withoutMentions(owned.channel.type, asked.question)}\n\n${decision}`
 					}
 					yield* storage.put(key, { ...job, decision } satisfies PressJob)
 				}
@@ -2882,6 +2916,8 @@ const channelObject = Effect.gen(function* () {
 					return false
 				}
 				const deliveryId = yield* idempotentId(digest, "press", [owned.channel.id, action.id])
+				const by =
+					action.kind === "shared" ? mentionOf(owned.channel.type, action.sender) : undefined
 				return yield* storage.transaction(
 					Effect.gen(function* () {
 						if ((yield* binding) === undefined) {
@@ -2898,6 +2934,7 @@ const channelObject = Effect.gen(function* () {
 							address,
 							message: action.message,
 							receivedAt,
+							...(by === undefined ? {} : { by }),
 						} satisfies PressJob)
 						yield* press.schedule(deliveryId, { after: "1 second", payload: deliveryId })
 						yield* forget.schedule(seen, { after: "1 day", payload: seen })

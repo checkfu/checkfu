@@ -154,6 +154,8 @@ export const inWorld = async (
 			says: () => string
 			/** How many tool calls that a person must approve the agent makes in its next turn. */
 			asks: number
+			/** What those calls are made with. */
+			input: Readonly<Record<string, string>>
 			/** The buttons of each approval request that was sent, whatever the platform answered. */
 			buttons: Array<ReadonlyArray<string>>
 			/** Runs once a session took a message, before the channel hears of it. */
@@ -180,7 +182,7 @@ export const inWorld = async (
 							type: "toolCall" as const,
 							id: `call-publish-${index}`,
 							name: "mcp__reports__publish",
-							arguments: {},
+							arguments: platform.input,
 						})),
 						stopReason: "toolUse",
 					}
@@ -195,6 +197,7 @@ export const inWorld = async (
 		answers: () => undefined,
 		says: () => "ok",
 		asks: 0,
+		input: {},
 		buttons: [],
 		taken: Effect.void,
 	}
@@ -328,7 +331,17 @@ export const inWorld = async (
 
 export type World = Parameters<Parameters<typeof inWorld>[0]>[0]
 
-export const message = (id: string, user: string, text: string, thread?: string) =>
+interface SlackMessage {
+	readonly type: "message" | "app_mention"
+	readonly channel_type?: "im"
+	readonly channel: string
+	readonly user: string
+	readonly text: string
+	readonly ts: string
+	readonly thread_ts?: string
+}
+
+const delivery = (id: string, event: SlackMessage) =>
 	JSON.stringify({
 		type: "event_callback",
 		api_app_id: "ALOCAL",
@@ -338,26 +351,33 @@ export const message = (id: string, user: string, text: string, thread?: string)
 		authorizations: [
 			{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
 		],
-		event: {
-			type: "message",
-			channel_type: "im",
-			channel: `D${user}`,
-			user,
-			text,
-			ts: id,
-			...(thread === undefined ? {} : { thread_ts: thread }),
-		},
+		event,
 	})
 
-/** A press of a button under an approval request in the direct message of `user`. */
-export const press = (user: string, action: string, at: string) =>
+export const message = (id: string, user: string, text: string, thread?: string) =>
+	delivery(id, {
+		type: "message",
+		channel_type: "im",
+		channel: `D${user}`,
+		user,
+		text,
+		ts: id,
+		...(thread === undefined ? {} : { thread_ts: thread }),
+	})
+
+/** A message of `user` that mentions the bot in the room `CROOM`. */
+export const mention = (id: string, user: string, text: string) =>
+	delivery(id, { type: "app_mention", channel: "CROOM", user, text, ts: id })
+
+/** A press of a button under an approval request, in the direct message of `user` unless a room is given. */
+export const press = (user: string, action: string, at: string, room = `D${user}`) =>
 	`payload=${encodeURIComponent(
 		JSON.stringify({
 			type: "block_actions",
 			team: { id: "TLOCAL" },
 			api_app_id: "ALOCAL",
 			user: { id: user },
-			channel: { id: `D${user}` },
+			channel: { id: room },
 			container: { message_ts: "1760000009.000001" },
 			message: { ts: "1760000009.000001" },
 			actions: [{ action_id: action, value: action, action_ts: at }],

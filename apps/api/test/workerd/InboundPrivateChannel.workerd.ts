@@ -254,7 +254,13 @@ it(
 			await expect
 				.poll(() => sentTo(asking), { timeout: 45_000 })
 				.toEqual([notice, "Approved report", "Reported"])
-			expect(edits).toEqual([{ chat_id: String(asking), message_id: "100", text: "Approved." }])
+			expect(edits).toEqual([
+				{
+					chat_id: String(asking),
+					message_id: "100",
+					text: "Request to use send_channel_message\nSend to this conversation: Approved report\n\nApproved.",
+				},
+			])
 			expect(
 				calls.flatMap(({ pathname }) =>
 					pathname === botPrefix + "/sendChatAction" || pathname === botPrefix + "/editMessageText"
