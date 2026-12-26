@@ -22,7 +22,7 @@ import {
 	SUBAGENT_MESSAGE_PREFIX,
 	SUBAGENT_PARENT_KEY,
 	SUBAGENT_TASK_PREFIX,
-} from "./SubagentSpend.ts"
+} from "./SubagentIds.ts"
 import { isObjectUpdating } from "../Placement.ts"
 import { settledVersion } from "./UnpinnedVersion.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
