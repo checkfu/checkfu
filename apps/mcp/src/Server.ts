@@ -9,7 +9,7 @@ import * as Toolkit from "effect/ai/Toolkit"
 import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
-import type * as HttpMethod from "effect/http/HttpMethod"
+import * as HttpMethod from "effect/http/HttpMethod"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpEffect from "effect/http/HttpEffect"
@@ -501,6 +501,10 @@ const makeCodeMode = (
 		const matched = findMatchingOperation(catalog, method, path)
 		if (matched === undefined) {
 			const excluded = findMatchingOperation(EXCLUDED_OPERATIONS, method, path)
+			const offered = [...HttpMethod.all].flatMap((other) => {
+				const operation = findMatchingOperation(searchableCatalog, other, path)
+				return operation === undefined ? [] : [`${other} (${operation.title})`]
+			})
 			return Effect.fail(
 				excluded === undefined
 					? toolError(
@@ -508,7 +512,9 @@ const makeCodeMode = (
 							method === "DELETE" &&
 								findMatchingOperation(catalog, "POST", `${path}/archive`) !== undefined
 								? `MCP has no endpoint DELETE ${path}. It can only be archived: POST ${path}/archive.`
-								: `MCP has no endpoint ${method} ${path}. Find the right path with search. Raw file uploads and downloads are only in the CLI and HTTP API.`,
+								: offered.length > 0
+									? `MCP has no endpoint ${method} ${path}. This path takes ${offered.join(", ")}.`
+									: `MCP has no endpoint ${method} ${path}. Find the right path with search. Raw file uploads and downloads are only in the CLI and HTTP API.`,
 						)
 					: toolError(
 							"permission_error",
