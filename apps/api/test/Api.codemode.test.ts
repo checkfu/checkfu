@@ -22,6 +22,8 @@ import {
 	loadWebTools,
 	webExtension,
 	loadToolSurface,
+	mcpExtension,
+	mcpRegistry,
 	scriptOutputEnv,
 	storedWrites,
 } from "@checkfu/pi/testing/pi"
@@ -286,6 +288,74 @@ describe("Code mode and tool search", () => {
 		expect(result).toContain("needs a person's approval, which a script cannot wait for")
 		expect(result).not.toContain("ran")
 	})
+
+	it.each(["", '// @options: {"timeout_ms":5000}'])(
+		"points to the submitted line and suggests a mistyped tool with header %s",
+		async (header) => {
+			const code = [header, 'const key = "alpha";', "return await tools.lookpu({ key });"]
+				.filter(Boolean)
+				.join("\n")
+			const events = await runTurn(
+				(model, context) =>
+					toolResults(context).length === 0
+						? call(model, "codemode", { code })
+						: makeAssistantReply(model, null, "Done.", 5, 4),
+				withSandbox([lookup]),
+			)
+			expect(events[1]).toMatchObject({ is_error: true })
+			expect(resultText(events[1])).toContain("tools.lookup")
+			expect(resultText(events[1])).toContain(
+				header === "" ? "codemode.js:2:14" : "codemode.js:3:14",
+			)
+		},
+	)
+
+	it.each([
+		{ schema: true, structured: true },
+		{ schema: false, structured: true },
+		{ schema: false, structured: false },
+	])(
+		"reads MCP results in a script (schema=$schema, structured=$structured)",
+		async ({ schema, structured }) => {
+			const binding = {
+				name: "books",
+				url: "https://example.org/mcp",
+				credential_id: null,
+				vault_id: null,
+				catalog: true,
+			}
+			const tools = {
+				status: "listed" as const,
+				tools: [
+					{
+						name: "count",
+						description: "Count pages",
+						inputSchema: { type: "object" },
+						annotations: { readOnlyHint: true },
+						...(schema
+							? { outputSchema: { type: "object", properties: { pages: { type: "integer" } } } }
+							: {}),
+					},
+				],
+			}
+			const mcp = mcpExtension(binding, tools, mcpRegistry([{ binding, tools }]), async () => ({
+				ok: true,
+				content: [{ type: "text", text: "Two pages." }],
+				...(structured ? { structuredContent: { pages: 2 } } : {}),
+				isError: false,
+			}))
+			const code =
+				'const book = await tools.mcp__books__count({}); return typeof book === "string" ? book : "Next page: " + (book.pages + 1);'
+			const events = await runTurn(
+				(model, context) =>
+					toolResults(context).length === 0
+						? call(model, "codemode", { code })
+						: makeAssistantReply(model, null, "Done.", 5, 4),
+				withSandbox([mcp]),
+			)
+			expect(resultText(events[1])).toContain(structured ? "Next page: 3" : "Two pages.")
+		},
+	)
 
 	it("runs a script that calls the session's tools and logs it as one call", async () => {
 		const code = [

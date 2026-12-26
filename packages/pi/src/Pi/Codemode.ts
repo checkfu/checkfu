@@ -149,6 +149,88 @@ const boundStore = (
 			}
 }
 
+const oneTypo = (typed: string, name: string): boolean => {
+	if (Math.abs(typed.length - name.length) > 1 || typed === name) {
+		return false
+	}
+	let i = 0
+	while (typed[i] === name[i]) {
+		i++
+	}
+	if (name.length !== typed.length) {
+		return name.length > typed.length
+			? name.slice(i + 1) === typed.slice(i)
+			: typed.slice(i + 1) === name.slice(i)
+	}
+	return (
+		typed.slice(i + 1) === name.slice(i + 1) ||
+		(typed[i] === name[i + 1] &&
+			typed[i + 1] === name[i] &&
+			typed.slice(i + 2) === name.slice(i + 2))
+	)
+}
+
+const suggestTool = (
+	result: CodemodeResult,
+	tools: CodemodeRunOptions["tools"],
+): CodemodeResult => {
+	if (result.ok || result.error.kind !== "script" || result.error.name !== "TypeError") {
+		return result
+	}
+	const { message, stack } = result.error
+	const typed = /^tools\.([\w$]+) does not exist\. (?:Available:|await api\(|ALL_TOOLS)/u.exec(
+		message,
+	)?.[1]
+	if (typed === undefined) {
+		return result
+	}
+	const name = tools
+		?.map((tool) => tool.jsName ?? tool.name)
+		.find((candidate) => oneTypo(typed, candidate))
+	if (name === undefined) {
+		return result
+	}
+	const hint = `tools.${typed} does not exist. Did you mean tools.${name}?`
+	return {
+		...result,
+		error: {
+			...result.error,
+			message: hint,
+			...(stack === undefined ? {} : { stack: stack.replace(message, () => hint) }),
+		},
+	}
+}
+
+// The sandbox counts the timeout header clampScriptOptions inserts as a line of source.
+const submittedLines = (
+	result: ToolExecutionResult,
+	code: unknown,
+	source: ScriptSource,
+): ToolExecutionResult | undefined => {
+	if (
+		!result.isError ||
+		!result.output ||
+		typeof code !== "string" ||
+		code.trimStart().startsWith(source.CODEMODE_OPTIONS_PREFIX)
+	) {
+		return undefined
+	}
+	return {
+		...result,
+		output: result.output.map((block) =>
+			block.type === "text" && block.text.startsWith("Script error:")
+				? {
+						...block,
+						text: block.text.replaceAll(
+							/^(\s+at [^\n]*?codemode\.js:)(\d+):/gmu,
+							(_, frame: string, line: string) => `${frame}${Math.max(1, Number(line) - 1)}:`,
+						),
+					}
+				: block,
+		),
+	}
+}
+
 /** Wraps a codemode sandbox to enforce per-script call, argument, result, and store limits. */
 export const withScriptBounds = <Sandbox extends CodemodeSandboxBase>(
 	sandbox: Sandbox,
@@ -188,7 +270,7 @@ export const withScriptBounds = <Sandbox extends CodemodeSandboxBase>(
 					`The script's result was ${atLeast ? "at least " : ""}${bytes} bytes; the limit is ${limits.resultBytes}. Write large output to a file in /workspace with the file tools and return its path.`,
 				)
 			}
-			return boundStore(done, options.store, limits.storeBytes)
+			return boundStore(suggestTool(done, options.tools), options.store, limits.storeBytes)
 		})
 		return {
 			get finished() {
@@ -363,7 +445,8 @@ const scriptOptionsExtension = (
 					if (call.parent !== undefined || call.name !== codemodeTool) {
 						return undefined
 					}
-					const saved = markSavedOutput(result)
+					const lines = submittedLines(result, call.arguments["code"], source)
+					const saved = markSavedOutput(lines ?? result) ?? lines
 					const marked = (await withCutCallsNamed(saved ?? result, api, context)) ?? saved
 					return (await withScriptMachineTime(marked ?? result, api, context)) ?? marked
 				},

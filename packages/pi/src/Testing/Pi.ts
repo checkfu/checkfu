@@ -42,3 +42,4 @@ export {
 export { parseScriptedDirectives } from "./ScriptedModel.ts"
 
 export { withMachineTime } from "../Workspace/PiWorkspace.ts"
+export { mcpRegistry, mcpExtension } from "../Pi/PiMcp.ts"

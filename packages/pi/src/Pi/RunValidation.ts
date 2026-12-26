@@ -7,11 +7,13 @@ import { contentText } from "@earendil-works/pi-ai/utils/text"
 import {
 	AssistantEntry,
 	GenerationTask,
+	ToolResultEntry,
 	UserEntry,
 	defineExtension,
 	hook,
 } from "@earendil-works/pi-durable"
-import type { EntryRecord, Extension, HookApi } from "@earendil-works/pi-durable"
+import type { Cursor, EntryRecord, Extension, HookApi } from "@earendil-works/pi-durable"
+import { MAX_TOOL_CALLS_PER_TURN } from "../Protocol/Limits.ts"
 import { withProviderFailure } from "../Providers/ProviderFailures.ts"
 import type { ProviderFailure, ProviderFailureType } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
@@ -506,9 +508,44 @@ const continuationsSpent = async (api: HookApi, context: Context): Promise<boole
 	return continuations >= MAX_LENGTH_CONTINUATIONS
 }
 
+const precedingAnswer = async (api: HookApi, context: Context): Promise<string | undefined> => {
+	const results = new Set<string>()
+	let cursor: Cursor | undefined
+	do {
+		const page = await api.entries({ order: "descending" }, 8, cursor, context)
+		for (const entry of page.items) {
+			const message = entry.model?.[0]
+			if (ToolResultEntry.is(entry) && message?.role === "toolResult" && !message.isError) {
+				if (results.has(message.toolCallId) || results.size === MAX_TOOL_CALLS_PER_TURN) {
+					return undefined
+				}
+				results.add(message.toolCallId)
+				continue
+			}
+			if (
+				!AssistantEntry.is(entry) ||
+				message?.role !== "assistant" ||
+				message.stopReason !== "toolUse" ||
+				results.size === 0
+			) {
+				return undefined
+			}
+			const calls = message.content.filter((block) => block.type === "toolCall")
+			if (calls.length !== results.size || !calls.every((call) => results.delete(call.id))) {
+				return undefined
+			}
+			const text = contentText(message.content, "")
+			return text.trim().length > 0 ? text : undefined
+		}
+		cursor = page.next
+	} while (cursor !== undefined)
+	return undefined
+}
+
 /**
  * Pi Durable extension enforcing run stop validation on live turns:
- * - Rejects empty non-length stops and truncated/unexecuted/malformed tool calls before settling.
+ * - Preserves text from a successful tool round when the next reply stops empty.
+ * - Rejects other empty non-length stops and truncated/unexecuted/malformed tool calls before settling.
  * - Continues a reply the output limit (`stopReason === "length"`) left empty or cut off inside a tool call,
  *   up to `MAX_LENGTH_CONTINUATIONS` times in a row. The cut-off call is dropped from the history.
  */
@@ -531,6 +568,13 @@ export const runValidationExtension = (): Extension =>
 						(isCutOffInCall(message) && !(await continuationsSpent(api, context)))
 					) {
 						return
+					}
+					if (validation.reason === "empty_stop" && message.stopReason === "stop") {
+						const text = await precedingAnswer(api, context)
+						if (text !== undefined) {
+							message.content = [{ type: "text", text }]
+							return
+						}
 					}
 					message.stopReason = "error"
 					withProviderFailure(message, {

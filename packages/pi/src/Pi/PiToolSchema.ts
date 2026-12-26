@@ -10,7 +10,7 @@ export const scriptOutputSchema = (
 	allowsText: boolean | undefined,
 ): Schema.JsonObject => {
 	if (schema === undefined) {
-		return TEXT_OUTPUT
+		return allowsText === true ? TEXT_OUTPUT : {}
 	}
 	if (allowsText !== true) {
 		return schema

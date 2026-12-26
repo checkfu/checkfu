@@ -385,12 +385,13 @@ export const mcpExtension = (
 ): Extension => {
 	const { host } = new URL(binding.url)
 	const registrations: Array<ToolRegistration> = []
-	const allowsText = kind === "HTTP API"
+	const http = kind === "HTTP API"
 	for (const [name, { binding: owner, tool, permission, idempotent }] of registry.byName) {
 		if (owner.name !== binding.name) {
 			continue
 		}
 		const { description, parameters, outputSchema } = mcpToolDeclaration(tool)
+		const hasScriptValue = !http || outputSchema !== undefined
 		const taskOf = (checkpoint: unknown) => Option.getOrUndefined(readRemoteTask(checkpoint))
 		const matches = (task: NonNullable<ReturnType<typeof taskOf>>) =>
 			task.url === binding.url &&
@@ -413,9 +414,9 @@ export const mcpExtension = (
 			name,
 			description,
 			parameters,
-			...(outputSchema === undefined
+			...(!hasScriptValue
 				? {}
-				: { structuredOutputSchema: scriptOutputSchema(outputSchema, allowsText) }),
+				: { structuredOutputSchema: scriptOutputSchema(outputSchema, http) }),
 			deferred: true,
 			replay: idempotent ? "safe" : "unsafe",
 			...(scriptDiscoverable && permission === "allow" ? {} : { callers: ["model" as const] }),
@@ -494,7 +495,7 @@ export const mcpExtension = (
 				let outcome = await send(
 					remote
 						? { task: "get", taskId: remote.taskId }
-						: (continuation ?? (allowsText ? undefined : { task: "start" })),
+						: (continuation ?? (http ? undefined : { task: "start" })),
 				)
 				if (!outcome.ok && outcome.kind === "working") {
 					const delay = Math.max(
@@ -560,7 +561,7 @@ export const mcpExtension = (
 					: undefined
 				let prepared: Awaited<ReturnType<typeof prepareMcpToolResult>> | undefined
 				if (workspace !== undefined && turn !== undefined) {
-					// Nested scripts receive their existing typed or schema-less output.
+					// Only direct model calls need the workspace file and image projection.
 					const input = (await api.getTask(api.taskId, context))?.input
 					if (isJsonObject(input) && input["kind"] === "model") {
 						const model = (await api.agent(context)).model
@@ -585,7 +586,7 @@ export const mcpExtension = (
 					{ preface, ...(prepared?.full === undefined ? {} : { saved: prepared.full }) },
 				)
 				const value =
-					structured === undefined && allowsText
+					structured === undefined && (http || outputSchema === undefined)
 						? output
 								.slice(preface.length)
 								.flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -613,9 +614,7 @@ export const mcpExtension = (
 							}
 						: {}),
 					// Pi uses the validated branch of the script's result schema, including text.
-					...(!isError && outputSchema !== undefined && value !== undefined
-						? { structuredOutput: value }
-						: {}),
+					...(!isError && hasScriptValue && value !== undefined ? { structuredOutput: value } : {}),
 				}
 			},
 		})
