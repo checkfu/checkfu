@@ -690,6 +690,16 @@ def _items(page):
     return page["data"]
 
 
+def _next_page(params, cursor, seen):
+    if not isinstance(cursor, str):
+        raise httpx.RemoteProtocolError("Expected next_page to be a string or null")
+    first = (params or {}).get("page")
+    if cursor in seen or (first is not None and cursor == str(first)):
+        raise httpx.RemoteProtocolError("The API returned a page cursor that was already requested")
+    seen.add(cursor)
+    return {**(params or {}), "page": cursor}
+
+
 class _Group(SimpleNamespace):
     def __getattr__(self, name):
         known = vars(self)
@@ -835,8 +845,9 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         """Yield every item of a list method, reading its pages as they are needed."""
         page = _list_method(method)(*ids, params=params)
         yield from _items(page)
-        while page.get("next_page") is not None:
-            page = method(*ids, params={**(params or {}), "page": page["next_page"]})
+        seen: set[str] = set()
+        while (cursor := page.get("next_page")) is not None:
+            page = method(*ids, params=_next_page(params, cursor, seen))
             yield from _items(page)
 
     def run_with_local_tools(
@@ -970,8 +981,9 @@ class AsyncCheckfu(
         page = await _list_method(method)(*ids, params=params)
         for item in _items(page):
             yield item
-        while page.get("next_page") is not None:
-            page = await method(*ids, params={**(params or {}), "page": page["next_page"]})
+        seen: set[str] = set()
+        while (cursor := page.get("next_page")) is not None:
+            page = await method(*ids, params=_next_page(params, cursor, seen))
             for item in _items(page):
                 yield item
 

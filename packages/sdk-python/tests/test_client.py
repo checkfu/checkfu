@@ -701,6 +701,23 @@ class Calls(BothClients):
         for _, sent, _ in await self.both([gone], lambda api: api.agents.list(params={"nme": None})):
             self.assertEqual(sent[0].url.query, b"")
 
+    async def test_pages_stops_before_requesting_the_same_cursor_twice(self):
+        for first, cursors in (("p1", ["p1"]), (1, ["1"]), (None, ["p1", "p2", "p1"])):
+            answers = [dict(status_code=200, json={"data": [], "next_page": cursor}) for cursor in cursors]
+            answers.append(dict(status_code=200, json={"data": [], "next_page": None}))
+            walk = lambda api: api.pages(api.agents.list, params={"page": first})
+            for result, sent, _ in await self.both(answers, walk):
+                self.assertIsInstance(result, httpx.RemoteProtocolError)
+                requested = [req.url.params.get("page") for req in sent]
+                self.assertEqual(requested, [None if first is None else str(first), *cursors[:-1]])
+
+    async def test_pages_refuses_a_non_string_cursor_before_sending_it(self):
+        for cursor in (1, ["p1"]):
+            answer = dict(status_code=200, json={"data": [], "next_page": cursor})
+            for result, sent, _ in await self.both([answer], lambda api: api.pages(api.agents.list)):
+                self.assertIsInstance(result, httpx.RemoteProtocolError)
+                self.assertEqual(len(sent), 1)
+
     async def test_pages_through_every_list(self):
         table = json.loads(Path(checkfu.__file__).with_name("routes.json").read_text("utf-8"))
         lists = {name: route for name, route in table.items() if "page" in route[5]}
