@@ -395,7 +395,7 @@ A `wait` node pauses for `for` seconds. An `approve` node displays a message and
 
 Cancelling a run or reaching its overall deadline stops its remaining steps. If it is waiting on a child run or an agent turn, Checkfu requests cancellation of the child or interruption of the specific turn. A completed run's terminal agent session can continue independently.
 
-Open **Approvals** from the Automations page to see and answer pending requests across your workflows. To fetch the same requests through the API, use `GET /v1/automation_runs?wait_kind=approval`.
+Open **Approvals** from the Automations page to see and answer the approval steps that wait across your workflows. To fetch the same steps through the API, use `GET /v1/automation_runs?wait_kind=approval`. A tool request of an Agent waits in its Session, and you answer it there.
 
 To wait for a signal, use `until: { signal: "ready", timeout: 3600 }` with its exits under `then: { out: ..., timed_out: ... }`. With your API key, request the node and token from `GET /v1/automation_runs/{automation_run_id}/signal_token`. Send them to `POST /v1/automation_runs/{automation_run_id}/resume`. A token resumes its step once. The CLI reads the resume token from standard input.
 
