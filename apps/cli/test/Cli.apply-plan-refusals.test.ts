@@ -216,12 +216,16 @@ it("applies a model the Agent already names as a fallback, though new Agents are
 						: next(request)
 				},
 			}
-			yield* write(
-				"agents/one.yaml",
-				"name: One\nmodel:\n  id: gpt-6.2-sol\n  fallbacks:\n    - id: fixture-model\n",
-			)
+			const models = (main: string, fallback: string) =>
+				`name: One
+model:
+  id: ${main}
+  fallbacks:
+    - id: ${fallback}
+`
+			yield* write("agents/one.yaml", models("first-model", "second-model"))
 			yield* rows(["--yes"])
-			yield* write("agents/one.yaml", agent("One", "fixture-model"))
+			yield* write("agents/one.yaml", models("second-model", "first-model"))
 			expect((yield* rows(["--yes"], retired)).get("./agents/one.yaml")?.action).toBe("update")
 		}),
 	))
