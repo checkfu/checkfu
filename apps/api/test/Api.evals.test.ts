@@ -1138,6 +1138,34 @@ describe("Eval runs that settle with nobody reading them", () => {
 		15_000,
 	)
 
+	it(
+		"asks nothing while the workspace is paused, and completes by itself after a pause of hours",
+		settling(yes, ({ apiFetch, run, asked, settle, later, announced }) =>
+			Effect.gen(function* () {
+				const admission = (new_work: string) =>
+					Effect.gen(function* () {
+						const set = yield* call(apiFetch, "POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+							admission: { new_work },
+						})
+						expect(set.status).toBe(200)
+					})
+				yield* admission("paused")
+				let flushes = 0
+				yield* settle(() => ++flushes > 20)
+				for (let hour = 0; hour < 4; hour++) {
+					yield* later(HOUR)
+				}
+				expect(asked).toEqual([])
+				expect(yield* announced).toEqual([])
+				yield* admission("allowed")
+				yield* later(HOUR)
+				expect(asked.toSorted()).toEqual(cases)
+				expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+			}),
+		),
+		20_000,
+	)
+
 	it("keeps the grades a stalled pass was given, so the next one asks only for the rest", () => {
 		const third = Promise.withResolvers<void>()
 		return settling(
