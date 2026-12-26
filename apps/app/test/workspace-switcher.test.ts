@@ -2,19 +2,35 @@
 import { BrowserHost } from "effect/ui/html"
 import { waitFor, within } from "@testing-library/dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DASHBOARD_WORKSPACE_HEADER } from "../tab-key.ts"
 import { WorkspaceSwitcher } from "../src/effect-ui/WorkspaceSwitcher.ts"
-import { setActiveWorkspaceId } from "../src/workspace-selection.ts"
+import { visitWithKey } from "../src/signed-in-key.ts"
+import { getActiveWorkspaceId, setActiveWorkspaceId } from "../src/workspace-selection.ts"
 import { click, mountView, settle, stubApi, submit, type } from "./native-dom.ts"
 
 afterEach(() => {
 	vi.restoreAllMocks()
 	vi.unstubAllGlobals()
 	localStorage.clear()
+	visitWithKey(new Response(null))
 	document.cookie = "checkfu_workspace=; Path=/; Max-Age=0"
 	document.body.innerHTML = ""
 })
 
 describe("workspace switcher", () => {
+	it("names the workspace of a key that belongs to one, and offers no other", async () => {
+		setActiveWorkspaceId("ws_two", "UI two")
+		stubApi(() => ({ body: { data: [{ id: "ws_shop", name: "Shop" }], next_page: null } }))
+		visitWithKey(new Response(null, { headers: { [DASHBOARD_WORKSPACE_HEADER]: "ws_shop" } }))
+		const page = await mountView("/sessions", (container) =>
+			BrowserHost.mountEffect(WorkspaceSwitcher, {}, container),
+		)
+		await waitFor(() => expect(page.container.textContent).toBe("Workspace: Shop"))
+		expect(page.queryByRole("button")).toBeNull()
+		expect(getActiveWorkspaceId()).toBe("ws_shop")
+		await page.unmount()
+	})
+
 	it("stops a tab with a reload prompt when another tab switches the workspace under it", async () => {
 		const page = await mountView("/environments/new", (container) =>
 			BrowserHost.mountEffect(WorkspaceSwitcher, {}, container),
