@@ -54193,7 +54193,7 @@
 										"type": "null"
 									}
 								],
-								"description": "The workspace budget that stopped the turn. Null when the session's own spend limit stopped it."
+								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
 							}
 						},
 						"required": ["reason", "budget"],
@@ -54923,7 +54923,7 @@
 										"type": "null"
 									}
 								],
-								"description": "The workspace budget that stopped the turn. Null when the session's own spend limit stopped it."
+								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
 							}
 						},
 						"required": ["reason", "budget"],
@@ -68810,7 +68810,7 @@
 										"type": "null"
 									}
 								],
-								"description": "The workspace budget that stopped the turn. Null when the session's own spend limit stopped it."
+								"description": "The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did."
 							}
 						},
 						"required": ["reason", "budget"],
