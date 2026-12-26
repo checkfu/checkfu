@@ -418,6 +418,28 @@ describe("Session tokens", () => {
 					const responder = yield* mint(apiFetch, id, ["actions:respond"], "alice")
 					expect((yield* send(responder, answer)).status).toBe(200)
 
+					// A turn started for no one takes anyone's answer, which is kept as the token's person's.
+					expect((yield* run(unbound, "Ask")).body).toMatchObject({ actor: null })
+					const asked = yield* call(
+						apiFetch,
+						bob,
+						"GET",
+						`${base}/events?types[]=agent.custom_tool_use&order=desc&limit=1`,
+					)
+					const { data: open } = asked.body as {
+						readonly data: ReadonlyArray<{ readonly id: string }>
+					}
+					expect((yield* send(bob, { ...answer, question_id: open[0]?.id })).body).toMatchObject({
+						data: [{ type: "user.custom_tool_result", actor: "bob" }],
+					})
+					const answers = yield* call(
+						apiFetch,
+						bob,
+						"GET",
+						`${base}/events?types[]=user.custom_tool_result&order=asc`,
+					)
+					expect(answers.body).toMatchObject({ data: [{ actor: "alice" }, { actor: "bob" }] })
+
 					// Anyone in a shared session may stop a turn, under their own name.
 					expect((yield* run(alice, "Ask")).body).toMatchObject({ status: "requires_action" })
 					const stop = { type: "user.interrupt" }

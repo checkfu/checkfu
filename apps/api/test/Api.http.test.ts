@@ -1290,7 +1290,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"user.message_steered": ["steered_event_id", "turn"],
 			"user.message_requeued": ["requeued_event_id", "turn"],
 			"user.tool_confirmation": ["actor", "tool_use_id", "result", "deny_message"],
-			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
+			"user.custom_tool_result": ["actor", "custom_tool_use_id", "content", "is_error"],
 			"agent.tool_use": ["tool_use_id", "name", "tool_kind", "input", "truncated", "subagent_id"],
 			"agent.tool_result": [
 				"tool_use_id",

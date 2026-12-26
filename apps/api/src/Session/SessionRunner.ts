@@ -443,6 +443,7 @@ export interface SessionRunnerService {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
 		readonly tool_use_id: string
+		readonly actor?: string
 		readonly text: string
 		readonly content?: ToolResultContent
 		readonly images?: ReadonlyArray<MessageImage>
@@ -3168,6 +3169,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							type: "user.custom_tool_result",
 							payload: {
 								type: "user.custom_tool_result",
+								...(input.actor === undefined ? {} : { actor: input.actor }),
 								custom_tool_use_id: input.tool_use_id,
 								content: contentBlocks,
 								...(input.is_error ? { is_error: true as const } : {}),

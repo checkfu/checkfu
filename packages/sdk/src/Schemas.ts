@@ -2106,6 +2106,7 @@ export const SessionEventFields = {
 		deny_message: Schema.optionalKey(DenyMessage),
 	},
 	"user.custom_tool_result": {
+		actor: Schema.optionalKey(RecordedActor),
 		custom_tool_use_id: ResourceId,
 		content: Schema.Array(ContentBlock),
 		is_error: Schema.optionalKey(Schema.Boolean),

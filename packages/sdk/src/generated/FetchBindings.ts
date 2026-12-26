@@ -10444,6 +10444,7 @@ export type JsonUserCustomToolResultSessionEvent = {
 	readonly type: "user.custom_tool_result"
 	readonly created_at: string
 	readonly processed_at: string | null
+	readonly actor?: string
 	readonly custom_tool_use_id: string
 	readonly content: ReadonlyArray<JsonContentBlock>
 	readonly is_error?: boolean
@@ -17075,6 +17076,7 @@ export interface PromiseOperationTypes {
 						readonly type: "user.custom_tool_result"
 						readonly created_at: string
 						readonly processed_at: string | null
+						readonly actor?: string
 						readonly custom_tool_use_id: string
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly is_error?: boolean
@@ -17387,6 +17389,7 @@ export interface PromiseOperationTypes {
 						readonly deny_message?: string
 				  }
 				| {
+						readonly actor?: string
 						readonly type: "user.custom_tool_result"
 						readonly id: string
 						readonly processed_at: string | null

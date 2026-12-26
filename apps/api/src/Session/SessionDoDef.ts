@@ -253,6 +253,7 @@ interface RunnerReturnCustomToolResultInput {
 	readonly session_id: SessionId
 	readonly workspace_id: WorkspaceId
 	readonly tool_use_id: string
+	readonly actor?: string
 	readonly text: string
 	readonly content?: ToolResultContent
 	readonly images?: ReadonlyArray<MessageImage>
