@@ -1,3 +1,5 @@
+import { makeRequestNotes } from "./RequestNotes.ts"
+
 export const FAILURE_TAIL_BYTES = 64 * 1024
 const TAIL_LINES = 500
 
@@ -5,10 +7,12 @@ export interface WorkerOutput {
 	readonly stage: string
 	readonly logs: ReadonlyArray<string>
 	running: boolean
+	url?: string
 }
 
 // A test that fails prints the output of every stack it used: see FailureOutput.ts.
 export const stackOutputs = new Set<WorkerOutput>()
+export const requestNotes = makeRequestNotes(stackOutputs)
 
 const displayedTail = (logs: ReadonlyArray<string>) => {
 	let total = 1

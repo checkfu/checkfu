@@ -683,6 +683,7 @@ const startAlchemyDevOnce = async (
 		}
 		if (apiUrl !== null && harnessReady && applied && readyUrl === null) {
 			readyUrl = apiUrl
+			output.url = readyUrl
 			resolveReady(readyUrl)
 		}
 	}
