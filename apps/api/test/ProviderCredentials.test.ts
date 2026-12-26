@@ -220,7 +220,7 @@ it("sends a workflow model step to its credential's provider when that provider 
 			router,
 			body("openai/gpt-4o-mini", { response_format: { type: "json_schema" } }),
 		)
-		expect(routed.response.status).toBe(200)
+		expect(routed.status).toBe(200)
 		expect(routed.listed_price).toBeUndefined()
 		expect(await sent()).toMatchObject({
 			url: "https://openrouter.ai/api/v1/chat/completions",
@@ -237,7 +237,7 @@ it("sends a workflow model step to its credential's provider when that provider 
 			curated,
 			body("groq/a-model-no-table-lists"),
 		)
-		expect(groq.response.status).toBe(200)
+		expect(groq.status).toBe(200)
 		expect(groq.listed_price).toBeUndefined()
 		expect(await sent()).toEqual({
 			url: `${providers.groq.routes["openai-completions"].base_url}/chat/completions`,
@@ -279,7 +279,7 @@ it("sends a workflow model step to its credential's provider when that provider 
 			await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, described, "not json"),
 			await store.dispatchWorkflowModel(WorkspaceId.make("ws_other"), described, body("m")),
 		]
-		expect(refused.map(({ response }) => response.status)).toEqual([403, 403, 403])
+		expect(refused.map(({ status }) => status)).toEqual([403, 403, 403])
 		expect(network).toHaveBeenCalledTimes(calls)
 	} finally {
 		db.close()
