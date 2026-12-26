@@ -10557,6 +10557,7 @@ export type JsonSessionStatusIdleEvent = {
 		readonly category: string | null
 		readonly explanation: string | null
 	} | null
+	readonly interrupted?: true
 	readonly budget_stop?: {
 		readonly reason: "limit_reached" | "unpriced_request"
 		readonly budget: {
@@ -17162,6 +17163,7 @@ export interface PromiseOperationTypes {
 							readonly category: string | null
 							readonly explanation: string | null
 						} | null
+						readonly interrupted?: true
 						readonly budget_stop?: {
 							readonly reason: "limit_reached" | "unpriced_request"
 							readonly budget: {

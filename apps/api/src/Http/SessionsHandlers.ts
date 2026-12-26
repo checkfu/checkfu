@@ -72,6 +72,7 @@ import type {
 	MessageRepeat,
 	SessionEventType,
 	TextBlock,
+	StopReason,
 } from "@checkfu/sdk/Schemas"
 import { AgentId } from "@checkfu/domain/Agent"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
@@ -649,6 +650,15 @@ const extractMessageImages = (value: unknown): MessageImages | undefined => {
 	return filtered.length === 0 ? undefined : filtered
 }
 
+/** Why a turn that ended did so. A person's interrupt is end_turn on the wire, and says so beside it. */
+const idleStop = (event: {
+	readonly stop_reason?: unknown
+	readonly interrupted_by_user?: unknown
+}): { readonly stop_reason: StopReason; readonly interrupted?: true } =>
+	event.interrupted_by_user === true
+		? { stop_reason: { type: "end_turn" }, interrupted: true }
+		: { stop_reason: { type: normalizeIdleStopType(extractStopReasonType(event.stop_reason)) } }
+
 const decodeBudgetStop = Schema.decodeUnknownOption(BudgetStop)
 
 const budgetStopField = (value: unknown): { readonly budget_stop?: BudgetStop } =>
@@ -1095,12 +1105,7 @@ export const serializeSessionEvent = (
 				: {
 						...base,
 						type,
-						stop_reason: {
-							type:
-								event.interrupted_by_user === true
-									? "end_turn"
-									: normalizeIdleStopType(stopReasonType),
-						},
+						...idleStop(event),
 						turn,
 						stop_details: null,
 						...budgetStopField(event.budget_stop),
@@ -1409,9 +1414,7 @@ const storedEventOf = (
 			return {
 				...base,
 				type,
-				stop_reason: {
-					type: parsed.interrupted_by_user === true ? "end_turn" : normalizeIdleStopType(stopType),
-				},
+				...idleStop(parsed),
 				turn,
 				stop_details: null,
 				...budgetStopField(parsed.budget_stop),

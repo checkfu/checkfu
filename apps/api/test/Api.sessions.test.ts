@@ -1733,7 +1733,12 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					})
 					const events = (
 						(yield* Effect.promise(() => listed.json())) as {
-							data: ReadonlyArray<{ type: string; stop_reason?: { type: string } }>
+							data: ReadonlyArray<{
+								seq: number
+								type: string
+								stop_reason?: { type: string }
+								interrupted?: boolean
+							}>
 						}
 					).data
 					expect(events.map((event) => event.type)).toEqual([
@@ -1744,7 +1749,30 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						"span.model_request_end",
 						"session.status_idle",
 					])
-					expect(events.at(-1)?.stop_reason).toEqual({ type: "end_turn" })
+					expect(events.at(-1)).toMatchObject({
+						stop_reason: { type: "end_turn" },
+						interrupted: true,
+					})
+					const stream = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${interrupted.id}/events/stream?after=${(events.at(-1)?.seq ?? 1) - 1}`,
+						headers: AUTH_HEADERS,
+					})
+					const reader = stream.body?.getReader()
+					const first = yield* Effect.promise(async () => {
+						const decoder = new TextDecoder()
+						let text = ""
+						while (reader !== undefined && !text.includes("session.status_idle")) {
+							const part = await reader.read()
+							if (part.done) {
+								break
+							}
+							text += decoder.decode(part.value, { stream: true })
+						}
+						await reader?.cancel()
+						return text
+					})
+					expect(first).toContain('"interrupted":true')
 					expect(aborted).toBe(1)
 					expect(workspaceCalls).toContain(`interrupt ${interrupted.id} 1`)
 					expect(
@@ -4279,6 +4307,26 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					removed_resources: [
 						{ type: "skill", id: "sesrsc_1", artifact_id: "art_1", version: 3, name: "review" },
 					],
+				},
+			},
+			{
+				event: {
+					_tag: "session.status_idle",
+					turn: 4,
+					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_31`,
+					seq: 31,
+					type: "session.status_idle",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					stop_reason: { type: "end_turn" },
+					turn: 4,
+					stop_details: null,
+					interrupted: true,
+					usage: { input_tokens: 0, output_tokens: 0 },
 				},
 			},
 		]

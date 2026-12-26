@@ -1924,9 +1924,11 @@ describe("tool calls that wait on an answer", () => {
 						.at(-1),
 				).toMatchObject({
 					stop_reason: { type: "end_turn" },
+					interrupted: true,
 					cancelled_event_ids: [use.id],
 				})
 				expect(idles(all).at(-1)).toMatchObject({ turn: 2, stop_reason: { type: "end_turn" } })
+				expect(idles(all).at(-1)).not.toHaveProperty("interrupted")
 				expect(lastMessage(all)).toBe("echo hurry")
 				const hurry = all.filter(({ type }) => type === "user.message").at(1)
 				expect(find(all, "user.interrupt").seq).toBeLessThan(hurry?.seq ?? 0)
