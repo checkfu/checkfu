@@ -26,6 +26,7 @@ export {
 	HarnessActionAnswer,
 	ContextChange,
 	ContextChangeResult,
+	ContextSummaryFailed,
 	ConversationCut,
 	HarnessAnswerRefused,
 	HarnessImage,

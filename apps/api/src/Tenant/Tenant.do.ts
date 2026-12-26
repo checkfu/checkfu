@@ -56,6 +56,7 @@ import type {
 	TenantAuditChainChronologicalPage,
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
+	AutomationMemoryStoreRef,
 	TenantAutomationResourceClaimResult,
 	TenantBudgetCreateResult,
 	TenantBudgetMutationResult,
@@ -85,6 +86,7 @@ import type {
 	TenantMemoryIndexPage,
 	TenantMemoryRecord,
 	TenantMemoryStoreCreateResult,
+	TenantMemoryStoreArchival,
 	TenantMemoryStoreMutationResult,
 	TenantMemoryStorePage,
 	TenantMemoryStoreRecord,
@@ -1088,7 +1090,8 @@ export type TenantObjectShape = {
 	readonly archiveMemoryStoreV2: (input: {
 		readonly id: string
 		readonly expected_configuration_version?: number
-	}) => Effect.Effect<TenantMemoryStoreMutationResult>
+		readonly for_deletion?: boolean
+	}) => Effect.Effect<TenantMemoryStoreArchival>
 	readonly deleteMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
 	readonly deleteMemoryStorePage: (
 		workspaceId: string,
@@ -1159,6 +1162,7 @@ export type TenantObjectShape = {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
 		readonly epoch?: number
 		readonly reserve?: boolean
 		readonly allow_archived?: boolean

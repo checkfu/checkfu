@@ -442,14 +442,20 @@ it.skipIf(!required && !chrome)(
 									document.querySelector("main h1")?.textContent === "Field Notes"`),
 								"the exact Session from a different history page",
 							)
-							const lookupReads = apiRequests.slice(beforeLookup).flatMap(({ url, method }) => {
-								const { pathname } = new URL(url)
-								return method === "GET" &&
-									["/v1/sessions", `/v1/sessions/${fieldNotes.id}`].includes(pathname)
-									? [pathname]
-									: []
-							})
-							expect(lookupReads).toEqual([`/v1/sessions/${fieldNotes.id}`])
+							const found = `/v1/sessions/${fieldNotes.id}`
+							const lookupReads = () =>
+								apiRequests
+									.slice(beforeLookup)
+									.filter(({ method }) => method === "GET")
+									.map(({ url }) => new URL(url).pathname)
+							const opened = await until(() => {
+								const reads = lookupReads()
+								const stream = reads.indexOf(`${found}/events/stream`)
+								return stream === -1 ? undefined : reads.slice(0, stream)
+							}, "the live stream of the opened Session")
+							// Once the stream is live, the page reads the Session again.
+							expect(opened.filter((path) => path === found)).toEqual([found])
+							expect(lookupReads()).not.toContain("/v1/sessions")
 							await backToHistory()
 							await openLookup()
 							await send("Input.insertText", { text: "sess_missing_reading_list" })
@@ -948,7 +954,15 @@ it.skipIf(!required && !chrome)(
 									}),
 								"the server-side title search",
 							)
-							await row("River Maps")
+							// The list keeps its rows until the answer is in, and "River Maps" was one of them.
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const rows = document.querySelector("tbody")?.innerText ?? ""
+										return rows.includes("River Maps") && !rows.includes("Reading note")
+									})()`),
+								"the answered title search",
+							)
 							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(1)
 							await viewport(390)
 							const narrowResult = await evaluate<{

@@ -75,12 +75,14 @@ A request without a valid key and a request for a route that does not exist each
 
 Emitted when a Session's Durable Object sends what it owes the workspace, for each webhook delivery attempt, and each time `TenantDO` tries to remove the stored bytes of a deleted File or Artifact. One point is written per `kind`, `state` and `failure` seen.
 
-- `kind`: `webhook`; what a Session delivers: `idle_webhook`, `status_sync`, `usage_settlement`, `time_usage`, `run_summary` or `trace_export`; or `file_purge` and `artifact_purge` for removed bytes.
+- `kind`: `webhook`; what a Session delivers: `idle_webhook`, `status_sync`, `usage_settlement`, `time_usage`, `run_summary`, `trace_export` or `eval_settlement`; or `file_purge` and `artifact_purge` for removed bytes.
 - `state`: `due`, `delayed`, `in_flight`, `delivered`, `terminal`, `empty` or `unknown`.
 - `blob4`: where a failure lies: `none`, `recipient`, `configuration`, `persistence` or `acknowledgement`.
 - `double1` is how many milliseconds late the delivery is, `double2` how long ago it was queued.
 
 A purge writes `delivered` with `none` when the bytes are gone, and `delayed` with `recipient` when the try failed and will be made again. Its `double2` counts from the deletion.
+
+An `eval_settlement` grades an eval run whose cases have ended. One that waits for its workspace's pause to end writes `delayed` with `recipient` at each try, and does not count as `outbox_delivery_stuck`.
 
 ### `outbox_delivery_stuck`
 

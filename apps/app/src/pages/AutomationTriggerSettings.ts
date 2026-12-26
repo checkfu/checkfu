@@ -10,6 +10,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const Editor = Component.lazy("AutomationTriggerEditor", () =>
@@ -25,6 +26,7 @@ const TriggerState = Schema.Struct({
 	triggers: AutomationPlatformTriggers,
 	polling: Schema.NullOr(AutomationPollingShape),
 })
+const EditTrigger = Html.ref("AutomationTriggerSettings.editTrigger", "button")
 const Message = UiSchema.TaggedEnum({ Edit: {}, Closed: {}, Saved: { state: TriggerState } })
 
 export const AutomationTriggerSettings = Html.component({
@@ -48,8 +50,9 @@ export const AutomationTriggerSettings = Html.component({
 	init: ({ props }) => ({ editing: props.startEditing, saved: null }),
 	update: {
 		Edit: ($) => $.evolve({ editing: true }),
-		Closed: ($) => $.evolve({ editing: false }),
-		Saved: ($, { state }) => $.evolve({ editing: false, saved: state }),
+		Closed: ($) => $.evolve({ editing: false }).run(focusWhenLost(EditTrigger)),
+		Saved: ($, { state }) =>
+			$.evolve({ editing: false, saved: state }).run(focusWhenLost(EditTrigger)),
 	},
 	view: (h, model) => {
 		const { id, archived, incoming, integrations_href, last_poll, pollSource } = h.props
@@ -116,6 +119,7 @@ export const AutomationTriggerSettings = Html.component({
 						archived
 							? null
 							: Button(h, { variant: "outline" })
+									.ref(EditTrigger)
 									.on("click", Message.Edit())
 									.children("Edit triggers"),
 					],

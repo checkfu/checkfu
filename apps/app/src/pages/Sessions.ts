@@ -416,7 +416,7 @@ const Sessions = Html.component({
 					{ key: "status", heading: "Status", style: styles.statusCell, cell: statusBadge },
 					{
 						key: "agent",
-						heading: embedded === true ? "Revision" : "Agent",
+						heading: embedded === true ? "Agent version" : "Agent",
 						style: styles.agentCell,
 						cell: revisionLink,
 					},

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { parse } from "yaml"
+import { groups } from "./Journeys.ts"
 import {
 	bisect,
 	BROWSER_STEP_TIMEOUT,
@@ -91,6 +92,10 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	)
 	expect(named("test (cli)")?.command).not.toContain("CHECKFU_TEST_PYTHON")
 	expect(named("test (release)")?.command).not.toContain("--filter=@checkfu/cli")
+	// On main the package tests run once, whole, in journeys (clients).
+	expect(known.filter(({ command }) => command.includes("test:package"))).toEqual([])
+	expect(named("journeys (clients)")?.command).toBe("bun run verify clients")
+	expect(groups.clients).toMatchObject({ files: ["Package.test.ts"], filter: undefined })
 	const fixed = named("static")?.command ?? ""
 	expect(fixed).toContain("export GOMEMLIMIT='6GiB'\nbun run lint")
 	expect(fixed).not.toContain("CheckPrPolicy")

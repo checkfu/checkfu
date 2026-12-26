@@ -869,8 +869,6 @@ try:
                 if visited > max_visited:
                     sys.stderr.write(f"Memory store exceeds {max_visited} directory entries.\\n")
                     sys.exit(42)
-                if not is_safe_segment(name):
-                    continue
                 rel = name if not prefix else prefix + "/" + name
                 try:
                     lst = os.lstat(name, dir_fd=dir_fd)
@@ -878,7 +876,10 @@ try:
                     if e.errno in (errno.ENOENT, errno.ENOTDIR):
                         continue
                     raise
-                if stat.S_ISLNK(lst.st_mode):
+                if not (stat.S_ISREG(lst.st_mode) or stat.S_ISDIR(lst.st_mode)):
+                    continue
+                if not is_safe_segment(name):
+                    emit({"status": "bad_name", "path": os.fsencode(rel).decode("utf-8", "replace")})
                     continue
                 if stat.S_ISDIR(lst.st_mode):
                     if depth + 1 > max_depth:
@@ -899,8 +900,6 @@ try:
                         os.close(sub_fd)
                         raise
                     stack.append((sub_fd, rel, depth + 1, children))
-                    continue
-                if not stat.S_ISREG(lst.st_mode):
                     continue
                 file_count += 1
                 if file_count > max_files:
@@ -1043,6 +1042,7 @@ const ScanRecordSchema = Schema.Union([
 		path: Schema.String,
 		size: Schema.Finite,
 	}),
+	Schema.Struct({ status: Schema.Literal("bad_name"), path: Schema.String }),
 	Schema.Struct({ status: Schema.Literal("done") }),
 ])
 
@@ -1144,6 +1144,11 @@ function tooLargeReason(storeName: string, relativePath: string): string {
 	return `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`
 }
 
+const namedUpTo = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
+	names.length > MAX_LEFT_OUT_NAMED
+		? [...names.slice(0, MAX_LEFT_OUT_NAMED), `and ${names.length - MAX_LEFT_OUT_NAMED} more`]
+		: names
+
 const withNote = (
 	result: WorkspaceToolResult,
 	heading: string,
@@ -1171,16 +1176,15 @@ export const withLeftOutMemory = (
 	withNote(
 		result,
 		`Commands do not see this memory, because a file or folder name in it is longer than ${MAX_POSIX_SEGMENT_BYTES} bytes. It is still in the store, and the read and edit tools reach it:`,
-		leftOut.length > MAX_LEFT_OUT_NAMED
-			? [...leftOut.slice(0, MAX_LEFT_OUT_NAMED), `and ${leftOut.length - MAX_LEFT_OUT_NAMED} more`]
-			: leftOut,
+		namedUpTo(leftOut),
 	)
 
 /**
  * Compares `/mnt/memory/<store>` regular files against the turn-start SHA-256 baseline and writes
- * changed or removed files back to persistent memory stores. Runs unprivileged as `agent` using
- * `O_NOFOLLOW` directory-descriptor traversal and bounded reads so symlinks and oversized files
- * cannot escape the mount or exhaust Durable Object memory.
+ * changed or removed files back to persistent memory stores. A removed file may be the source of one
+ * that could not be saved, in any store, so nothing is removed until everything is saved. Runs
+ * unprivileged as `agent` using `O_NOFOLLOW` directory-descriptor traversal and bounded reads so
+ * symlinks and oversized files cannot escape the mount or exhaust Durable Object memory.
  */
 export const syncMemoryMountsBack = (
 	sandbox: Sandbox,
@@ -1257,7 +1261,11 @@ export const syncMemoryMountsBack = (
 				if (record.status === "done") {
 					continue
 				}
-				if (!isSafeMountRelativePath(record.path)) {
+				if (record.status === "bad_name" || !isSafeMountRelativePath(record.path)) {
+					unsaved.push({
+						path: record.path,
+						reason: `Memory path '${store.name}/${record.path}' has a name that is not valid UTF-8 text.`,
+					})
 					continue
 				}
 				if (record.status === "too_large") {
@@ -1282,6 +1290,17 @@ export const syncMemoryMountsBack = (
 			}
 		}
 
+		const missing: Array<{
+			readonly store: string
+			readonly path: string
+			readonly hash: string
+			readonly nextHashes: Map<string, string>
+		}> = []
+		const reasonUnwritten = (error: SandboxError | MemoryRefused) => {
+			unanswered ||= error._tag === "SandboxError"
+			return error.message
+		}
+
 		for (const { store, storeRoot, records, unsaved } of scannedStores) {
 			const currentPaths = new Set<string>()
 			const nextHashes = new Map<string, string>()
@@ -1297,10 +1316,6 @@ export const syncMemoryMountsBack = (
 			}
 			for (const { path, reason } of unsaved) {
 				keepStored(path, reason)
-			}
-			const keepUnwritten = (relativePath: string, error: SandboxError | MemoryRefused) => {
-				unanswered ||= error._tag === "SandboxError"
-				keepStored(relativePath, error.message)
 			}
 
 			const writeDecoded = (relativePath: string, bytes: Uint8Array) =>
@@ -1324,7 +1339,7 @@ export const syncMemoryMountsBack = (
 								nextHashes.set(relativePath, nextHash)
 								written.push(`${store.name}/${relativePath}`)
 							},
-							onFailure: (error) => keepUnwritten(relativePath, error),
+							onFailure: (error) => keepStored(relativePath, reasonUnwritten(error)),
 						}),
 					)
 				})
@@ -1416,6 +1431,10 @@ export const syncMemoryMountsBack = (
 						continue
 					}
 					if (item.status === "skipped") {
+						keepStored(
+							item.path,
+							`Memory file '${store.name}/${item.path}' changed while it was being saved.`,
+						)
 						continue
 					}
 					const bytes = yield* decodeMemoryBase64(store.name, item.path, item.b64)
@@ -1437,19 +1456,36 @@ export const syncMemoryMountsBack = (
 				}
 			}
 
-			for (const [previousPath, previousHash] of store.hashes.entries()) {
-				if (!currentPaths.has(previousPath)) {
-					yield* writer.remove(store.name, previousPath, previousHash).pipe(
-						Effect.match({
-							onSuccess: () => {
-								deleted.push(`${store.name}/${previousPath}`)
-							},
-							onFailure: (error) => keepUnwritten(previousPath, error),
-						}),
-					)
+			for (const [path, hash] of store.hashes) {
+				if (!currentPaths.has(path)) {
+					missing.push({ store: store.name, path, hash, nextHashes })
 				}
 			}
 			nextBaselines.push({ name: store.name, access: store.access, hashes: nextHashes })
+		}
+
+		if (notSaved.length > 0 && missing.length > 0) {
+			for (const { path, hash, nextHashes } of missing) {
+				nextHashes.set(path, hash)
+			}
+			const names = namedUpTo(missing.map(({ store, path }) => `'${store}/${path}'`))
+			notSaved.push(
+				`No memory was removed, because a command removes memories only when all its other changes are saved. Still in the store: ${names.join(", ")}.`,
+			)
+		} else {
+			for (const { store, path, hash, nextHashes } of missing) {
+				yield* writer.remove(store, path, hash).pipe(
+					Effect.match({
+						onSuccess: () => {
+							deleted.push(`${store}/${path}`)
+						},
+						onFailure: (error) => {
+							notSaved.push(reasonUnwritten(error))
+							nextHashes.set(path, hash)
+						},
+					}),
+				)
+			}
 		}
 
 		return {

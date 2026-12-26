@@ -805,7 +805,7 @@
 					},
 					"409": {
 						"contentTypes": ["application/json"],
-						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -5262,7 +5262,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
+						"schemaHash": "789a4fa498b85214e13e4a0c274915e73ef15e86e15dd77eebb684f17dce10d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14384,7 +14384,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "58f97ea7ae6d96daf96c16a026dcdbf1c8566206c98d72f11469c1e43ea02905"
+					"schemaHash": "eded7f8656029a8bfa2950bcbed2733493391809d930e883e677e54218f4f282"
 				},
 				"responses": {
 					"201": {
@@ -14476,7 +14476,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "2a2eb2d3d2b3d5426bf16c455f95271d5a674c12b1a54c1c0d9831f360f04cde"
+					"schemaHash": "ec44b2f534514da67e75b9e6459aeb91ee32f10eeced6437687427098ac4e521"
 				},
 				"responses": {
 					"200": {
@@ -15021,7 +15021,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["base_image", "config", "type", "unmapped"],
 						"requiredFields": ["base_image", "config", "type", "unmapped"],
-						"schemaHash": "44e28b3dfe02be63ee4a6f555254f277581ea2e039498c97a08aaa2e474f6046"
+						"schemaHash": "9f4929437b9aaeeb96e1ee850d4700c1ab42007781db84a0a7d7525c174facae"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15119,7 +15119,7 @@
 							"summary",
 							"type"
 						],
-						"schemaHash": "c9271c7a8b1fcba28d93099d075051114191defa8fc7b64d69f632ff4271f901"
+						"schemaHash": "789a4fa498b85214e13e4a0c274915e73ef15e86e15dd77eebb684f17dce10d9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17301,7 +17301,7 @@
 					},
 					"409": {
 						"contentTypes": ["application/json"],
-						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -23119,7 +23119,7 @@
 			"ErrorCode": {
 				"fields": [],
 				"required": [],
-				"schemaHash": "68e9685062fadf23a84b95d1785aa89bd1b9512bf58fa8c80e3522209a1969ef"
+				"schemaHash": "6611bf787d0cc38077a87a0bf3ed637967d11bf720a399b332840386e9575060"
 			},
 			"IssueExampleRun": {
 				"fields": ["finished_at", "run_id", "session_id"],
@@ -25909,6 +25909,8 @@
 					"DEFAULT_AUTOMATION_SCRIPT_CALLS",
 					"DEFAULT_MACHINE_MAX_AWAKE_SECONDS",
 					"DEFAULT_MAX_RETRIES",
+					"DEFAULT_SERVICE_READY_TIMEOUT_SECONDS",
+					"DEFAULT_SERVICE_RESTART",
 					"DEFAULT_TIMEOUT_MS",
 					"DEFAULT_WEBHOOK_TOLERANCE_SECONDS",
 					"DEFAULT_WORKSPACE_ID",
@@ -25944,6 +25946,7 @@
 					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
+					"EnvironmentServiceInput",
 					"EnvironmentServiceStatus",
 					"EnvironmentSetup",
 					"EnvironmentSetupStep",
@@ -25989,6 +25992,7 @@
 					"isAPIStatusError",
 					"isCheckfuError",
 					"isDecisionCredentialProvider",
+					"isLostConnection",
 					"isNotBlank",
 					"isSinglePathSegment",
 					"isTransientHttpError",
@@ -26015,6 +26019,7 @@
 					"matchesAnyTarget",
 					"matchesAutomationArgumentTypes",
 					"matchesBinding",
+					"materializeEnvironmentServices",
 					"MAX_AGENT_DESCRIPTION_LENGTH",
 					"MAX_AGENT_IDENTICAL_TOOL_CALLS",
 					"MAX_AGENT_MEMORY_STORES",
@@ -26609,6 +26614,7 @@
 					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
+					"EnvironmentServiceInput",
 					"EnvironmentServiceStatus",
 					"EnvironmentSetup",
 					"EnvironmentSetupStep",
@@ -26918,6 +26924,7 @@
 					"isApiErrorEnvelope",
 					"isAPIStatusError",
 					"isCheckfuError",
+					"isLostConnection",
 					"isTransientHttpError",
 					"isTransientHttpStatus",
 					"makeApiStatusError",
@@ -27598,6 +27605,8 @@
 					"DEFAULT_AUTOMATION_GRAPH",
 					"DEFAULT_AUTOMATION_SCRIPT_CALLS",
 					"DEFAULT_MACHINE_MAX_AWAKE_SECONDS",
+					"DEFAULT_SERVICE_READY_TIMEOUT_SECONDS",
+					"DEFAULT_SERVICE_RESTART",
 					"DEFAULT_WORKSPACE_ID",
 					"defaultAutomationReplayNode",
 					"defaultBudgetSoftLimit",
@@ -27624,6 +27633,7 @@
 					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
+					"EnvironmentServiceInput",
 					"EnvironmentServiceStatus",
 					"EnvironmentSetup",
 					"EnvironmentSetupStep",
@@ -27681,6 +27691,7 @@
 					"matchesAnyTarget",
 					"matchesAutomationArgumentTypes",
 					"matchesBinding",
+					"materializeEnvironmentServices",
 					"MAX_AGENT_DESCRIPTION_LENGTH",
 					"MAX_AGENT_IDENTICAL_TOOL_CALLS",
 					"MAX_AGENT_MEMORY_STORES",
@@ -28138,6 +28149,7 @@
 					"EnvironmentRunner",
 					"EnvironmentRunnerKey",
 					"EnvironmentService",
+					"EnvironmentServiceInput",
 					"EnvironmentServiceStatus",
 					"EnvironmentSetup",
 					"EnvironmentSetupStep",
@@ -38573,7 +38585,7 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "6c1a1ad5f6520674c352d20c3003e0a9ff908c0811fa59ed430f7bb6aa0495b5"
+			"schemaHash": "2b7aa7dda19404372f73445661efa85ce12d29b3e6b0361ac0fda1a3f3f12bfc"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],

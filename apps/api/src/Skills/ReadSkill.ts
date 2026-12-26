@@ -5,7 +5,9 @@ export const readSkill = async (markdown: string): Promise<SkillReading> => {
 	const parsed = parseSkill(markdown)
 	const problem = parsed.ok ? parsed.warnings[0] : parsed.error
 	if (!parsed.ok || problem !== undefined) {
-		return { ok: false, message: problem?.message ?? "its SKILL.md cannot be read" }
+		// The parser ends its sentences; whoever shows this message ends it again.
+		const message = problem?.message ?? "its SKILL.md cannot be read"
+		return { ok: false, message: message.endsWith(".") ? message.slice(0, -1) : message }
 	}
 	if (!isModelInvocable(parsed.value)) {
 		return {

@@ -786,6 +786,42 @@ describe("checkfu run", () => {
 			),
 	)
 
+	it.live("says that the prompt may be running when the answer to it stops half-way", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const cut = () =>
+					new Response(
+						new ReadableStream({
+							start: (body) => body.enqueue(new TextEncoder().encode('{"id":')),
+							pull: (body) => body.error(new Error("socket closed")),
+						}),
+						{ status: 201, headers: { "content-type": "application/json" } },
+					)
+				const result = yield* cli.run(["run", "hello"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) =>
+						request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")
+							? cut()
+							: next(request),
+				})
+				expect(result.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(result.stderr).toContain("The connection failed (POST ")
+				expect(result.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+				const write = yield* cli.run(
+					["agents", "create", "--name", "A", "--model", "gpt-4o-mini"],
+					{
+						env: { CHECKFU_API_KEY: TEST_API_KEY },
+						interceptFetch: async () => cut(),
+					},
+				)
+				expect(write.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(write.stderr).toContain("It may have been done: look before you repeat it.")
+				expect(write.stderr).not.toContain("Correct the address")
+			}),
+		),
+	)
+
 	it.live("gives up on a silent server, and says that a write may have been done", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -816,6 +852,26 @@ describe("checkfu run", () => {
 				const keyed = yield* run(...create, "--idempotency-key", "mine")
 				expect(keyed.stderr).toContain("with the same --idempotency-key")
 				expect(requests).toBe(3)
+			}),
+		),
+	)
+
+	it.live("does not wait for the body of an error answer that stops after its headers", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const result = yield* cli
+					.run(["agents", "list"], {
+						env: { CHECKFU_API_KEY: TEST_API_KEY },
+						interceptFetch: async () =>
+							new Response(new ReadableStream(), {
+								status: 503,
+								headers: { "content-type": "application/json" },
+							}),
+					})
+					.pipe(Effect.timeout("6 seconds"))
+				expect(result.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(result.stderr).toContain("HTTP 503 Service Unavailable; try again.")
 			}),
 		),
 	)
@@ -1203,6 +1259,10 @@ describe("checkfu run", () => {
 				const badTimeout = yield* cli.run(["run", "--timeout", "0", "hello"], { env })
 				expect(badTimeout.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(badTimeout.errorMessage).toContain("--timeout")
+
+				const dash = yield* cli.run(["run", "-"], { env, stdin: "Summarize this." })
+				expect(dash.exitCode).toBe(2)
+				expect(dash.stderr).toContain("`checkfu run` does not read stdin")
 
 				const emptyPrompt = yield* cli.run(["run", "   "], { env })
 				expect(emptyPrompt.exitCode).toBe(USAGE_EXIT_CODE)

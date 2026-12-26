@@ -1223,7 +1223,16 @@ export const SessionDetail = Html.component({
 								.children(origin.label),
 						],
 						accessory: [
-							Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
+							h.span
+								.attr("role", "status")
+								.children(
+									Chip(
+										h,
+										label,
+										tone,
+										!archived && waiting.size === 0 && session.status === "running",
+									),
+								),
 						],
 						actions: [
 							Button(h, { variant: "outline", size: "sm" })

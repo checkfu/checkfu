@@ -1978,6 +1978,74 @@ describe("Automation run recovery after its driver goes silent", () => {
 		},
 	)
 
+	it("starts no branch before the parent has stored what it waits for", async () => {
+		const clockMs = 1_700_009_850_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_fork_order")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Fork order", {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: {
+						left: { type: "inline", start: "fetch" },
+						right: { type: "inline", start: "fetch" },
+					},
+					then: { out: "done", error: null },
+				},
+				fetch: fetchPath("fetch", "ended"),
+				ended: { type: "end", result: "branch" },
+				done: { type: "end", result: "joined" },
+			},
+		})
+		const order: Array<string> = []
+		// Slow enough for a branch that has started to send its request first.
+		const slowly = <A>(stored: string, write: Effect.Effect<A>) =>
+			Effect.promise(
+				() =>
+					new Promise<void>((resolve) => {
+						setTimeout(resolve, 100)
+					}),
+			).pipe(
+				Effect.andThen(write),
+				Effect.tap(() => Effect.sync(() => order.push(stored))),
+			)
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				return {
+					...run,
+					patchDetails: (patch) =>
+						patch.position_json?.includes('"pending_join":{') === true
+							? slowly("join", run.patchDetails(patch))
+							: run.patchDetails(patch),
+					openWait: (wait) => slowly("wait", run.openWait(wait)),
+				}
+			},
+		}
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.sync(() => {
+					order.push("branch")
+					return { output: { status: 200, body: "ok" } }
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(() => order.includes("branch"), "a branch to send its request")
+					expect(order.slice(0, order.indexOf("branch"))).toEqual(["join", "wait"])
+					yield* waitUntil(() => store.getRun()?.status === "completed", "the run to end")
+				}),
+			{ client, http },
+		)
+	})
+
 	it("starts the branch of a resumed run that was cut before it started it", async () => {
 		let clockMs = 1_700_009_900_000
 		const tick = () => (clockMs += RECOVERY_TICK_INTERVAL_MS)
