@@ -157,6 +157,9 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						? call("POST", `${input}/steer`, undefined, workspace)
 						: call("DELETE", input, undefined, workspace)
 				}),
+			archiveSession: Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
+				call("POST", `/v1/sessions/${data[0]?.session_id}/archive`, undefined, workspace),
+			),
 			deleteSession: Effect.flatMap(read(`${path}/conversations`, Conversations), ({ data }) =>
 				call("DELETE", `/v1/sessions/${data[0]?.session_id}`, undefined, workspace),
 			),
@@ -1001,6 +1004,49 @@ it(
 				yield* pass(2)
 				expect(world.replies).toEqual(["ok"])
 				expect((yield* log).toSorted()).toEqual(["received", "received", "replied"])
+			}),
+		),
+)
+
+it.each([
+	["says once that it stopped", "a message of the chat had joined", false],
+	["says nothing", "the chat's message was taken back", true],
+] as const)(
+	"%s when the session is archived in a turn from outside the channel that %s",
+	{ timeout: 90_000 },
+	(_, __, takenBack) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, write, unqueue, archiveSession, pass, skip, log } =
+					yield* openChannel(world)
+				yield* say("1")
+				yield* pass(1)
+				const thinking = Promise.withResolvers<void>()
+				world.platform.thinks = thinking.promise
+				world.platform.says = () => "for the console"
+				yield* write("From the console")
+				world.platform.steers = !takenBack
+				yield* reply("2")
+				yield* pass(1)
+				if (takenBack) {
+					yield* unqueue("taken back")
+				}
+				yield* archiveSession
+				thinking.resolve()
+				yield* pass(1)
+				yield* skip(24)
+				yield* pass(6)
+				expect(world.replies).toEqual(
+					takenBack
+						? ["ok"]
+						: ["ok", "I stopped before I could finish that request. You can ask again."],
+				)
+				expect((yield* log).toSorted()).toEqual([
+					...(takenBack ? [] : ["failed turn_failed"]),
+					"received",
+					"received",
+					"replied",
+				])
 			}),
 		),
 )

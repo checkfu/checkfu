@@ -167,7 +167,13 @@ export interface ReplyChat {
 }
 
 type TurnReply =
-	| { readonly type: "reply"; readonly text: string; readonly failed: boolean }
+	| {
+			readonly type: "reply"
+			readonly text: string
+			readonly failed: boolean
+			/** The session ended in this turn, so no later turn runs. */
+			readonly sessionEnded?: boolean
+	  }
 	| { readonly type: "requires_action" | "silent" }
 
 /**
@@ -284,8 +290,9 @@ export const makeChannelReplies = (given: {
 	// A message the turn ended without reading was moved to a later turn, and one that a person steered to the
 	// running turn. The turn it is in now answers it, and is followed in the same way. A turn that no message of
 	// the chat is in any more owes the chat nothing, so its wait ends here. Returns whether the wait goes on; one
-	// without messages, as an earlier release leaves it, does.
-	const followMoved = Effect.fnUntraced(function* (job: ReplyJob) {
+	// without messages, as an earlier release leaves it, does. The last turn of a session that ended also answers
+	// a message it handed on, since no turn after it runs.
+	const followMoved = Effect.fnUntraced(function* (job: ReplyJob, sessionEnded: boolean) {
 		const prefix = sentPrefix(job.session, job.turn)
 		const sent = yield* storage.list<SentMessage>({ prefix })
 		if (sent.size === 0) {
@@ -295,7 +302,10 @@ export const makeChannelReplies = (given: {
 			job.session,
 			[...sent.values()].map(({ seq }) => seq),
 		)
-		const left = [...sent].filter(([, { seq }]) => turns.get(seq) !== job.turn)
+		const left = [...sent].filter(([, { seq }]) => {
+			const turn = turns.get(seq) ?? 0
+			return sessionEnded ? turn < job.turn : turn !== job.turn
+		})
 		const holds = left.length < sent.size
 		if (left.length === 0) {
 			return holds
@@ -400,7 +410,8 @@ export const makeChannelReplies = (given: {
 			return
 		}
 		const turn = yield* turnReply(job.session, job.turn)
-		if (turn !== undefined && !(yield* followMoved(job))) {
+		const sessionEnded = turn?.type === "reply" && turn.sessionEnded === true
+		if (turn !== undefined && !(yield* followMoved(job, sessionEnded))) {
 			return
 		}
 		if (turn?.type === "requires_action") {

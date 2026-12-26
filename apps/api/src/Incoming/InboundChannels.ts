@@ -1120,6 +1120,7 @@ const channelObject = Effect.gen(function* () {
 			let pendingReply: string | undefined
 			let settled: "requires_action" | "stopped" | "silent" | undefined
 			let left = false
+			let sessionEnded = false
 			yield* readEvents(
 				sessionId,
 				{
@@ -1156,6 +1157,7 @@ const channelObject = Effect.gen(function* () {
 						left = false
 					} else if (event.type === "session.status_terminated") {
 						settled = "stopped"
+						sessionEnded = true
 					} else if (event.type === "session.status_idle") {
 						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
 						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
@@ -1197,7 +1199,7 @@ const channelObject = Effect.gen(function* () {
 			return settled === undefined
 				? undefined
 				: settled === "stopped"
-					? ({ type: "reply", text: STOPPED_REPLY, failed: true } as const)
+					? ({ type: "reply", text: STOPPED_REPLY, failed: true, sessionEnded } as const)
 					: ({ type: settled } as const)
 		})
 
