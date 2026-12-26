@@ -25,7 +25,7 @@ export const apiErrorStatus = (error: ApiErrorEnvelope): number =>
 
 /** A request that lost its connection: before an answer, or while the body of a good one was read. */
 export const isLostConnection = (reason: HttpClientError.HttpClientErrorReason): boolean =>
-	reason._tag === "TransportError" ||
+	(reason._tag === "TransportError" && !isCheckfuError(reason.cause)) ||
 	(reason._tag === "DecodeError" &&
 		reason.cause !== undefined &&
 		!(reason.cause instanceof SyntaxError) &&
@@ -61,6 +61,9 @@ export const mapRawClientError = (
 	}
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
+		if (isCheckfuError(reason.cause)) {
+			return reason.cause
+		}
 		if (
 			reason._tag === "StatusCodeError" ||
 			((reason._tag === "DecodeError" || reason._tag === "EmptyBodyError") &&
@@ -76,15 +79,12 @@ export const mapRawClientError = (
 				},
 			)
 		}
-		if (isLostConnection(reason)) {
-			return new APIConnectionError({
-				message: connectionFailureMessage(reason.cause, reason.methodAndUrl, safeToRepeat),
-				cause: error,
-			})
-		}
+		// The cause is the network's own error, as in the Promise client.
 		return new APIConnectionError({
-			message: error.message,
-			cause: error,
+			message: isLostConnection(reason)
+				? connectionFailureMessage(reason.cause, reason.methodAndUrl, safeToRepeat)
+				: error.message,
+			cause: reason.cause,
 		})
 	}
 	if (Schema.isSchemaError(error)) {
