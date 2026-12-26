@@ -908,6 +908,25 @@ const endSteers = async (pi: Harness, operationId: string): Promise<void> => {
 	}
 }
 
+/**
+ * Places the writes that wait in the conversation. Version 0.0.9 could leave out a turn while a late message was being
+ * answered: Pi keeps such a write waiting when that run fails, until the next input or write.
+ */
+const placeQueued = async (pi: Harness, conversation: Conversation): Promise<void> => {
+	for (;;) {
+		const task = await pi.commit(runUnderWay, BACKGROUND_CONTEXT)
+		if (task === undefined) {
+			break
+		}
+		await pi.waitForTask(task, BACKGROUND_CONTEXT)
+	}
+	const write = await conversation.submit(
+		{ type: "write", entry: { kind: OMISSION_KIND, edits: [] } },
+		BACKGROUND_CONTEXT,
+	)
+	await write.wait(BACKGROUND_CONTEXT)
+}
+
 const omitTurnEntries = async (
 	pi: Harness,
 	operationId: string,
@@ -928,12 +947,16 @@ const omitTurnEntries = async (
 		return
 	}
 	const requestId = `omit:${operationId}`
-	if ((await submissionOf(pi, requestId)) !== undefined) {
-		return
-	}
 	const conversation =
 		preloaded?.conversation ?? (await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT))
 	if (conversation === undefined) {
+		return
+	}
+	const written = await submissionOf(pi, requestId)
+	if (written !== undefined) {
+		if (written.status === "queued") {
+			await placeQueued(pi, conversation)
+		}
 		return
 	}
 	const { entry } = record
