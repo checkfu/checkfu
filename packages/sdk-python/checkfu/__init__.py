@@ -343,9 +343,9 @@ def _buffer(data, wanted):
 _ERROR_BODY_SECONDS = 2
 
 
-def _hurry(response):
+def _hurry(response, seconds):
     timeout = response.request.extensions.setdefault("timeout", {})
-    timeout["read"] = min(timeout.get("read") or _ERROR_BODY_SECONDS, _ERROR_BODY_SECONDS)
+    timeout["read"] = min(timeout.get("read") or seconds, seconds)
 
 
 def _without_body(response):
@@ -391,6 +391,8 @@ class _Events:
             self.data.append(line[5:].removeprefix(" "))
 
 
+# The server sends a comment every 15 seconds, so a longer silence is a lost connection.
+_STREAM_SILENCE_SECONDS = 60
 _MAX_RECONNECTS = 5
 _HEALTHY_SECONDS = 5
 
@@ -729,7 +731,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         if response.is_success:
             response.read()
             return response
-        _hurry(response)
+        _hurry(response, _ERROR_BODY_SECONDS)
         try:
             response.read()
         except httpx.TransportError:
@@ -831,6 +833,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                         return
                     if response.is_success:
                         _check_stream(response)
+                        _hurry(response, _STREAM_SILENCE_SECONDS)
                         for chunk in response.iter_bytes():
                             yield from follower.feed(chunk)
                             if follower.ended:
@@ -861,7 +864,7 @@ class AsyncCheckfu(
         if response.is_success:
             await response.aread()
             return response
-        _hurry(response)
+        _hurry(response, _ERROR_BODY_SECONDS)
         try:
             await response.aread()
         except httpx.TransportError:
@@ -956,6 +959,7 @@ class AsyncCheckfu(
                         return
                     if response.is_success:
                         _check_stream(response)
+                        _hurry(response, _STREAM_SILENCE_SECONDS)
                         async for chunk in response.aiter_bytes():
                             for event in follower.feed(chunk):
                                 yield event
