@@ -273,6 +273,20 @@ export const hideValues = (text: string, env: Readonly<Record<string, string>>):
 		.toSorted((a, b) => b.length - a.length)
 		.reduce((clean, value) => clean.replaceAll(value, "[redacted]"), text)
 
+/** The machine cuts long output at a byte, which can fall inside a value: drops the rest of that value. */
+const withoutSplitValue = (text: string, env: Readonly<Record<string, string>>): string => {
+	const start = text.replace(/^\uFFFD+/u, "")
+	let split = 0
+	for (const value of Object.values(env)) {
+		for (let length = Math.min(value.length, start.length); length > split; length -= 1) {
+			if (start.startsWith(value.slice(-length))) {
+				split = length
+			}
+		}
+	}
+	return start.slice(split)
+}
+
 const tailOf = (
 	output: string,
 	characters: number,
@@ -281,8 +295,9 @@ const tailOf = (
 	const lines = linesOf(output)
 		.filter((line) => !line.startsWith(STEP) && !line.startsWith(FAILED))
 		.join("\n")
-	// Before the cut, which could leave the end of a value.
-	const text = hideValues(lines, env).trim()
+	const cut = new TextEncoder().encode(output).length >= TAIL_BYTES
+	// Before the cut below, which could leave the end of a value.
+	const text = hideValues(cut ? withoutSplitValue(lines, env) : lines, env).trim()
 	if (text.length <= characters) {
 		return text
 	}
