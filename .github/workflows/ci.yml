@@ -81,6 +81,23 @@ jobs:
         run: bun run test:hooks
       - if: ${{ !cancelled() }}
         run: bun run knip
+      # The API's tests of size, closure and source form that need no machine: seconds here, and a
+      # pull request can merge before test (api) reaches a runner. A file that is gone fails the step.
+      - if: ${{ !cancelled() && github.event_name != 'push' }}
+        name: Test the size and form of the Workers' code
+        working-directory: apps/api
+        run: |
+          files="
+            test/AutomationAndErasure.test.ts
+            test/BundleBudget.test.ts
+            test/BundleImportGuard.test.ts
+            test/DefaultSdkBundle.test.ts
+            test/DockerfileImport.test.ts
+            test/LeanWorkersBundle.test.ts
+            test/workerd/BundleBudget.test.ts
+          "
+          ls $files > /dev/null
+          bun x vitest run --no-allowOnly $files
       - if: ${{ !cancelled() }}
         name: Fail if a check changed any tracked file
         run: git diff --exit-code
