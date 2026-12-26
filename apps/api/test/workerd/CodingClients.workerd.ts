@@ -224,7 +224,7 @@ describe("coding through real clients and native Workers", () => {
 			const current = {
 				version: 2,
 				ok: false,
-				message: "SKILL.md must start with YAML frontmatter between --- lines.",
+				message: "SKILL.md must start with YAML frontmatter between --- lines",
 			}
 			const pinned = {
 				version: 1,
