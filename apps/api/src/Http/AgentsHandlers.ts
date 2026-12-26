@@ -372,6 +372,9 @@ const agentVersionResource =
 		archived_at: head.archived_at === null ? null : recordedAt(head.archived_at),
 	})
 
+const memoryStoreIdOf = (store: AgentMemoryStores[number]) =>
+	store.type === "default" ? null : store.memory_store_id
+
 export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -416,9 +419,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					})
 					.pipe(Effect.ignore)
 			})
-
-		const memoryStoreIdOf = (store: AgentMemoryStores[number]) =>
-			store.type === "default" ? null : store.memory_store_id
 
 		const declaredMemoryStores = Effect.fnUntraced(function* (
 			stores: AgentMemoryStores,
