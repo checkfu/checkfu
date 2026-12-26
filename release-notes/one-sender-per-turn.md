@@ -9,4 +9,6 @@ Messages that wait for a turn are now grouped by `actor`: messages in a row from
 
 Messages already waiting at the upgrade run together once, as before.
 
+Breaking: messages that wait for a turn and name different people in `actor` no longer share one turn; each change of sender starts another. An app that sends `actor` can get more turns, and more replies, than on 0.0.9. Read the turn of a message from the receipt's `turn`, and do not assume that it is the next one or that one reply answers every waiting message.
+
 Config changes: none.
