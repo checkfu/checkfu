@@ -1,3 +1,4 @@
+import type { AssistantMessage } from "@earendil-works/pi-ai"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
@@ -11,6 +12,8 @@ import {
 } from "../src/Pi/Compaction.ts"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { changePiContext } from "../src/Pi/PiTurnHistory.ts"
+import { withProviderFailure } from "../src/Providers/ProviderFailures.ts"
+import type { ProviderSpec } from "../src/Providers/Types.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
 	extractLastUserText,
@@ -64,6 +67,19 @@ describe("model-derived compaction budgets", () => {
 	})
 })
 
+/** An operator's own endpoint: which effort levels it takes is not known. */
+const ownProvider: ProviderSpec = {
+	id: "own",
+	name: "Own",
+	source: "custom",
+	defaultFormat: "openai-completions",
+	formats: ["openai-completions"],
+	baseUrl: "https://models.example.com/v1",
+	auth: { kind: "none" },
+	allowUnlistedModels: true,
+	modelDefaults: { reasoning: true, contextWindow: 128_000, maxTokens: 16_384 },
+}
+
 const overflow = "maximum context length exceeded (context_length_exceeded)"
 
 /** What the scripted model does with one summary request; `limit` is the output limit it was given. */
@@ -71,6 +87,7 @@ type ScriptedSummary =
 	| string
 	| { readonly error: string }
 	| { readonly refuses: true }
+	| { readonly spendRefused: true }
 	| { readonly thinks: number }
 	| { readonly cutOff: true }
 	/** Stops for length after `output` tokens, `text` written so far. */
@@ -81,7 +98,12 @@ type ScriptedSummary =
  * `more` sends further messages after it, and `compact` ends with a manual compact.
  */
 const runCompactingTurns = async (
-	summarize: (call: number, prompt: string, limit: number) => ScriptedSummary,
+	summarize: (
+		call: number,
+		prompt: string,
+		limit: number,
+		reasoning: string | undefined,
+	) => ScriptedSummary,
 	{
 		provider = "openai",
 		modelId = "gpt-4o-mini",
@@ -106,61 +128,84 @@ const runCompactingTurns = async (
 		readonly reasoning: string | undefined
 	}> = []
 	let turnCalls = 0
-	const models = makeScriptedPiModels(async (model, context, _signal, options) => {
-		const lastText = extractLastUserText(context)
-		if (lastText.startsWith("<conversation>")) {
-			compactionCalls.push({
-				modelId: model.id,
-				system: extractSystemText(context),
-				prompt: lastText,
-				maxTokens: options?.maxTokens,
-				reasoning: options?.reasoning,
-			})
-			const limit = options?.maxTokens ?? model.maxTokens
-			const summary = summarize(compactionCalls.length, lastText, limit)
-			if (typeof summary === "object" && "cutAfter" in summary) {
-				return {
-					...makeAssistantReply(model, null, summary.text, summary.input ?? 100, summary.cutAfter),
-					stopReason: "length",
+	const models = makeScriptedPiModels(
+		async (model, context, _signal, options) => {
+			const lastText = extractLastUserText(context)
+			if (lastText.startsWith("<conversation>")) {
+				compactionCalls.push({
+					modelId: model.id,
+					system: extractSystemText(context),
+					prompt: lastText,
+					maxTokens: options?.maxTokens,
+					reasoning: options?.reasoning,
+				})
+				const limit = options?.maxTokens ?? model.maxTokens
+				const summary = summarize(compactionCalls.length, lastText, limit, options?.reasoning)
+				if (typeof summary === "object" && "cutAfter" in summary) {
+					return {
+						...makeAssistantReply(
+							model,
+							null,
+							summary.text,
+							summary.input ?? 100,
+							summary.cutAfter,
+						),
+						stopReason: "length",
+					}
 				}
-			}
-			if (typeof summary === "object" && "refuses" in summary) {
-				return {
-					...makeAssistantReply(model, null, "", 100, 5),
-					content: [],
-					stopReason: "error",
-					rawStopReason: "refusal",
-					errorMessage: "I cannot help with that.",
-				}
-			}
-			if (typeof summary === "object" && !("error" in summary)) {
-				return "cutOff" in summary || (options?.reasoning === "high" && summary.thinks >= limit)
-					? {
-							...makeAssistantReply(model, null, "", 100, limit),
-							content: [{ type: "thinking", thinking: "Let me see." }],
-							stopReason: "length",
-						}
-					: makeAssistantReply(model, null, "What was said.", 120, 24)
-			}
-			return typeof summary === "string"
-				? makeAssistantReply(model, null, summary, 120, 24)
-				: {
-						...makeAssistantReply(model, null, "", 100, 0),
+				if (typeof summary === "object" && "refuses" in summary) {
+					return {
+						...makeAssistantReply(model, null, "", 100, 5),
 						content: [],
 						stopReason: "error",
-						errorMessage: summary.error,
+						rawStopReason: "refusal",
+						errorMessage: "I cannot help with that.",
 					}
-		}
-		turnCalls += 1
-		const inputTokens = turnCalls === 2 ? model.contextWindow - 8000 : 8000
-		return makeAssistantReply(
-			model,
-			null,
-			`reply-${turnCalls}: ${"r".repeat(40_000)}`,
-			inputTokens,
-			1500,
-		)
-	})
+				}
+				if (typeof summary === "object" && "spendRefused" in summary) {
+					const refused: AssistantMessage = {
+						...makeAssistantReply(model, null, "", 0, 0),
+						content: [],
+						stopReason: "error",
+						errorMessage: "The request was not sent.",
+					}
+					withProviderFailure(refused, {
+						error_type: "billing_error",
+						retryable: false,
+						message: "The request was not sent.",
+					})
+					return refused
+				}
+				if (typeof summary === "object" && !("error" in summary)) {
+					return "cutOff" in summary || (options?.reasoning === "high" && summary.thinks >= limit)
+						? {
+								...makeAssistantReply(model, null, "", 100, limit),
+								content: [{ type: "thinking", thinking: "Let me see." }],
+								stopReason: "length",
+							}
+						: makeAssistantReply(model, null, "What was said.", 120, 24)
+				}
+				return typeof summary === "string"
+					? makeAssistantReply(model, null, summary, 120, 24)
+					: {
+							...makeAssistantReply(model, null, "", 100, 0),
+							content: [],
+							stopReason: "error",
+							errorMessage: summary.error,
+						}
+			}
+			turnCalls += 1
+			const inputTokens = turnCalls === 2 ? model.contextWindow - 8000 : 8000
+			return makeAssistantReply(
+				model,
+				null,
+				`reply-${turnCalls}: ${"r".repeat(40_000)}`,
+				inputTokens,
+				1500,
+			)
+		},
+		[ownProvider],
+	)
 	const backend = await createInMemoryPiDurableBackend(models, 1, undefined, () => true, {
 		model: (provider, modelId) => models.getModel(provider, modelId),
 	})
@@ -260,6 +305,63 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 		})
 		expect(last.ok).toBe(false)
 		expect(compactionCalls.map(({ reasoning }) => reasoning)).toEqual(["low"])
+	})
+
+	describe("when an own provider refuses a lower thinking level", () => {
+		const own = { provider: "own", modelId: "thinker", effort: "high" } as const
+		const levels = (calls: ReadonlyArray<{ readonly reasoning: string | undefined }>) =>
+			calls.map(({ reasoning }) => reasoning)
+
+		it("splits a text whose first summary was cut off while it was written", async () => {
+			const { last, compactionCalls } = await runCompactingTurns(
+				(call, _prompt, limit, reasoning) =>
+					reasoning !== "high"
+						? { error: "400: unsupported reasoning_effort" }
+						: call === 1
+							? { cutAfter: limit, text: "The user asked" }
+							: call === 3
+								? { cutAfter: limit, text: "The user asked" }
+								: `Folded chunk #${call}.`,
+				own,
+			)
+			expect(last.ok).toBe(true)
+			expect(levels(compactionCalls)).toEqual(["high", "low", "high", "high", "high"])
+		})
+
+		it("stops when the first one was all thinking", async () => {
+			const { last, compactionCalls } = await runCompactingTurns(
+				(_call, _prompt, _limit, reasoning) =>
+					reasoning === "high" ? { cutOff: true } : { error: "400: unsupported reasoning_effort" },
+				own,
+			)
+			expect(last.ok).toBe(false)
+			expect(JSON.stringify(last)).toContain("reached its output limit")
+			expect(levels(compactionCalls)).toEqual(["high", "low"])
+		})
+
+		it("splits when the second answer says that the text does not fit", async () => {
+			const { last, compactionCalls } = await runCompactingTurns(
+				(call) =>
+					call === 1
+						? { cutOff: true }
+						: call === 2
+							? { error: overflow }
+							: `Folded chunk #${call}.`,
+				own,
+			)
+			expect(last.ok).toBe(true)
+			expect(compactionCalls).toHaveLength(4)
+		})
+
+		it("ends at once when a spend limit refuses the second request", async () => {
+			const { last, compactionCalls } = await runCompactingTurns(
+				(call, _prompt, limit) =>
+					call === 1 ? { cutAfter: limit, text: "The user asked" } : { spendRefused: true },
+				own,
+			)
+			expect(last.ok).toBe(false)
+			expect(compactionCalls).toHaveLength(2)
+		})
 	})
 
 	it("halves without a second request when the window was full and nothing was written", async () => {
