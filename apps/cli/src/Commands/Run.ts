@@ -21,6 +21,7 @@ import {
 	failure,
 	formatClientError,
 	isApiErrorEnvelope,
+	isLostConnection,
 	isGatewayError,
 	networkFailure,
 	notFound,
@@ -395,7 +396,7 @@ const executeRun = (
 ): Effect.Effect<SessionRunResource, CliFailure> => {
 	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
 	const failed = (error: Parameters<typeof formatClientError>[0]) => {
-		if (!HttpClientError.isHttpClientError(error) || error.reason._tag !== "TransportError") {
+		if (!HttpClientError.isHttpClientError(error) || !isLostConnection(error.reason)) {
 			return formatClientError(error)
 		}
 		return networkFailure(`${unansweredMessage(error.reason, true)} ${advice}`)
@@ -464,6 +465,11 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 		const prompt = input.prompt
 		if (prompt.trim().length === 0) {
 			return yield* usageError("Prompt must not be empty.")
+		}
+		if (prompt === "-") {
+			return yield* usageError(
+				'`checkfu run` does not read stdin. Pass the text as the argument, such as checkfu run "$(cat prompt.md)".',
+			)
 		}
 		if (prompt.length > MAX_MESSAGE_TEXT_LENGTH) {
 			return yield* usageError(

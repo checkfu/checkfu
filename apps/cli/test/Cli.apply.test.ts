@@ -80,6 +80,37 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("names the Environment file an automation lacks and creates nothing", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					yield* fs.makeDirectory(path.join(root, "agents"))
+					yield* fs.makeDirectory(path.join(root, "automations"))
+					yield* fs.writeFileString(
+						path.join(root, "agents", "reporter.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(
+						path.join(root, "automations", "report.md"),
+						"---\nname: Report\nagent: ../agents/reporter.yaml\n---\n\nWrite it.\n",
+					)
+					const refused = yield* cli.run(
+						["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--yes", root],
+						{ fileSystem: NodeFileSystem.layer },
+					)
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("environment_id: ../environments/cloud.yaml")
+					expect(refused.stderr).not.toContain("--environment-id")
+					const agents = yield* cli.run(["agents", "list", "--transform", "data.#.name"])
+					expect(JSON.parse(agents.stdout)).not.toContain("Reporter")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it.each([
 		["name: &agent Review\ndescription: *agent", "alias"],
 		["name: Review\nmetadata:\n  2026: year", "Quote"],
@@ -1049,11 +1080,11 @@ describe("YAML projects", () => {
 					const refused = yield* apply("--yes", "--prune")
 					expect(refused.exitCode).not.toBe(0)
 					expect(
-						refused.stderr.match(/\S+: Automation dependencies in \.\/batch\.yaml/gu)?.sort(),
-					).toEqual([
-						"./used-agent.yaml: Automation dependencies in ./batch.yaml",
-						"./used-environment.yaml: Automation dependencies in ./batch.yaml",
-					])
+						/^Error: (.+): Automation dependencies in \.\/batch\.yaml must be resolved/u
+							.exec(refused.stderr)?.[1]
+							?.split(", ")
+							.sort(),
+					).toEqual(["./used-agent.yaml", "./used-environment.yaml"])
 					expect(yield* archived).toEqual([])
 
 					yield* write("used-agent.yaml")
@@ -1770,6 +1801,16 @@ describe("YAML projects", () => {
 					expect(JSON.parse(activeStore.stdout)).toMatchObject({ archived_at: null })
 					const archivedVault = yield* cli.run(["vaults", "archive", "--vault-id", vault.id])
 					expect(archivedVault.exitCode, archivedVault.stderr).toBe(0)
+					expect(blocked.stderr).toContain(
+						"If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`.",
+					)
+					const archivedAutomation = yield* cli.run([
+						"automations",
+						"archive",
+						"--automation-id",
+						automation!.id!,
+					])
+					expect(archivedAutomation.exitCode, archivedAutomation.stderr).toBe(0)
 					const archivedStore = yield* cli.run([
 						"memory-stores",
 						"archive",
@@ -1783,6 +1824,11 @@ describe("YAML projects", () => {
 							expect.objectContaining({
 								file: "./memory_store.yaml",
 								id: store.id,
+								action: "forget",
+							}),
+							expect.objectContaining({
+								file: "./automation.yaml",
+								id: automation!.id!,
 								action: "forget",
 							}),
 						]),

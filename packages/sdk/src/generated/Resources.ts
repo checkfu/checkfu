@@ -3867,7 +3867,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. */
+	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it. */
 	delete(
 		artifactId: PathParam<"artifacts", "delete", "artifact_id">,
 		options: WithResponseRequestOptions<never>,
@@ -5198,7 +5198,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
+	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. To keep a human in the loop, such as to ask a person for approval before a payment, put an approve node before that step. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: RequestBody<"automations", "create">,
 		options: WithResponseRequestOptions,
@@ -5518,7 +5518,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Retrieve an automation by ID */
+	/** Retrieve an automation by ID, with its steps, its schedule and when it runs next (upcoming_runs_at). */
 	retrieve(
 		automationId: PathParam<"automations", "get", "automation_id">,
 		options: WithResponseRequestOptions<never>,
@@ -5723,7 +5723,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
+	/** Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. A run whose last step only opens a session stays started: its first_turn says how the agent's turn ended. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PathParam<"automations", "run", "automation_id">,
 		options: WithResponseRequestOptions,
@@ -10421,7 +10421,7 @@ export class EffectMemoryStoresMemoriesResource {
 		})
 	}
 
-	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
+	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. An archived store takes a redaction too, and no other change. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
 	redact(
 		memoryId: PathParam<"memory_stores", "redactMemory", "memory_id">,
 		params: {
@@ -10596,7 +10596,7 @@ export class EffectMemoryStoresResource {
 		this.memories = new EffectMemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it. */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
 		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> | undefined,
@@ -10680,7 +10680,7 @@ export class EffectMemoryStoresResource {
 		)
 	}
 
-	/** Delete a memory store and make its memories unreachable */
+	/** Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it. */
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "delete", "memory_store_id">,
 		options: WithResponseRequestOptions<never>,
@@ -15364,6 +15364,7 @@ export class EffectWebhooksDeliveriesResource {
 								this.#runtime.raw.webhooks.listDeliveries({
 									params: pathParams,
 									query: {
+										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 									},

@@ -2449,6 +2449,68 @@ describe("tool calls that wait on an answer", () => {
 		30_000,
 	)
 
+	const waits = { approvals: "wait", custom_tools: "wait" } as const
+	const refuses = { approvals: "refuse", custom_tools: "refuse" } as const
+	const reviewed = (settings: Partial<typeof waits | typeof refuses>) => ({
+		start: "review",
+		nodes: {
+			review: {
+				type: "approve",
+				message: "Deploy?",
+				then: { approved: "agent", declined: null, timed_out: null },
+			},
+			agent: { type: "agent", ...settings },
+		},
+	})
+	it.each([
+		["the automation", { ...waits, ...reviewed({}) }, refuses],
+		["its agent node", reviewed(waits), reviewed(refuses)],
+	] as const)(
+		"lets calls wait as %s said when the run started, whatever was edited while it waited",
+		async (_where, asked, edit) => {
+			await world((call, harness) =>
+				Effect.gen(function* () {
+					const agent = yield* call("POST", "/v1/agents", {
+						name: "Deployer",
+						model: "gpt-4o-mini",
+						mcp_servers: [DOCS],
+					})
+					const environment = yield* call("POST", "/v1/environments", { name: "Hosted" })
+					const automation = yield* call("POST", "/v1/automations", {
+						name: "Deploy on approval",
+						agent: agent.body.id,
+						environment_id: environment.body.id,
+						initial_events: [message("deploy")],
+						...asked,
+					})
+					expect(automation.status, JSON.stringify(automation.body)).toBe(201)
+					const path = `/v1/automations/${automation.body.id}`
+					const queued = yield* call("POST", `${path}/run`)
+					const runPath = `/v1/automation_runs/${queued.body.id}`
+					const run = (
+						ready: (body: { readonly status?: unknown; readonly session_id?: unknown }) => boolean,
+					) =>
+						call("GET", runPath).pipe(
+							Effect.repeat({
+								schedule: Schedule.spaced("10 millis"),
+								times: 500,
+								until: ({ body }) => ready(body),
+							}),
+						)
+					expect((yield* run(({ status }) => status === "waiting")).body.status).toBe("waiting")
+					expect((yield* call("POST", path, edit)).status).toBe(200)
+					const approval = { node: "review", resolution: "approved" }
+					expect((yield* call("POST", `${runPath}/approval`, approval)).status).toBe(200)
+					const opened = yield* run(({ session_id }) => typeof session_id === "string")
+					const id = opened.body.session_id as string
+					yield* until(call, id, waiting(1), "the run did not pause for approval")
+					expect(harness.requests.map(({ unattended }) => unattended)).toEqual([waits])
+				}),
+			)
+		},
+		30_000,
+	)
+
 	it("never lets an answer for one call reach a later call the provider gave the same id", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

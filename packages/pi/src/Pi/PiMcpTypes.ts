@@ -107,6 +107,8 @@ export const McpListOutcome = Schema.Union([
 	McpFailure.mapFields((fields) => ({
 		...fields,
 		credentialEnded: Schema.optionalKey(Schema.Literal(true)),
+		/** The credential's sign-in no longer works: only a person can renew it. */
+		reconnect: Schema.optionalKey(Schema.Literal(true)),
 	})),
 ])
 /** Decoded outcome of an MCP tool-listing operation. */
@@ -300,6 +302,7 @@ export const NO_CREDENTIAL: McpPass = { headers: [], secrets: [] }
 export interface McpRefusal {
 	readonly refused: string
 	readonly kind: McpFailureKind
+	readonly reconnect?: true
 }
 
 /** Egress guard callback authorizing or refusing an outbound MCP HTTP request. */

@@ -17,7 +17,10 @@ import {
 	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
+	MODEL_RETRY_POLICY,
+	answeringWithStatus,
 	recordModelRequests,
+	retryTransientModelFailures,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	replayAnswersExtension,
@@ -42,12 +45,20 @@ import type { JsonObject, Registry } from "@earendil-works/pi-durable"
 import { expect } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../../src/Judgment/SystemOne.ts"
-import { WorkflowHttp, WorkflowModel, SessionInputsUnresolved } from "@checkfu/domain/Automation"
+import {
+	WorkflowHttp,
+	WorkflowModel,
+	WorkflowTool,
+	SessionInputsUnresolved,
+} from "@checkfu/domain/Automation"
 import { makeAutomationModelService } from "../../src/Workflow/AutomationModel.ts"
 import type { WorkflowModelDispatch } from "../../src/Workflow/AutomationModel.ts"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
 import { AutomationClient } from "../../src/Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../../src/Workflow/AutomationClient.ts"
+import { makeAutomationTool } from "../../src/Workflow/AutomationTool.ts"
+import { makeWorkspaceCredentialCheck } from "../../src/Connection/WorkspaceCredentials.ts"
+import type { SessionHostShape } from "../../src/Harness/SessionHost.ts"
 import { makeAutomationClientMemory } from "../../src/Workflow/AutomationClientMemory.ts"
 import { AutomationResourcesLive } from "../../src/Workflow/AutomationResources.ts"
 import { AutomationRunExecutorLive } from "../../src/Workflow/AutomationRunExecutor.ts"
@@ -521,10 +532,12 @@ export const makePiDurableTestLayer = (
 		systemOneNetwork = fetch,
 		automationHttpNetwork = fetch,
 		workflowModelDispatch,
+		workflowHost,
 		verify,
 		processes,
 		machineStatus,
 		metered = false,
+		providerStatus,
 		toolLimitReached,
 		sessionMetrics,
 	}: {
@@ -552,6 +565,8 @@ export const makePiDurableTestLayer = (
 		readonly systemOneNetwork?: typeof fetch
 		readonly automationHttpNetwork?: typeof fetch
 		readonly workflowModelDispatch?: WorkflowModelDispatch["dispatch"]
+		/** Answers what workflow steps send with a vault credential; without it, tool steps are unavailable. */
+		readonly workflowHost?: Pick<SessionHostShape, "mcpList" | "mcpCall" | "apiCall">
 		/** What a run's verify step finds; without it, the step reports that there is no machine. */
 		readonly verify?: (step: RunVerifyStep) => RunVerification
 		/** Answers calls about the machine's background processes; without it, the machine has none. */
@@ -560,6 +575,11 @@ export const makePiDurableTestLayer = (
 		readonly machineStatus?: () => MachineStatus
 		/** Admits and settles each model call as production does, so that budgets and usage count it. */
 		readonly metered?: boolean
+		/**
+		 * The HTTP status the provider of a model answers with. A refused request is sent again and then moves to the
+		 * agent's backup models, as on the server.
+		 */
+		readonly providerStatus?: (model: Model<Api>) => number
 		/** Whether a turn that settles now was ended by the agent's limit of tool calls; without it, none is. */
 		readonly toolLimitReached?: () => boolean
 	} = {},
@@ -677,10 +697,12 @@ export const makePiDurableTestLayer = (
 	): Promise<SessionObject> => {
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
-		const models = makeScriptedPiModels(
+		const scripted = makeScriptedPiModels(
 			(model, context, signal) => Promise.race([handler(model, context, signal), closing.promise]),
 			customProviders,
 		)
+		const models =
+			providerStatus === undefined ? scripted : answeringWithStatus(scripted, providerStatus)
 		// As on the server, a model is asked only for what the session admits. Only `metered` records it. A test
 		// may hand turns to the executor itself, past the session: that one never started a turn and is not asked.
 		const session = canonicalSessionOf(sessionId) ?? sessionId
@@ -706,7 +728,32 @@ export const makePiDurableTestLayer = (
 					},
 		)
 		const backend = await createInMemoryPiDurableBackend(
-			admitted,
+			providerStatus === undefined
+				? admitted
+				: retryTransientModelFailures(
+						admitted,
+						session,
+						{ ...MODEL_RETRY_POLICY, baseDelayMs: 1 },
+						{
+							current: (model) => model,
+							after: (model) => {
+								const request = requests.at(-1)
+								const chain = [
+									...(request === undefined ? [] : [request]),
+									...(request?.fallbacks ?? []),
+								]
+								const next =
+									chain[
+										chain.findIndex(
+											({ provider, modelId }) =>
+												provider === model.provider && modelId === model.id,
+										) + 1
+									]
+								return next === undefined ? undefined : models.getModel(next.provider, next.modelId)
+							},
+							moved: () => undefined,
+						},
+					),
 			undefined,
 			tools.registry ?? registry?.() ?? createPiTestRegistry(sessionId),
 			(provider) =>
@@ -1499,9 +1546,17 @@ export const makePiDurableTestLayer = (
 			ResourceEventsRuntimeLive,
 		]),
 	)
-	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(makeAutomationHttp()).pipe(
-		Layer.provide(tenantClient.layer),
-	)
+	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(
+		workflowHost === undefined
+			? makeAutomationHttp()
+			: Effect.flatMap(makeWorkspaceCredentialCheck, (hasCredential) =>
+					makeAutomationHttp({
+						hasCredential,
+						send: (vault, id, request, callId, limit) =>
+							workflowHost.apiCall(vault, id, request, callId, undefined, limit),
+					}),
+				),
+	).pipe(Layer.provide(tenantClient.layer))
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		Layer.provide([
 			ResourceEventsRuntimeLive,
@@ -1533,6 +1588,15 @@ export const makePiDurableTestLayer = (
 			AutomationResourcesRuntimeLive,
 			WebhookEventsRuntimeLive,
 			SecureRandom.layerWebCrypto,
+			...(workflowHost === undefined
+				? []
+				: [
+						WorkflowTool.toLayer(
+							Effect.map(makeWorkspaceCredentialCheck, (hasCredential) =>
+								makeAutomationTool(workflowHost, hasCredential),
+							),
+						).pipe(Layer.provide(tenantClient.layer)),
+					]),
 			...(workflowModelDispatch === undefined
 				? []
 				: [
@@ -1940,7 +2004,6 @@ export const createIdleSession = (
 	})
 
 export const EXPECTED_REFUSAL_TEXT = "The model refused to complete the request."
-export const EXPECTED_PROVIDER_FAILURE_MESSAGE = "The model provider returned an error."
 
 export const providerError = (error: { readonly _tag: string }): TurnFailed => {
 	if (error._tag !== "TurnFailed") {

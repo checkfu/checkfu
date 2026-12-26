@@ -3,10 +3,13 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
+import type { ByteRange } from "../Files/ByteRange.ts"
 import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
 import type { RepoLineageShape } from "./RepoLineage.do.ts"
-import { commitOutcome, readTreeOf } from "./RepoStore.ts"
+import { commitOutcome, lineageBlobKey, readTreeOf } from "./RepoStore.ts"
 import { readTreeChanges } from "./TreeChunks.ts"
 import type { RepoStore } from "./RepoStore.ts"
 import { RepoLineageDO, RepoWorker } from "./RepoWorkerDef.ts"
@@ -23,6 +26,57 @@ export interface RepoClientService {
 export class RepoClient extends Context.Service<RepoClient, RepoClientService>()(
 	"@checkfu/api/RepoClient",
 ) {}
+
+/** R2 did not answer with a blob. The same read may work later. */
+export class LineageBlobError extends Schema.TaggedError<
+	LineageBlobError,
+	{ readonly brand: unique symbol }
+>()("LineageBlobError", { cause: Schema.Unknown }) {}
+
+/** A blob over `MAX_CACHED_BLOB_BYTES`. Its reader first finds it in a tree it may read. */
+export interface LineageBlob {
+	readonly tenantId: string
+	readonly lineageId: string
+	readonly sha256: string
+}
+
+/** Reads large blobs from R2, where a `RepoLineageDO` keeps them, as the object can answer only with small ones. */
+export class LineageBlobs extends Context.Service<
+	LineageBlobs,
+	{
+		readonly read: (
+			blob: LineageBlob,
+			range: ByteRange | undefined,
+		) => Effect.Effect<Stream.Stream<Uint8Array, LineageBlobError> | null, LineageBlobError>
+	}
+>()("@checkfu/api/LineageBlobs") {}
+
+/** Production `LineageBlobs` layer over the bucket `RepoLineageDO` writes to. */
+export const LineageBlobsLive = Layer.effect(
+	LineageBlobs,
+	Effect.gen(function* () {
+		const bucket = yield* Cloudflare.R2.ReadBucket(yield* ArtifactBucket)
+		const runtime = yield* Cloudflare.Worker
+		return {
+			read: ({ tenantId, lineageId, sha256 }, range) =>
+				bucket
+					.get(
+						lineageBlobKey(tenantId, lineageId, sha256),
+						range === undefined ? undefined : { range },
+					)
+					.pipe(
+						Effect.mapBoth({
+							onSuccess: (object) =>
+								object === null
+									? null
+									: object.body.pipe(Stream.mapError((cause) => new LineageBlobError({ cause }))),
+							onFailure: (cause) => new LineageBlobError({ cause }),
+						}),
+						Effect.provideService(RuntimeContext, runtime),
+					),
+		}
+	}),
+)
 
 const makeRepoClientLayer = <E, R>(
 	resolveNamespace: Effect.Effect<Effect.Success<typeof RepoLineageDO>, E, R>,

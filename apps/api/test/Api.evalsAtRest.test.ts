@@ -38,7 +38,7 @@ describe("Eval runs in a workspace that starts no work", () => {
 		{ state: "archived", rest: ["/archive", undefined], wake: ["/restore", undefined] },
 	] as const)(
 		"a read of a run in a $state workspace asks, sends and stores nothing, and the run finishes afterwards",
-		({ rest, wake }) => {
+		({ state, rest, wake }) => {
 			const gate = Promise.withResolvers<void>()
 			const ran: Array<string> = []
 			let asked = 0
@@ -141,6 +141,7 @@ describe("Eval runs in a workspace that starts no work", () => {
 				)
 				const before = yield* stored
 				const unsent = before.find(({ id }) => id !== answering.id)?.id ?? "none"
+				const waiting_reason = `The workspace is ${state}.`
 				gate.resolve()
 				const session = `/v1/sessions/${answering.results[0]?.session_id}`
 				for (let attempt = 0; attempt < 200; attempt++) {
@@ -156,13 +157,13 @@ describe("Eval runs in a workspace that starts no work", () => {
 				expect.soft((yield* read(answering.id)).body).toMatchObject({
 					status: "running",
 					completed_at: null,
-					results: [{ run_status: "completed", passed: null, grades: [] }],
+					results: [{ run_status: "completed", passed: null, waiting_reason, grades: [] }],
 				})
 				expect.soft((yield* read(unsent)).body).toMatchObject({
 					status: "running",
 					completed_at: null,
 					summary: { settled: 0, failed: 0 },
-					results: [{ run_status: "queued", passed: null, grades: [] }],
+					results: [{ run_status: "queued", passed: null, waiting_reason, grades: [] }],
 				})
 				expect
 					.soft((yield* call("GET", `/v1/eval_runs/${unsent}/compare?with=${answering.id}`)).body)
@@ -313,14 +314,25 @@ describe("Eval runs in a workspace that starts no work", () => {
 				expect.soft((yield* read(half, reader)).body).toMatchObject({
 					status: "running",
 					results: [
-						{ run_status: "completed", passed: null, grades: [] },
+						{
+							run_status: "completed",
+							passed: null,
+							waiting_reason:
+								"The case has not been graded yet. It is graded when the last case ends, or when the run is read with sessions:write.",
+							grades: [],
+						},
 						{ run_status: "running", passed: null, grades: [] },
 					],
 				})
 				expect.soft((yield* read(unsent, reader)).body).toMatchObject({
 					status: "running",
 					completed_at: null,
-					results: [{ run_status: "queued" }, { run_status: "queued" }],
+					results: ["fast", "slow"].map((case_id) => ({
+						case_id,
+						run_status: "queued",
+						waiting_reason:
+							"The case has not been sent yet. It is sent when the run is read with sessions:write.",
+					})),
 				})
 				for (const path of [
 					`/v1/eval_sets/${set}/runs`,

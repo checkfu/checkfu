@@ -503,9 +503,22 @@ describe("Catalog credentials", () => {
 				const rejected = yield* call("POST", check, body(WRONG))
 				expect(rejected).toMatchObject({
 					status: 400,
-					body: { error: { message: expect.stringContaining("Invalid API key") } },
+					body: {
+						error: {
+							code: "credential_refused",
+							message: expect.stringContaining("Invalid API key"),
+						},
+					},
 				})
 				expect(stripe).toHaveBeenCalledTimes(1)
+				stripe.mockRejectedValueOnce(new TypeError("fetch failed"))
+				const unreachable = yield* call("POST", check, body(WRONG))
+				expect(unreachable).toMatchObject({
+					status: 400,
+					body: { error: { message: expect.stringContaining("could not be reached") } },
+				})
+				expect(unreachable.body).not.toHaveProperty("error.code")
+				stripe.mockClear()
 				const unavailable = "This catalog credential cannot be checked with a single secret."
 				const uncheckable = catalog
 					.flatMap(({ id }) =>
@@ -553,7 +566,7 @@ describe("Catalog credentials", () => {
 				expect(absent.status).toBe(404)
 				const asAuth = yield* call("POST", path, { auth: { type: "catalog", ...body(TOKEN) } })
 				expect(asAuth.status).toBe(400)
-				expect(stripe).toHaveBeenCalledTimes(1)
+				expect(stripe).not.toHaveBeenCalled()
 				expect(vaults.calls).toEqual([])
 				expect((yield* call("GET", path)).body).toEqual({ data: [], next_page: null })
 				expect(transcript.join("\n")).not.toContain(WRONG)

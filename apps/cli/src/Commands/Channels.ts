@@ -574,6 +574,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				signingSecretEnv === undefined
 					? yield* askSecret(`${name} signing secret`)
 					: yield* secretFromEnv(signingSecretEnv)
+			const offeredManifest = channel.setup?.manifest !== undefined
 			channel = yield* finishPendingChannel(client, {
 				name,
 				channel,
@@ -585,7 +586,10 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				retry: `${COMMAND} channels add ${summary.id} --agent ${agent.id}`,
 			})
 			yield* Effect.forEach(
-				[`Finished ${name} channel ${channel.id}`, ...channelStatusLines(name, channel)],
+				[
+					`Finished ${name} channel ${channel.id}`,
+					...channelStatusLines(name, channel, offeredManifest),
+				],
 				say,
 				{ discard: true },
 			)
@@ -739,7 +743,7 @@ const channelsFinishCommand = Command.make("finish", finishFlags, (input) =>
 		yield* Effect.forEach(
 			[
 				`Finished ${name} channel ${finished.id}`,
-				...channelStatusLines(name, finished),
+				...channelStatusLines(name, finished, channel.setup?.manifest !== undefined),
 				`Message the bot, then run \`${COMMAND} channels add ${finished.type} --agent ${finished.agent_id}\` to wait for the first message.`,
 			],
 			say,

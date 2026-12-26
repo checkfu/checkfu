@@ -19,6 +19,7 @@ export {
 	mapAssistantMessageToOutcome,
 } from "../Pi/PiRefusals.ts"
 export { recordModelRequests } from "../Pi/PiModelUsage.ts"
+export { MODEL_RETRY_POLICY, retryTransientModelFailures } from "../Pi/PiModelRetry.ts"
 export { blockAtGate } from "../Pi/PiRejection.ts"
 export { STORAGE_ROW_BYTES } from "../Pi/PiResultBounds.ts"
 export { builtinToolOf } from "../Protocol/BuiltinTools.ts"
@@ -35,6 +36,7 @@ export {
 	extractLastUserText,
 	extractSystemText,
 	makeAssistantReply,
+	answeringWithStatus,
 	makeScriptedPiModels,
 } from "./PiModels.ts"
 export {

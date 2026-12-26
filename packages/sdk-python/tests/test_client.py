@@ -325,6 +325,7 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             ({}, "Expected a value between 1 and 524288000\n  at size"),
             ({}, 'Expected "active" | "archived"\n  at status'),
             ({}, "Unknown query parameter limt; did you mean limit?"),
+            ({}, "Unknown query parameter event_deltas; did you mean event_deltas[]?"),
             ({}, "Expected an RFC 3339 time such as 2026-12-20T09:00:00Z\n  at events[0].scheduled_for"),
             ({}, "Expected a time in the future, at most 30 days ahead\n  at events[0].scheduled_for"),
             ({}, "Expected an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z, or a date, such as 2026-12-18\n  at from"),
@@ -724,6 +725,56 @@ class Calls(BothClients):
             for result, sent, _ in await self.both(answers, lambda api: api.files.upload(buffer, filename="a.txt")):
                 self.assertEqual(result, {"id": "file_1"})
                 self.assertEqual([request.content for request in sent[1:-1]], [b"abc", b"d"])
+
+    async def test_does_not_wait_for_the_body_of_an_error(self):
+        released = threading.Event()
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "50")
+                self.end_headers()
+                self.wfile.flush()
+                if "cut" not in self.path:
+                    released.wait(20)
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(released.set)
+        config = dict(base_url=f"http://127.0.0.1:{server.server_port}", api_key="test")
+
+        async def first(events):
+            return await anext(events)
+
+        with patch("checkfu._ERROR_BODY_SECONDS", 0.2):
+            for agent in ("stalled", "cut"):
+                with self.subTest(agent):
+                    with Checkfu(**config) as api:
+                        with self.assertRaises(NotFoundError):
+                            await asyncio.wait_for(asyncio.to_thread(api.agents.retrieve, agent), 5)
+                        with self.assertRaises(NotFoundError):
+                            await asyncio.wait_for(asyncio.to_thread(next, api.sessions.events.stream(agent)), 5)
+                    async with AsyncCheckfu(**config) as api:
+                        with self.assertRaises(NotFoundError):
+                            await asyncio.wait_for(api.agents.retrieve(agent), 5)
+                        with self.assertRaises(NotFoundError):
+                            await asyncio.wait_for(first(api.sessions.events.stream(agent)), 5)
+
+    async def test_names_the_failure_of_an_upload_whose_file_was_closed(self):
+        class Closing(io.BytesIO):
+            def read(self, size=-1):
+                self.close()
+                raise RuntimeError("the disk went away")
+
+        begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
+        for result, _, _ in await self.both([begun], lambda api: api.files.upload(Closing(b"abc"), filename="a")):
+            self.assertIsInstance(result, RuntimeError)
 
     async def test_holds_no_part_of_a_file_that_has_arrived(self):
         part = 1 << 20

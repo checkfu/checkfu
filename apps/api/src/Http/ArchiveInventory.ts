@@ -1,6 +1,8 @@
 import type { AgentId } from "@checkfu/domain/Agent"
 import { MAX_LIVE_AUTOMATIONS, decodeGraph } from "@checkfu/domain/Automation"
 import type { EnvironmentId } from "@checkfu/domain/Environment"
+import type { MemoryStoreId } from "@checkfu/domain/Memory"
+import type { ArtifactId } from "@checkfu/domain/Artifact"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AutomationId, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -10,11 +12,21 @@ import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantAgentMutationResult } from "../Tenant/TenantResourceStore.ts"
 import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { collectAutomationResourceRefs } from "../Workflow/PlatformDispatch.ts"
+import { graphOfSnapshot } from "./AutomationGraphValidation.ts"
 import { reject } from "./HttpHelpers.ts"
 
 export type ArchiveResource =
 	| { readonly field: "agent_id"; readonly id: AgentId }
 	| { readonly field: "environment_id"; readonly id: EnvironmentId }
+	/** `versions` are the Agent versions that have the artifact as a skill. */
+	| {
+			readonly field: "artifact_id"
+			readonly id: ArtifactId
+			readonly versions: ReadonlyArray<string>
+	  }
+	/** An archived store can still be read, so only its deletion waits for an Automation that reads it. */
+	| { readonly field: "memory_store_id"; readonly id: MemoryStoreId; readonly deleting: boolean }
 
 const rejectInUse = (automationId: string) =>
 	reject(
@@ -74,18 +86,25 @@ export const refuseWhileClaimed = <A extends { readonly status: string } | null,
 		}
 	})
 
-const graphReferencesResource = (graphJson: string, resource: ArchiveResource): boolean => {
-	const graph = Option.getOrNull(decodeGraph(graphJson))
-	if (graph === null) {
-		return false
+const isReferenced = (
+	refs: ReturnType<typeof collectAutomationResourceRefs>,
+	resource: ArchiveResource,
+): boolean => {
+	switch (resource.field) {
+		case "agent_id":
+			return refs.agent_ids.includes(resource.id)
+		case "environment_id":
+			return refs.environment_ids.includes(resource.id)
+		case "artifact_id":
+			return (
+				refs.artifact_ids.includes(resource.id) ||
+				refs.agent_versions.some((version) => resource.versions.includes(version))
+			)
+		case "memory_store_id":
+			return refs.memory_stores.some(
+				({ id, read_only }) => id === resource.id && (resource.deleting || !read_only),
+			)
 	}
-	return Object.values(graph.nodes).some((step) => {
-		const node = step.type === "each" ? step.do : step
-		return resource.field === "agent_id"
-			? (node.type === "agent" && node.agent?.id === resource.id) ||
-					(node.type === "sessions" && node.agent_id === resource.id)
-			: node.type === "agent" && node.environment_id === resource.id
-	})
 }
 
 export const checkAutomationArchiveConflict = (
@@ -131,11 +150,11 @@ export const checkAutomationArchiveConflict = (
 						if (details.archived_at !== null) {
 							return null
 						}
-						const topLevelMatch =
-							resource.field === "agent_id"
-								? details.agent_id === resource.id
-								: details.environment_id === resource.id
-						if (topLevelMatch || graphReferencesResource(config.graphJson, resource)) {
+						const refs = collectAutomationResourceRefs(
+							details,
+							Option.getOrElse(decodeGraph(config.graphJson), () => graphOfSnapshot(undefined)),
+						)
+						if (isReferenced(refs, resource)) {
 							return row.id
 						}
 						return null

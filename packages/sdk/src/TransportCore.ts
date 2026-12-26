@@ -142,6 +142,15 @@ export const connectionFailureMessage = (
 	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.${mayBeDone ? ` ${MAY_BE_DONE}` : ""}`
 }
 
+/** The line of an unexplained error body to show: the title of a web page, else its first line. */
+export const errorBodyLine = (body: string): string => {
+	const text = body.trim()
+	const line = /^<(?:!doctype|html|head)\b/iu.test(text)
+		? /<title[^>]*>([^<]+)/iu.exec(text)?.[1]?.trim() || "a web page answered instead of the API"
+		: (text.split(/\r?\n/u, 1)[0] ?? text)
+	return line.slice(0, 300)
+}
+
 /** What to say when a request got no answer in time. `method` is undefined when nothing was sent or repeating is safe. */
 export const timeoutMessage = (duration: string, method: string | undefined): string =>
 	`Request timed out after ${duration}.${method !== undefined && isWrite(method) ? ` ${MAY_BE_DONE}` : ""}`

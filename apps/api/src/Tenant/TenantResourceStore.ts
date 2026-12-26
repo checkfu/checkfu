@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import { moveFollowingProfiles } from "./TenantAgentProfiles.ts"
@@ -262,6 +263,38 @@ export type TenantAutomationResourceClaimResult =
 	| { readonly status: "agent_archived"; readonly id: string }
 	| { readonly status: "environment_not_found"; readonly id: string }
 	| { readonly status: "environment_archived"; readonly id: string }
+	| { readonly status: "memory_store_not_found"; readonly id: string }
+	| { readonly status: "memory_store_archived"; readonly id: string }
+	| { readonly status: "artifact_not_found"; readonly id: string }
+
+/** Names one version of an Agent in the claims of an Automation. */
+export const agentVersionRef = (agentId: string, version: number): string => `${agentId}@${version}`
+
+/** An Agent version that has an artifact as a skill, and what still starts sessions of it. */
+export interface TenantSkillUser {
+	readonly agent_id: string
+	readonly name: string
+	readonly version: number
+	readonly current: boolean
+	readonly experiment: boolean
+	readonly profiles: ReadonlyArray<string>
+}
+
+/** Result of deleting an artifact that nothing uses, or what uses it. */
+export type TenantArtifactDeletion =
+	| TenantArtifactRecord
+	| { readonly status: "in_use"; readonly automation_id: string }
+	| { readonly status: "has_skill_users"; readonly users: ReadonlyArray<TenantSkillUser> }
+	| null
+
+/** A memory store that an Automation names, as its claim records it. */
+export interface AutomationMemoryStoreRef {
+	readonly id: string
+	/** The Automation only reads it, which an archived store still allows. */
+	readonly read_only: boolean
+	/** The saved Automation names it already, so its state is not checked again. */
+	readonly saved: boolean
+}
 
 /** Cursor-paginated page of tenant agent records. */
 export interface TenantAgentPage {
@@ -401,6 +434,10 @@ export type TenantMemoryStoreMutationResult =
 	| { readonly status: "archived" }
 	| { readonly status: "configuration_conflict" }
 
+type TenantInUse = Extract<TenantAgentMutationResult, { readonly status: "in_use" }>
+/** Result of archiving a memory store; `in_use` names the Automation that keeps it. */
+export type TenantMemoryStoreArchival = TenantMemoryStoreMutationResult | TenantInUse
+
 /** Optimistic concurrency precondition checked before writing or deleting a memory entry. */
 export type TenantMemoryWritePrecondition =
 	| { readonly type: "none" }
@@ -417,6 +454,8 @@ export interface TenantMemoryWriteInput {
 	readonly content_sha256: string
 	readonly content_size_bytes: number
 	readonly precondition: TenantMemoryWritePrecondition
+	/** The write puts a redaction marker in place of a memory's content, which an archived store takes too. */
+	readonly redaction?: true
 	readonly max_memories: number
 	readonly commit_id?: string | null
 	readonly session_id?: string | null
@@ -567,6 +606,14 @@ const decodeAgentRow = (row: SqlRow): TenantAgentRecord => ({
 	updated_at: rowNumber(row, "updated_at"),
 	archived_at: rowNullableNumber(row, "archived_at"),
 })
+
+const decodeProfileNames = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Array(Schema.String)),
+)
+
+/** Whether sessions still start from this version without naming it. */
+export const startsSessions = ({ current, experiment, profiles }: TenantSkillUser) =>
+	current || experiment || profiles.length > 0
 
 const decodeAgentVersionRow = (row: SqlRow): TenantAgentVersionRecord => ({
 	agent_id: rowString(row, "agent_id"),
@@ -1234,7 +1281,16 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		})
 
 	/** A claim is written before its Automation is listed, so only a listing that is not live frees it. */
-	const findLiveAutomationUsing = (kind: "agent" | "environment", id: string) => {
+	const findLiveAutomationUsing = (
+		kind:
+			| "agent"
+			| "agent_version"
+			| "artifact"
+			| "environment"
+			| "memory_store"
+			| "memory_store_read",
+		id: string,
+	) => {
 		const row = sqlOne(
 			sql,
 			"SELECT refs.automation_id AS automation_id FROM automation_resource_refs AS refs LEFT JOIN listing ON listing.kind = 'automation' AND listing.id = refs.automation_id WHERE refs.resource_kind = ? AND refs.resource_id = ? AND (listing.id IS NULL OR listing.status = 0) ORDER BY refs.automation_id ASC LIMIT 1",
@@ -1948,6 +2004,48 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return getArtifactV2(id)
 		})
 
+	/** The versions of active Agents that have the artifact as a skill, those nothing starts included. */
+	const skillUsers = (workspaceId: string, artifactId: string): ReadonlyArray<TenantSkillUser> =>
+		sqlAll(
+			sql,
+			`SELECT a.id, a.name, v.version, v.version = a.version AS current,
+ EXISTS(SELECT 1 FROM agent_experiments e WHERE e.agent_id = a.id AND e.state = 'running' AND e.baseline = v.version) AS experiment,
+ (SELECT json_group_array(p.name) FROM agent_profiles p WHERE p.workspace_id = a.workspace_id AND p.agent_id = a.id AND p.version = v.version) AS profiles
+ FROM agents_v2 a JOIN agent_versions_v2 v ON v.agent_id = a.id
+ WHERE a.workspace_id = ? AND a.status = 'active' AND instr(v.skills, ?) > 0
+ ORDER BY a.created_at, a.id, v.version`,
+			workspaceId,
+			JSON.stringify(artifactId),
+		).map((row) => ({
+			agent_id: rowString(row, "id"),
+			name: rowString(row, "name"),
+			version: rowNumber(row, "version"),
+			current: rowNumber(row, "current") !== 0,
+			experiment: rowNumber(row, "experiment") !== 0,
+			profiles: decodeProfileNames(rowString(row, "profiles")),
+		}))
+
+	/** Checks and deletes in one transaction, so that nothing saved meanwhile loses the artifact. */
+	const deleteUnusedArtifact = (
+		workspaceId: string,
+		id: string,
+		nowMs?: number,
+	): TenantArtifactDeletion =>
+		sql.transaction(() => {
+			const versions = skillUsers(workspaceId, id)
+			const users = versions.filter(startsSessions)
+			if (users.length > 0) {
+				return { status: "has_skill_users" as const, users }
+			}
+			for (const { agent_id, version } of versions) {
+				const pinned = findLiveAutomationUsing("agent_version", agentVersionRef(agent_id, version))
+				if (pinned !== undefined) {
+					return pinned
+				}
+			}
+			return findLiveAutomationUsing("artifact", id) ?? deleteArtifactV2(id, nowMs)
+		})
+
 	const ownedBytePurge = (jobId: string, workspaceJson: string) => {
 		const kind: ByteKind = jobId.startsWith("byte_purge:file:") ? "file" : "artifact"
 		const id = jobId.slice(`byte_purge:${kind}:`.length)
@@ -2120,6 +2218,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "created" as const, store: created }
 		})
 
+	const findLiveAutomationWithStore = (id: string) =>
+		findLiveAutomationUsing("memory_store", id) ?? findLiveAutomationUsing("memory_store_read", id)
+
 	const updateMemoryStoreV2 = (input: {
 		readonly id: string
 		readonly expected_configuration_version?: number
@@ -2162,11 +2263,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, store: updated }
 		})
 
+	/** With `for_deletion`, an Automation that only reads the store keeps it too. */
 	const archiveMemoryStoreV2 = (input: {
 		readonly id: string
 		readonly expected_configuration_version?: number
+		readonly for_deletion?: boolean
 		readonly now_ms?: number
-	}): TenantMemoryStoreMutationResult =>
+	}): TenantMemoryStoreArchival =>
 		sql.transaction(() => {
 			const existing = getMemoryStoreV2(input.id)
 			if (existing === null || existing.status === "deleted") {
@@ -2177,6 +2280,15 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				existing.configuration_version !== input.expected_configuration_version
 			) {
 				return { status: "configuration_conflict" as const }
+			}
+			const inUse =
+				input.for_deletion === true
+					? findLiveAutomationWithStore(input.id)
+					: existing.status === "archived"
+						? undefined
+						: findLiveAutomationUsing("memory_store", input.id)
+			if (inUse !== undefined) {
+				return inUse
 			}
 			if (existing.status === "archived") {
 				return { status: "ok" as const, store: existing }
@@ -2296,7 +2408,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		if (store === null || store.status === "deleted") {
 			return { status: "store_not_found" as const }
 		}
-		if (store.status === "archived") {
+		if (store.status === "archived" && input.redaction !== true) {
 			return { status: "store_archived" as const }
 		}
 		const existingRow = sqlOne(
@@ -2522,6 +2634,11 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		readonly agent_versions?: ReadonlyArray<string>
+		readonly artifact_ids?: ReadonlyArray<string>
+		/** Agents, Environments and artifacts the saved Automation names already, so their state is not checked again. */
+		readonly saved?: ReadonlyArray<string>
+		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
 		readonly epoch?: number
 		readonly reserve?: boolean
 		readonly allow_archived?: boolean
@@ -2541,7 +2658,11 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			const agentIds = Array.from(new Set(input.agent_ids.filter((id) => id !== "")))
 			const envIds = Array.from(new Set(input.environment_ids.filter((id) => id !== "")))
+			const saved = new Set(input.saved)
 			for (const agentId of agentIds) {
+				if (saved.has(agentId)) {
+					continue
+				}
 				const agent = getAgentV2(agentId)
 				if (agent === null || agent.workspace_id !== input.workspace_id) {
 					return { status: "agent_not_found" as const, id: agentId }
@@ -2551,12 +2672,40 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				}
 			}
 			for (const envId of envIds) {
+				if (saved.has(envId)) {
+					continue
+				}
 				const env = getEnvironmentV2(envId)
 				if (env === null || env.workspace_id !== input.workspace_id || env.status === "deleted") {
 					return { status: "environment_not_found" as const, id: envId }
 				}
 				if (input.allow_archived !== true && env.status === "archived") {
 					return { status: "environment_archived" as const, id: envId }
+				}
+			}
+			for (const id of input.artifact_ids ?? []) {
+				const artifact = saved.has(id) ? undefined : getArtifactV2(id)
+				if (
+					artifact !== undefined &&
+					(artifact?.workspace_id !== input.workspace_id || artifact.status !== "active")
+				) {
+					return { status: "artifact_not_found" as const, id }
+				}
+			}
+			for (const { id, read_only, saved } of input.memory_stores ?? []) {
+				if (saved) {
+					continue
+				}
+				const store = getMemoryStoreV2(id)
+				if (
+					store === null ||
+					store.workspace_id !== input.workspace_id ||
+					store.status === "deleted"
+				) {
+					return { status: "memory_store_not_found" as const, id }
+				}
+				if (!read_only && store.status === "archived") {
+					return { status: "memory_store_archived" as const, id }
 				}
 			}
 			if (!input.reserve) {
@@ -2577,6 +2726,27 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'environment', ?)",
 					input.automation_id,
 					envId,
+				)
+			}
+			for (const [kind, ids] of [
+				["agent_version", input.agent_versions ?? []],
+				["artifact", input.artifact_ids ?? []],
+			] as const) {
+				for (const id of ids) {
+					sql.exec(
+						"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, ?, ?)",
+						input.automation_id,
+						kind,
+						id,
+					)
+				}
+			}
+			for (const { id, read_only } of input.memory_stores ?? []) {
+				sql.exec(
+					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, ?, ?)",
+					input.automation_id,
+					read_only ? "memory_store_read" : "memory_store",
+					id,
 				)
 			}
 			return { status: "ok" as const }
@@ -2667,6 +2837,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		createArtifactV2,
 		addArtifactVersionV2,
 		deleteArtifactV2,
+		skillUsers,
+		deleteUnusedArtifact,
 		listArtifactsV2,
 		listArtifactVersionsV2,
 		// Memory Stores & Memories

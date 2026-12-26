@@ -490,7 +490,11 @@ export const CredentialCreator = Effect.gen(function* () {
 			return checkedCatalogCredential({ ...request, token: Redacted.value(token) }, catalogNetwork)
 		})
 		if (!checked.ok) {
-			return yield* reject(400, checked.message)
+			return yield* reject(
+				400,
+				checked.message,
+				checked.refused === true ? { code: ERROR_CODES.credentialRefused } : undefined,
+			)
 		}
 		return yield* create(
 			workspaceId,
