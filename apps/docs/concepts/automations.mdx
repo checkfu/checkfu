@@ -417,7 +417,7 @@ Select a step in the workflow editor and choose **Preview selected step**. To pr
 
 The last selected step Preview stays with its step as you move through the workflow map. Select the step again to see its result.
 
-For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider.
+For API, SDK, CLI, and MCP Preview requests, pass `step: { node, samples }` alongside the workflow and trigger. Omit `step` to Preview a workflow path and use its configured judgment provider. `absent_references` in the answer lists each reference that names no field of the sample, such as a misspelled one, with its step. It renders as empty text.
 
 ## Draft and publish changes
 
@@ -453,7 +453,7 @@ Set `platform_triggers` in the automation definition to run when a session idles
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
 | File           | `file.created`, `file.deleted`                                                                            |
 
-A run whose last step is an agent, as in every Automation without steps of its own, sends `automation_run.succeeded` once the agent's Session has started. If the agent's turn then fails, no `automation_run.failed` follows: the Session sends `session.status_idled`, and the run's `first_turn` shows how the turn ended.
+A run whose last step is an agent, as in every Automation without steps of its own, sends `automation_run.succeeded` once the agent's Session has started. If the agent's turn then fails, no `automation_run.failed` follows: the Session sends `session.status_idled`, and the run's `first_turn` shows how the turn ended. The run keeps the status `started`, so list failed runs with `outcome=failed`: `checkfu automation-runs list --outcome failed`. The Automation's `last_run` says how its newest ended run did, that turn included.
 
 `artifact.published` and `artifact.unpublished` are accepted for older files and never start a run.
 
@@ -489,7 +489,7 @@ nodes:
 
 `trigger.body.files` lists each file's `id` and `path`. It holds at most 50 files, as many as an `each` step takes, and fewer when their paths are very long. `trigger.body.file_count` counts all of them, and `trigger.body.files_truncated` is `true` when the list leaves some out. To read the rest, call [`GET /v1/sessions/{session_id}/outputs`](/concepts/files#files-from-session-outputs) with the Session ID from `trigger.body.resource.id`. Files whose `origin.turn` is the turn are the ones it saved.
 
-Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. A chain can advance through three platform-triggered runs.
+Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. Its own work includes the turns that its messages start, the subagents of its Sessions, and what they save. A run that a workflow starts belongs to its parent's chain. A chain can advance through three platform-triggered runs.
 
 ### Workflow usage
 
@@ -635,7 +635,7 @@ If the run has step outputs or a result without a delivery, use **Delete stored 
 
 ### Calibrate a decision
 
-For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If they change, it sends the original decision inputs to the current provider. Runs with deleted deliveries are skipped during calibration. Labels are kept until you clear them or newer labels replace them at the 500-label limit. Clear the node's stored labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
+For a typed decision, label the expected answer with `POST /v1/automation_runs/{automation_run_id}/steps/{node}/feedback`. `GET /v1/automations/{automation_id}/nodes/{node}/calibration` compares accuracy and abstention at several thresholds. It reuses recorded probabilities when the question and provider are unchanged. If the question, model or credential changes, it sends the original decision inputs to the current provider, once for each label. The answers are kept, for the last three questions asked, so comparing again asks only for labels without one. Runs with deleted deliveries are skipped during calibration. Labels are kept until you clear them or newer labels replace them at the 500-label limit. Clear the node's stored labels with `DELETE /v1/automations/{automation_id}/nodes/{node}/feedback`.
 
 ## Pause and archive
 
