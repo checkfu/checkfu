@@ -143,10 +143,10 @@ export const AutomationPauseGuidance = Html.component({
 									` is ${name === null ? "deleted" : "archived"}, so its secrets are gone.`,
 								)
 						}),
-						h.p.children("Choose another vault, then resume the automation."),
+						h.p.children("Choose another vault or remove this one, then resume the automation."),
 						Button(h, { variant: "outline", size: "sm" })
 							.on("click", PauseMessage.Edit())
-							.children("Choose another vault"),
+							.children("Change vaults"),
 					])
 		},
 	})

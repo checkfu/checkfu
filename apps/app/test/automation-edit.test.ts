@@ -1024,11 +1024,11 @@ it("names the vault a paused automation lost and opens the form that sets anothe
 		expect(notice?.textContent).toContain("Report accounts is archived")
 		expect(notice?.textContent).toContain("vlt_gone is deleted")
 		expect(notice?.textContent).not.toContain("Kept")
-		await click(button(page.container, "Choose another vault"))
+		await click(button(page.container, "Change vaults"))
 		await waitFor(() => expect(page.container.querySelector("form")).not.toBeNull(), {
 			timeout: 5000,
 		})
-		expect(page.queryByText("Choose another vault")).toBeNull()
+		expect(page.queryByText("Change vaults")).toBeNull()
 	} finally {
 		await page.unmount()
 	}
