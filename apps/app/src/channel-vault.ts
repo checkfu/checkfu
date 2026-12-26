@@ -1,5 +1,7 @@
 import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
 import { vaultsCreate, vaultsCredentialsDelete, vaultsList } from "@checkfu/sdk/fetch"
+import type { Schema } from "effect"
+import * as Hex from "effect/encoding/Hex"
 import { ApiError, apiRequest, newIdempotencyKey } from "./api.ts"
 import { CHANNEL_VAULT_NAME } from "./channel-setup.ts"
 
@@ -31,6 +33,16 @@ export const findOrCreateChannelVault = async (signal: AbortSignal) => {
 	return created.id
 }
 
+/** Whether Checkfu answered that it did not do it. Without such an answer it may have. */
+export const wasRefused = (error: unknown) =>
+	error instanceof ApiError && error.status >= 400 && !isTransientHttpStatus(error.status)
+
+/** The Idempotency-Key of one attempt with these values: the same again for the same values only. */
+export const attemptKey = async (attempt: string, values: Schema.Json) => {
+	const bytes = new TextEncoder().encode(JSON.stringify([attempt, values]))
+	return Hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
+}
+
 /**
  * Removes the token stored for a channel that Checkfu refused, and says whether it did refuse.
  * Without an answer, or once the page is left, the channel may already use the token, so it stays.
@@ -39,8 +51,7 @@ export const removeRefusedToken = async (
 	error: unknown,
 	path: { readonly vault_id: string; readonly credential_id: string },
 ): Promise<boolean> => {
-	const refused =
-		error instanceof ApiError && error.status >= 400 && !isTransientHttpStatus(error.status)
+	const refused = wasRefused(error)
 	if (refused) {
 		await apiRequest(vaultsCredentialsDelete, { path }).catch(() => undefined)
 	}
