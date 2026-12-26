@@ -16,6 +16,7 @@ import {
 	retryTransientModelFailures,
 } from "../src/Pi/PiModelRetry.ts"
 import type { BackupModels } from "../src/Pi/PiModelRetry.ts"
+import { withStreamLoopGuard } from "../src/Pi/RunValidation.ts"
 import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import {
 	providerFailureOf,
@@ -34,7 +35,7 @@ type Step =
 			readonly retryAfter?: string
 			readonly body?: ReadableStream<Uint8Array>
 	  }
-	| { readonly kind: "reply"; readonly text: string }
+	| { readonly kind: "reply"; readonly text: string; readonly prefix?: string }
 	/** The request is refused before any send, as a blocked endpoint is. */
 	| { readonly kind: "unsent"; readonly message: string; readonly before?: () => void }
 	| { readonly kind: "partial"; readonly text: string }
@@ -161,6 +162,9 @@ const run = async (
 			const streamed: Array<AssistantMessageEvent> = [
 				{ type: "start", partial: { ...reply, content: [] } },
 				{ type: "text_start", contentIndex: 0, partial: reply },
+				...(step.kind === "reply" && step.prefix !== undefined
+					? [{ type: "text_delta" as const, contentIndex: 0, delta: step.prefix, partial: reply }]
+					: []),
 				{ type: "text_delta", contentIndex: 0, delta: step.text, partial: reply },
 				...ending,
 			]
@@ -172,11 +176,11 @@ const run = async (
 	}
 	const models = retryTransientModelFailures(
 		recordModelRequests(
-			{
+			withStreamLoopGuard({
 				...base,
 				stream: (from, _context, streamOptions) => respond(from, streamOptions),
 				streamSimple: (from, _context, streamOptions) => respond(from, streamOptions),
-			},
+			}),
 			"sess_retry",
 			options.turn ?? (() => 1),
 			() => ({ type: "catalog", source: "test", explicitlyFree: false }),
@@ -451,6 +455,46 @@ describe("retryTransientModelFailures", () => {
 			retryable: true,
 			message: `OpenAI's answer broke off before it was complete: ${errorMessage}`,
 		})
+	})
+
+	it.each([
+		{ capped: false, loops: 2, attempts: 3, success: true },
+		{ capped: false, loops: 3, attempts: 3, success: false },
+		{ capped: true, loops: 1, attempts: 1, success: false },
+	])(
+		"meters each first-block loop and retries at most twice (loops=$loops, capped=$capped)",
+		async ({ capped, loops, attempts, success }) => {
+			const loop = {
+				kind: "reply" as const,
+				text: "Let me reconsider this exact reasoning step again. ".repeat(20),
+			}
+			const result = await run(
+				[...Array.from({ length: loops }, () => loop), { kind: "reply", text: "Recovered." }],
+				{ begin: () => (capped ? "capped" : "admitted") },
+			)
+			expect(result.requests).toHaveLength(attempts)
+			expect(result.settled).toMatchObject(
+				Array.from({ length: attempts }, () => ({ input_tokens: 20, output_tokens: 5 })),
+			)
+			expect(result.message.stopReason).toBe(success ? "stop" : "error")
+			expect(result.events).toEqual(
+				success ? ["start", "text_start", "text_delta", "text_end", "done"] : ["start", "error"],
+			)
+		},
+	)
+
+	it("stops a loop after visible text without replaying the request", async () => {
+		const result = await run([
+			{
+				kind: "reply",
+				prefix: "The answer is ",
+				text: "Let me reconsider this exact reasoning step again. ".repeat(20),
+			},
+			{ kind: "reply", text: "Unreachable." },
+		])
+		expect(result.requests).toHaveLength(1)
+		expect(result.events).toEqual(["start", "text_start", "text_delta", "error"])
+		expect(result.settled).toMatchObject([{ input_tokens: 20, output_tokens: 5 }])
 	})
 
 	it.each(["partial", "silent-after"] as const)(

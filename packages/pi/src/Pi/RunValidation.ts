@@ -1,5 +1,11 @@
 import type { Context } from "@earendil-works/chord/context"
-import type { Api, AssistantMessage, Model, StreamOptions } from "@earendil-works/pi-ai"
+import type {
+	Api,
+	AssistantMessage,
+	AssistantMessageEvent,
+	Model,
+	StreamOptions,
+} from "@earendil-works/pi-ai"
 import type { Models } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
@@ -308,11 +314,19 @@ const abortedMessage = (
 	return message
 }
 
-const loopAbortedMessage = (model: Model<Api>, partial: AssistantMessage | undefined) =>
-	abortedMessage(model, partial, {
+const loops = new WeakSet<AssistantMessage>()
+
+/** Only aborts from this process's detector can trigger a retry. */
+export const isLoopAbort = (message: AssistantMessage): boolean => loops.has(message)
+
+const loopAbortedMessage = (model: Model<Api>, partial: AssistantMessage | undefined) => {
+	const message = abortedMessage(model, partial, {
 		error_type: "model_request_failed_error",
 		message: STREAM_LOOP_ABORT_MESSAGE,
 	})
+	loops.add(message)
+	return message
+}
 
 const guardStream = (
 	model: Model<Api>,
@@ -359,13 +373,15 @@ const guardStream = (
 		try {
 			armIdleTimer()
 			const source = start(controller.signal)
+			let opening: AssistantMessageEvent | undefined
 			for await (const event of source) {
 				if (idled) {
 					return
 				}
 				armIdleTimer()
-				if (event.type === "text_delta") {
-					if (detector.push("text", event.delta).looped) {
+				if (event.type === "text_delta" || event.type === "thinking_delta") {
+					const kind = event.type === "text_delta" ? "text" : "thinking"
+					if (detector.push(kind, event.delta).looped) {
 						controller.abort()
 						output.push({
 							type: "error",
@@ -375,20 +391,15 @@ const guardStream = (
 						output.end()
 						return
 					}
-				} else if (event.type === "thinking_delta") {
-					if (detector.push("thinking", event.delta).looped) {
-						controller.abort()
-						output.push({
-							type: "error",
-							reason: "error",
-							error: loopAbortedMessage(model, event.partial),
-						})
-						output.end()
-						return
-					}
-				} else if (event.type === "toolcall_delta") {
-					// Tool-call argument streams are explicitly exempt from loop detection.
-					detector.push("tool_arguments", event.delta)
+				}
+				// A rejected first delta must not open an empty preview before a retry.
+				if (opening !== undefined) {
+					output.push(opening)
+					opening = undefined
+				}
+				if (event.type === "text_start" || event.type === "thinking_start") {
+					opening = event
+					continue
 				}
 				output.push(event)
 			}
