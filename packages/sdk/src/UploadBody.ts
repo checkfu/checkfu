@@ -52,6 +52,14 @@ export const sha256Hex = async (bytes: Uint8Array): Promise<string> =>
 export const unreadable = (cause?: unknown) =>
 	new CheckfuConfigError({ message: "Could not read the file upload body.", cause })
 
+// A body or a chunk that no kind of upload takes.
+const notBytes = (value: unknown) =>
+	typeof value === "string"
+		? new CheckfuConfigError({
+				message: "The upload body is text, not bytes. For text, pass new Blob([text]).",
+			})
+		: unreadable()
+
 export const missingFilename = () =>
 	new CheckfuConfigError({
 		message:
@@ -159,7 +167,7 @@ const collectCapped = async (chunks: AsyncIterable<unknown>): Promise<Uint8Array
 					? new Uint8Array(chunk)
 					: undefined
 			if (bytes === undefined) {
-				throw unreadable()
+				throw notBytes(chunk)
 			}
 			if (bytes.byteLength > MAX_PART_UPLOAD_FILE_BYTES - size) {
 				throw fileTooLarge()
@@ -254,7 +262,7 @@ export const snapshotUploadBytes = async (
 	if (isReadableStream(body) || typeof body[Symbol.asyncIterator] === "function") {
 		return collectCapped(readChunks(body, signal))
 	}
-	throw unreadable()
+	throw notBytes(body)
 }
 
 /**

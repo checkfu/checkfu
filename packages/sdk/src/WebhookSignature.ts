@@ -1,4 +1,4 @@
-import { TaggedError } from "./ErrorClasses.ts"
+import { CheckfuConfigError, TaggedError } from "./ErrorClasses.ts"
 import { isJsonObject } from "./JsonParse.ts"
 import type { JsonObject } from "./JsonParse.ts"
 import type { JsonWebhookEventType as WebhookEventType } from "./generated/FetchBindings.ts"
@@ -316,6 +316,12 @@ const signatureProblem = async (
 	headers: WebhookHeaderBag,
 	options: VerifyWebhookOptions,
 ): Promise<string | undefined> => {
+	if (typeof payload !== "string" && !ArrayBuffer.isView(payload)) {
+		throw new CheckfuConfigError({
+			message:
+				"Pass the webhook body as it was received: a string or a Uint8Array. A parsed body cannot be verified.",
+		})
+	}
 	const webhookId = readHeader(headers, STANDARD_WEBHOOK_HEADERS.id)
 	const timestampRaw = readHeader(headers, STANDARD_WEBHOOK_HEADERS.timestamp)
 	const signatureHeader = readHeader(headers, STANDARD_WEBHOOK_HEADERS.signature)
