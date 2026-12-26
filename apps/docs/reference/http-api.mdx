@@ -128,6 +128,8 @@ Archived resources stay readable with `archived_at` set, hide from lists unless 
 
 While an Automation that is not archived uses an Environment, deleting that Environment answers `409` with the code `automation_dependency_in_use`, and `error.automation_id` names the Automation. Archive the Automation or move it to another Environment first.
 
+A memory store follows the same rule, for deletion and for archiving. An Automation uses a store that it mounts, or that one of its steps mounts, reads or writes. One that only reads the store in a `memory` step can still do so after the store is archived, so it stops the deletion and not the archive. A store ID that a template fills in at run time is not known before the run and is not checked. Stores that only Sessions use can be archived and deleted at any time, and deleting a workspace never waits for its Automations.
+
 Guard an archive against concurrent edits by passing `version` (Agent, Environment) or `revision` (Automation) as a query parameter (for example `POST /v1/agents/{agent_id}/archive?version=2`).
 
 ## What a server can do
