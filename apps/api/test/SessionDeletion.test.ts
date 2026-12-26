@@ -22,7 +22,7 @@ import type { SessionTeardownService } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "../src/Session/SessionDepCache.ts"
@@ -837,7 +837,9 @@ describe("Durable session deletion", () => {
 							Layer.succeed(SessionClient, spySessionClient),
 							tenantMem.layer,
 							repoMem.layer,
-							SessionEventBusLive,
+							SessionEventBusRemoteLive.pipe(
+								Layer.provide(Layer.succeed(SessionClient, spySessionClient)),
+							),
 							Layer.succeed(Harness, harness),
 						]),
 					)
@@ -1047,7 +1049,7 @@ describe("Durable session deletion", () => {
 									sessionMem.layer,
 									tenantMem.layer,
 									repoMem.layer,
-									SessionEventBusLive,
+									SessionEventBusRemoteLive.pipe(Layer.provide(sessionMem.layer)),
 									Layer.succeed(Harness, makeStubHarness()),
 								]),
 							),
@@ -1305,7 +1307,7 @@ describe("Durable session deletion", () => {
 							sessionMem.layer,
 							tenantMem.layer,
 							Layer.succeed(RepoClient, flakyRepos),
-							SessionEventBusLive,
+							SessionEventBusRemoteLive.pipe(Layer.provide(sessionMem.layer)),
 							Layer.succeed(Harness, harness),
 						]),
 					)

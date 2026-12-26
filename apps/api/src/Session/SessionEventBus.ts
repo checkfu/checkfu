@@ -167,9 +167,6 @@ export const makeSessionEventBus = (
 	}
 }
 
-/** Live `SessionEventBus` layer providing an in-process session event fanout bus. */
-export const SessionEventBusLive = Layer.sync(SessionEventBus, () => makeSessionEventBus())
-
 const isEventChunk = (
 	chunk: SessionEventStreamChunk,
 ): chunk is Extract<SessionEventStreamChunk, { readonly _tag: "event" }> => chunk._tag === "event"
