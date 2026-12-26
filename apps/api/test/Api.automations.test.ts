@@ -4155,7 +4155,7 @@ it("refuses to delete an environment while a live automation uses it, and delete
 					409,
 					{
 						type: "conflict_error",
-						message: `Automation ${automation.id} still references this resource.`,
+						message: `Automation ${automation.id} still references this resource. Change or archive that Automation first.`,
 						code: "automation_dependency_in_use",
 						automation_id: automation.id,
 					},
@@ -6427,7 +6427,7 @@ it("refuses to archive an agent or environment used only by a workflow node, wit
 				expect(result.status).toBe(409)
 				expect(result.body.error).toEqual({
 					type: "conflict_error",
-					message: `Automation ${created.body.id} still references this resource.`,
+					message: `Automation ${created.body.id} still references this resource. Change or archive that Automation first.`,
 					code: "automation_dependency_in_use",
 					automation_id: created.body.id,
 				})
@@ -7856,7 +7856,7 @@ describe("Automations API", () => {
 						expect(refused.status).toBe(409)
 						expect(refused.body.error).toEqual({
 							type: "conflict_error",
-							message: `Automation ${id} still references this resource.`,
+							message: `Automation ${id} still references this resource. Change or archive that Automation first.`,
 							code: "automation_dependency_in_use",
 							automation_id: id,
 						})

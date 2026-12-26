@@ -365,7 +365,7 @@ describe("Code Mode MCP", () => {
 			return errorText(result)
 		}
 		expect(await read("/v1/workspaces/ws_default/members")).toContain(
-			"GET /v1/workspaces/ws_default/members (List workspace members) is not available over MCP. Use the dashboard, CLI or HTTP API for it.",
+			"GET /v1/workspaces/ws_default/members (List workspace members) is not available over MCP. Use the CLI or HTTP API for it.",
 		)
 		expect(await read("/v1/runs/srun_sess_1_1")).toContain(
 			"MCP has no endpoint GET /v1/runs/srun_sess_1_1. Find the right path with search.",
@@ -523,7 +523,7 @@ describe("Code Mode MCP", () => {
 		})
 		expect(result.structuredContent).toMatchObject({
 			note: expect.stringContaining(
-				"Create a credential (POST /v1/vaults/{vault_id}/credentials). Use the dashboard, CLI or HTTP API for it.",
+				"Create a credential (POST /v1/vaults/{vault_id}/credentials). Use the CLI or HTTP API for it.",
 			),
 			endpoints: expect.arrayContaining([
 				expect.objectContaining({ name: "vaults_createConnectSession" }),
