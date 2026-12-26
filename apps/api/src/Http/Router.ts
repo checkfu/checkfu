@@ -5,7 +5,7 @@ import { HistoryStoresLive } from "./HistoryStoresHandlers.ts"
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
 import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
-import { isObjectUpdating } from "../Placement.ts"
+import { isObjectUpdating, isOverloadedRpcFailure, isRetryableRpcFailure } from "../Placement.ts"
 import { isRuntimeUnreachable } from "../RuntimeCall.ts"
 import { Metrics } from "../Metrics.ts"
 import * as Cause from "effect/Cause"
@@ -338,6 +338,25 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 					return errorResponse(
 						apiError(503, "The service is updating to a new release. Retry shortly.", requestId),
 					)
+				}
+				// A write that was lost may have been made, so only a read is safe to send again.
+				if (request.method === "GET" || request.method === "HEAD") {
+					const overloaded = isOverloadedRpcFailure(error)
+					if (overloaded || isRetryableRpcFailure(error)) {
+						retryHint.retry = !overloaded
+						return Effect.andThen(
+							Effect.logWarning("Read lost its object", cause),
+							errorResponse(
+								apiError(
+									503,
+									overloaded
+										? "The service is overloaded. Try again later."
+										: "The service lost this read. Retry shortly.",
+									requestId,
+								),
+							),
+						)
+					}
 				}
 				return Effect.andThen(
 					Effect.logError("Unhandled API failure", cause),

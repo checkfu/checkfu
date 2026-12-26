@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { SessionClient } from "../Session/SessionClient.ts"
+import { isRetryableRpcFailure } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
@@ -28,12 +29,6 @@ const utf8 = new TextEncoder()
 const decoder = new TextDecoder()
 
 type SessionsStep = Extract<AutomationResourceNode, { readonly type: "sessions" }>
-
-const isRetryableRpcFailure = Schema.is(
-	Schema.TaggedStruct("RpcCallError", {
-		cause: Schema.Struct({ retryable: Schema.Literal(true) }),
-	}),
-)
 
 const MessagePayload = Schema.fromJsonString(
 	Schema.Struct({
