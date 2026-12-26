@@ -373,9 +373,7 @@ describe("checkfu apply with channel files", () => {
 						fake.channels.set(first, left)
 						const partial = yield* run(yield* fs.makeTempDirectoryScoped())
 						expect(rows(partial).map(({ id }) => id)).toEqual(others)
-						expect(partial.stderr).toContain(
-							`Skipped channel ${first}: ${reason}. checkfu apply --prune does not see that it uses ${pending.agent_id} and ${pending.environment_id}, so keep them.`,
-						)
+						expect(partial.stderr).toContain(`Skipped channel ${first}: ${reason}.`)
 					}
 					fake.channels.set(first, pending)
 					const empty = yield* fs.makeTempDirectoryScoped()

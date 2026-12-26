@@ -441,11 +441,8 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				const requirements = yield* requirementsOf(type)
 				const unfinished = credential === null && registration?.status === "pending"
 				if (unfinished || typeof requirements === "string") {
-					const used = [agent_id, environment_id].map(
-						(resource) => files.get(resource)?.reference.replace(/^\.\./u, ".") ?? resource,
-					)
 					yield* writeStderrLine(
-						`Skipped channel ${id}: ${unfinished ? "its setup is not finished" : `a project file cannot describe a ${type} channel`}. ${COMMAND} apply --prune does not see that it uses ${used.join(" and ")}, so keep them.`,
+						`Skipped channel ${id}: ${unfinished ? "its setup is not finished" : `a project file cannot describe a ${type} channel`}.`,
 					)
 					continue
 				}
