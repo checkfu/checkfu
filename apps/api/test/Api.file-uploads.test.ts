@@ -59,6 +59,10 @@ const bytesOf = (length: number, seed = 11) =>
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
+// toEqual takes over a second of processor time for a file of 8 MB.
+const sameBytes = (left: Uint8Array | undefined, right: Uint8Array) =>
+	left !== undefined && Buffer.compare(left, right) === 0
+
 const contentKey = (id: string) => `files/${SCOPE}/${id}/content`
 
 const withFiles = <A>(
@@ -366,11 +370,12 @@ describe("Files API", () => {
 						sha256: sha256(data),
 						origin: { type: "upload" },
 					})
-					expect(store.objects.get(contentKey(upload.id))).toEqual(data)
+					expect(sameBytes(store.objects.get(contentKey(upload.id)), data)).toBe(true)
 					expect(yield* json(yield* complete(sha256(data)))).toEqual(file)
 					expect((yield* call("GET", `/v1/files/${upload.id}/upload`)).status).toBe(404)
 					const download = yield* call("GET", `/v1/files/${upload.id}/content`)
-					expect(new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))).toEqual(data)
+					const downloaded = new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))
+					expect(sameBytes(downloaded, data)).toBe(true)
 
 					const other = yield* json<UploadBody>(
 						yield* send({
