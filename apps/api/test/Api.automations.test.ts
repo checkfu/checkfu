@@ -10,6 +10,7 @@ import {
 import * as TestClock from "effect/testing/TestClock"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
+import { parseDecisionAnswers } from "../src/Workflow/DecisionAnswers.ts"
 import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
 import { PlatformPage, PlatformDriver } from "../src/Workflow/PlatformDispatch.ts"
 import { ARCHIVED } from "@checkfu/domain/Listing"
@@ -6644,11 +6645,15 @@ it(
 	{ timeout: 60_000 },
 	() => {
 		const requests: Array<string> = []
+		let failing: string | undefined
 		const judge: typeof fetch = async (input, init) => {
 			const body = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
 				await new Request(input, init).json(),
 			)
 			requests.push(body.state)
+			if (body.state === failing) {
+				return new Response(null, { status: 400 })
+			}
 			return Response.json({
 				answers: { answer: { type: "noul", noul: body.state === "keep" ? 0.93 : 0.58 } },
 				usage: { input_tokens: 10 },
@@ -6699,17 +6704,18 @@ it(
 					expect(calibrated.body).toMatchObject({ samples: 2, ignored: 0, suggested_sure_at: 0.7 })
 					expect(calibrated.body).toHaveProperty("candidates")
 					expect(requests).toEqual(["keep", "discard"])
-					const updated = yield* call(apiFetch, "POST", path, {
-						start: graph.start,
-						nodes: {
-							...graph.nodes,
-							gate: {
-								...graph.nodes.gate,
-								question: { type: "yes_no", ask: "Does this meet the revised criteria?" },
-							},
-						},
-					})
-					expect(updated.status).toBe(200)
+					const askInstead = (ask: string) =>
+						Effect.gen(function* () {
+							const updated = yield* call(apiFetch, "POST", path, {
+								start: graph.start,
+								nodes: {
+									...graph.nodes,
+									gate: { ...graph.nodes.gate, question: { type: "yes_no", ask } },
+								},
+							})
+							expect(updated.status).toBe(200)
+						})
+					yield* askInstead("Does this meet the revised criteria?")
 					const budget = yield* call<TokenBudget>(
 						apiFetch,
 						"POST",
@@ -6725,6 +6731,11 @@ it(
 					expect(requests.slice(2).toSorted()).toEqual(["discard", "keep"])
 					expect((yield* spent()).body.spent_units).toBe(before + 20)
 
+					// The answers are kept, also for a question that was changed and then changed back.
+					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
+					expect(requests).toHaveLength(4)
+
+					yield* askInstead("Is this worth keeping?")
 					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1 })
 					const refused = yield* call<ErrorBody>(apiFetch, "GET", route)
 					expect(refused.status).toBe(429)
@@ -6732,6 +6743,25 @@ it(
 					expect(requests).toHaveLength(4)
 					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1_000_000 })
 
+					failing = "keep"
+					expect((yield* call(apiFetch, "GET", route)).status).toBe(503)
+					failing = undefined
+					expect(requests.splice(4).toSorted()).toEqual(["discard", "keep"])
+					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
+					expect(requests.splice(4)).toEqual(["keep"])
+					yield* askInstead("Does this meet the revised criteria?")
+					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
+					expect(requests).toHaveLength(4)
+
+					const automation = (yield* AutomationClient).forAutomation(saved.body.id)
+					const answers = automation.getDecisionFeedback(`answers:${saved.body.id}:gate`)
+					const runsAnswered = Effect.map(answers, (raw) =>
+						Object.values(parseDecisionAnswers(raw).questions).map((runs) => Object.keys(runs)),
+					)
+					expect(yield* runsAnswered).toEqual([
+						["1", "2"],
+						["1", "2"],
+					])
 					const [first, second] = runPaths
 					const detail = yield* call(apiFetch, "GET", first!)
 					const firstDelivery = `${first}/delivery`
@@ -6744,6 +6774,10 @@ it(
 							body: { deleted: true },
 						})
 					}
+					expect(yield* runsAnswered).toEqual([["2"], ["2"]])
+					// One that was still being asked for when the delivery was deleted
+					yield* automation.recordDecisionAnswers(`${saved.body.id}:gate`, "late", { 1: [0.9] })
+					expect((yield* runsAnswered).flat()).not.toContain("1")
 					expect((yield* call(apiFetch, "GET", firstDelivery)).status).toBe(404)
 					expect(yield* call(apiFetch, "GET", first!)).toEqual(detail)
 					expect((yield* call(apiFetch, "GET", `${second}/delivery`)).body).toMatchObject({
@@ -6759,7 +6793,7 @@ it(
 						samples: 1,
 						ignored: 1,
 					})
-					expect(requests.slice(4)).toEqual(["discard"])
+					expect(requests).toHaveLength(4)
 					const firstRunId = first!.slice("/v1/automation_runs/".length)
 					const firstRunDetails = yield* (yield* AutomationClient).forRun(firstRunId).getDetails()
 					expect(firstRunDetails).toMatchObject({ delivery_erased: true, delivery_body: null })
@@ -6776,6 +6810,7 @@ it(
 						headers: AUTH_HEADERS,
 					})
 					expect(clear.status).toBe(200)
+					expect(yield* answers).toBeNull()
 					expect((yield* call(apiFetch, "GET", route)).body).toMatchObject({
 						samples: 0,
 						suggested_sure_at: null,

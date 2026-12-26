@@ -24,6 +24,7 @@ import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
 import type { ReplaceStateInput, ReplacedState } from "./AutomationRuntimeStore.ts"
+import type { RunAnswers } from "./DecisionAnswers.ts"
 import { previousReleaseCalls } from "./PreviousRelease.ts"
 import {
 	ARCHIVE_JOB,
@@ -190,6 +191,11 @@ export type AutomationObjectShape = {
 	readonly setSamplePin: (sampleJson: string | null) => Effect.Effect<void>
 	readonly getDecisionFeedback: (decisionKey: string) => Effect.Effect<string | null>
 	readonly setDecisionFeedback: (decisionKey: string, labelsJson: string) => Effect.Effect<void>
+	readonly recordDecisionAnswers: (
+		decisionKey: string,
+		question: string,
+		answers: RunAnswers,
+	) => Effect.Effect<void>
 	readonly eraseDecisionFeedback: () => Effect.Effect<void>
 	readonly getSessionCursor: (cursorKey: string) => Effect.Effect<string | null>
 	readonly setSessionCursor: (cursorKey: string, cursorJson: string) => Effect.Effect<void>
@@ -485,6 +491,8 @@ export const AutomationDOLive = AutomationDO.make(
 				Effect.sync(() => store().getDecisionFeedback(decisionKey)),
 			setDecisionFeedback: (decisionKey, labelsJson) =>
 				Effect.sync(() => store().setDecisionFeedback(decisionKey, labelsJson)),
+			recordDecisionAnswers: (decisionKey, question, answers) =>
+				Effect.sync(() => store().recordDecisionAnswers(decisionKey, question, answers)),
 			eraseDecisionFeedback: () => Effect.sync(() => store().eraseDecisionFeedback()),
 			getSessionCursor: (cursorKey) => Effect.sync(() => store().getSessionCursor(cursorKey)),
 			setSessionCursor: (cursorKey, cursorJson) =>

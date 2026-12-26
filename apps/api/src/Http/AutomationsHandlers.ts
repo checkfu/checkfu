@@ -55,6 +55,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -69,6 +70,12 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import {
+	decisionAnswersKey,
+	parseDecisionAnswers,
+	parseDecisionLabels,
+} from "../Workflow/DecisionAnswers.ts"
+import type { DecisionLabel } from "../Workflow/DecisionAnswers.ts"
 import {
 	RUN_IDEM_KEY,
 	RUN_WITH_INPUT_SCOPE,
@@ -174,6 +181,7 @@ import { requireMountScopes } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { settledVersion } from "../Session/UnpinnedVersion.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
@@ -183,6 +191,7 @@ const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 
 const MAX_LIVE_AUTOMATIONS = 100
 const MAX_DECISION_LABELS = 500
+const CALIBRATION_GROUP = 20
 const CREATE_CMD_KEY = "$internal:create_cmd"
 const BATCH_NODE = "batch"
 const DONE_ITEMS_PAGE = 200
@@ -246,23 +255,6 @@ const parseSamplePin = (raw: string | null): StoredSamplePin => {
 		status: value.status === "pinned" && run !== null ? "pinned" : "empty",
 		run,
 	}
-}
-
-const DecisionLabelSchema = Schema.Struct({
-	run: Schema.Finite,
-	expected_exit: Schema.String,
-})
-type DecisionLabel = typeof DecisionLabelSchema.Type
-
-const decodeDecisionLabelsJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Array(DecisionLabelSchema)),
-)
-
-const parseDecisionLabels = (raw: string | null): ReadonlyArray<DecisionLabel> => {
-	if (raw === null || raw === "") {
-		return []
-	}
-	return Option.getOrElse(decodeDecisionLabelsJson(raw), () => [])
 }
 
 const RunIdempotencyRecordSchema = Schema.Struct({
@@ -1204,9 +1196,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(404, "The automation has no typed decision at the named node.")
 			}
 			const stub = automations.forAutomation(id)
-			const labels = parseDecisionLabels(
-				yield* stub.getDecisionFeedback(decisionFeedbackKey(id, node)),
-			)
+			const key = decisionFeedbackKey(id, node)
+			const labels = parseDecisionLabels(yield* stub.getDecisionFeedback(key))
 			const exits = new Set(questionExits(decision.question))
 			const judge = budgeted(yield* Judgment, workspaceId)
 			const identity = (item: typeof decision) => {
@@ -1218,52 +1209,76 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				})
 			}
 			const currentIdentity = identity(decision)
-			const observations = yield* Effect.forEach(
-				labels,
-				Effect.fnUntraced(function* ({ run, expected_exit }) {
-					if (!exits.has(expected_exit)) {
-						return null
-					}
-					const sample = yield* decisionObservation(automationRunId(id, run), node)
-					if (sample.deliveryErased || sample.trigger === null) {
-						return null
-					}
-					const recorded =
-						currentIdentity === identity(sample.decision)
-							? runProbabilities(decision.question, sample.probabilities)
-							: null
-					if (recorded !== null) {
-						return { expected_exit, probabilities: recorded }
-					}
-					const result = yield* judge
-						.ask({
-							automation_id: id,
-							run,
-							node,
-							model: decision.model ?? DEFAULT_DECIDE_MODEL,
-							state: renderTemplate(
-								sample.decision.input,
-								storedTriggerContext(sample.trigger),
-								sample.steps,
-							),
-							question: decision.question,
-							...(decision.provider_credential_id === undefined
-								? {}
-								: { provider_credential_id: decision.provider_credential_id }),
-						})
-						.pipe(
-							Effect.catch((error) => {
-								const budgetStatus = budgetRefusalStatus(error)
-								return budgetStatus === undefined
-									? reject(503, "The decision provider could not replay a labelled example.")
-									: reject(budgetStatus, error.message)
-							}),
-						)
-					return { expected_exit, probabilities: result.probabilities }
-				}),
-				{ concurrency: 4 },
-			)
-			const examples = observations.filter((item) => item !== null)
+			const question = yield* Effect.promise(() => sha256Hex(currentIdentity))
+			const stored = parseDecisionAnswers(yield* stub.getDecisionFeedback(decisionAnswersKey(key)))
+				.questions[question]
+			const observe = Effect.fnUntraced(function* ({ run, expected_exit }: DecisionLabel) {
+				if (!exits.has(expected_exit)) {
+					return null
+				}
+				const sample = yield* decisionObservation(automationRunId(id, run), node)
+				if (sample.deliveryErased || sample.trigger === null) {
+					return null
+				}
+				const recorded =
+					currentIdentity === identity(sample.decision)
+						? runProbabilities(decision.question, sample.probabilities)
+						: null
+				const known = recorded ?? stored?.[run]
+				if (known !== undefined) {
+					return { run, expected_exit, probabilities: known, asked: false }
+				}
+				const result = yield* judge
+					.ask({
+						automation_id: id,
+						run,
+						node,
+						model: decision.model ?? DEFAULT_DECIDE_MODEL,
+						state: renderTemplate(
+							sample.decision.input,
+							storedTriggerContext(sample.trigger),
+							sample.steps,
+						),
+						question: decision.question,
+						...(decision.provider_credential_id === undefined
+							? {}
+							: { provider_credential_id: decision.provider_credential_id }),
+					})
+					.pipe(
+						Effect.catch((error) => {
+							const budgetStatus = budgetRefusalStatus(error)
+							return budgetStatus === undefined
+								? reject(503, "The decision provider could not replay a labelled example.")
+								: reject(budgetStatus, error.message)
+						}),
+					)
+				return { run, expected_exit, probabilities: result.probabilities, asked: true }
+			})
+			const examples: Array<NonNullable<Effect.Success<ReturnType<typeof observe>>>> = []
+			// Every answer of a group is kept before one that failed ends the call.
+			for (let at = 0; at < labels.length; at += CALIBRATION_GROUP) {
+				const group = yield* Effect.forEach(
+					labels.slice(at, at + CALIBRATION_GROUP),
+					(label) => Effect.exit(observe(label)),
+					{ concurrency: 4 },
+				)
+				const known = group.flatMap((exit) =>
+					Exit.isSuccess(exit) && exit.value !== null ? [exit.value] : [],
+				)
+				const answers = known.filter(({ asked }) => asked)
+				if (answers.length > 0) {
+					yield* stub.recordDecisionAnswers(
+						key,
+						question,
+						Object.fromEntries(answers.map(({ run, probabilities }) => [run, probabilities])),
+					)
+				}
+				const failed = group.find(Exit.isFailure)
+				if (failed !== undefined) {
+					return yield* Effect.failCause(failed.cause)
+				}
+				examples.push(...known)
+			}
 			return {
 				...calibrateDecision(decision.question, examples),
 				ignored: labels.length - examples.length,
