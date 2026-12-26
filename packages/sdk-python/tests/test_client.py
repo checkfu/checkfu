@@ -730,6 +730,12 @@ class Calls(BothClients):
         released = threading.Event()
 
         class Server(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.do_GET()
+
+            do_PUT = do_POST
+
             def do_GET(self):
                 self.send_response(404)
                 self.send_header("Content-Type", "application/json")
@@ -752,7 +758,24 @@ class Calls(BothClients):
         async def first(events):
             return await anext(events)
 
+        async def notes(call):
+            with self.assertRaises(NotFoundError) as caught:
+                result = await asyncio.to_thread(call)
+                if inspect.isawaitable(result):
+                    await result
+            return " ".join(getattr(caught.exception, "__notes__", []))
+
         with patch("checkfu._ERROR_BODY_SECONDS", 0.2):
+            # Only the body says that the first events of a refused batch were taken.
+            for client in (Checkfu, AsyncCheckfu):
+                api = client(**config)
+                send = partial(api.sessions.events.send, "cut", body={"events": []})
+                self.assertRegex(await notes(send), "may have made this change.*pass idempotency_key='[^']+'")
+                self.assertIn("idempotency_key='mine'", await notes(partial(send, idempotency_key="mine")))
+                self.assertEqual(await notes(partial(api.automations.save_draft, "cut", body={})), "")
+                closed = api.aclose() if client is AsyncCheckfu else api.close()
+                if closed is not None:
+                    await closed
             for agent in ("stalled", "cut"):
                 with self.subTest(agent):
                     with Checkfu(**config) as api:
@@ -775,6 +798,19 @@ class Calls(BothClients):
         begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
         for result, _, _ in await self.both([begun], lambda api: api.files.upload(Closing(b"abc"), filename="a")):
             self.assertIsInstance(result, RuntimeError)
+            self.assertFalse(hasattr(result, "__notes__"))
+
+        class Stuck(io.BytesIO):
+            def read(self, size=-1):
+                self.seek = self.fail
+                raise RuntimeError("the disk went away")
+
+            def fail(self, *_):
+                raise OSError("cannot seek")
+
+        for result, _, _ in await self.both([begun], lambda api: api.files.upload(Stuck(b"abc"), filename="a")):
+            self.assertIsInstance(result, RuntimeError)
+            self.assertIn("cannot seek", " ".join(getattr(result, "__notes__", [])))
 
     async def test_holds_no_part_of_a_file_that_has_arrived(self):
         part = 1 << 20

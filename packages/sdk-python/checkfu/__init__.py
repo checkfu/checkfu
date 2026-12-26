@@ -294,7 +294,9 @@ def _settle(outcome, request, repeatable, unknown):
         return outcome
     except (APIError, httpx.TransportError) as error:
         key = request.get("headers", {}).get("Idempotency-Key")
-        if unknown and key is not None:
+        # Only the body says that a refused batch of events was taken in part.
+        lost = isinstance(outcome, httpx.Response) and _BODY_LOST in outcome.extensions
+        if (unknown or lost) and key is not None:
             error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
         elif unknown and not repeatable:
             error.add_note("The server may have made this change. Check before you send it again.")
@@ -311,6 +313,14 @@ def _upload_source(data):
     size = data.seek(0, os.SEEK_END) - start
     data.seek(start)
     return data, start, size
+
+
+def _put_back(file, start, error):
+    try:
+        file.seek(start)
+    except (OSError, ValueError) as unmoved:
+        if not getattr(file, "closed", False):
+            error.add_note(f"The file is no longer where it stood: {unmoved}. Open it again before the next upload.")
 
 
 def _upload_parts(upload, file, size, digest):
@@ -341,6 +351,7 @@ def _buffer(data, wanted):
 
 # An error's status already says what happened, so its body gets little time.
 _ERROR_BODY_SECONDS = 2
+_BODY_LOST = "checkfu.body_lost"
 
 
 def _hurry(response):
@@ -351,7 +362,9 @@ def _hurry(response):
 def _without_body(response):
     """An error whose body did not arrive."""
     headers = {name: value for name, value in response.headers.items() if name != "content-encoding"}
-    return httpx.Response(response.status_code, headers=headers, content=b"", request=response.request)
+    return httpx.Response(
+        response.status_code, headers=headers, content=b"", request=response.request, extensions={_BODY_LOST: True}
+    )
 
 
 def _check_stream(response):
@@ -813,9 +826,8 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 self._send(part).stream = None
             return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
-        except BaseException:
-            with suppress(OSError, ValueError):
-                file.seek(start)
+        except BaseException as error:
+            _put_back(file, start, error)
             raise
 
     def _download(self, *args, **kwargs):
@@ -938,9 +950,8 @@ class AsyncCheckfu(
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 (await self._send(part)).stream = None
             return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
-        except BaseException:
-            with suppress(OSError, ValueError):
-                file.seek(start)
+        except BaseException as error:
+            _put_back(file, start, error)
             raise
 
     async def _download(self, *args, **kwargs):
