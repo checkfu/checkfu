@@ -1094,9 +1094,11 @@ const ArchivedTurn = Schema.fromJsonString(
 )
 const decodeArchivedTurn = Schema.decodeUnknownSync(ArchivedTurn)
 
-/** The bytes a row counts for in a page: its payload as it was appended, archived or not. */
+/** The bytes a row counts for in a page: its payload as it was appended, stored apart or not. */
 const pageBytesOf = (row: SessionEventRow): number =>
-	row.payloadJson === ARCHIVED_PAYLOAD_JSON ? row.bytes : row.payloadJson.length
+	row.payloadJson === ARCHIVED_PAYLOAD_JSON || row.spilloverR2Key !== null
+		? row.bytes
+		: row.payloadJson.length
 
 const decodeEventRow = (row: SqlRow): SessionEventRow => ({
 	seq: rowNumber(row, "seq"),
@@ -2772,12 +2774,24 @@ FROM session_meta WHERE id=1`,
 		})
 	}
 
-	/** A page of events with archived payloads read back. */
+	/** Puts back the payloads of events too large for their row. One whose object is gone keeps its preview. */
+	const restoreSpilled = (rows: ReadonlyArray<SessionEventRow>) =>
+		Promise.all(
+			rows.map(async (row) => {
+				if (row.spilloverR2Key === null || options?.spillover === undefined) {
+					return row
+				}
+				const bytes = await options.spillover.get(row.spilloverR2Key)
+				return bytes === null ? row : { ...row, payloadJson: new TextDecoder().decode(bytes) }
+			}),
+		)
+
+	/** A page of events with the payloads stored apart read back. */
 	const readEvents = async (
 		listOptions?: Parameters<typeof listEvents>[0],
 	): Promise<SessionEventPage> => {
 		const page = listEvents(listOptions)
-		return { ...page, data: await restoreArchived(page.data) }
+		return { ...page, data: await restoreSpilled(await restoreArchived(page.data)) }
 	}
 
 	const getLatestSeq = (): number => {
