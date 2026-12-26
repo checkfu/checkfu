@@ -149,6 +149,14 @@ describe("Named API keys", () => {
 					revision: 1,
 					members: [result.member],
 				})
+				expect(yield* call("POST", path, invite)).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							message: `new@example.test is already a member. For another key, create one with member_id ${result.member.id}.`,
+						},
+					},
+				})
 				const headers = bearer(key.secret ?? "")
 				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
 				expect(
