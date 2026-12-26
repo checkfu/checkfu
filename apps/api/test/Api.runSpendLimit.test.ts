@@ -153,7 +153,7 @@ const delegating = async (
 			/** Null when it never became known. */
 			cost: number | null | "failed",
 		) => Effect.Effect<unknown>
-	}) => Effect.Effect<void>,
+	}) => Effect.Effect<void, never, SessionClient | SessionRunner>,
 	limits: { readonly session?: number; readonly run?: number } = {},
 	/** What the parent's next answers to its subagents fail with. */
 	failures: Array<unknown> = [],
