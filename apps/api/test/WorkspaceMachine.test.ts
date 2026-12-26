@@ -1860,6 +1860,34 @@ describe("workspace machine", () => {
 		})
 	})
 
+	it("suggests a virtual environment only when pip refuses to install into managed Python", async () => {
+		const { machine, state } = makeMachine()
+		const run = (stdout: string, exitCode: number) => {
+			state.answer = () => Promise.resolve({ exitCode, stdout, stderr: `${stdout.length} 0 0` })
+			return machine.command(
+				["bash", "-c", "python3 -m pip install requests"],
+				{ cwd: "/workspace", seconds: 5 },
+				undefined,
+			)
+		}
+		const error = "stderr: error: externally-managed-environment"
+		const refused = await run(error, 1)
+		expect(refused.isError).toBe(true)
+		expect(refused.content).toEqual([
+			{
+				type: "text",
+				text:
+					error +
+					"\n[Exit code 1.]\nUse a virtual environment. Run `python3 -m venv .venv`, then install packages with `.venv/bin/python -m pip install`.",
+			},
+		])
+		expect((await run(error, 0)).content).toEqual([{ type: "text", text: error }])
+		const other = "stderr: error: no matching distribution"
+		expect((await run(other, 1)).content).toEqual([
+			{ type: "text", text: other + "\n[Exit code 1.]" },
+		])
+	})
+
 	it("answers a command with its output as the machine kept it, and how it ended", async () => {
 		const { machine, state } = makeMachine()
 		const run = (answer: ExecResult) => {
