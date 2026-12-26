@@ -5,7 +5,13 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, describe, expect, it } from "vitest"
 import { SessionResourceId } from "@checkfu/domain/Session"
-import { CLONE, cloneCommand, codingArtifacts } from "../src/Workspace/Repositories.ts"
+import {
+	CLONE,
+	cloneCommand,
+	cloneNotes,
+	cloneRepository,
+	codingArtifacts,
+} from "../src/Workspace/Repositories.ts"
 
 const run = promisify(execFile)
 const roots: Array<string> = []
@@ -211,6 +217,51 @@ it("checks out only the folders a sparse mount names, on every kind of checkout"
 			expect(await git(dir, "branch", "--show-current")).toBe(branch)
 		}
 	}
+})
+
+it("says what a clone lacks, until it is there", async () => {
+	const root = await mkdtemp(join(tmpdir(), "lacks-"))
+	roots.push(root)
+	const git = (dir: string, ...args: Array<string>) =>
+		run("git", ["-C", dir, "-c", "user.email=test@example.com", "-c", "user.name=Test", ...args])
+	const source = join(root, "source")
+	await git(root, "init", "-q", source)
+	await mkdir(join(source, "packages/api"), { recursive: true })
+	await writeFile(join(source, "packages/api/file.txt"), "api")
+	await writeFile(join(source, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n")
+	await writeFile(
+		join(source, ".gitmodules"),
+		'[submodule "lib"]\n\tpath = lib\n\turl = https://github.com/acme/lib\n',
+	)
+	await git(source, "add", ".")
+	await git(source, "commit", "-m", "base")
+	const repository = {
+		id: SessionResourceId.make("sesrsc_api"),
+		url: `file://${source}`,
+		mount_path: join(root, "work"),
+		access: "read_write" as const,
+		checkout: null,
+		sparse_paths: ["packages/api", "packages/wbe"],
+	}
+	const machine = {
+		command: async ([file = "", ...args]: ReadonlyArray<string>) => {
+			const { stdout } = await run(file, args)
+			return { content: [{ type: "text" as const, text: stdout || "(no output)" }], isError: false }
+		},
+	}
+	const lacks = async () =>
+		cloneNotes(repository, await cloneRepository(machine, repository, undefined))
+	const said = [
+		"its submodules are not checked out: git submodule update --init brings them, a private one only when its repository is mounted here too",
+		"its files in Git LFS are only pointers, because git-lfs is not installed: install it before you commit such a file",
+		"it has no folder packages/wbe",
+	]
+	expect(await lacks()).toEqual(said)
+	expect(await lacks()).toEqual(said)
+	await mkdir(join(root, "work/lib/.git"), { recursive: true })
+	await mkdir(join(root, "work/packages/wbe"))
+	await writeFile(join(root, "work/.gitattributes"), "")
+	expect(await lacks()).toEqual([])
 })
 
 it("still clones a repository that has no commit yet", async () => {

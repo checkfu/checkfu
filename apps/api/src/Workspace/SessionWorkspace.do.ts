@@ -70,6 +70,7 @@ import {
 import {
 	GITHUB_HOST,
 	cloneDepthOf,
+	cloneNotes,
 	cloneRepository,
 	codingArtifacts,
 	githubApiBaseUrl,
@@ -1308,6 +1309,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					})
 					storage.kv.put(REPOSITORIES, repositories)
 					const unavailable: Array<{ readonly resource_id: string; readonly message: string }> = []
+					const notes: Array<{ readonly resource_id: string; readonly message: string }> = []
 					for (const repository of repositories) {
 						if (signal.aborted) {
 							return INTERRUPTED
@@ -1380,6 +1382,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									? outputOf(cloned)
 									: notAllowed(GITHUB_HOST),
 							})
+							continue
+						}
+						for (const message of cloneNotes(repository, cloned)) {
+							notes.push({ resource_id: repository.id, message })
 						}
 					}
 					const clonedCount = repositories.length - unavailable.length
@@ -1410,6 +1416,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								machine_credentials: binding,
 								environment_config: config,
 								...(unavailable.length === 0 ? {} : { unavailable_repositories: unavailable }),
+								...(notes.length === 0 ? {} : { repository_notes: notes }),
 								...(hostMounts().length === 0 ? {} : { host_folders: hostMounts() }),
 							}
 				}
