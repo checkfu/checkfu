@@ -5,11 +5,12 @@ import type {
 	AssistantMessage,
 	Message,
 	Model,
+	ModelThinkingLevel,
 	TextContent,
 } from "@earendil-works/pi-ai"
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models"
 import type { Models } from "@earendil-works/pi-ai/models"
-import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
+import { isContextOverflow, isRecoverableLength } from "@earendil-works/pi-ai/utils/overflow"
 import {
 	AgentDoc,
 	CompactionTask,
@@ -34,6 +35,8 @@ export const COMPACTION_MAX_TAIL_TOKENS = 20_000
 const COMPACTION_MIN_CHUNK_CHARS = 4000
 const COMPACTION_CHARS_PER_TOKEN = 3
 const COMPACTION_CHUNK_WINDOW_FRACTION = 0.45
+const isAnthropicModel = (model: Model<Api>): model is Model<"anthropic-messages"> =>
+	model.api === "anthropic-messages"
 const PI_SUMMARY_PREFIX =
 	"The conversation history before this point was compacted into the following summary:\n\n<summary>\n"
 const PI_SUMMARY_SUFFIX = "\n</summary>"
@@ -363,8 +366,34 @@ const normalizeFailedSummaryMessage = (message: AssistantMessage): AssistantMess
 	return message
 }
 
-const extractSummaryOrThrow = (message: AssistantMessage, contextWindow: number): string => {
-	if (message.stopReason !== "stop" && isContextOverflow(message, contextWindow)) {
+const outputLimit = (model: Model<Api>): number =>
+	model.maxTokens > 0 ? Math.min(MAX_MODEL_OUTPUT_TOKENS, model.maxTokens) : MAX_MODEL_OUTPUT_TOKENS
+
+/** The least thinking `model` allows, or `level` itself when the provider is sent the same for both. */
+const leastThinkingBelow = (model: Model<Api>, level: ModelThinkingLevel): ModelThinkingLevel => {
+	const least = getSupportedThinkingLevels(model)[0] ?? "off"
+	const sentAlike =
+		level === "low" &&
+		least === "minimal" &&
+		isAnthropicModel(model) &&
+		model.compat?.forceAdaptiveThinking === true
+	return sentAlike ? level : least
+}
+
+/**
+ * Whether a shorter text can help: it did not fit the window, the window cut the summary off, or
+ * the summary itself was longer than the limit. Thinking that uses up the whole limit does so for
+ * a shorter text too.
+ */
+const isTextTooLong = (message: AssistantMessage, model: Model<Api>): boolean =>
+	message.stopReason !== "stop" &&
+	(isContextOverflow(message, model.contextWindow) ||
+		isRecoverableLength(message, outputLimit(model)) ||
+		(message.stopReason === "length" &&
+			message.content.some((block) => block.type === "text" && block.text.trim().length > 0)))
+
+const extractSummaryOrThrow = (message: AssistantMessage, model: Model<Api>): string => {
+	if (isTextTooLong(message, model)) {
 		throw new CompactionChunkOverflowError(message)
 	}
 	if (isRefusalAssistantMessage(message) || message.stopReason !== "stop") {
@@ -388,8 +417,8 @@ const extractSummaryOrThrow = (message: AssistantMessage, contextWindow: number)
  * Pi Durable extension wiring bounded, chunk-folding compaction into `CompactionTask.beforeCompact`:
  * - Always uses the conversation's configured model and its real `model.contextWindow` (never switches model).
  * - Clips each item with an explicit truncation marker, folds summaries forward across window-sized chunks,
- *   and halves chunks rejected for context overflow.
- * - Asks once more with the least thinking when a summary uses up its output limit, thinking included.
+ *   and halves chunks that do not fit the window or whose summary is cut off while it is written.
+ * - Asks once more with the least thinking when a summary stops for length, once per compaction.
  * - Rejects refusals and non-overflow provider errors without halving or storing refusal text.
  */
 export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit): Extension =>
@@ -416,12 +445,9 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 					const reserveTokens =
 						agent.compaction?.reserveTokens ?? DEFAULT_COMPACTION_POLICY.reserveTokens
 					const maxChunkChars = maxChunkCharsForWindow(model.contextWindow, reserveTokens)
-					const maxTokens = Math.min(
-						MAX_MODEL_OUTPUT_TOKENS,
-						model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-					)
-					const leastThinking = getSupportedThinkingLevels(model)[0] ?? "off"
+					const maxTokens = outputLimit(model)
 					let thinkingLevel = agent.thinkingLevel ?? "off"
+					const leastThinking = leastThinkingBelow(model, thinkingLevel)
 
 					try {
 						const summary = await foldEntries({
@@ -471,7 +497,8 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 									thinkingLevel = leastThinking
 									response = await ask()
 								}
-								return extractSummaryOrThrow(response, model.contextWindow)
+								const answering = api.models.getModel(response.provider, response.model) ?? model
+								return extractSummaryOrThrow(response, answering)
 							},
 						})
 						return { kind: "summary", summary }
