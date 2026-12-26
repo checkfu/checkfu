@@ -68,6 +68,68 @@ export const repositoryOf = (href: string): string | undefined => {
 
 const isGitHubApiRequest = (href: string): boolean => URL.parse(href)?.origin === GITHUB_API_ORIGIN
 
+/** GitHub takes a release's files here, at the paths of its API. */
+const GITHUB_UPLOADS_ORIGIN = "https://uploads.github.com"
+
+/** A host with a final dot is the same host. */
+const originOf = (url: URL): string => url.origin.replace(/\.$/u, "")
+
+/** A GitHub address's path as GitHub may route it, or null for one it cannot be read from. */
+const pathSegments = (url: URL): ReadonlyArray<string> | null => {
+	try {
+		const segments = decodeURIComponent(url.pathname)
+			.toLowerCase()
+			.split("/")
+			.filter((segment) => segment !== "")
+		return segments.some((segment) => segment === "." || segment === "..") ? null : segments
+	} catch {
+		return null
+	}
+}
+
+/** The repositories that a path's name may mean: a wiki is part of its repository. */
+const namesOf = (segment = ""): ReadonlyArray<string> => {
+	const name = segment.replace(/\.git$/u, "")
+	return [name, name.replace(/\.wiki$/u, "")]
+}
+
+/**
+ * The mount a request names in any of the ways GitHub reads an address, or "unknown" when it names a
+ * repository without its name. It only decides what is refused: a token goes by `repositoryOf`.
+ */
+const namedRepository = <M extends Mounted>(
+	repositories: ReadonlyArray<M>,
+	url: URL,
+): M | "unknown" | undefined => {
+	const origin = originOf(url)
+	const web = origin === GITHUB_ORIGIN
+	if (!web && origin !== GITHUB_API_ORIGIN && origin !== GITHUB_UPLOADS_ORIGIN) {
+		return undefined
+	}
+	const segments = pathSegments(url)
+	if (segments === null || (!web && segments[0] === "repositories")) {
+		return "unknown"
+	}
+	const owners = web
+		? [0]
+		: segments[0] === "repos"
+			? [1]
+			: segments.flatMap((name, index) => (name === "repos" ? [index + 1] : []))
+	return repositories.find((repository) => {
+		const mounted = repositoryOf(repository.url)
+		return owners.some((at) =>
+			namesOf(segments[at + 1]).some((name) => `${segments[at]}/${name}` === mounted),
+		)
+	})
+}
+
+const isGitHubApiPath = (href: string, name: string): boolean => {
+	const url = URL.parse(href)
+	return (
+		url !== null && originOf(url) === GITHUB_API_ORIGIN && pathSegments(url)?.join("/") === name
+	)
+}
+
 const isGitHubApiGraphql = (href: string): boolean => {
 	const url = URL.parse(href)
 	return url?.origin === GITHUB_API_ORIGIN && url.pathname === "/graphql"
@@ -80,7 +142,10 @@ const isGitHubApiUser = (href: string): boolean => {
 
 const isGitRead = (request: Request): boolean => {
 	const url = new URL(request.url)
-	const endpoint = url.pathname.split("/").slice(3).join("/")
+	const endpoint = pathSegments(url)?.slice(2).join("/")
+	if (originOf(url) !== GITHUB_ORIGIN) {
+		return false
+	}
 	if (request.method === "POST") {
 		return endpoint === "git-upload-pack" && !request.url.includes("?")
 	}
@@ -242,7 +307,18 @@ export const enforceRepositoryAccess =
 			}
 			return isGitRead(request) ? options.fetch(request) : READ_ONLY_RESPONSE()
 		}
-		if (isGitHubApiGraphql(request.url) && repositories.length > 0) {
+		const named = namedRepository(repositories, new URL(request.url))
+		if (
+			request.method !== "GET" &&
+			request.method !== "HEAD" &&
+			!isGitRead(request) &&
+			(named === "unknown"
+				? repositories.some(({ access }) => access === "read_only")
+				: named?.access === "read_only")
+		) {
+			return READ_ONLY_RESPONSE()
+		}
+		if (isGitHubApiPath(request.url, "graphql") && repositories.length > 0) {
 			const hasToken = options.hasToken ?? (() => false)
 			const resolved = singleTokenRepository(repositories, hasToken)
 			const enforceReadOnly =
@@ -275,7 +351,7 @@ export const enforceRepositoryAccess =
 			}
 		}
 		if (
-			isGitHubApiUser(request.url) &&
+			isGitHubApiPath(request.url, "user") &&
 			request.method !== "GET" &&
 			request.method !== "HEAD" &&
 			repositories.length > 0 &&

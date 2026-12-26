@@ -83,14 +83,20 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	const api = named("test (api)")?.command ?? ""
 	expect(api).toContain("--filter=@checkfu/api")
 	expect(api).toContain("bun run test:bun")
-	expect(named("test (cli)")?.command).not.toContain("bun run test:bun")
-	expect(named("test (cli)")?.command).toContain("--filter=@checkfu/cli")
-	expect(named("test (cli)")?.command).not.toContain("--filter=@checkfu/release")
+	// The command-line tests run in the leg that leaves out only what has a leg of its own.
+	expect(named("test (cli)")).toBeUndefined()
+	const rest = named("test (rest)")?.command ?? ""
+	expect(rest.match(/--filter=\S+/gu)).toEqual([
+		"--filter=!@checkfu/api",
+		"--filter=!@checkfu/app",
+		"--filter=!@checkfu/release",
+	])
+	expect(rest).not.toContain("bun run test:bun")
+	expect(rest).not.toContain("CHECKFU_TEST_PYTHON")
 	expect(named("test (release)")?.command).toContain("--filter=@checkfu/release")
 	expect(named("test (release)")?.command).toContain(
 		'CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts',
 	)
-	expect(named("test (cli)")?.command).not.toContain("CHECKFU_TEST_PYTHON")
 	expect(named("test (release)")?.command).not.toContain("--filter=@checkfu/cli")
 	// On main the package tests run once, whole, in journeys (clients).
 	expect(known.filter(({ command }) => command.includes("test:package"))).toEqual([])
@@ -100,7 +106,7 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	expect(fixed).toContain("export GOMEMLIMIT='6GiB'\nbun run lint")
 	expect(fixed).not.toContain("CheckPrPolicy")
 	expect(fixed).not.toContain("bench:metrics:check")
-	expect(named("test (rest)")?.command).not.toContain("bench:metrics:check")
+	expect(rest).not.toContain("bench:metrics:check")
 	expect(named("codebase metrics")?.command).toBe("(\nbun run bench:metrics:check\n)")
 	for (const leg of known) {
 		expect(leg.command, leg.name).not.toContain("${{")

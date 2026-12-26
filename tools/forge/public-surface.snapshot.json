@@ -23396,6 +23396,7 @@
 					"model_request_start_id",
 					"model_usage",
 					"name",
+					"output_grade",
 					"permission_rule",
 					"permission_source",
 					"position",
@@ -23464,7 +23465,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "fecec3ed87eeb0b140928c77dc129dc4d1426b728e7e025796c999c01a7d4e5f"
+				"schemaHash": "00c3fa6636dc027d7aa6035ac7b97da911528b7f6e5499b293efef4cffd48afd"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23511,6 +23512,7 @@
 					"actor",
 					"budget_stop",
 					"completed_at",
+					"context",
 					"cost",
 					"error",
 					"first_event_seq",
@@ -23552,7 +23554,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "45eff18a23263179cd2e55fa380776014b4d2dba04e3fb1cacc6880ffb13689a"
+				"schemaHash": "97e1093a14a41ae61155b1a204a7b92a37c059e364a64660369965ba51eff070"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -23855,6 +23857,7 @@
 					"created_at",
 					"id",
 					"interrupted",
+					"output_grade",
 					"processed_at",
 					"seq",
 					"stop_details",
@@ -23864,7 +23867,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "469be9e31202d89025220eed50b2a99262ee4c2409730de83a1f5376cb7ed002"
+				"schemaHash": "2c969ebe06cc8fb1cb8fbecf56c23f3f0b66a9cbc3752bbd8fa48edd94021be0"
 			},
 			"session.status_queued": {
 				"fields": ["created_at", "id", "position", "processed_at", "reason", "seq", "turn", "type"],
@@ -26273,6 +26276,7 @@
 					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PaginationCursorCycleError",
 					"parseApiErrorEnvelope",
 					"parseNormalizedApiUrl",
@@ -26757,6 +26761,7 @@
 					"OpenApiToolset",
 					"OperationShape",
 					"OtelExporterCreateParams",
+					"OutputGrade",
 					"PageEnvelope",
 					"ParamsByOperation",
 					"PathOf",
@@ -27945,6 +27950,7 @@
 					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PermissionPolicy",
 					"PermissionRule",
 					"PermissionSource",
@@ -28230,6 +28236,7 @@
 					"OpenApiSignIn",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PermissionPolicy",
 					"PermissionRule",
 					"PermissionSource",
@@ -38645,7 +38652,7 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "e7c3b7085950be116b39402b2068057df3ae9199f5c56a6a6ff6ac86ea74a92c"
+				"schemaHash": "78e2a4843c0fc67cf7d9fa9ba29f2d451c4baae70921dbd510a16ce46b7fa719"
 			},
 			"execute_read": {
 				"readOnly": true,

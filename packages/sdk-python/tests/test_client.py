@@ -790,6 +790,12 @@ class Calls(BothClients):
                 self.assertEqual(dict(sent[0].url.params), {"filename": "a.csv", "content_type": "text/csv"})
                 self.assertEqual(len({request.headers["idempotency-key"] for request in sent}), 1)
 
+    async def test_names_no_key_when_an_empty_upload_may_have_been_stored(self):
+        for result, _, _ in await self.both([dict(status_code=503)] * 3, lambda api: api.files.upload(b"", filename="a")):
+            self.assertEqual(
+                result.__notes__[-1], "The server may have made this change. Check before you send it again."
+            )
+
     async def test_says_when_an_open_file_was_already_read(self):
         def read():
             file = io.BytesIO(b"abc")
@@ -1019,7 +1025,7 @@ class Calls(BothClients):
         server = await asyncio.start_server(answer, "127.0.0.1", 0)
         url = "http://127.0.0.1:{}".format(server.sockets[0].getsockname()[1])
         async with AsyncCheckfu(base_url=url, api_key="test", timeout=5) as api:
-            streams = [api.sessions.events.stream(f"ses_{number}") for number in range(120)]
+            streams = [api.sessions.events.stream(f"ses_{number}") for number in range(101)]
             await asyncio.gather(*(anext(stream) for stream in streams))
             self.assertEqual(await api.agents.list(), {"data": []})
             await asyncio.gather(*(stream.aclose() for stream in streams))

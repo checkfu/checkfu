@@ -4906,6 +4906,20 @@ export const BudgetStop = Schema.Struct({
 })
 export type BudgetStop = typeof BudgetStop.Type
 
+/** How a run's final reply matched its output_schema. */
+export const OutputGrade = Schema.Struct({
+	status: Schema.Literals(["valid", "invalid"]).annotate({
+		description: "valid: the final reply matched output_schema. invalid: it did not.",
+	}),
+	attempts: PositiveInt.annotate({
+		description: "Replies checked: the first and one for each correction sent back.",
+	}),
+	errors: Schema.Array(Schema.String).annotate({
+		description: "Why the final reply did not match, or empty when it did.",
+	}),
+})
+export type OutputGrade = typeof OutputGrade.Type
+
 export const ListBudgetsResponse = Schema.Struct({
 	data: Schema.Array(Budget),
 	next_page: Schema.NullOr(Schema.String),

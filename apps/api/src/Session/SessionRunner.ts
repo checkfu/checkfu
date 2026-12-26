@@ -501,7 +501,6 @@ export interface SessionRunnerService {
 		readonly workspace_id: WorkspaceId
 		readonly agent_id: string
 		readonly request_id: string
-		readonly model: string
 		readonly status: "settled" | "failed"
 		readonly input_tokens: number
 		readonly output_tokens: number

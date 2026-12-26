@@ -1,4 +1,3 @@
-import { ARCHIVED, DELETED, LISTED } from "@checkfu/domain/Listing"
 import {
 	EMPTY_RESOURCE_METADATA,
 	StoredResourceMetadata,
@@ -23,7 +22,6 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { memoryStoreListingRow } from "../Memory/MemoryStoreRecords.ts"
 import { MemoryAccess, eraseMemoryVersions } from "../MemoryAccess.ts"
 import type { MemoryVersionSummary } from "../Memory/VersionedMemoryStore.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
@@ -270,7 +268,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							...resourceMetadataFields(StoredResourceMetadata.make(metadataJson)),
 						}
 					}
-					yield* tenant.recordListingRows([memoryStoreListingRow(created.store, LISTED)], [])
 					yield* publishEvent({
 						event_id: `evt_memory_store_${created.store.id}_created`,
 						event_type: "memory_store.created",
@@ -335,7 +332,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					if (updated.status === "configuration_conflict") {
 						return yield* rejectStaleConfiguration("Memory store", id, "raced")
 					}
-					yield* tenant.recordListingRows([memoryStoreListingRow(updated.store, LISTED)], [])
 					return storeResource(updated.store)
 				}).pipe(handled),
 			)
@@ -378,7 +374,6 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					if (archived.status !== "ok") {
 						return storeResource(yield* requireStore(id, workspaceId))
 					}
-					yield* tenant.recordListingRows([memoryStoreListingRow(archived.store, ARCHIVED)], [])
 					yield* publishEvent({
 						event_id: `evt_memory_store_${archived.store.id}_archived`,
 						event_type: "memory_store.archived",
@@ -405,18 +400,14 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						workspaceId,
 					)
 					// This step alone decides: once the versions are being erased, a refusal would come too late.
-					const held = yield* refuseWhileClaimed(
+					yield* refuseWhileClaimed(
 						workspaceId,
 						tenant.archiveMemoryStoreV2({ id, for_deletion: true }),
 					)
-					if (held.status === "ok") {
-						yield* tenant.recordListingRows([memoryStoreListingRow(held.store, ARCHIVED)], [])
-					}
 					// The versions go before the store: a failure here leaves one that a repeated request finds.
 					yield* eraseVersions
 					const deleted = yield* tenant.deleteMemoryStoreV2(id)
 					if (deleted !== null) {
-						yield* tenant.recordListingRows([memoryStoreListingRow(deleted, DELETED)], [])
 						// A write that began before the store was marked may have saved one more.
 						yield* eraseVersions
 						yield* publishEvent({

@@ -341,6 +341,7 @@ import {
 	Budget,
 	BudgetAction,
 	BudgetStop,
+	OutputGrade,
 	BudgetId,
 	BudgetMetric,
 	BudgetName,
@@ -2173,6 +2174,12 @@ export const SessionRunResource = Schema.Struct({
 				"What the run has cost, as on its session.status_idle event. Null while it is queued or running.",
 		}),
 	),
+	context: Schema.optionalKey(
+		Schema.NullOr(TurnContext).annotate({
+			description:
+				"How full the conversation's context is after the run, as on its session.status_idle event. Null while the run is queued or running, when none of its model requests reported its tokens, when the session was terminated, and for a run that ended before the server was upgraded to a version that records it.",
+		}),
+	),
 	tool_calls: Schema.Array(SessionRunToolCall).annotate({
 		description: `The tool calls the run made, oldest first, up to ${MAX_SESSION_RUN_TOOL_CALLS}. tool_call_count counts them all.`,
 	}),
@@ -2202,19 +2209,7 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"The agent's final reply parsed as JSON, when the run asked for output_schema and the reply matched it. Null otherwise.",
 	}),
-	output_grade: Schema.NullOr(
-		Schema.Struct({
-			status: Schema.Literals(["valid", "invalid"]).annotate({
-				description: "valid: the final reply matched output_schema. invalid: it did not.",
-			}),
-			attempts: PositiveInt.annotate({
-				description: "Replies checked: the first and one for each correction sent back.",
-			}),
-			errors: Schema.Array(Schema.String).annotate({
-				description: "Why the final reply did not match, or empty when it did.",
-			}),
-		}),
-	).annotate({
+	output_grade: Schema.NullOr(OutputGrade).annotate({
 		description:
 			"How the final reply measured against output_schema. Null when the run asked for none or has not completed.",
 	}),
@@ -5481,6 +5476,12 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 		BudgetStop.annotate({
 			description:
 				"With stop_reason budget_reached or budget_unavailable, the budget or spend limit that stopped the turn and why. Left out when a limit could not be read, for other stops and by older servers.",
+		}),
+	),
+	output_grade: Schema.optionalKey(
+		OutputGrade.annotate({
+			description:
+				"Whether the reply matched the run's output_schema, as on the run. Left out for a run without output_schema, one that ended without a reply, and one from an older server.",
 		}),
 	),
 	cancelled_event_ids: Schema.optionalKey(CancelledEventIds),

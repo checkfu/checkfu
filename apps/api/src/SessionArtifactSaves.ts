@@ -1,6 +1,5 @@
 import { ArtifactId, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import { FileId } from "@checkfu/domain/File"
-import { LISTED } from "@checkfu/domain/Listing"
 import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session"
 import { isApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import {
@@ -25,7 +24,6 @@ import { MAX_OLDER_COPIES, mergeArtifactChanges } from "./Artifacts/ArtifactMerg
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
 import {
-	artifactListingRow,
 	artifactReads,
 	artifactWrites,
 	checkSourceArtifactPaths,
@@ -226,9 +224,6 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const workspaceId = WorkspaceId.make(artifact.workspace_id)
-			yield* tenants
-				.forTenant(workspaceId)
-				.recordListingRows([artifactListingRow(artifact, LISTED)], [])
 			yield* publishEvent(
 				{
 					event_id: `evt_artifact_${artifact.id}_${artifact.version}`,

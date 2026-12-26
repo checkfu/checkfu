@@ -38,6 +38,7 @@ import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { DEFAULT_AGENT_HARNESS, isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import {
+	outputGrade,
 	ASK_USER_TOOL,
 	AskUserInput,
 	MachineTime,
@@ -50,6 +51,7 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	AgentEffort,
 	BudgetStop,
+	OutputGrade,
 	DEFAULT_WORKSPACE_ID,
 	MachineUseReason,
 	MAX_AGENT_SYSTEM_LENGTH,
@@ -683,6 +685,14 @@ const budgetStopField = (value: unknown): { readonly budget_stop?: BudgetStop } 
 		onSome: (budget_stop) => ({ budget_stop }),
 	})
 
+const decodeOutputGrade = Schema.decodeUnknownOption(OutputGrade)
+
+const outputGradeField = (value: unknown): { readonly output_grade?: OutputGrade } =>
+	Option.match(decodeOutputGrade(value), {
+		onNone: () => ({}),
+		onSome: (output_grade) => ({ output_grade }),
+	})
+
 const extractModelUsage = (value: unknown): ModelUsage =>
 	Option.getOrElse(decodeModelUsage(value), (): ModelUsage => ({
 		input_tokens: 0,
@@ -908,6 +918,7 @@ export type DomainSessionEvent = {
 	readonly turn?: unknown
 	readonly interrupted_by_user?: unknown
 	readonly budget_stop?: unknown
+	readonly output_grade?: unknown
 	readonly model_request_start_id?: unknown
 	readonly model_usage?: unknown
 	readonly is_error?: unknown
@@ -1125,6 +1136,7 @@ export const serializeSessionEvent = (
 						turn,
 						stop_details: null,
 						...budgetStopField(event.budget_stop),
+						...outputGradeField(event.output_grade),
 						...(unanswered.length === 0 ? {} : { cancelled_event_ids: unanswered }),
 						usage,
 					}
@@ -1434,6 +1446,7 @@ const storedEventOf = (
 				turn,
 				stop_details: null,
 				...budgetStopField(parsed.budget_stop),
+				...outputGradeField(parsed.output_grade),
 				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
 				usage,
 				...(cost === undefined ? {} : { cost }),
@@ -1579,6 +1592,7 @@ const storedEventOf = (
 					? {}
 					: { interrupted_by_user: parsed.interrupted_by_user }),
 				...(parsed.budget_stop === undefined ? {} : { budget_stop: parsed.budget_stop }),
+				...(parsed.output_grade === undefined ? {} : { output_grade: parsed.output_grade }),
 				...(parsed.model_request_start_id === undefined
 					? {}
 					: { model_request_start_id: parsed.model_request_start_id }),
@@ -1669,6 +1683,7 @@ const serializeSessionRun = (
 				: null,
 		usage: idle?.usage ?? null,
 		cost: idle?.cost ?? null,
+		context: idle?.context ?? null,
 		tool_calls: run.toolCalls.map((call) => ({
 			id: call.toolUseId.startsWith("sevt_")
 				? call.toolUseId
@@ -1699,10 +1714,7 @@ const serializeSessionRun = (
 		started_at: run.startedAt === null ? null : DateTime.makeUnsafe(run.startedAt),
 		completed_at: settledBy?.created_at ?? null,
 		output: run.output?.value ?? null,
-		output_grade:
-			run.output === undefined
-				? null
-				: { status: run.output.status, attempts: run.output.attempts, errors: run.output.errors },
+		output_grade: run.output === undefined ? null : outputGrade(run.output),
 		verification: run.verification ?? null,
 	}
 }

@@ -1,6 +1,7 @@
 import { automationsRunsList, automationsRunsRetrieve } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
+import type { AsyncResult } from "effect/reactivity"
 import {
 	AutomationRunIncoming,
 	AutomationRunFirstTurnStatus,
@@ -19,6 +20,7 @@ import { WorkflowOverview, describeWorkflow, workflowGraph } from "../workflow-o
 import { Automation as AutomationDetails } from "./AutomationData.ts"
 import { AutomationChanged, AutomationRunsChanged } from "./AutomationCache.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
+import { valueOf } from "./query-result.ts"
 
 const Automation = Schema.Struct({
 	...AutomationDetails.fields,
@@ -114,12 +116,18 @@ export const RunPage = Schema.Struct({
 	next: Schema.NullOr(Schema.String),
 })
 
+/** A refetch reads every held page again, so the clock stops for a longer list. */
+export const whileFirstPage = (
+	result: AsyncResult.AsyncResult<ReadonlyArray<typeof RunPage.Type>, unknown>,
+) => (valueOf(result)?.length === 1 ? "15 seconds" : undefined)
+
 export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/GetAutomation", {
 	args: Id,
 	success: Automation,
 	tags: [AutomationChanged],
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: "15 seconds",
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
@@ -196,6 +204,7 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
+		refetchInterval: whileFirstPage,
 	},
 ) {
 	static readonly layer = this.toLayer(({ id, filter, page: firstPage }, cursor) =>

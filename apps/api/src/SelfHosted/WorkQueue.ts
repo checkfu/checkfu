@@ -69,10 +69,12 @@ type State = "pending" | "leased" | "done" | "failed" | "abandoned"
 interface Entry {
 	readonly item: WorkItem
 	readonly done: Deferred.Deferred<WorkOutcome>
-	readonly taken: Deferred.Deferred<void>
+	taken: Deferred.Deferred<void>
 	readonly pendingUntil: number
 	state: State
 	runner: string | null
+	/** Whether taking this work gave its session to the runner. */
+	bound: boolean
 	heard: number
 	settled: number
 	result: WorkResult | null
@@ -89,11 +91,15 @@ export interface WorkQueue {
 	) => Effect.Effect<ReadonlyArray<WorkItem>>
 	/** The runner that has the session's machine, else the one heard from last. */
 	readonly runner: (session?: string) => Effect.Effect<ConnectedRunner | null>
-	/** `stopping` ends the runner's part in new work: the lease it left waiting takes nothing. */
+	/**
+	 * `stopping` ends the runner's part in new work: the lease it left waiting takes nothing.
+	 * `notReceived` is leased work that was never sent to the runner, for the next one to take.
+	 */
 	readonly heartbeat: (
 		runner: string,
 		leased: ReadonlyArray<string>,
 		stopping?: boolean,
+		notReceived?: ReadonlyArray<string>,
 	) => Effect.Effect<Heartbeat>
 	readonly leased: (item: string) => Effect.Effect<WorkItem | null>
 	readonly result: (
@@ -190,6 +196,7 @@ export const makeWorkQueue = (
 				entry.state = "leased"
 				entry.runner = runner
 				entry.heard = at
+				entry.bound = bound === undefined
 				Deferred.doneUnsafe(entry.taken, Effect.void)
 				bindings.set(entry.item.session_id, runner)
 				taken.push(entry.item)
@@ -210,6 +217,7 @@ export const makeWorkQueue = (
 					pendingUntil: at + ms(request.op === "start" ? timings.startPending : timings.pending),
 					state: "pending",
 					runner: null,
+					bound: false,
 					heard: at,
 					settled: 0,
 					result: null,
@@ -273,9 +281,33 @@ export const makeWorkQueue = (
 				}
 			})
 
-		const heartbeat = (runner: string, leased: ReadonlyArray<string>, stopping = false) =>
+		const giveBack = (runner: string, ids: ReadonlyArray<string>) => {
+			for (const id of ids) {
+				const entry = entries.get(id)
+				if (entry?.runner !== runner || entry.state !== "leased") {
+					continue
+				}
+				entry.state = "pending"
+				entry.runner = null
+				entry.taken = Deferred.makeUnsafe<void>()
+				if (entry.bound) {
+					bindings.delete(entry.item.session_id)
+				}
+			}
+			notify()
+		}
+
+		const heartbeat = (
+			runner: string,
+			leased: ReadonlyArray<string>,
+			stopping = false,
+			notReceived: ReadonlyArray<string> = [],
+		) =>
 			Effect.map(now, (at): Heartbeat => {
 				runners.set(runner, at)
+				if (notReceived.length > 0) {
+					giveBack(runner, notReceived)
+				}
 				sweep(at)
 				if (stopping) {
 					polls.set(runner, (polls.get(runner) ?? 0) + 1)

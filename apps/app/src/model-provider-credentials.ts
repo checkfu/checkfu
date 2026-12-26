@@ -114,3 +114,42 @@ export const deleteProviderCredential = (id: ProviderCredentialId, signal: Abort
 		mode: "same-origin",
 		redirect: "error",
 	})
+
+export const apiMessage = (body: unknown) =>
+	typeof body === "object" &&
+	body !== null &&
+	"error" in body &&
+	typeof body.error === "object" &&
+	body.error !== null &&
+	"message" in body.error &&
+	typeof body.error.message === "string"
+		? body.error.message
+		: null
+
+/** Puts a new key under the same credential, once more when the first answer is lost. Returns what went wrong, or null. */
+export const replaceProviderKey = async (
+	id: string,
+	key: string,
+	signal: AbortSignal,
+): Promise<string | null> => {
+	const send = () =>
+		dashboardFetch(`${providerCredentialsPath}/${id}`, {
+			signal,
+			method: "POST",
+			mode: "same-origin",
+			redirect: "error",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ key }),
+		}).catch(() => undefined)
+	const first = await send()
+	const response = first === undefined || first.status >= 500 ? await send() : first
+	if (response?.ok === true) {
+		return null
+	}
+	return response === undefined || response.status >= 500
+		? "Could not confirm the new key. Save it again."
+		: (apiMessage(await response.json().catch(() => null)) ??
+				(response.status === 401
+					? "Sign in again, then save the key."
+					: "Could not replace the key. Check it and try again."))
+}

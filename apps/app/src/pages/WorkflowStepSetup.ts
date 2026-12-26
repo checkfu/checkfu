@@ -38,6 +38,8 @@ const Events = UiSchema.TaggedEnum({
 /** An Agent chosen for a step whose version is not known yet, or could not be read. */
 export const AgentLookup = Schema.Struct({
 	id: Schema.String,
+	/** The same Agent can be chosen again while an earlier look for it runs. */
+	attempt: Schema.Int,
 	error: Schema.NullOr(Schema.String),
 })
 
