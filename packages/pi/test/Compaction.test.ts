@@ -12,7 +12,7 @@ import {
 } from "../src/Pi/Compaction.ts"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { changePiContext } from "../src/Pi/PiTurnHistory.ts"
-import { withProviderFailure } from "../src/Providers/ProviderFailures.ts"
+import { withProviderFailure, withSpendCap } from "../src/Providers/ProviderFailures.ts"
 import type { ProviderSpec } from "../src/Providers/Types.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
@@ -88,6 +88,7 @@ type ScriptedSummary =
 	| { readonly error: string }
 	| { readonly refuses: true }
 	| { readonly spendRefused: true }
+	| { readonly silent: true; readonly capped: boolean }
 	| { readonly thinks: number }
 	| { readonly cutOff: true }
 	/** Stops for length after `output` tokens, `text` written so far. */
@@ -161,6 +162,23 @@ const runCompactingTurns = async (
 						rawStopReason: "refusal",
 						errorMessage: "I cannot help with that.",
 					}
+				}
+				if (typeof summary === "object" && "silent" in summary) {
+					const silent: AssistantMessage = {
+						...makeAssistantReply(model, null, "", 0, 0),
+						content: [],
+						stopReason: "error",
+						errorMessage: "The model sent nothing.",
+					}
+					withProviderFailure(silent, {
+						error_type: "model_stream_idle",
+						retryable: false,
+						message: "The model sent nothing.",
+					})
+					if (summary.capped) {
+						withSpendCap(silent)
+					}
+					return silent
 				}
 				if (typeof summary === "object" && "spendRefused" in summary) {
 					const refused: AssistantMessage = {
@@ -352,6 +370,26 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 			expect(last.ok).toBe(true)
 			expect(compactionCalls).toHaveLength(4)
 		})
+
+		it.each([
+			["ends", true, false, 2],
+			["splits", false, true, 4],
+		])(
+			"%s when the second request gets no answer, under a spend cap: %s",
+			async (_, capped, ok, requests) => {
+				const { last, compactionCalls } = await runCompactingTurns(
+					(call, _prompt, limit) =>
+						call === 1
+							? { cutAfter: limit, text: "The user asked" }
+							: call === 2
+								? { silent: true, capped }
+								: `Folded chunk #${call}.`,
+					own,
+				)
+				expect(last.ok).toBe(ok)
+				expect(compactionCalls).toHaveLength(requests)
+			},
+		)
 
 		it("ends at once when a spend limit refuses the second request", async () => {
 			const { last, compactionCalls } = await runCompactingTurns(
