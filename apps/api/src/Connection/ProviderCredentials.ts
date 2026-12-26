@@ -7,6 +7,7 @@ import type { CatalogInferenceRoute, CatalogProvider } from "@checkfu/pi/catalog
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
+import { hasPublicHost } from "@checkfu/sdk/WebhookUrl"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import {
 	DEFAULT_WORKSPACE_ID,
@@ -280,6 +281,11 @@ export const makeProviderCredentials = (
 		request: Request,
 		route: CatalogInferenceRoute,
 	): Promise<ProviderDispatch> => {
+		if (!hasPublicHost(request.url)) {
+			return {
+				response: new Response("The provider needs a public HTTPS address.", { status: 403 }),
+			}
+		}
 		const row = Option.getOrNull(
 			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
 		)
@@ -332,7 +338,7 @@ export const makeProviderCredentials = (
 			definition === null
 				? CATALOG_PROVIDERS.get(provider)?.modelList
 				: deriveStoredProvider(provider, definition)?.modelList
-		if (route === undefined) {
+		if (route === undefined || !hasPublicHost(route.url)) {
 			return null
 		}
 		const url = listUrl(route.url, definition)
