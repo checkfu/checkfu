@@ -1,5 +1,7 @@
 # Fork and replay a session that holds 16 metadata pairs
 
-A fork or replay keeps the source session's metadata and names the source in up to two keys of its own. These keys no longer count toward the 16 pairs a request may set, so a session with 16 pairs can be forked and replayed, and such a session's `metadata` holds more than 16 pairs. Its pairs can still be changed; a new one fits once the session holds fewer than 16.
+A session with 16 metadata pairs can be forked and replayed. The fork or replay keeps the source session's pairs and names the source in one or two keys of its own, so its `metadata` can hold more than the 16 pairs a request may set. Existing pairs can be changed or removed. A new pair fits when the session then holds at most 16 pairs, or when the same request removes one.
+
+Update the CLI and the TypeScript SDK to read a session that holds more than 16 pairs; `@checkfu/sdk/fetch` and the Python SDK need no update.
 
 Config changes: none.

@@ -634,7 +634,7 @@ describe("Session fork conversation", () => {
 		}
 	})
 
-	it("forks and replays a session that holds 16 metadata pairs, and keeps the workspace's sessions listed", async () => {
+	it("forks, replays, lists and edits a session that holds 16 metadata pairs", async () => {
 		const { layer, closeAll } = world()
 		try {
 			await Effect.runPromise(
@@ -675,13 +675,14 @@ describe("Session fork conversation", () => {
 						[replay.id]: { ...pairs, replay_of_session_id: source.id, replay_of_turn: "1" },
 					})
 
-					const edit = (patch: Readonly<Record<string, string>>) =>
+					const edit = (patch: Readonly<Record<string, string | null>>) =>
 						Effect.map(
 							post(`/v1/sessions/${latest.id}`, { metadata: patch }),
 							({ status }) => status,
 						)
 					expect(yield* edit({ k0: "changed" })).toBe(200)
 					expect(yield* edit({ one_more: "v" })).toBe(400)
+					expect(yield* edit({ k0: null, one_more: "v" })).toBe(200)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
