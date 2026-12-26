@@ -24,6 +24,8 @@ const purgeJobId = (kind: ByteKind, id: string) => `byte_purge:${kind}:${id}`
 
 /** Alarm job that deletes a file at the end of its lifetime; its id is the kind, a colon and the file's. */
 export const FILE_EXPIRY_JOB_KIND = "file_expiry"
+/** Tries over about a day, after which `file.deleted` is given up. A file that is still there gets a new job daily. */
+const FILE_EXPIRY_ATTEMPTS = 33
 
 /**
  * In `origin_session_id`, says that a file holds an image sent inside a message of this session and
@@ -960,7 +962,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					jobId: `${FILE_EXPIRY_JOB_KIND}:${input.id}`,
 					kind: FILE_EXPIRY_JOB_KIND,
 					dueAt: expiresAt,
-					policy: "retry",
+					policy: "best_effort",
+					maxAttempts: FILE_EXPIRY_ATTEMPTS,
 				})
 			}
 			const file = getFile(input.id)
@@ -1052,7 +1055,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					jobId: `${FILE_EXPIRY_JOB_KIND}:${id}`,
 					kind: FILE_EXPIRY_JOB_KIND,
 					dueAt: nowMs,
-					policy: "retry",
+					policy: "best_effort",
+					maxAttempts: FILE_EXPIRY_ATTEMPTS,
 				})
 			}
 			return images.length === SESSION_IMAGE_BATCH
@@ -1118,7 +1122,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	const queueOverdueFiles = (nowMs: number): void => {
 		sql.exec(
 			`INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error)
-			SELECT random(), '${FILE_EXPIRY_JOB_KIND}:' || id, '${FILE_EXPIRY_JOB_KIND}', expires_at, 'null', 0, 0, 5000, NULL FROM files_v2
+			SELECT random(), '${FILE_EXPIRY_JOB_KIND}:' || id, '${FILE_EXPIRY_JOB_KIND}', expires_at, 'null', 0, ${FILE_EXPIRY_ATTEMPTS}, 5000, NULL FROM files_v2
 			WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ? ON CONFLICT(job_id) DO NOTHING`,
 			nowMs,
 		)
