@@ -3,6 +3,7 @@ import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { AutomationGraph, AutomationQuestion, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import type * as Schema from "effect/Schema"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
@@ -258,33 +259,41 @@ describe("inline workflow branches", () => {
 				agent: () => Effect.die("Unexpected Agent step"),
 				wait: () => Effect.die("Unexpected wait"),
 				child: () => Effect.die("Unexpected child Automation"),
-				inlineBranch: ({ activity, branch, name, start, position }) =>
-					Effect.sync(() => {
-						trace.push(`start:${activity}/${branch}:${start}:${position}`)
-						const prefix = [...parentSteps]
-						return {
-							join: Effect.gen(function* () {
-								trace.push(`join:${name}`)
-								const branchEffects = {
-									...effects,
-									finishStep: (_position: number, _startedAt: number, step: AutomationRunStep) =>
-										Effect.succeed(step),
-								}
-								const outcome = yield* walkGraph(
-									{ ...graph, start },
-									() => issue,
-									answering([]),
-									branchEffects,
-									false,
-									undefined,
-									{ inputs: prefix },
-								)
-								if (outcome.kind !== "completed") {
-									return yield* Effect.die("The inline branch did not reach its end node.")
-								}
-								return { result: outcome.result ?? null }
-							}),
+				parallelFork: ({ id, branches, position }) =>
+					Effect.gen(function* () {
+						for (const { index, name, spec } of branches) {
+							trace.push(`start:${id}/${index}:${"start" in spec ? spec.start : name}:${position}`)
 						}
+						const prefix = [...parentSteps]
+						return yield* Effect.forEach(
+							branches,
+							({ name, spec }) =>
+								Effect.gen(function* () {
+									trace.push(`join:${name}`)
+									if (!("start" in spec)) {
+										return yield* Effect.die("Unexpected child Automation")
+									}
+									const branchEffects = {
+										...effects,
+										finishStep: (_position: number, _startedAt: number, step: AutomationRunStep) =>
+											Effect.succeed(step),
+									}
+									const outcome = yield* walkGraph(
+										{ ...graph, start: spec.start },
+										() => issue,
+										answering([]),
+										branchEffects,
+										false,
+										undefined,
+										{ inputs: prefix },
+									)
+									if (outcome.kind !== "completed") {
+										return yield* Effect.die("The inline branch did not reach its end node.")
+									}
+									return { name, result: Result.succeed({ result: outcome.result ?? null }) }
+								}),
+							{ concurrency: "unbounded" },
+						)
 					}),
 			}
 			const run = yield* walkGraph(graph, () => issue, answering([]), effects)
@@ -321,17 +330,20 @@ describe("inline workflow branches", () => {
 				agent: () => Effect.die("Unexpected Agent step"),
 				wait: () => Effect.die("Unexpected wait"),
 				child: () => Effect.die("Unexpected child Automation"),
-				inlineBranch: ({ name }) =>
-					Effect.succeed({
-						join:
-							name === "left"
-								? Effect.fail({
-										error_type: "workflow_http_error",
-										message: "The upstream service did not respond.",
-										unrecoverable: false,
-									})
-								: Effect.succeed({ status: "succeeded", result: "right" }),
-					}),
+				parallelFork: ({ branches }) =>
+					Effect.succeed(
+						branches.map(({ name }) => ({
+							name,
+							result:
+								name === "left"
+									? Result.fail({
+											error_type: "workflow_http_error",
+											message: "The upstream service did not respond.",
+											unrecoverable: false,
+										})
+									: Result.succeed({ status: "succeeded", result: "right" }),
+						})),
+					),
 				storeOutput: (node, output) =>
 					Effect.sync(() => {
 						storageWrites.push({ node, output })
@@ -394,6 +406,7 @@ it.effect("comes back to the step that ran out of time when a run is cut after r
 			agent: () => Effect.die("Unexpected Agent step"),
 			wait: () => Effect.die("Unexpected wait"),
 			child: () => Effect.die("Unexpected child Automation"),
+			parallelFork: () => Effect.die("Unexpected parallel branches"),
 			resumeStepStartedAt: (_node, visit) => (visit === 1 ? 1 : undefined),
 			finishStep: (_position, _startedAt, step, then) =>
 				Effect.sync(() => {
@@ -811,6 +824,7 @@ describe("automation graph", () => {
 					agent: () => Effect.die("Unexpected Agent"),
 					wait: () => Effect.die("Unexpected wait"),
 					child: () => Effect.die("Unexpected child run"),
+					parallelFork: () => Effect.die("Unexpected parallel branches"),
 					resource: () => Effect.die("Preview must not dispatch a resource action"),
 				}
 				const preview = (node: string, body: typeof issue.body) =>
@@ -1620,6 +1634,7 @@ it.effect(
 						agent: () => Effect.die("Unexpected Agent step"),
 						wait: () => Effect.die("Unexpected wait"),
 						child: () => Effect.die("Unexpected child Automation"),
+						parallelFork: () => Effect.die("Unexpected parallel branches"),
 					},
 				)
 				return outcome.kind === "failed" ? outcome.message : outcome.kind

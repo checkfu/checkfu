@@ -1753,7 +1753,12 @@ describe("YAML projects", () => {
 					yield* fs.remove(automationFile)
 					const blocked = yield* apply("--prune", "--force", "--yes")
 					expect(blocked.exitCode).not.toBe(0)
-					expect(blocked.stderr).toContain("Archive the resource explicitly")
+					for (const command of [
+						`checkfu vaults archive --vault-id ${vault.id}`,
+						`checkfu memory-stores archive --memory-store-id ${store.id}`,
+					]) {
+						expect(blocked.stderr).toContain(command)
+					}
 					const activeVault = yield* cli.run(["vaults", "retrieve", "--vault-id", vault.id])
 					expect(JSON.parse(activeVault.stdout)).toMatchObject({ archived_at: null })
 					const activeStore = yield* cli.run([

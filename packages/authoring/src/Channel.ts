@@ -2,7 +2,10 @@ import { CreateInboundChannel } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 
 const EnvironmentVariable = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u),
+	Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u, {
+		expected:
+			"the name of an environment variable, such as TELEGRAM_BOT_TOKEN, without its value or a $",
+	}),
 ).annotate({
 	description:
 		"Name of the environment variable that holds the secret when the project is applied.",

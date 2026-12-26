@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto"
 import type { ChannelActionMessage } from "@checkfu/integrations/channel-messages"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
@@ -160,6 +162,8 @@ export const inWorld = async (
 		readonly channels: NonNullable<typeof InboundChannels.Service>
 		readonly replies: Array<string>
 		readonly checks: { before: Effect.Effect<void> }
+		/** Takes an event of the channel for the workspace's webhooks. */
+		readonly webhooks: { publish: (event: WebhookEventPublication) => Effect.Effect<void> }
 		/** What the chat platform answers when an attachment is read. */
 		readonly attachments: { read: Effect.Effect<ChannelImageDownload> }
 		/** What the chat platform and the credential's vault answer when a reply is sent. */
@@ -235,6 +239,7 @@ export const inWorld = async (
 
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
+	const webhooks: World["webhooks"] = { publish: () => Effect.void }
 	const platform: World["platform"] = {
 		access: "active",
 		answers: () => undefined,
@@ -269,6 +274,9 @@ export const inWorld = async (
 									),
 							}),
 							Layer.succeed(ProviderCredentialRegistry, saved),
+							Layer.succeed(WebhookEvents, {
+								publish: (event) => Effect.suspend(() => webhooks.publish(event)),
+							}),
 							Layer.succeed(InboundSecrets, {
 								seal: (id, value) => Effect.succeed(`${id}/${value}`),
 								open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
@@ -337,6 +345,7 @@ export const inWorld = async (
 					channels,
 					replies,
 					checks,
+					webhooks,
 					attachments,
 					platform,
 					call: (method, path, payload, workspace, key) =>
