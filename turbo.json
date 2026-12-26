@@ -184,9 +184,11 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/.github/workflows/**",
+				"$TURBO_ROOT$/apps/api/public/openapi.json",
 				"$TURBO_ROOT$/apps/docs/**",
 				"$TURBO_ROOT$/apps/app/**",
 				"$TURBO_ROOT$/checkfu.deployment.json",
+				"$TURBO_ROOT$/packages/downstream-surface/package.json",
 				"$TURBO_ROOT$/packages/downstream-surface/tsconfig.json",
 				"$TURBO_ROOT$/packages/sdk-python/pyproject.toml",
 				"$TURBO_ROOT$/packages/ui/**",

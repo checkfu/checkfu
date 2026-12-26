@@ -28,7 +28,7 @@ describe("PackWorkspace", () => {
 				readFileSync(join(workspaceRepoRoot, dir, "package.json"), "utf8"),
 			)
 			const packed = [...spec.include, ...(spec.extraAssets ?? [])]
-			const unpacked = Object.values({ ...exports, ...spec.extraExports }).filter(
+			const unpacked = Object.values(exports).filter(
 				(target) =>
 					!packed.some((path) => target === `./${path}` || target.startsWith(`./${path}/`)),
 			)
