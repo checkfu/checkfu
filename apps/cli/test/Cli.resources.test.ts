@@ -205,6 +205,39 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("does not repeat a value it did not expect, which may be a secret", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const secret = "xoxb-not-for-the-log"
+				for (const [args, says] of [
+					[
+						["channels", "add", "slack", secret],
+						"`checkfu channels add` does not take the last word",
+					],
+					[["login", secret], "`checkfu login --help`"],
+					[["login", `user:${secret}`], "`checkfu login --help`"],
+					[["agents", "list", "one", secret], "does not take the last 2 words"],
+					[
+						["vaults:credentials", "create", "--vault-id", "vlt_1", secret],
+						"`checkfu vaults:credentials create --help`",
+					],
+					[["agents", "list", "--limit", secret], "Invalid value for flag --limit. Expected"],
+					[
+						["channels", "add", "slack", "--setting", secret],
+						"Invalid value for flag --setting. Expected",
+					],
+				] as const) {
+					const refused = yield* cli.run([...args])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain(says)
+					expect(refused.stderr + refused.stdout + (refused.errorMessage ?? "")).not.toContain(
+						secret,
+					)
+				}
+			}),
+		),
+	)
 	it.live("says that a name is no ID, and which command shows the IDs", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -317,10 +350,7 @@ describe("CLI help, errors, and resource commands", () => {
 				const cli = yield* makeTestServer()
 				const schedule = ["automations", "create", "--name", "Morning", "--schedule", "0 9 * * *"]
 				for (const [args, hint] of [
-					[
-						["login", "https://api.example.com"],
-						"checkfu --base-url https://api.example.com login?",
-					],
+					[["login", "https://api.example.com"], "checkfu --base-url URL login?"],
 					[["agents", "delete", "--agent-id", "agent_1"], "Did you mean checkfu agents archive?"],
 					[["automations", "delete"], "Did you mean checkfu automations archive?"],
 					[schedule, "--schedule takes JSON or YAML, inline or from @file, not plain text."],

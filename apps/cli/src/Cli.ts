@@ -125,10 +125,38 @@ const forReading = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
 	}
 }
 
+const say = (userMessage: string) => new CliError.UserError({ cause: undefined, userMessage })
+
+/** The same error without the value that was typed. It may be a secret, and stderr ends up in logs. */
+const withoutValue = (
+	error: CliError.CliError,
+	commandPath: ReadonlyArray<string>,
+): CliError.CliError => {
+	if (error._tag === "UnexpectedArgument") {
+		const command = commandPath.join(" ")
+		const { length } = error.arguments
+		const words = length === 1 ? "last word that has" : `last ${length} words that have`
+		return say(
+			`\`${command}\` does not take the ${words} no flag. \`${command} --help\` lists its flags.`,
+		)
+	}
+	if (error._tag !== "InvalidValue" || error.value.length === 0) {
+		return error
+	}
+	const place = error.kind === "flag" ? `flag --${error.option}` : `argument <${error.option}>`
+	const expected = error.expected.replace(`, got: ${error.value}`, "")
+	return say(
+		`Invalid value for ${place}. ${/^Expected[ :]/u.test(expected) ? "" : "Expected: "}${expected}`,
+	)
+}
+
 /** Without the flags of an unknown command, which are only unknown because the command is. */
-const causes = (errors: ReadonlyArray<CliError.CliError>): ReadonlyArray<CliError.CliError> => {
+const causes = (
+	errors: ReadonlyArray<CliError.CliError>,
+	commandPath: ReadonlyArray<string>,
+): ReadonlyArray<CliError.CliError> => {
 	const unknown = errors.filter((error) => error._tag === "UnknownSubcommand")
-	return unknown.length === 0 ? errors : unknown
+	return unknown.length === 0 ? errors.map((error) => withoutValue(error, commandPath)) : unknown
 }
 
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
@@ -167,7 +195,7 @@ const StdioPresenterLive = Layer.effect(
 							const formatter = CliOutput.defaultFormatter({ colors: false })
 							yield* writeToSink(
 								stdio.stderr({ endOnDone: false }),
-								`${escapeTerminalControlCharacters(formatter.formatErrors(causes(event.errors)))}\n`,
+								`${escapeTerminalControlCharacters(formatter.formatErrors(causes(event.errors, event.commandPath)))}\n`,
 							)
 							return
 						}
@@ -286,7 +314,7 @@ const loginUrlHint = (
 	only?._tag === "UnexpectedArgument" &&
 	args[0] === "login" &&
 	URL.canParse(only.arguments[0] ?? "")
-		? `Did you mean ${COMMAND} --base-url ${only.arguments[0]} login?`
+		? `Did you mean ${COMMAND} --base-url URL login?`
 		: undefined
 
 /** How a project starts, for `checkfu init`. */
@@ -410,7 +438,7 @@ export const runCli = (
 							yield* writeStderrLine(hint)
 						}
 						return yield* usageError(
-							causes(error.errors)
+							causes(error.errors, error.commandPath)
 								.map((e) => e.message)
 								.join("; "),
 						)

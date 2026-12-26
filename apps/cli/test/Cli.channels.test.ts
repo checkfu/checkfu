@@ -453,6 +453,27 @@ describe("checkfu channels add", () => {
 				expect(half.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(half.stderr).toContain("Pass --token-env and --signing-secret-env together")
 
+				const pasted = yield* cli.run(
+					[
+						"channels",
+						"add",
+						"telegram",
+						"--agent",
+						"Support",
+						"--environment",
+						"Cloud",
+						"--token-env",
+						TOKEN,
+						"--no-wait",
+					],
+					options,
+				)
+				expect(pasted.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(pasted.stderr).toContain(
+					"The environment variable that --token-env names is not set. Pass the name of a variable, not the secret itself.",
+				)
+				expectNoSecrets(pasted)
+
 				const setting = yield* cli.run(
 					[
 						"channels",
