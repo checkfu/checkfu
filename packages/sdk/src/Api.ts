@@ -3277,7 +3277,10 @@ export const CreateAutomationBody = Schema.Struct({
 	),
 	agent: Schema.optionalKey(AutomationAgentReference),
 	environment_id: Schema.optionalKey(
-		ResourceId.annotate({ description: "Default Environment for agent nodes" }),
+		ResourceId.annotate({
+			description:
+				"Default Environment for agent nodes. An agent or batch node needs one, here or of its own: an automation does not use the workspace's default Environment.",
+		}),
 	),
 	initial_events: Schema.optionalKey(
 		AutomationInitialEvents.annotate({
@@ -9350,7 +9353,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Create a session")
 			.annotate(
 				OpenApi.Description,
-				`Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
+				`Create an agent instance in an environment. Include initial user messages to start work immediately, resources to give the agent GitHub repositories, files or memory stores, and vault_ids to let it use the credentials of a vault with its tools. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9857,7 +9860,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. These sessions get no vault, so a tool that needs a credential from one fails. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -12794,7 +12797,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Summary, "Create a vault connect session")
 			.annotate(
 				OpenApi.Description,
-				"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+				"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it lists services of the catalog, asks for the chosen one's key or sign-in, checks it with the service and saves it into this vault. For a server that is not in the catalog, a person adds the credential in the Dashboard, the CLI or over the HTTP API. Your API key never reaches the browser.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.connectSessions",
@@ -14736,7 +14739,10 @@ const usageRangeQuery = {
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
 	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
 	automation_id: Schema.optionalKey(
-		AutomationId.annotate({ description: "Filter to one automation ID." }),
+		AutomationId.annotate({
+			description:
+				"Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run's agent steps name.",
+		}),
 	),
 }
 
@@ -14766,7 +14772,7 @@ const Usage = HttpApiGroup.make("usage")
 			.annotate(OpenApi.Summary, "List workspace usage")
 			.annotate(
 				OpenApi.Description,
-				"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
+				"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. They do not depend on limit: send limit=1 when you need only them. automation_id counts what an automation's own model and decide steps spent; for what a Session it opened spent, use session_id.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "usage",
