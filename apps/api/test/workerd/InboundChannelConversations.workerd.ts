@@ -110,6 +110,15 @@ it(
 						}
 					: { kind: "reply", text: outcome }
 			}
+			if (request.lastUserText.startsWith("Tell the person: ")) {
+				return outcome === undefined
+					? {
+							kind: "tool_call",
+							name: "send_channel_message",
+							arguments: { text: request.lastUserText.slice("Tell the person: ".length) },
+						}
+					: { kind: "reply", text: "I told them." }
+			}
 			return { kind: "reply", text: "Teams reply" }
 		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -169,10 +178,10 @@ it(
 					credential: { vault_id: vault.id, credential_id: credential.id },
 				},
 			)
-			const deliver = async (text: string) => {
+			const deliver = async (text: string, space = conversation) => {
 				const signed = await signedChannelDelivery(
 					"microsoft-teams",
-					{ text, id: text, space: conversation, route: tenant, base: serviceUrl },
+					{ text, id: text, space, route: tenant, base: serviceUrl },
 					"",
 					{ jwt: { keys, audience: appId } },
 				)
@@ -346,6 +355,76 @@ it(
 			expect(burst.slice(0, limited).every((status) => status === 201)).toBe(true)
 			expect(burst.slice(limited).every((status) => status === 429)).toBe(true)
 			expect(service.calls).toHaveLength(delivered + limited)
+
+			// A workflow writes to the session of a conversation. Its turn answers no message of the chat.
+			const other = "a:1workerd-workflow-conversation"
+			const chat = () =>
+				service.calls.flatMap((call) =>
+					call.url === `${serviceUrl}/v3/conversations/${encodeURIComponent(other)}/activities`
+						? [(call.body as { readonly text?: string }).text]
+						: [],
+				)
+			await deliver("Start the refund", other)
+			await expect.poll(chat, { timeout: 60_000 }).toEqual(["Teams reply"])
+			const chats = await api.apiJson<{ readonly data: ReadonlyArray<Conversation> }>(
+				`/v1/inbound_channels/${binding.id}/conversations`,
+			)
+			const told = chats.body.data.find(({ id }) => id !== target)?.session_id ?? ""
+			const turns = async (stop: string) =>
+				(await api.listAllEvents(told)).filter(
+					(event) => event.type === "session.status_idle" && event.stop_reason?.type === stop,
+				).length
+			const runWorkflow = async (text: string) => {
+				const automation = await api.createResource("/v1/automations", {
+					name: text,
+					start: "tell",
+					nodes: {
+						tell: { type: "message", session_id: told, text, then: { out: null, error: null } },
+					},
+				})
+				await api.createResource(`/v1/automations/${automation.id}/run`, undefined)
+			}
+			await runWorkflow("Tell the person: Refund 12 is done.")
+			await expect.poll(() => turns("end_turn"), { timeout: 60_000 }).toBe(2)
+			expect(chat()).toEqual(["Teams reply", "Refund 12 is done."])
+
+			// By default the tool asks for approval, and the chat is not told that such a turn waits.
+			const asking = await api.apiJson(`/v1/agents/${agent.id}`, {
+				method: "POST",
+				body: { version: 1, tools: [{ type: "agent_toolset" }] },
+			})
+			expect(asking.status).toBe(200)
+			await deliver("Refund 13 too", other)
+			await expect.poll(() => turns("end_turn"), { timeout: 60_000 }).toBe(3)
+			await runWorkflow("Tell the person: Refund 13 is done.")
+			await expect.poll(() => turns("requires_action"), { timeout: 60_000 }).toBe(1)
+			const waiting = (await api.listAllEvents(told)).findLast(
+				(event) => event.type.endsWith("tool_use") && event.name === "send_channel_message",
+			)
+			const approved = await api.apiJson(`/v1/sessions/${told}/events`, {
+				method: "POST",
+				body: {
+					events: [
+						{
+							type: "user.tool_confirmation",
+							tool_use_id: waiting?.tool_use_id,
+							result: "allow",
+						},
+					],
+				},
+			})
+			expect(approved.status).toBe(200)
+			await expect.poll(() => turns("end_turn"), { timeout: 60_000 }).toBe(4)
+			await deliver("Thank you", other)
+			await expect
+				.poll(chat, { timeout: 60_000 })
+				.toEqual([
+					"Teams reply",
+					"Refund 12 is done.",
+					"Teams reply",
+					"Refund 13 is done.",
+					"Teams reply",
+				])
 		} finally {
 			await worker?.stop()
 			await model.close()
