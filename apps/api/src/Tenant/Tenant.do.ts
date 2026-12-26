@@ -731,7 +731,7 @@ export type TenantObjectShape = {
 		readonly configuration: TenantMcpEventConfiguration
 	}) => Effect.Effect<{
 		readonly configured: boolean
-		readonly subscription: TenantMcpEventSubscriptionRecord
+		readonly subscription: TenantMcpEventSubscriptionRecord | null
 	}>
 	readonly listMcpEventSubscriptions: (options: {
 		readonly workspace_id: string

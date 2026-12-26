@@ -15,6 +15,7 @@ import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
 import type { Stub } from "alchemy/Workers/ObjectHost"
 import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
 import * as Clock from "effect/Clock"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -27,10 +28,13 @@ import { expect, it } from "vitest"
 import { OAuthClientRegistry } from "../src/Connection/OAuthClientRegistry.ts"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { INBOUND_REGISTRATION_ORIGIN_ENV } from "../src/Incoming/Inbound.ts"
 import { InboundObjectsLive } from "../src/Incoming/InboundObjects.ts"
 import { InboundSecrets } from "../src/Incoming/InboundSecrets.ts"
 import { InboundSubscription } from "../src/Incoming/InboundSubscription.ts"
+import { McpEventDiscovery } from "../src/Incoming/McpEventDiscovery.ts"
 import { McpEventIngress, makeMcpEventIngress } from "../src/Incoming/McpEventIngress.ts"
+import { makeMcpEventProfileLookup, McpEventProfiles } from "../src/Incoming/McpEventProfile.ts"
 import { McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
 import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
@@ -50,11 +54,53 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { compileMcpEventProfileYaml } from "./helpers/McpEventProfileYaml.ts"
 import { makeOAuthClientTestStore } from "./helpers/OAuthClientTestStore.ts"
 import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 
 const idOf = (body: unknown) =>
 	Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(body).id
+
+const EVENT_SERVER = "https://events.example.com/mcp"
+const eventProfile = compileMcpEventProfileYaml(`
+format: 1
+id: event-fixture
+name: Event fixture
+reference:
+  domain: events.example.com
+  categories: [email]
+  sources:
+    mcp:
+      read: "2026-12-11"
+      from: [https://docs.events.example.com/mcp-events]
+  credentials:
+    token:
+      type: secret
+      label: Token
+      fields: [{ id: token, label: Token, secret: true }]
+  surfaces:
+    mcp:
+      url: ${EVENT_SERVER}
+      accepts:
+        - credential: token
+          send: { header: Authorization, value: "Bearer {token}" }
+      events:
+        delivery: webhook
+        capability_advertisement: true
+        signing: standard_webhooks
+        challenge: signed_body
+        subscription_header: x-mcp-subscription-id
+        replay: unsupported
+        lease: { renewable: true, default_ttl_seconds: 3600, max_ttl_seconds: 86400 }
+        reconciliation:
+          matching_tuple_resubscribe: true
+          source: https://docs.events.example.com/mcp-events#idempotency
+        arguments:
+          max_bytes: 4096
+          max_depth: 4
+          max_nodes: 64
+          editor_hints: [{ name: record.changed }]
+`)
 
 interface McpServer {
 	/** What the server answers when it is asked to end a subscription. */
@@ -78,12 +124,16 @@ const makeGate = () => {
 interface LateCreations {
 	provider: ReturnType<typeof makeGate> | null
 	client: ReturnType<typeof makeGate> | null
+	endpoint: ReturnType<typeof makeGate> | null
+	subscription: ReturnType<typeof makeGate> | null
 }
 
 const makeWorld = () => {
 	const late: LateCreations = {
 		provider: null,
 		client: null,
+		endpoint: null,
+		subscription: null,
 	}
 	const keys = makeProviderCredentialTestStore(async () => {
 		await late.provider?.wait()
@@ -121,8 +171,10 @@ const makeWorld = () => {
 	})
 	/** The registrations that vendors were asked to end, with whether the vault was still there. */
 	const ended: Array<{ readonly id: string; readonly vaults: number }> = []
+	/** The workspaces for which an MCP server was asked for a subscription. */
+	const leased: Array<string> = []
 	const server: McpServer = { answer: Effect.never }
-	return { keys, clients, endpoints, base, objectHost, ended, server, late }
+	return { keys, clients, endpoints, base, objectHost, ended, leased, server, late }
 }
 type World = ReturnType<typeof makeWorld>
 
@@ -166,7 +218,11 @@ const inWorld = async (
 						Layer.provide([
 							yield* world.objectHost,
 							Layer.succeed(InboundSecrets, {
-								seal: (id, value) => Effect.succeed(`${id}/${value}`),
+								seal: (id, value) =>
+									Effect.as(
+										Effect.promise(async () => world.late.endpoint?.wait()),
+										`${id}/${value}`,
+									),
 								open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
 							}),
 							Layer.succeed(InboundSubscription, {
@@ -195,8 +251,24 @@ const inWorld = async (
 						Layer.provide(McpEventRunnerLive),
 						Layer.provide([
 							Layer.succeed(McpEventSigning, () => Effect.succeed(signing)),
+							Layer.succeed(McpEventDiscovery, () =>
+								Effect.as(
+									Effect.promise(async () => world.late.subscription?.wait()),
+									{ status: "listed", events: ["record.changed"] },
+								),
+							),
+							Layer.succeed(McpEventProfiles, makeMcpEventProfileLookup([eventProfile])),
+							ConfigProvider.layer(
+								ConfigProvider.fromEnv({
+									env: { [INBOUND_REGISTRATION_ORIGIN_ENV]: "https://hooks.example.com" },
+								}),
+							),
 							Layer.succeed(McpEventRegistration, {
-								lease: () => Effect.succeed({ lease: null }),
+								lease: ({ configuration }) =>
+									Effect.sync(() => {
+										world.leased.push(configuration.workspace_id)
+										return { lease: null }
+									}),
 								remove: ({ configuration, remote_id }) =>
 									Effect.andThen(asked(remote_id, configuration.workspace_id), world.server.answer),
 							}),
@@ -561,54 +633,100 @@ it.each([
 	[
 		"provider",
 		"/v1/provider_credentials",
-		{ provider: "openai", display_name: "Late", key: "sk-late-key" },
+		() => ({ provider: "openai", display_name: "Late", key: "sk-late-key" }),
 	],
 	[
 		"client",
 		"/v1/oauth_clients",
-		{ service: "github", client_id: "late", client_secret: "late-secret" },
+		() => ({ service: "github", client_id: "late", client_secret: "late-secret" }),
+	],
+	[
+		"endpoint",
+		"/v1/inbound_bindings",
+		(automation_id: string) => ({ type: "webhook", automation_id }),
+	],
+	[
+		"subscription",
+		"/v1/inbound_bindings/mcp_events/subscriptions",
+		(automation_id: string) => ({
+			automation_id,
+			mcp_server_url: EVENT_SERVER,
+			credential: { vault_id: "vlt_late", credential_id: "vcrd_late" },
+			event: "record.changed",
+		}),
 	],
 ] as const)(
 	"keeps no %s that was being created while its workspace was deleted",
 	{ timeout: 60_000 },
-	(kind, path, payload) =>
+	(kind, path, payloadFor) =>
 		inWorld((call, world) =>
 			Effect.gen(function* () {
 				const create = (name: string) =>
-					Effect.map(call("POST", "/v1/workspaces", { name }), ({ body }) =>
-						WorkspaceId.make(idOf(body)),
-					)
+					Effect.gen(function* () {
+						const made = yield* call("POST", "/v1/workspaces", { name })
+						const workspace = WorkspaceId.make(idOf(made.body))
+						const automation = yield* call(
+							"POST",
+							"/v1/automations",
+							{ name: "Listen", start: "end", nodes: { end: { type: "end", result: "done" } } },
+							workspace,
+						)
+						return { workspace, automation: idOf(automation.body) }
+					})
 				const gone = yield* create("Gone")
 				const erasing = yield* create("Erasing")
 				const kept = yield* create("Kept")
-				const { directory } = yield* TenantClient
-				const during = (workspace: WorkspaceId, happens: Effect.Effect<unknown>) =>
+				const { directory, forTenant } = yield* TenantClient
+				const during = ({ workspace, automation }: typeof gone, happens: Effect.Effect<unknown>) =>
 					Effect.gen(function* () {
 						const gate = makeGate()
 						world.late[kind] = gate
-						const creation = yield* Effect.forkChild(call("POST", path, payload, workspace))
+						const creation = yield* Effect.forkChild(
+							call("POST", path, payloadFor(automation), workspace),
+						)
 						yield* Effect.promise(() => gate.reached)
 						yield* happens
 						gate.release()
 						return yield* Fiber.join(creation)
 					})
-				const rows = () => [...world.keys.rows(), ...world.clients.rows()]
-
-				expect((yield* during(kept, Effect.void)).status).toBe(201)
-				const before = rows()
-				expect(before).toHaveLength(1)
-				expect(yield* during(gone, call("DELETE", `/v1/workspaces/${gone}`))).toMatchObject({
-					status: 404,
-					body: { error: { message: `Workspace ${gone} not found.` } },
+				const rows = Effect.gen(function* () {
+					const subscriptions = yield* Effect.forEach([gone, erasing, kept], ({ workspace }) =>
+						forTenant(workspace).listMcpEventSubscriptions({ workspace_id: workspace }),
+					)
+					return [
+						...world.keys.rows(),
+						...world.clients.rows(),
+						...[...(yield* world.endpoints.list())].filter(([key]) => key.startsWith("binding:")),
+						...subscriptions.flat().map(({ id }) => id),
+					]
 				})
-				expect(rows()).toEqual(before)
+
+				expect(yield* during(kept, Effect.void)).toMatchObject({
+					status: kind === "subscription" ? 202 : 201,
+				})
+				const before = yield* rows
+				expect(before).toHaveLength(1)
 				expect(
-					yield* during(erasing, directory.beginWorkspaceErasure(erasing, false)),
+					yield* during(gone, call("DELETE", `/v1/workspaces/${gone.workspace}`)),
+				).toMatchObject({
+					status: 404,
+					body: { error: { message: `Workspace ${gone.workspace} not found.` } },
+				})
+				expect(yield* rows).toEqual(before)
+				expect(
+					yield* during(
+						erasing,
+						Effect.andThen(
+							directory.beginWorkspaceErasure(erasing.workspace, false),
+							forTenant(erasing.workspace).beginRecordErasure(erasing.workspace),
+						),
+					),
 				).toMatchObject({
 					status: 409,
-					body: { error: { message: `Workspace ${erasing} is being erased.` } },
+					body: { error: { message: `Workspace ${erasing.workspace} is being erased.` } },
 				})
-				expect(rows()).toEqual(before)
+				expect(yield* rows).toEqual(before)
+				expect(world.leased.filter((id) => id !== kept.workspace)).toEqual([])
 			}),
 		),
 )

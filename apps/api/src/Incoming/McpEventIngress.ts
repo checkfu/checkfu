@@ -186,7 +186,7 @@ export const makeMcpEventIngress = (
 			if (Option.isNone(valid)) {
 				return "unsupported" as const
 			}
-			yield* tenants.forTenant(workspace).configureMcpEventSubscription({
+			const { subscription } = yield* tenants.forTenant(workspace).configureMcpEventSubscription({
 				id,
 				configuration: {
 					workspace_id: workspace,
@@ -201,6 +201,9 @@ export const makeMcpEventIngress = (
 					reconcile_by_subscribe: profile.reconcileBySubscribe,
 				},
 			})
+			if (subscription === null) {
+				return "erasing" as const
+			}
 			yield* start(workspace, id)
 			return yield* known(workspace, id, payload, profile.address)
 		})
