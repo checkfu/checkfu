@@ -25,6 +25,7 @@ import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { ResizeMessageImage, requireImageInput } from "../src/Http/MessageImages.ts"
 import { checkImageInputSupport } from "../src/Session/ImageInputs.ts"
 import { ModelImageSupport } from "../src/Session/ModelImageSupport.ts"
+import { FileStoreError } from "../src/Files/FileStore.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 import {
@@ -75,7 +76,7 @@ interface Event {
 		readonly media_type?: string
 	}>
 	readonly stop_reason?: { readonly type: string }
-	readonly error?: { readonly type: string }
+	readonly error?: { readonly type: string; readonly message: string }
 }
 
 type Call = (
@@ -101,6 +102,7 @@ const world = async (
 		call: Call,
 		contexts: ReadonlyArray<TranscriptContext>,
 		upload: (content_type: string, bytes: Uint8Array<ArrayBuffer>) => Effect.Effect<{ id: string }>,
+		files: ReturnType<typeof makePiDurableTestLayer>["fileStore"],
 	) => Effect.Effect<void>,
 	resize?: typeof ResizeMessageImage.Service,
 	wrapSessionClient?: (client: SessionClientService) => SessionClientService,
@@ -187,7 +189,7 @@ const world = async (
 						),
 						(response) => Effect.promise(() => response.json() as Promise<{ id: string }>),
 					)
-				yield* body(call, contexts, upload)
+				yield* body(call, contexts, upload, harness.fileStore)
 			}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 		)
 	} finally {
@@ -428,6 +430,142 @@ describe("image input", () => {
 		)
 	}, 30_000)
 
+	it.each([
+		{ name: "reads an image again", failures: 1, reads: 2 },
+		{
+			name: "names an unread image",
+			failures: Infinity,
+			reads: 2,
+			error:
+				"could not be read. Send the message again. If it fails again, upload the image again.",
+		},
+		{
+			name: "names a deleted image",
+			deleted: true,
+			failures: Infinity,
+			reads: 0,
+			error: "no longer available",
+		},
+	])(
+		"$name",
+		async ({ failures, reads, error, deleted }) => {
+			held = new Promise((resolve) => {
+				release = resolve
+			})
+			await world((call, contexts, upload, files) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const png = yield* upload(
+						"image/png",
+						Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0)),
+					)
+					let asked = 0
+					try {
+						for (const content of [
+							[{ type: "text", text: "hold" }],
+							[
+								{ type: "text", text: "look" },
+								{ type: "image", source: { type: "file", file_id: png.id } },
+							],
+						]) {
+							const sent = yield* call("POST", `/v1/sessions/${id}/events`, {
+								events: [message(content)],
+							})
+							expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+						}
+						if (deleted === true) {
+							const gone = yield* call("DELETE", `/v1/files/${png.id}`)
+							expect(gone.status, JSON.stringify(gone.body)).toBeLessThan(300)
+						}
+						files.setBeforeContent(
+							Effect.suspend(() => {
+								asked += 1
+								return asked <= failures
+									? Effect.fail(new FileStoreError({ cause: new Error("store offline") }))
+									: Effect.void
+							}),
+						)
+					} finally {
+						release()
+					}
+					const all = yield* until(
+						call,
+						id,
+						(events) => events.filter((e) => e.type === "session.status_idle").length === 2,
+					)
+					expect(asked).toBe(reads)
+					const failure = all.find((e) => e.type === "session.error")?.error
+					if (error === undefined) {
+						expect(failure).toBeUndefined()
+						expect(contexts).toHaveLength(2)
+						expect(imagesOf(contexts[1]!, "user")).toHaveLength(1)
+					} else {
+						expect(failure?.type).toBe("image_unavailable")
+						expect(failure?.message).toContain(error)
+						expect(contexts).toHaveLength(1)
+					}
+				}),
+			)
+		},
+		30_000,
+	)
+
+	it("ends as interrupted when an interrupt arrives while an image is read again", async () => {
+		held = new Promise((resolve) => {
+			release = resolve
+		})
+		await world((call, contexts, upload, files) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const png = yield* upload(
+					"image/png",
+					Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0)),
+				)
+				let asked = 0
+				try {
+					for (const content of [
+						[{ type: "text", text: "hold" }],
+						[
+							{ type: "text", text: "look" },
+							{ type: "image", source: { type: "file", file_id: png.id } },
+						],
+					]) {
+						const sent = yield* call("POST", `/v1/sessions/${id}/events`, {
+							events: [message(content)],
+						})
+						expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+					}
+					files.setBeforeContent(
+						Effect.gen(function* () {
+							asked += 1
+							yield* Effect.forkDetach(
+								call("POST", `/v1/sessions/${id}/events`, {
+									events: [{ type: "user.interrupt" }],
+								}),
+							)
+							yield* until(call, id, (events) => events.some((e) => e.type === "user.interrupt"))
+							return yield* new FileStoreError({ cause: new Error("store offline") })
+						}),
+					)
+				} finally {
+					release()
+				}
+				const all = yield* until(
+					call,
+					id,
+					(events) => events.filter((e) => e.type === "session.status_idle").length === 2,
+				)
+				expect(all.findLast((e) => e.type === "session.status_idle")).toMatchObject({
+					stop_reason: { type: "end_turn" },
+					interrupted: true,
+				})
+				expect(all.some((e) => e.type === "session.error")).toBe(false)
+				expect(asked).toBe(1)
+				expect(contexts).toHaveLength(1)
+			}),
+		)
+	}, 30_000)
+
 	it("refuses images the model cannot read, and images over the size limit", async () => {
 		await world((call, _contexts, upload) =>
 			Effect.gen(function* () {
@@ -502,6 +640,42 @@ describe("image input", () => {
 		},
 		30_000,
 	)
+
+	it("reads the image of a custom tool's result again, and asks the model once", async () => {
+		await world((call, contexts, _, files) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [message([{ type: "text", text: "screenshot" }])],
+				})
+				const paused = yield* until(call, id, stopped("requires_action"))
+				const use = paused.find((e) => e.type === "agent.custom_tool_use")!
+				let asked = 0
+				files.setBeforeContent(
+					Effect.suspend(() => {
+						asked += 1
+						return asked === 1
+							? Effect.fail(new FileStoreError({ cause: new Error("store offline") }))
+							: Effect.void
+					}),
+				)
+				const answered = yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [
+						{
+							type: "user.custom_tool_result",
+							custom_tool_use_id: use.id,
+							content: [base64(PNG)],
+						},
+					],
+				})
+				expect(answered.status, JSON.stringify(answered.body)).toBe(200)
+				yield* until(call, id, stopped("end_turn"))
+				expect(asked).toBe(2)
+				expect(contexts).toHaveLength(2)
+				expect(imagesOf(contexts[1]!, "toolResult")).toHaveLength(1)
+			}),
+		)
+	}, 30_000)
 
 	it("accepts a message that is only an image, and the model reads just the image", async () => {
 		await world((call, contexts) =>
