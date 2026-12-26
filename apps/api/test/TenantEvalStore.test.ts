@@ -73,6 +73,13 @@ it("lists runs with what their totals need, and without the replies and grades",
 	try {
 		applyMigrations(sql, TENANT_MIGRATIONS)
 		const store = makeTenantEvalStore(sql, () => 1000)
+		store.createEvalSet({
+			workspace_id: "wrkspc_a",
+			id: "evalset_a",
+			name: "Replies",
+			case_count: 2,
+			body_json: "{}",
+		})
 		for (const [index, id] of ["evalrun_done", "evalrun_running"].entries()) {
 			store.createEvalRun({
 				workspace_id: "wrkspc_a",
