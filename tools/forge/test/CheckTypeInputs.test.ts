@@ -3,9 +3,9 @@ import { missingTypeInputs } from "../src/CheckTypeInputs.ts"
 
 const packages = new Map(
 	[
-		{ name: "@sample/api", directory: "apps/api" },
-		{ name: "@sample/app", directory: "apps/app" },
-		{ name: "@sample/sdk", directory: "packages/sdk" },
+		{ name: "@sample/first", directory: "apps/first" },
+		{ name: "@sample/second", directory: "apps/second" },
+		{ name: "@sample/third", directory: "packages/third" },
 	].map((entry) => [entry.name, entry] as const),
 )
 const missing = (
@@ -17,29 +17,31 @@ const missing = (
 		packages,
 		reached: () => new Set(dependencies),
 		inputsOf: (task) =>
-			task === "@sample/api#typecheck" ? ["apps/app/oauth.ts", "apps/mcp/src/**"] : [],
+			task === "@sample/first#typecheck" ? ["apps/second/oauth.ts", "apps/fourth/src/**"] : [],
 		always: ["package.json", "tsconfig.base.json"],
 	})
 
 it("names a file that the compiler reads outside a package, its dependencies and its inputs", () => {
 	expect(
 		missing(
-			"@sample/api",
-			["apps/api", "packages/sdk"],
-			"apps/api/src/Api.ts",
-			"packages/sdk/src/Api.ts",
-			"apps/app/oauth.ts",
-			"apps/mcp/src/deep/Tools.ts",
+			"@sample/first",
+			["apps/first", "packages/third"],
+			"apps/first/src/Api.ts",
+			"packages/third/src/Api.ts",
+			"apps/second/oauth.ts",
+			"apps/fourth/src/deep/Tools.ts",
 			"package.json",
-			"apps/app/oauth-form.ts",
-			"tools/release/Build.ts",
+			"apps/second/oauth-form.ts",
+			"tools/fifth/Build.ts",
 		),
-	).toEqual(["apps/app/oauth-form.ts", "tools/release/Build.ts"])
+	).toEqual(["apps/second/oauth-form.ts", "tools/fifth/Build.ts"])
 })
 
 it("takes the inputs of a dependency's type check, and not those of any other package", () => {
-	expect(missing("@sample/app", ["apps/app", "apps/api"], "apps/mcp/src/Tools.ts")).toEqual([])
-	expect(missing("@sample/app", ["apps/app"], "apps/mcp/src/Tools.ts")).toEqual([
-		"apps/mcp/src/Tools.ts",
+	expect(
+		missing("@sample/second", ["apps/second", "apps/first"], "apps/fourth/src/Tools.ts"),
+	).toEqual([])
+	expect(missing("@sample/second", ["apps/second"], "apps/fourth/src/Tools.ts")).toEqual([
+		"apps/fourth/src/Tools.ts",
 	])
 })
