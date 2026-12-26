@@ -126,6 +126,7 @@ import {
 	removeEmptyParallelPath,
 	replaceWorkflowExit,
 } from "./WorkflowInsertion.ts"
+import { WorkflowStepSetup } from "./WorkflowStepSetup.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
 import {
@@ -1617,6 +1618,7 @@ function agentFields(
 	id: string,
 	node: AgentStep,
 	defaultAgent: typeof WorkflowAgentIdentity.Type | null,
+	defaultEnvironment: string | null,
 	targets: ReadonlyArray<string>,
 	invalidTimeout: string | undefined,
 	busy: boolean,
@@ -1633,17 +1635,33 @@ function agentFields(
 			.on("click", Message.AgentWait({ id, wait }))
 			.children(label)
 	const agent = node.agent ?? defaultAgent
+	const setup = (kind: "agent" | "environment", selected: string, version?: number) =>
+		WorkflowStepSetup(h, {
+			key: `${id}:${kind}`,
+			props: { kind, selected, ...(version === undefined ? {} : { version }) },
+			onEmit: {
+				Agent: ({ id: chosen, version }) =>
+					update({ ...node, agent: { type: "agent", id: chosen, version } }),
+				Environment: ({ id: chosen }) => update({ ...node, environment_id: chosen }),
+			},
+		})
 	return [
-		h.div
-			.attrs(sx(styles.row))
-			.children(
-				h.span
-					.attrs(sx(ui.label))
-					.children(node.agent === undefined ? "Workflow Agent" : "Pinned Agent"),
-				agent === null
-					? "Choose an Agent"
-					: WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
-			),
+		agent === null
+			? null
+			: h.div
+					.attrs(sx(styles.row))
+					.children(
+						h.span
+							.attrs(sx(ui.label))
+							.children(node.agent === undefined ? "Workflow Agent" : "Pinned Agent"),
+						WorkflowAgentVersion(h, { key: `${agent.id}:${agent.version}`, props: agent }),
+					),
+		defaultAgent === null || node.agent !== undefined
+			? setup("agent", node.agent?.id ?? "", node.agent?.version)
+			: null,
+		defaultEnvironment === null || node.environment_id !== undefined
+			? setup("environment", node.environment_id ?? "")
+			: null,
 		Field(
 			h,
 			{
@@ -1846,6 +1864,7 @@ const AutomationWorkflow = Html.component({
 		revision: Schema.Finite,
 		prompt: Schema.String,
 		agent: Schema.NullOr(WorkflowAgentIdentity),
+		environment: Schema.NullOr(Schema.String),
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,
@@ -1877,7 +1896,8 @@ const AutomationWorkflow = Html.component({
 		init: ($) => {
 			const { props } = $
 			const editor = $.set({
-				map: props.map,
+				// The list of steps has no room for the Agent and environment that a step then has to name.
+				map: props.map || props.agent === null || props.environment === null,
 				selected: props.selected,
 				graph: props.graph,
 				invalidTimeouts: {},
@@ -3174,6 +3194,7 @@ const AutomationWorkflow = Html.component({
 						id,
 						node,
 						h.props.agent,
+						h.props.environment,
 						forwardDestinations(graph, id),
 						model.invalidTimeouts[id],
 						model.busy,
@@ -3999,6 +4020,7 @@ export const AutomationWorkflowEditor = Html.component({
 		revision: Schema.Finite,
 		prompt: Schema.String,
 		agent: Schema.NullOr(WorkflowAgentIdentity),
+		environment: Schema.NullOr(Schema.String),
 		archived: Schema.Boolean,
 		map: Schema.Boolean,
 		selected: Schema.String,

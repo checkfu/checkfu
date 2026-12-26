@@ -71,6 +71,7 @@ export const AutomationWorkflowPanel = Html.component({
 		revision: Schema.Finite,
 		prompt: Schema.String,
 		agent: Schema.NullOr(WorkflowAgentIdentity),
+		environment: Schema.NullOr(Schema.String),
 		archived: Schema.Boolean,
 		startEditing: Schema.Boolean,
 		startDraft: Schema.Boolean,
