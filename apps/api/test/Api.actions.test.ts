@@ -2452,6 +2452,38 @@ describe("tool calls that wait on an answer", () => {
 		30_000,
 	)
 
+	it("refuses an always_ask MCP tool in an automation's session unless approvals wait", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* call("POST", "/v1/agents", {
+					name: "Deployer",
+					model: "gpt-4o-mini",
+					mcp_servers: [DOCS],
+				})
+				const environment = yield* call("POST", "/v1/environments", { name: "Hosted" })
+				const automation = yield* call("POST", "/v1/automations", {
+					name: "Deploy on request",
+					agent: agent.body.id,
+					environment_id: environment.body.id,
+					initial_events: [message("deploy")],
+				})
+				const queued = yield* call("POST", `/v1/automations/${automation.body.id}/run`)
+				const id = queued.body.session_id as string
+				yield* call("GET", `/v1/sessions/${id}`).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("10 millis"),
+						times: 500,
+						until: ({ status }) => status === 200,
+					}),
+				)
+				const all = yield* until(call, id, (seen) => idles(seen).length > 0, "no idle event")
+				expect(idles(all)[0]).toMatchObject({ stop_reason: { type: "end_turn" } })
+				expect(lastMessage(all)).toContain("the Session is unattended")
+				expect(ran).toEqual([])
+			}),
+		)
+	}, 30_000)
+
 	const waits = { approvals: "wait", custom_tools: "wait" } as const
 	const refuses = { approvals: "refuse", custom_tools: "refuse" } as const
 	const reviewed = (settings: Partial<typeof waits | typeof refuses>) => ({
