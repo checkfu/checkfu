@@ -4,25 +4,14 @@ import type * as PiMcpModule from "@checkfu/pi/mcp"
 import type { PiHarnessSession } from "@checkfu/pi/pi"
 import { createProviderModels } from "@checkfu/pi/provider-runtime"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
-import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
-import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
-import type {
-	AgentChange,
-	Harness,
-	SignalResult,
-	SignalToken,
-	Storage,
-	TaskId,
-	ToolRegistration,
-	UserInput,
-} from "@earendil-works/pi-durable"
-import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
+import type { ToolRegistration } from "@earendil-works/pi-durable"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { getWorkerExport } from "alchemy/Workers/Worker"
 import { initializeAlarmCallbacks } from "alchemy/Workers/Workerd/AlarmCallback"
 import type * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
@@ -77,165 +66,7 @@ vi.mock("agents/browser/pi", () => ({
 	}),
 }))
 
-vi.mock("agents/lifecycle", () => {
-	class LifecycleCapability {
-		readonly name: string
-		lifecycle!: {
-			readonly ctx: { readonly storage: unknown }
-			readonly jobs: {
-				readonly get: (id: string) => { readonly time: number } | undefined
-				readonly push: (job: { readonly id: string; readonly time: number }) => Promise<void>
-			}
-		}
-		constructor(name: string) {
-			this.name = name
-		}
-	}
-	class Lifecycle {
-		readonly #host: { readonly ctx: unknown }
-		readonly #jobs = new Map<string, { readonly id: string; readonly time: number }>()
-		constructor(host: { readonly ctx: unknown }) {
-			this.#host = host
-		}
-		use(capability: LifecycleCapability) {
-			capability.lifecycle = {
-				ctx: this.#host.ctx as { readonly storage: unknown },
-				jobs: {
-					get: (id) => this.#jobs.get(id),
-					push: async (job) => {
-						this.#jobs.set(job.id, job)
-					},
-				},
-			}
-			return this
-		}
-		async alarm() {
-			return undefined
-		}
-	}
-	return { Lifecycle, LifecycleCapability }
-})
-
-vi.mock("agents/harness/pi", () => {
-	class PiHarness {
-		readonly #factory: (args: {
-			readonly storage: Storage
-			readonly context: typeof BACKGROUND_CONTEXT
-			readonly onWake: () => void
-		}) => Promise<Harness>
-		lifecycle!: {
-			readonly ctx: { readonly storage: Parameters<typeof openDurableObjectSqliteStorage>[0] }
-		}
-		#opened: Promise<Harness> | undefined
-
-		constructor(options: {
-			readonly harness: (args: {
-				readonly storage: Storage
-				readonly context: typeof BACKGROUND_CONTEXT
-				readonly onWake: () => void
-			}) => Promise<Harness>
-		}) {
-			this.#factory = options.harness
-		}
-
-		async pi(): Promise<Harness> {
-			if (this.#opened === undefined) {
-				this.#opened = (async () => {
-					const storage = await openDurableObjectSqliteStorage(this.lifecycle.ctx.storage, {
-						prefix: "pi_",
-					})
-					const opened = await this.#factory({
-						storage,
-						context: BACKGROUND_CONTEXT,
-						onWake: () => undefined,
-					})
-					opened.resume()
-					return opened
-				})()
-			}
-			return this.#opened
-		}
-
-		async root(options?: { readonly agent?: AgentChange }) {
-			const pi = await this.pi()
-			const existing = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-			if (existing === undefined) {
-				await pi.root(
-					BACKGROUND_CONTEXT,
-					options?.agent === undefined ? {} : { agent: options.agent },
-				)
-				return { created: true }
-			}
-			return { created: false }
-		}
-
-		async submit(
-			input: UserInput,
-			options?: {
-				readonly operationId?: string
-				readonly whenBusy?: "followUp" | "steer" | "reject"
-				readonly onAbort?: "withdraw" | "keep"
-			},
-		) {
-			const pi = await this.pi()
-			const root = await pi.root(BACKGROUND_CONTEXT)
-			await root.submit(
-				{
-					type: "input",
-					content: input,
-					whenBusy: options?.whenBusy ?? "followUp",
-					onAbort: options?.onAbort ?? "keep",
-					...(options?.operationId === undefined ? {} : { requestId: options.operationId }),
-				},
-				BACKGROUND_CONTEXT,
-			)
-		}
-
-		async wait(operationId: string, options?: { readonly signal?: AbortSignal }) {
-			const pi = await this.pi()
-			const ctx =
-				options?.signal === undefined
-					? BACKGROUND_CONTEXT
-					: withAbortSignal(options.signal, BACKGROUND_CONTEXT)
-			const record = await pi.commit(
-				(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, operationId),
-				ctx,
-			)
-			if (record === undefined) {
-				return { status: "unanswered" as const, reason: "not_found" }
-			}
-			const submission = await pi.submission(record.id, ctx)
-			if (submission === undefined) {
-				return { status: "unanswered" as const, reason: "not_found" }
-			}
-			const settled = await submission.wait(ctx)
-			return settled.status === "done"
-				? { status: "done" as const }
-				: { status: "unanswered" as const, reason: settled.reason }
-		}
-
-		async signal<T>(
-			taskId: TaskId,
-			token: SignalToken<T>,
-			key: string,
-			value: T,
-		): Promise<SignalResult> {
-			const pi = await this.pi()
-			return pi.signal(taskId, token, key, value, BACKGROUND_CONTEXT)
-		}
-
-		async dispose(): Promise<void> {
-			mockState.harnessDisposeCalls += 1
-			const opened = this.#opened
-			this.#opened = undefined
-			if (opened !== undefined) {
-				const pi = await opened.catch(() => undefined)
-				await pi?.close(BACKGROUND_CONTEXT)
-			}
-		}
-	}
-	return { PiHarness }
-})
+vi.mock("agents/lifecycle", () => import("../../../packages/pi/test/helpers/Lifecycle.ts"))
 
 vi.mock("@checkfu/pi/mcp", async (importOriginal) => {
 	const actual = await importOriginal<typeof PiMcpModule>()
@@ -422,12 +253,18 @@ const bootPiSession = async (sessionId: string) => {
 	}
 }
 
+const dispose = PiHarness.prototype.dispose
+
 beforeEach(() => {
 	mockState.browserRunCalls = []
 	mockState.browserCloseCalls = 0
 	mockState.browserCloseError = undefined
 	mockState.mcpDisposeCalls = 0
 	mockState.harnessDisposeCalls = 0
+	vi.spyOn(PiHarness.prototype, "dispose").mockImplementation(async function (this: PiHarness) {
+		mockState.harnessDisposeCalls += 1
+		await dispose.call(this)
+	})
 })
 
 describe("PiSession.do.ts eraseConversation delegation", () => {
