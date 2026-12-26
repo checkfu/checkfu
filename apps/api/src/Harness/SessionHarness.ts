@@ -455,9 +455,14 @@ const describeMounts = (
 	{
 		repliesOnly = false,
 		hasUnavailableMemoryStores = false,
+		repositoryNotes = [],
 	}: {
 		readonly repliesOnly?: boolean
 		readonly hasUnavailableMemoryStores?: boolean
+		readonly repositoryNotes?: ReadonlyArray<{
+			readonly resource_id: string
+			readonly message: string
+		}>
 	} = {},
 ): string | null => {
 	const sections = [
@@ -469,7 +474,10 @@ const describeMounts = (
 						"Repositories mounted in your workspace:",
 						...repositories.map(
 							(repository) =>
-								`- ${repository.mount_path}: ${repository.url} (${checkoutLabel(repository)}${sparseNote(repository)}${repository.access === "read_only" ? ", read-only: pushing is refused" : ""})`,
+								`- ${repository.mount_path}: ${repository.url} (${checkoutLabel(repository)}${sparseNote(repository)}${repository.access === "read_only" ? ", read-only: pushing is refused" : ""}${repositoryNotes
+									.filter(({ resource_id }) => resource_id === repository.id)
+									.map(({ message }) => `; ${message}`)
+									.join("")})`,
 						),
 					].join("\n"),
 				]),
@@ -1540,6 +1548,7 @@ export const SessionHarnessLive = boundedHarness(
 						{
 							repliesOnly,
 							hasUnavailableMemoryStores: stores.length < attachedStores.length,
+							repositoryNotes: prepared.repository_notes ?? [],
 						},
 					)
 					const machine = repliesOnly

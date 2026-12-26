@@ -462,6 +462,13 @@ export type RepositoryCloneDepth = number | "full" | null
 export const cloneDepthOf = (depth: number | undefined): RepositoryCloneDepth | undefined =>
 	depth === undefined ? undefined : depth === 0 ? "full" : depth
 
+/** Written once, by the clone, and copied with it: a session's context, and its prompt cache, stay the same. */
+const LACKS = ".git/checkfu-lacks"
+const LACKS_SUBMODULES = "submodules"
+const LACKS_LFS = "lfs"
+const LACKS_FOLDER = "folder "
+
+/** Clones a repository that is not there yet, and names on stdout what its checkout lacked then. */
 export const CLONE = `set -e
 url=$1 dir=$2 kind=$3 ref=$4 depth=$5 task=$6
 shift 5
@@ -470,6 +477,7 @@ hold=
 [ $# -eq 0 ] || hold=--no-checkout
 if [ -e "$dir" ] || [ -L "$dir" ]; then
 	if [ -e "$dir/.git" ] && [ ! -L "$dir" ]; then
+		[ ! -f "$dir/${LACKS}" ] || head -c 65536 "$dir/${LACKS}"
 		exit 0
 	fi
 	echo "The repository's mount path $dir already exists and is not a clone, so $url was not cloned there." >&2
@@ -535,10 +543,20 @@ if [ -n "$task" ]; then
  git -C "$next" config user.name "Checkfu"
  git -C "$next" config user.email "agent@checkfu.invalid"
 fi
+{
+	[ ! -f "$next/.gitmodules" ] || echo ${LACKS_SUBMODULES}
+	if [ -f "$next/.gitattributes" ] && grep -q filter=lfs "$next/.gitattributes" && ! command -v git-lfs >/dev/null 2>&1; then
+		echo ${LACKS_LFS}
+	fi
+	for at in "$@"; do
+		[ -d "$next/$at" ] || echo "${LACKS_FOLDER}$at"
+	done
+} > "$next/${LACKS}"
 if [ "$(id -u)" -eq 0 ] && id -u agent >/dev/null 2>&1; then
 	chown -hR agent:agent -- "$next"
 fi
-mv -- "$next" "$dir"`
+mv -- "$next" "$dir"
+cat "$dir/${LACKS}"`
 
 const normalizeCloneDepth = (depth: RepositoryCloneDepth | undefined): string => {
 	if (depth === "full" || depth === null) {
@@ -655,6 +673,29 @@ export const cloneRepository = async (
 		: cloned
 }
 
+/** What the agent is told of a clone's gaps. The repository's own text stays out of it. */
+export const cloneNotes = (
+	{ sparse_paths = [] }: Pick<RepositoryMount, "sparse_paths">,
+	cloned: WorkspaceToolResult,
+): ReadonlyArray<string> => {
+	const lacks = new Set(outputOf(cloned).split("\n"))
+	return [
+		...(lacks.has(LACKS_SUBMODULES)
+			? [
+					"cloned without its submodules: git submodule update --init brings them, a private one only when its repository is mounted here too",
+				]
+			: []),
+		...(lacks.has(LACKS_LFS)
+			? [
+					"its Git LFS files were cloned as pointers, without git-lfs: do not commit a new or changed one",
+				]
+			: []),
+		...sparse_paths
+			.filter((path) => lacks.has(`${LACKS_FOLDER}${path}`))
+			.map((path) => `it had no folder ${path} when it was cloned`),
+	]
+}
+
 const NOT_CLONED = "not cloned"
 
 /** Keeps the clone a copied session has. Only a check that ran says that its token is missing. */
@@ -664,7 +705,13 @@ export const keepClone = async (
 	signal: AbortSignal | undefined,
 ): Promise<WorkspaceToolResult> => {
 	const checked = await machine.command(
-		["sh", "-c", `[ -e "$1/.git" ] || echo "${NOT_CLONED}"`, "sh", mount_path],
+		[
+			"sh",
+			"-c",
+			`if [ ! -e "$1/.git" ]; then echo "${NOT_CLONED}"; elif [ -f "$1/${LACKS}" ]; then head -c 65536 "$1/${LACKS}"; fi`,
+			"sh",
+			mount_path,
+		],
 		{ cwd: "/", seconds: 30, internal: true },
 		signal,
 	)

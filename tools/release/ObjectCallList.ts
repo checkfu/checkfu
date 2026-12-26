@@ -425,6 +425,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"ToolEvent.subagent_session_id is new and optional",
 			"TurnToken.first is new and optional",
 			"WorkspacePreparation.host_folders is new and optional",
+			"WorkspacePreparation.repository_notes is new and optional",
 			"WorkspaceToolResult.subagentSessionId is new and optional",
 		],
 	},
