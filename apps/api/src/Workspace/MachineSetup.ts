@@ -263,11 +263,26 @@ const lastStep = (output: string): SetupStepName =>
 			.at(-1),
 	) ?? "start"
 
-const tailOf = (output: string, characters: number): string => {
-	const text = linesOf(output)
+// A shorter value, like 1 or true, is no secret, and hiding it makes the output unreadable.
+const SHORTEST_HIDDEN_VALUE = 6
+
+/** Hides the values of an environment's variables, the longest first, so that one inside another leaves no rest. */
+export const hideValues = (text: string, env: Readonly<Record<string, string>>): string =>
+	Object.values(env)
+		.filter((value) => value.length >= SHORTEST_HIDDEN_VALUE)
+		.toSorted((a, b) => b.length - a.length)
+		.reduce((clean, value) => clean.replaceAll(value, "[redacted]"), text)
+
+const tailOf = (
+	output: string,
+	characters: number,
+	env: Readonly<Record<string, string>>,
+): string => {
+	const lines = linesOf(output)
 		.filter((line) => !line.startsWith(STEP) && !line.startsWith(FAILED))
 		.join("\n")
-		.trim()
+	// Before the cut, which could leave the end of a value.
+	const text = hideValues(lines, env).trim()
 	if (text.length <= characters) {
 		return text
 	}
@@ -281,6 +296,7 @@ export const readSetupResult = (
 	seconds: number,
 	limit: number = SETUP_TIMEOUT_SECONDS,
 	characters = TAIL_CHARACTERS,
+	env: Readonly<Record<string, string>> = {},
 ): SetupOutcome => {
 	if (result.exitCode === 0) {
 		return { ok: true, seconds }
@@ -292,7 +308,7 @@ export const readSetupResult = (
 			?.slice(FAILED.length)
 			.split(" ")[0],
 	)
-	const tail = tailOf(output, characters)
+	const tail = tailOf(output, characters, env)
 	if (failed === undefined && (result.exitCode === TIMED_OUT || result.exitCode === KILLED)) {
 		return {
 			ok: false,
@@ -325,6 +341,7 @@ export const runSetup = (
 		}
 		const started = options.now()
 		const limit = options.seconds ?? SETUP_TIMEOUT_SECONDS
+		const variables = { ...setup.env, ...options.env }
 		const random = yield* SecureRandom.SecureRandom
 		const scriptPath = `/tmp/checkfu-setup-${yield* random.uuidV4()}.sh`
 		const planDigest = yield* Effect.promise(() => setupPlanDigest(setup))
@@ -350,7 +367,7 @@ export const runSetup = (
 						// Do not expose user-controlled shell or loader settings to the privileged driver.
 						env: {
 							...Object.fromEntries(
-								Object.entries({ ...setup.env, ...options.env }).map(([name, value]) => [
+								Object.entries(variables).map(([name, value]) => [
 									"CHECKFU_SETUP_VAR_" + name,
 									value,
 								]),
@@ -384,9 +401,15 @@ export const runSetup = (
 				if (!reachedAStep(output)) {
 					return undefined
 				}
-				return readSetupResult({ ...done, stdout: output }, seconds, limit, options.tailCharacters)
+				return readSetupResult(
+					{ ...done, stdout: output },
+					seconds,
+					limit,
+					options.tailCharacters,
+					variables,
+				)
 			}
-			return readSetupResult(done, seconds, limit, options.tailCharacters)
+			return readSetupResult(done, seconds, limit, options.tailCharacters, variables)
 		})
 		return yield* Effect.ensuring(
 			attempt,
