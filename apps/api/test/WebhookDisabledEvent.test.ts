@@ -122,6 +122,49 @@ it("records each webhook that turns itself off once and tells the others that ar
 			}),
 	))
 
+it("ends after one each when two webhooks turn off over each other's event", () =>
+	inWorkspace(
+		() => 302,
+		({ post, drain, records, sent }) =>
+			Effect.gen(function* () {
+				const create = (name: string) =>
+					post("/v1/webhooks", {
+						url: `https://hooks.example.com/${name}`,
+						event_types: ["webhook.disabled"],
+					})
+				const both = [yield* create("first"), yield* create("second")]
+				yield* post(`/v1/webhooks/${both[0]}/test`)
+				for (let round = 0; round < 4; round += 1) {
+					yield* Effect.forEach(both, drain, { discard: true })
+				}
+				expect(sent).toEqual([`/second ${both[0]} redirect`])
+				expect((yield* records).toSorted()).toEqual(
+					both.map((id) => `${id} {"reason":"redirect"}`).toSorted(),
+				)
+			}),
+	))
+
+it("sends nothing when a person pauses a webhook that has deliveries waiting", () =>
+	inWorkspace(
+		(path) => (path === "/listener" ? 200 : 302),
+		({ post, drain, records, sent }) =>
+			Effect.gen(function* () {
+				const listener = yield* post("/v1/webhooks", {
+					url: "https://hooks.example.com/listener",
+					event_types: ["*"],
+				})
+				const paused = yield* post("/v1/webhooks", {
+					url: "https://hooks.example.com/paused",
+					event_types: ["agent.created"],
+				})
+				yield* post(`/v1/webhooks/${paused}/test`)
+				expect(yield* post(`/v1/webhooks/${paused}/pause`)).toBe(paused)
+				yield* Effect.forEach([paused, listener, paused, listener], drain, { discard: true })
+				expect(sent).toEqual([])
+				expect(yield* records).toEqual([])
+			}),
+	))
+
 it.live("fails until the others can be told, says it once, and gives up after a day", () => {
 	const audit = makeAuditStoreMemory()
 	const { layer } = makeWebhooksTestSupport(undefined, { autoDrain: false }, audit.layer)
