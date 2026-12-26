@@ -10,17 +10,17 @@ description: "Operational counters written to Cloudflare Workers Analytics Engin
 
 Every data point shares the same columns. Tags use bounded enumerations—no IDs, workspace names, or user/model text are recorded.
 
-| Column    | Value                                                                          |
-| :-------- | :----------------------------------------------------------------------------- |
-| `index1`  | Metric name.                                                                   |
-| `blob1`   | Metric name.                                                                   |
-| `blob2`   | First tag.                                                                     |
-| `blob3`   | Second tag.                                                                    |
-| `blob4`   | Third tag, on `delivery_observed`, `alarm_job_failed` and `database_pressure`. |
-| `blob5`   | Fourth tag, on `database_pressure`.                                            |
-| `blob6`   | Fifth tag, on `database_pressure`.                                             |
-| `double1` | Milliseconds for the turn metrics, or `1` for counters.                        |
-| `double2` | Milliseconds since queued, on `delivery_observed`.                             |
+| Column    | Value                                                                      |
+| :-------- | :------------------------------------------------------------------------- |
+| `index1`  | Metric name.                                                               |
+| `blob1`   | Metric name.                                                               |
+| `blob2`   | First tag.                                                                 |
+| `blob3`   | Second tag.                                                                |
+| `blob4`   | Third tag for edit mismatches, delivery, alarm jobs and database pressure. |
+| `blob5`   | Fourth tag for edit mismatches and database pressure.                      |
+| `blob6`   | Fifth tag, on `database_pressure`.                                         |
+| `double1` | Milliseconds for the turn metrics, or `1` for counters.                    |
+| `double2` | Milliseconds since queued, on `delivery_observed`.                         |
 
 | Metric                  | `blob2`   | `blob3`   | `double1`     |
 | :---------------------- | :-------- | :-------- | :------------ |
@@ -53,6 +53,11 @@ Emitted for every tool call whose result carried `is_error: true`.
 
 - `tool`: the [built-in tool's name](/concepts/tools#built-in-tools) (such as `read`, `bash` or `web_fetch`), `mcp` for any MCP server tool, or `custom` for all other tools.
 - `reason`: `blocked`, `unavailable`, or `invalid_arguments` when refused by Checkfu; `unconfirmed` when execution outcome could not be confirmed; otherwise `error`.
+
+When the built-in `edit` tool cannot match the requested text, `blob3` stays `error`. Two extra tags describe the failure.
+
+- `blob4` is `missing` if no text matched or `ambiguous` if more than one occurrence matched.
+- `blob5` groups the resolved model name by its prefix after the last slash. The labels are `gpt`, `claude`, `gemini`, `deepseek`, `qwen`, `llama`, `grok`, `mistral` and `other`. Calls without a known model, calls from subagents and turns reporting a model fallback use `unknown`.
 
 ### `command_rejected`
 
@@ -195,6 +200,16 @@ FROM checkfu_production_metrics
 WHERE index1 = 'tool_call_failed' AND timestamp > NOW() - INTERVAL '1' HOUR
 GROUP BY tool, reason
 HAVING failures > 50
+```
+
+Count failed text matches by model family. Comparing failure rates also requires the number of edits attempted by each family.
+
+```sql
+SELECT blob4 AS mismatch, blob5 AS family, SUM(_sample_interval) AS failures
+FROM checkfu_production_metrics
+WHERE index1 = 'tool_call_failed' AND blob2 = 'edit'
+  AND blob4 IN ('missing', 'ambiguous') AND timestamp > NOW() - INTERVAL '1' DAY
+GROUP BY mismatch, family
 ```
 
 A Durable Object whose database is 80% full or more. At 10 GB its writes fail, so any row matters:

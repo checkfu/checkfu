@@ -688,6 +688,7 @@ export const SessionHarnessLive = boundedHarness(
 		})
 
 		type TurnArgs = {
+			readonly modelId?: string
 			readonly session_id: SessionId
 			readonly turn: number
 			readonly segment: number
@@ -827,9 +828,16 @@ export const SessionHarnessLive = boundedHarness(
 				)
 			}).pipe(
 				Effect.ensuring(
-					Effect.forEach(toolFailuresOf(outcome.tool_events ?? []), metrics.toolCallFailed, {
-						discard: true,
-					}),
+					Effect.forEach(
+						toolFailuresOf(
+							outcome.tool_events ?? [],
+							outcome.model_fallbacks?.length ? undefined : args.modelId,
+						),
+						metrics.toolCallFailed,
+						{
+							discard: true,
+						},
+					),
 				),
 			)
 
@@ -1421,7 +1429,7 @@ export const SessionHarnessLive = boundedHarness(
 						provider: resolved.provider,
 						modelCredentialId,
 					}
-					const activeTurnArgs = { ...turnArgs, credentialContext }
+					const activeTurnArgs = { ...turnArgs, credentialContext, modelId: resolved.modelId }
 
 					const userText = turnText(args.input)
 					if (userText.length === 0 && (args.images ?? []).length === 0) {
