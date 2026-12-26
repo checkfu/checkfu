@@ -705,4 +705,19 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue).check( Metada..., is MetadataPairs.check(Schema.isMaxProperties(MAX_METADATA_P...",
 		],
 	},
+	{
+		reason:
+			"Only reading takes more: a stored address is read whatever its host, and refused when it is called. A request that names one, and the call itself, keep the rule of the previous release. Its Workers go on refusing a stored address that they refused before.",
+		changes: [
+			'OpenApiBaseUrl was publicHttpsUrl( "A base_url uses a public HTTPS address w..., is StoredBaseUrl.check( Schema.makeFilter((url) => hasPublic...',
+			'OpenApiToolset.base_url was publicHttpsUrl( "A base_url uses a public HTTPS address w..., is httpsUrl(BASE_URL_REFUSAL)',
+		],
+	},
+	{
+		reason:
+			"Only reading takes more: a channel's sender ID may be longer than the 200 characters a request may name. An API Worker of the previous release cannot answer a session's events that hold a longer one.",
+		changes: [
+			"SessionEventFields.user.message.actor was Schema.String.check(Schema.isMinLength(1), Schema.isMaxLe..., is Schema.String",
+		],
+	},
 ]
