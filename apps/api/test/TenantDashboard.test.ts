@@ -57,10 +57,14 @@ it("binds a single-use code to its proof and stops the whole grant on refresh re
 		expect(read("access")).toBe("member")
 		now += 300_000
 		expect(read("access")).toBeNull()
+		const stands = (hash: string) => grant({ type: "standing", hash })
+		expect(stands("access")).toBe("member")
 		const rotate = { ...exchange, hash: "refresh", proof: null, access: "new", refresh: "next" }
 		expect(grant(rotate)).toBe("member")
 		expect(read("new")).toBe("member")
+		expect(stands("access")).toBe("member")
 		expect(grant(rotate)).toBeNull()
+		expect(stands("access")).toBeNull()
 		expect(read("new")).toBeNull()
 		expect(grant({ ...rotate, hash: "next" })).toBeNull()
 	} finally {
@@ -69,7 +73,7 @@ it("binds a single-use code to its proof and stops the whole grant on refresh re
 })
 
 it("copies Dashboard session data before releasing the directory result", () => {
-	const record = { id: "test", principal: "root", member: null, workspace: null }
+	const record = { id: "test", principal: "root", member: null, workspace: null, expires_at: 2 }
 	const owned = Object.assign(record, {
 		[Symbol.dispose]() {
 			record.id = "released"
