@@ -10509,6 +10509,7 @@ export type JsonAgentMcpToolUseSessionEvent = {
 	readonly input: { readonly [key: string]: JsonValue }
 	readonly evaluated_permission?: "allow" | "ask"
 	readonly approval_summary?: string
+	readonly expires_at?: string
 	readonly tool_title?: string
 	readonly tool_annotations?: {
 		readonly read_only?: boolean
@@ -10545,6 +10546,7 @@ export type JsonAgentCustomToolUseSessionEvent = {
 	readonly name: string
 	readonly input: { readonly [key: string]: JsonValue }
 	readonly mcp_server_name?: string
+	readonly expires_at?: string
 	readonly subagent_id?: string
 }
 export type JsonAgentThinkingSessionEvent = {
@@ -17147,6 +17149,7 @@ export interface PromiseOperationTypes {
 						readonly input: { readonly [key: string]: JsonValue }
 						readonly evaluated_permission?: "allow" | "ask"
 						readonly approval_summary?: string
+						readonly expires_at?: string
 						readonly tool_title?: string
 						readonly tool_annotations?: {
 							readonly read_only?: boolean
@@ -17186,6 +17189,7 @@ export interface PromiseOperationTypes {
 						readonly name: string
 						readonly input: { readonly [key: string]: JsonValue }
 						readonly mcp_server_name?: string
+						readonly expires_at?: string
 						readonly subagent_id?: string
 				  }
 				| {

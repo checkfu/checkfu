@@ -56374,6 +56374,9 @@
 						"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
 						"description": "Set when a call to this MCP server's tool waits for the person's input (elicitation). `input.input_requests` holds the server's requests, and the answer is a user.custom_tool_result whose text is the JSON elicitation result."
 					},
+					"expires_at": {
+						"type": "string"
+					},
 					"subagent_id": {
 						"type": "string",
 						"minLength": 1,
@@ -56545,6 +56548,9 @@
 					"approval_summary": {
 						"type": "string",
 						"description": "With evaluated_permission ask: one line a person reads before approving, such as the command bash will run or the file write will change, at most 200 characters. A tool without a summary of its own shows its input. Absent when there is no input to show."
+					},
+					"expires_at": {
+						"type": "string"
 					},
 					"tool_title": {
 						"type": "string",

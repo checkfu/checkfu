@@ -23383,6 +23383,7 @@
 					"error",
 					"error_type",
 					"evaluated_permission",
+					"expires_at",
 					"from",
 					"from_version",
 					"id",
@@ -23465,7 +23466,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "00c3fa6636dc027d7aa6035ac7b97da911528b7f6e5499b293efef4cffd48afd"
+				"schemaHash": "613959b463217f9bb8544c1fca2e198b2c2a7e3403ba002b0b3771d5647ece49"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23648,6 +23649,7 @@
 			"agent.custom_tool_use": {
 				"fields": [
 					"created_at",
+					"expires_at",
 					"id",
 					"input",
 					"mcp_server_name",
@@ -23668,7 +23670,7 @@
 					"tool_use_id",
 					"type"
 				],
-				"schemaHash": "0edbf53fb1fa67253bea0989dd21a2ccc695c21d5f39b5942531be42055e276a"
+				"schemaHash": "c8fffc2e14ff376d4d0b79a65eec159cb972cf62eb19647683b367f4444050ff"
 			},
 			"agent.mcp_tool_result": {
 				"fields": [
@@ -23703,6 +23705,7 @@
 					"approval_summary",
 					"created_at",
 					"evaluated_permission",
+					"expires_at",
 					"id",
 					"input",
 					"mcp_server_name",
@@ -23729,7 +23732,7 @@
 					"tool_use_id",
 					"type"
 				],
-				"schemaHash": "eac638de69a7a017e33fe34d5c3b98cb10bcd55dffbe74814e20042b3467da6e"
+				"schemaHash": "a3d62a46e6e2dd078e97d4aef779ed1908b388b9915ba36b19c125e3cd2466ab"
 			},
 			"agent.message": {
 				"fields": [

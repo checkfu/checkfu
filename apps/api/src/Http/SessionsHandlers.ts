@@ -949,6 +949,7 @@ export type DomainSessionEvent = {
 	readonly input?: unknown
 	readonly evaluated_permission?: unknown
 	readonly approval_summary?: unknown
+	readonly expires_at?: unknown
 	readonly display?: unknown
 	readonly result?: unknown
 	readonly deny_message?: unknown
@@ -1621,6 +1622,9 @@ const storedEventOf = (
 				...(parsed.approval_summary === undefined
 					? {}
 					: { approval_summary: parsed.approval_summary }),
+				...(typeof parsed.expires_at === "number"
+					? { expires_at: DateTime.makeUnsafe(parsed.expires_at) }
+					: {}),
 				...(parsed.permission_rule === undefined
 					? {}
 					: { permission_rule: parsed.permission_rule }),
