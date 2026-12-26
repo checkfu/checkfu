@@ -67,6 +67,20 @@ export const acceptedCallChanges: ReadonlyArray<{
 	},
 	{
 		reason:
+			"The store's ID. An API Worker of the previous release ignores it, and an object of that release sends none: such a save goes by the folder's name, as before.",
+		changes: [
+			"ApiWorker.memoryRemove.args[4] is new",
+			"ApiWorker.memoryReplace.args[5] is new",
+			"ApiWorker.memoryWrite.args[5] is new",
+			"MemoryMountInfo.id is new and optional",
+		],
+	},
+	{
+		reason: "The previous release ignores it. Without it a file is placed again, as before.",
+		changes: ["ArtifactFileInfo.identity is new and optional"],
+	},
+	{
+		reason:
 			"Only a connect link sends `connect`, and only then can the answer be `same_service` or `channel_credential`. A tenant on the previous release ignores these fields: it adds a credential and keeps no service with it, or keeps the row's earlier refresh settings until the next connect. It never replaces the credential of another service.",
 		changes: [
 			'TenantCredentialCreateResult may now be status="channel_credential"',

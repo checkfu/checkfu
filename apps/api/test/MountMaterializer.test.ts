@@ -232,7 +232,7 @@ describe("Sandbox mount materialization and memory write-back", () => {
 
 		const staged = new Map<string, { hash: ReturnType<typeof createHash>; parts: number }>()
 		const files = new Map<string, string>()
-		const answers = [{ need: [0] }, { kept: [], outdated: [] }]
+		const answers = [{ need: [0] }, { kept: [], outdated: [], aside: [] }]
 		let largestWrite = 0
 		const ok = { exitCode: 0, stdout: "", stderr: "" }
 		const sandbox: Sandbox = {
