@@ -239,17 +239,26 @@ export const makeRunUsage = ({
 								JudgmentRefused.make({ ...refused, unrecoverable: false }),
 							)
 						: "guarded"
-				const answer = kept ?? (yield* ask)
+				const record = (input_tokens: number | undefined) =>
+					recordModelRequest(
+						`${params.runId}/${key}`,
+						model,
+						input_tokens === undefined ? {} : { input_tokens },
+						true,
+						admission,
+					)
+				const answer =
+					kept ??
+					(yield* ask.pipe(
+						Effect.tapError(({ usage }) =>
+							usage === undefined ? Effect.void : record(usage.input_tokens),
+						),
+						Effect.mapError(({ usage: _billed, ...refused }) => refused),
+					))
 				if (kept === undefined) {
 					yield* patchPosition((cur) => ({ ...cur, decision: { ...answer, key } }))
 				}
-				yield* recordModelRequest(
-					`${params.runId}/${key}`,
-					model,
-					answer.input_tokens === undefined ? {} : { input_tokens: answer.input_tokens },
-					true,
-					admission,
-				)
+				yield* record(answer.input_tokens)
 				return answer
 			})
 		const judgment =
