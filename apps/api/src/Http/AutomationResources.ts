@@ -28,7 +28,7 @@ import {
 	storedTriggerContext,
 	withOpeningError,
 } from "../Workflow/AutomationRunRecords.ts"
-import type { AutomationInternalStats } from "../Workflow/AutomationRunRecords.ts"
+import type { AutomationInternalStats, StoredActiveWait } from "../Workflow/AutomationRunRecords.ts"
 import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
@@ -215,6 +215,18 @@ export const retainedRunDelivery = (
 	return { body, source: trigger.delivery.source, event }
 }
 
+export const runWait = (
+	wait: StoredActiveWait,
+	executionDeadline: number | undefined,
+): NonNullable<AutomationRun["wait"]> => ({
+	node: wait.node,
+	...(wait.visit === undefined ? {} : { visit: wait.visit }),
+	kind: wait.kind,
+	message: wait.message,
+	...(wait.absent_references === undefined ? {} : { absent_references: wait.absent_references }),
+	expires_at: DateTime.makeUnsafe(automationWaitDeadline(wait.deadline_at, executionDeadline)),
+})
+
 export const presentAutomationRun = (
 	meta: AutomationRunMeta,
 	details: AutomationRunDetailsRecord,
@@ -336,15 +348,7 @@ export const presentAutomationRun = (
 		...(activeWait === null
 			? {}
 			: {
-					wait: {
-						node: activeWait.node,
-						...(activeWait.visit === undefined ? {} : { visit: activeWait.visit }),
-						kind: activeWait.kind,
-						message: activeWait.message,
-						expires_at: DateTime.makeUnsafe(
-							automationWaitDeadline(activeWait.deadline_at, position.execution_deadline),
-						),
-					},
+					wait: runWait(activeWait, position.execution_deadline),
 				}),
 		created_at: DateTime.makeUnsafe(meta.createdAt),
 	}

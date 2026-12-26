@@ -152,6 +152,7 @@ import {
 	queuedRun,
 	retainedRunDelivery,
 	runNumbers,
+	runWait,
 } from "./AutomationResources.ts"
 import type { AutomationRecordData } from "./AutomationResources.ts"
 import {
@@ -679,13 +680,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (wait !== null) {
 					waits.push({
 						branch_id: branchId,
-						node: wait.node,
-						kind: wait.kind,
-						message: wait.message,
-						...(wait.visit === undefined ? {} : { visit: wait.visit }),
-						expires_at: DateTime.makeUnsafe(
-							automationWaitDeadline(wait.deadline_at, pos.execution_deadline),
-						),
+						...runWait(wait, pos.execution_deadline),
 					})
 				}
 				pending.push(...(pos.branch_ids ?? []).toReversed())

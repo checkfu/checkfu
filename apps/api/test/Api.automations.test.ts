@@ -124,6 +124,7 @@ interface RunBody {
 	readonly result?: string
 	readonly steps?: ReadonlyArray<AutomationRunStep>
 	readonly first_turn?: { readonly status: string; readonly event_seq: number }
+	readonly wait?: { readonly message: string | null }
 }
 
 interface ErrorBody {
@@ -4892,6 +4893,78 @@ it("cancels a running workflow without starting any later nodes", { timeout: 60_
 		fetch,
 	)
 })
+
+it("lists the references that left an approval message without a value", { timeout: 30_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const review = (message: string) => ({
+				type: "approve" as const,
+				message,
+				then: { approved: "done", declined: "done", timed_out: "done" },
+			})
+			const graph = {
+				start: "review",
+				nodes: {
+					review: review(
+						"Pay {{trigger.body.amount}} EUR, {{ trigger.body.amount }}, to {{trigger.body.customer.name}} for {{trigger.body.reason}}{{trigger.body.note}}?",
+					),
+					done: { type: "end" },
+				},
+			} satisfies AutomationGraph
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Refund",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Session."),
+				...graph,
+			})
+			expect(saved.status).toBe(201)
+			const automationPath = `/v1/automations/${saved.body.id}`
+			const waitOf = Effect.fnUntraced(function* (input: Schema.Json) {
+				const fired = yield* call<RunBody>(apiFetch, "POST", `${automationPath}/run_with_input`, {
+					input,
+				})
+				const path = `/v1/automation_runs/${fired.body.id}`
+				const read = yield* call<RunBody>(apiFetch, "GET", path)
+				return { path, wait: read.body.wait }
+			})
+
+			const empty = yield* waitOf({ reason: null, note: "" })
+			const wait = {
+				node: "review",
+				kind: "approval",
+				message: "Pay  EUR, , to  for ?",
+				absent_references: ["trigger.body.amount", "trigger.body.customer.name"],
+			}
+			expect(empty.wait).toMatchObject(wait)
+
+			const complete = yield* waitOf({
+				amount: 12,
+				customer: { name: "Ada" },
+				reason: "a late parcel",
+				note: null,
+			})
+			expect(complete.wait?.message).toBe("Pay 12 EUR, 12, to Ada for a late parcel?")
+			expect(complete.wait).not.toHaveProperty("absent_references")
+
+			const edited = yield* call(apiFetch, "POST", automationPath, {
+				start: "review",
+				nodes: { ...graph.nodes, review: review("Pay {{trigger.body.other}}?") },
+			})
+			expect(edited.status).toBe(200)
+			expect((yield* call<RunBody>(apiFetch, "GET", empty.path)).body.wait).toMatchObject(wait)
+
+			const approved = yield* call(apiFetch, "POST", `${empty.path}/approval`, {
+				node: "review",
+				resolution: "approved",
+			})
+			expect(approved.status).toBe(200)
+			const settled = yield* readSettledRun(call<RunBody>(apiFetch, "GET", empty.path))
+			expect(settled.body.status).toBe("succeeded")
+		}),
+	),
+)
 
 it.each(["parent cancellation", "node timeout"] as const)(
 	"stops the child waiting for approval on %s",
