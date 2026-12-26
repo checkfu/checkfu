@@ -7,6 +7,8 @@ import { once } from "node:events"
 import { inspect } from "node:util"
 import dashboard from "../../worker.ts"
 import type { McpPreview, McpPreviewRequest } from "../../../api/src/Connection/McpPreview.ts"
+import { requestNotes } from "../../../api/test/workerd/FailureTail.ts"
+import { pathWords } from "../../../api/test/workerd/RequestNotes.ts"
 import type { OpenApiPreview } from "../../../api/src/OpenApi/Preview.ts"
 import type { JsonObject } from "effect/Schema"
 import { currentDashboardBinding, TEST_API_KEY } from "../../../mcp/test/helpers/McpHarness.ts"
@@ -88,6 +90,11 @@ export const withDashboard = async <A>(
 				...(mcp ? { MCP: { fetch: mcp } } : {}),
 				ASSETS: { fetch: assets(assetDirectory) },
 			})
+			if (response.status >= 500) {
+				requestNotes.add({
+					text: `the Dashboard answered ${response.status}: ${method} ${pathWords(incoming.url ?? "/")}`,
+				})
+			}
 			outgoing.writeHead(response.status, Object.fromEntries(response.headers))
 			if (response.body === null) {
 				outgoing.end()
@@ -120,6 +127,9 @@ export const withDashboard = async <A>(
 			}
 			const failure = `Dashboard test server failed: ${inspect(error)}`
 			process.stderr.write(`${incoming.method} ${incoming.url?.split("?")[0]}: ${failure}\n`)
+			requestNotes.add({
+				text: `the test's Dashboard server made a 500: ${incoming.method} ${pathWords(incoming.url ?? "/")}`,
+			})
 			outgoing.writeHead(500).end(failure)
 		})
 	})

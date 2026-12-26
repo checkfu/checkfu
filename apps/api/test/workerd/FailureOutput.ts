@@ -1,12 +1,14 @@
 import { afterEach } from "vitest"
-import { reportWorkerOutput, stackOutputs } from "./FailureTail.ts"
+import { reportWorkerOutput, requestNotes, stackOutputs } from "./FailureTail.ts"
+
+requestNotes.watch()
+
+const write = (message: string) => {
+	process.stderr.write(message)
+}
 
 afterEach(({ task }) => {
-	reportWorkerOutput(
-		stackOutputs,
-		task.result?.state === "fail" ? task.name : undefined,
-		(message) => {
-			process.stderr.write(message)
-		},
-	)
+	const failedTest = task.result?.state === "fail" ? task.name : undefined
+	requestNotes.report(failedTest, write)
+	reportWorkerOutput(stackOutputs, failedTest, write)
 })
