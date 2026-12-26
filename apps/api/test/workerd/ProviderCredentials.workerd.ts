@@ -968,7 +968,22 @@ describe("Agent model credentials through public clients", () => {
 				.poll(() => api.apiJson(`/v1/sessions/${session.id}/usage/requests`), { timeout: 30_000 })
 				.toMatchObject({
 					status: 200,
-					body: { data: [{ provider: "openrouter", status: "settled", turn: 1, usage: null }] },
+					body: {
+						data: [
+							{
+								provider: "openrouter",
+								status: "settled",
+								turn: 1,
+								usage: {
+									input_tokens: 0,
+									output_tokens: 0,
+									cache_read_input_tokens: 0,
+									cache_creation_input_tokens: 0,
+									cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 },
+								},
+							},
+						],
+					},
 				})
 		},
 	)
