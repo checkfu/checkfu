@@ -80,20 +80,27 @@ const keptToolSettings = (desired: PlannedAgent, saved: OpenApiTool): string | u
 		: `The file leaves out ${left.join(" and ")} in the toolset ${saved.name}, so the saved values stay until something else in tools changes.`
 }
 
-const newestVersion = (
+interface Newest {
+	readonly version: number
+	readonly archived: boolean
+}
+
+const readNewest = (
 	api: CheckfuClient["api"],
 	{ kind, id }: Pick<KeptPin, "kind" | "id">,
-): Effect.Effect<number | undefined> => {
-	const version =
+): Effect.Effect<Newest | undefined> => {
+	const newest =
 		kind === "artifact"
 			? api.artifacts
 					.get({ params: { artifact_id: ArtifactId.make(id) } })
-					.pipe(Effect.map((artifact) => artifact.version))
+					.pipe(Effect.map(({ version }) => ({ version, archived: false })))
 			: api.agents
 					.get({ params: { agent_id: AgentId.make(id) }, query: {} })
-					.pipe(Effect.map((agent) => agent.version))
+					.pipe(
+						Effect.map(({ version, archived_at }) => ({ version, archived: archived_at !== null })),
+					)
 	// A key may apply an Agent without reading what it uses, so the note then says less.
-	return version.pipe(Effect.orElseSucceed(() => undefined))
+	return newest.pipe(Effect.orElseSucceed(() => undefined))
 }
 
 /** What each Agent file leaves out and the saved Agent therefore keeps, by file. */
@@ -120,12 +127,17 @@ export const keptChoices = (api: CheckfuClient["api"], { resources }: ProjectPla
 					]
 				: [],
 		)
-		const newest = new Map<string, number | undefined>()
+		const updated = new Set(
+			resources.flatMap(({ row, desired }) =>
+				desired.kind === "agent" && row.action === "update" && row.id !== undefined ? [row.id] : [],
+			),
+		)
+		const newest = new Map<string, Newest | undefined>()
 		yield* Effect.forEach(
 			new Map(agents.flatMap(({ pins }) => pins.map((pin) => [pin.id, pin] as const))),
 			([id, pin]) =>
-				Effect.map(newestVersion(api, pin), (version) => {
-					newest.set(id, version)
+				Effect.map(readNewest(api, pin), (found) => {
+					newest.set(id, found)
 				}),
 			{ concurrency: 4, discard: true },
 		)
@@ -133,14 +145,20 @@ export const keptChoices = (api: CheckfuClient["api"], { resources }: ProjectPla
 			agents.flatMap(({ file, pins, tools }) => {
 				const notes = [
 					...pins.flatMap(({ id, version }) => {
-						const latest = newest.get(id)
+						const found = newest.get(id)
+						// An Agent that this apply changes gets its next version.
+						const latest = found === undefined ? undefined : found.version + Number(updated.has(id))
 						return latest === version
 							? []
 							: [
 									`The file names no version of ${id}, so the Agent keeps version ${version}${
 										latest === undefined
 											? "."
-											: `; the newest is ${latest}. Write version: ${latest} to move it.`
+											: `; the newest is ${latest}.${
+													found?.archived
+														? " It is archived."
+														: ` Write version: ${latest} to move it.`
+												}`
 									}`,
 								]
 					}),

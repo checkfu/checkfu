@@ -49,6 +49,15 @@ const fixture = Effect.gen(function* () {
 			parsed(args, { stdin: JSON.stringify(body) }).pipe(
 				Effect.map((value) => value as { readonly id: string }),
 			),
+		idOf: (relative: string) =>
+			fs.readFileString(file("checkfu-lock.json")).pipe(
+				Effect.map((text) => {
+					const lock = JSON.parse(text) as {
+						readonly resources: Readonly<Record<string, { readonly id: string }>>
+					}
+					return lock.resources[`./${relative}`]?.id ?? ""
+				}),
+			),
 		/** The action and the reason of the Agent `agents/reporter.yaml`. */
 		reporterRow: (
 			paths: ReadonlyArray<string>,
@@ -134,6 +143,29 @@ it("says which newer version of a Skill or subagent an Agent file without a vers
 			expect(yield* reporterRow([reporter])).toEqual({ action: "unchanged", reason: undefined })
 			yield* write(reporter, source(", version: 2"))
 			expect(yield* reporterRow([reporter])).toEqual({ action: "update", reason: line(helper) })
+
+			yield* created(["agents", "archive", "--agent-id", helper], {})
+			expect((yield* reporterRow([reporter])).reason).toBe(
+				`The file names no version of ${helper}, so the Agent keeps version 1; the newest is 2. It is archived.`,
+			)
+		}),
+	))
+
+it("counts the version that the same apply gives a subagent named by its ID", () =>
+	testProject(({ reporterRow, write, idOf }) =>
+		Effect.gen(function* () {
+			const helper = "agents/helper.yaml"
+			yield* write(helper, agentSource("Helper"))
+			yield* write(reporter, agentSource("Reporter"))
+			yield* reporterRow(["."], "--yes")
+			const id = yield* idOf(helper)
+			yield* write(reporter, `${agentSource("Reporter")}subagents: {agents: [{agent_id: ${id}}]}\n`)
+			yield* reporterRow(["."], "--yes")
+			yield* write(helper, `${agentSource("Helper")}system: Help.\n`)
+			expect(yield* reporterRow(["."])).toEqual({
+				action: "unchanged",
+				reason: `The file names no version of ${id}, so the Agent keeps version 1; the newest is 2. Write version: 2 to move it.`,
+			})
 		}),
 	))
 
