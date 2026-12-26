@@ -13,7 +13,7 @@ export const makePiTestServer = (
 	options?: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "builtinTools">,
 ) =>
 	Effect.gen(function* () {
-		const { layer, sessionClient, workspaceFiles } = makePiDurableTestLayer(model, {
+		const { layer, fileStore, sessionClient, workspaceFiles } = makePiDurableTestLayer(model, {
 			mcpTools: [],
 			...options,
 		})
@@ -21,6 +21,7 @@ export const makePiTestServer = (
 		const { fetch } = yield* makeApiHandler.pipe(Effect.provide(context))
 		const run = Effect.runPromiseWith(context)
 		return {
+			fileStore,
 			workspaceFiles,
 			/** Makes a session the subagent of another, as `subagent_start` opens one. */
 			makeSubagent: (parent: string, child: string) => {

@@ -381,6 +381,7 @@ it.runIf(python)(
 		}
 		let filesOf: ((sessionId: string) => Map<string, string>) | undefined
 		let link: Effect.Success<ReturnType<typeof makePiTestServer>>["makeSubagent"] | undefined
+		let slowSaves: (() => void) | undefined
 		let early: Response | undefined
 		let runs = 0
 		await withTestApi(
@@ -428,6 +429,12 @@ with Checkfu() as client:
         delete_customer("c_1", [upload])
     sessions = client.pages(client.sessions.list, params={"include_archived": True})
     assert {item["id"] for item in sessions} == {session["id"], other}
+    client._http.post("/test/slow-saves").raise_for_status()
+    late = client.sessions.create(body={"agent": agent["id"], "metadata": {"customer": "c_3"}})["id"]
+    client.sessions.runs.create(late, body={"prompt": "Report", "wait": True})
+    delete_customer("c_3", [])
+    time.sleep(3)
+    assert client.files.list(params={"session_id": late})["data"] == []
     files = {item["id"] for item in client.pages(client.files.list)}
     assert others_report in files and not files & {report, childs_report, upload}, files
 `,
@@ -439,6 +446,10 @@ with Checkfu() as client:
 				const [, parent, child] = /^\/test\/subagents\/([^/]+)\/([^/]+)$/u.exec(pathname) ?? []
 				if (parent !== undefined && child !== undefined) {
 					await link?.(parent, child)
+					return new Response()
+				}
+				if (pathname === "/test/slow-saves") {
+					slowSaves?.()
 					return new Response()
 				}
 				const [, id, call] = /^\/v1\/sessions\/([^/]+)\/(runs|outputs)$/u.exec(pathname) ?? []
@@ -458,10 +469,11 @@ with Checkfu() as client:
 			},
 			Effect.tap(
 				makePiTestServer(async (model) => makeAssistantReply(model, null, "Done", 1, 1)),
-				({ makeSubagent, workspaceFiles }) =>
+				({ fileStore, makeSubagent, workspaceFiles }) =>
 					Effect.sync(() => {
 						filesOf = workspaceFiles
 						link = makeSubagent
+						slowSaves = () => fileStore.setBeforeStore(Effect.sleep("4 seconds"))
 					}),
 			),
 		)
