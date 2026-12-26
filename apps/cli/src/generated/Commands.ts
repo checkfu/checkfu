@@ -1528,7 +1528,7 @@ const agentsRollbackCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRollbackCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
+		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
