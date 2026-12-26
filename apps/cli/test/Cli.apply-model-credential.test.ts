@@ -97,9 +97,7 @@ const project = Effect.gen(function* () {
 	return { cli, fs, path, root, run, row, save, agent, choose }
 })
 
-const inProject = <E, R>(
-	body: (fixture: Effect.Success<typeof project>) => Effect.Effect<void, E, R>,
-) =>
+const inProject = <E>(body: (fixture: Effect.Success<typeof project>) => Effect.Effect<void, E>) =>
 	Effect.runPromise(
 		Effect.scoped(
 			project.pipe(

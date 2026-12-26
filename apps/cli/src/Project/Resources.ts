@@ -68,6 +68,7 @@ import * as Option from "effect/Option"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { listAll } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
 import {
@@ -800,15 +801,8 @@ export const updateResource = (
 	const changes = configurationChanges(current, definition.body)
 	switch (current.type) {
 		case "agent": {
-			const { fallbacks, ...model } = isJsonObject(changes.model) ? changes.model : {}
-			const clearsNothing =
-				isJsonArray(fallbacks) &&
-				fallbacks.length === 0 &&
-				(current.model.fallbacks ?? []).length === 0
 			return Schema.decodeEffect(UpdateAgentBody)({
 				...changes,
-				// A server older than fallbacks refuses the field, so an empty list goes only to clear one.
-				...(clearsNothing ? { model } : {}),
 				...(changes.metadata === undefined
 					? {}
 					: {
@@ -820,7 +814,16 @@ export const updateResource = (
 				version: current.version,
 			}).pipe(
 				Effect.flatMap((payload) =>
-					api.agents.update({ params: { agent_id: current.id }, payload }),
+					api.agents.update({
+						params: { agent_id: current.id },
+						// A server older than fallbacks refuses the field, so an empty list goes only to clear one.
+						payload:
+							typeof payload.model === "object" &&
+							payload.model.fallbacks?.length === 0 &&
+							!current.model.fallbacks?.length
+								? { ...payload, model: Struct.omit(payload.model, ["fallbacks"]) }
+								: payload,
+					}),
 				),
 				Effect.mapError(formatClientError),
 			)
