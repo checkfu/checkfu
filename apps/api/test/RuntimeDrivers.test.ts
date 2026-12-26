@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import { WebhookDeliveryStore } from "../src/Webhooks/WebhookDeliveryStore.ts"
 import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
 import {
 	withRuntimeDrivers,
@@ -78,6 +79,7 @@ it.effect("replays a saved workspace page with only the restoring runtime's serv
 				Layer.mock(FileStore, {}),
 				Layer.mock(ArtifactStore, {}),
 				Layer.mock(EnvironmentLayerObjects, {}),
+				Layer.mock(WebhookDeliveryStore, {}),
 			)
 			return Layer.build(withRuntimeDrivers(graph, workspaceDrivers))
 		}
@@ -134,6 +136,7 @@ it.effect("fails registered callbacks when the runtime cannot finish building", 
 			Layer.mock(FileStore, {}),
 			Layer.mock(ArtifactStore, {}),
 			Layer.mock(EnvironmentLayerObjects, {}),
+			Layer.mock(WebhookDeliveryStore, {}),
 			Layer.effectDiscard(
 				Effect.gen(function* () {
 					yield* Deferred.succeed(registered, yield* WorkspaceStopDriver)

@@ -416,6 +416,8 @@ const makeConnection = connectionInit.pipe(
 				Effect.sync(() => providers().listModels(workspaceId)),
 			deleteProviderCredential: (id: ProviderCredentialId, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().remove(id, workspaceId)),
+			eraseProviderCredentials: (workspaceId: WorkspaceId, limit: number) =>
+				Effect.sync(() => providers().eraseWorkspace(workspaceId, limit)),
 			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>
 				Effect.promise(() => providers().dispatchWorkflowModel(workspaceId, id, body)),
 			dispatchJudgment: (id: ProviderCredentialId, body: string) =>
@@ -457,6 +459,8 @@ const makeConnection = connectionInit.pipe(
 				Effect.sync(() => oauthClients().update(workspaceId, id, change)),
 			deleteOAuthClient: (workspaceId: WorkspaceId, id: OAuthClientId) =>
 				Effect.sync(() => oauthClients().remove(workspaceId, id)),
+			eraseOAuthClients: (workspaceId: WorkspaceId, limit: number) =>
+				Effect.sync(() => oauthClients().eraseWorkspace(workspaceId, limit)),
 			oauthClientForService: (workspaceId: WorkspaceId, service: string) =>
 				Effect.sync(() => oauthClients().forService(workspaceId, service)),
 			recordConnectSignIn: (
