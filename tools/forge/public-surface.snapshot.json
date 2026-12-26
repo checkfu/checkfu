@@ -7775,7 +7775,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "74ebdae8b24f2ade6e0b41f185686cd279e6caf672835b90da9ea5de8b1822b2"
+						"schemaHash": "35496abfaa6318b376e20641f239ae17923c6b25b6fd5c45efa41a2fa3832bc0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -23396,6 +23396,7 @@
 					"model_request_start_id",
 					"model_usage",
 					"name",
+					"output_grade",
 					"permission_rule",
 					"permission_source",
 					"position",
@@ -23464,7 +23465,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "3f3abe321db892de2d894367aa2a6c1eea228a8d0f8ef3e56bd160332b243fb4"
+				"schemaHash": "24c8f691400573b04ad05d4320660d3e5141284a839087edb3b04effde6ad7c7"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23511,6 +23512,7 @@
 					"actor",
 					"budget_stop",
 					"completed_at",
+					"context",
 					"cost",
 					"error",
 					"first_event_seq",
@@ -23552,7 +23554,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "6aed6588d62c8daf428ea93d4cea9f34652490812bde6dc54552d3c6a43fa20b"
+				"schemaHash": "7e4ca5bbdc2aa37d62e58e084343e9799c1c2ec01f0765fe51c0a24f2c04871c"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -23855,6 +23857,7 @@
 					"created_at",
 					"id",
 					"interrupted",
+					"output_grade",
 					"processed_at",
 					"seq",
 					"stop_details",
@@ -23864,7 +23867,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "7e9dab9e91bcd4b3f46b74b383372b23564abc8734949120ddd3f5a3d39d4424"
+				"schemaHash": "aaefc1006f8abd81bdee7b9e9c105be12092e2e154b86820244a8aa4b5159f1e"
 			},
 			"session.status_queued": {
 				"fields": ["created_at", "id", "position", "processed_at", "reason", "seq", "turn", "type"],
@@ -23974,7 +23977,7 @@
 			"user.interrupt": {
 				"fields": ["actor", "created_at", "id", "processed_at", "seq", "type"],
 				"required": ["created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "81f233ae76843e07fc65471803f952eeaa767fcdb387b4ac4303109267cece0d"
+				"schemaHash": "94caf6c222e60089a6f39d7c61e98d7ed98f366ae3ea674d3fad56f551766d4f"
 			},
 			"user.message": {
 				"fields": [
@@ -23989,7 +23992,7 @@
 					"type"
 				],
 				"required": ["content", "created_at", "id", "processed_at", "seq", "type"],
-				"schemaHash": "665e9a23bda2bef3f3dc452aa4330231f1e7ed7adc961a1a943d02b6bafdef74"
+				"schemaHash": "71cfde6ffeb119eccdcb444ebc6ae9651dd2eee0cb6e8ee1aeaf455325b7b23f"
 			},
 			"user.message_cancelled": {
 				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
@@ -24027,7 +24030,7 @@
 					"type"
 				],
 				"required": ["created_at", "id", "processed_at", "result", "seq", "tool_use_id", "type"],
-				"schemaHash": "e5ab6dc0845cf68ee29b5c8d82a01cdf499d69e01b5cb47fd58162cd4a6e1e4f"
+				"schemaHash": "075303123b34d74c5a275761fa1c21785cefff04e01bbe8c7798ce47ad23d5e8"
 			}
 		},
 		"sessionEventPreviews": {
@@ -26273,6 +26276,7 @@
 					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PaginationCursorCycleError",
 					"parseApiErrorEnvelope",
 					"parseNormalizedApiUrl",
@@ -26757,6 +26761,7 @@
 					"OpenApiToolset",
 					"OperationShape",
 					"OtelExporterCreateParams",
+					"OutputGrade",
 					"PageEnvelope",
 					"ParamsByOperation",
 					"PathOf",
@@ -27945,6 +27950,7 @@
 					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PermissionPolicy",
 					"PermissionRule",
 					"PermissionSource",
@@ -28230,6 +28236,7 @@
 					"OpenApiSignIn",
 					"OpenApiSource",
 					"OpenApiToolset",
+					"OutputGrade",
 					"PermissionPolicy",
 					"PermissionRule",
 					"PermissionSource",
@@ -38645,7 +38652,7 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "e7c3b7085950be116b39402b2068057df3ae9199f5c56a6a6ff6ac86ea74a92c"
+				"schemaHash": "78e2a4843c0fc67cf7d9fa9ba29f2d451c4baae70921dbd510a16ce46b7fa719"
 			},
 			"execute_read": {
 				"readOnly": true,

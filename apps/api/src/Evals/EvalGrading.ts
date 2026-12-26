@@ -19,7 +19,7 @@ const unfinished = (run: SessionRunResource): string => {
 		return `The run failed: ${run.error.message}`
 	}
 	return run.status === "requires_action"
-		? "The run stopped to wait for a tool confirmation or a custom tool result."
+		? "The run stopped to wait for an answer to a question, a tool confirmation or a custom tool result, and an eval run gives none. Put what the agent asks for in the case's input, or evaluate an agent version that does not wait."
 		: `The run ended ${run.status}.`
 }
 

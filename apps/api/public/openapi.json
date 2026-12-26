@@ -21152,9 +21152,7 @@
 												"properties": {
 													"actor": {
 														"type": "string",
-														"minLength": 1,
-														"maxLength": 200,
-														"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+														"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 													},
 													"runs": {
 														"type": "integer",
@@ -54118,9 +54116,7 @@
 						"anyOf": [
 							{
 								"type": "string",
-								"minLength": 1,
-								"maxLength": 200,
-								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+								"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 							},
 							{
 								"type": "null"
@@ -54260,6 +54256,17 @@
 						],
 						"description": "What the run has cost, as on its session.status_idle event. Null while it is queued or running."
 					},
+					"context": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/TurnContext"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "How full the conversation's context is after the run, as on its session.status_idle event. Null while the run is queued or running, when none of its model requests reported its tokens, when the session was terminated, and for a run that ended before the server was upgraded to a version that records it."
+					},
 					"tool_calls": {
 						"type": "array",
 						"items": {
@@ -54379,29 +54386,7 @@
 					"output_grade": {
 						"anyOf": [
 							{
-								"type": "object",
-								"properties": {
-									"status": {
-										"type": "string",
-										"enum": ["valid", "invalid"],
-										"description": "valid: the final reply matched output_schema. invalid: it did not."
-									},
-									"attempts": {
-										"type": "integer",
-										"minimum": 1,
-										"maximum": 9007199254740991,
-										"description": "Replies checked: the first and one for each correction sent back."
-									},
-									"errors": {
-										"type": "array",
-										"items": {
-											"type": "string"
-										},
-										"description": "Why the final reply did not match, or empty when it did."
-									}
-								},
-								"required": ["status", "attempts", "errors"],
-								"additionalProperties": false
+								"$ref": "#/components/schemas/OutputGrade"
 							},
 							{
 								"type": "null"
@@ -66703,6 +66688,31 @@
 				"required": ["type", "name", "base_url", "operations"],
 				"additionalProperties": false
 			},
+			"OutputGrade": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["valid", "invalid"],
+						"description": "valid: the final reply matched output_schema. invalid: it did not."
+					},
+					"attempts": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "Replies checked: the first and one for each correction sent back."
+					},
+					"errors": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Why the final reply did not match, or empty when it did."
+					}
+				},
+				"required": ["status", "attempts", "errors"],
+				"additionalProperties": false
+			},
 			"RedactMemoryBody": {
 				"type": "object",
 				"properties": {
@@ -68835,6 +68845,32 @@
 						"additionalProperties": false,
 						"description": "With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it."
 					},
+					"output_grade": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": ["valid", "invalid"],
+								"description": "valid: the final reply matched output_schema. invalid: it did not."
+							},
+							"attempts": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991,
+								"description": "Replies checked: the first and one for each correction sent back."
+							},
+							"errors": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Why the final reply did not match, or empty when it did."
+							}
+						},
+						"required": ["status", "attempts", "errors"],
+						"additionalProperties": false,
+						"description": "Whether the reply matched the run's output_schema, as on the run. Left out for a run without output_schema, one that ended without a reply, and one from an older server."
+					},
 					"cancelled_event_ids": {
 						"type": "array",
 						"items": {
@@ -69862,6 +69898,23 @@
 					}
 				},
 				"required": ["eval_set_id"],
+				"additionalProperties": false
+			},
+			"TurnContext": {
+				"type": "object",
+				"properties": {
+					"used_tokens": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991,
+						"description": "The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models."
+					},
+					"compacted": {
+						"type": "boolean",
+						"description": "True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full."
+					}
+				},
+				"required": ["used_tokens", "compacted"],
 				"additionalProperties": false
 			},
 			"TurnCost": {
@@ -71720,9 +71773,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					}
 				},
 				"required": ["id", "seq", "type", "created_at", "processed_at"],
@@ -71961,9 +72012,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"traceparent": {
 						"type": "string",
@@ -72098,9 +72147,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"tool_use_id": {
 						"type": "string",

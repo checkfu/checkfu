@@ -95,6 +95,91 @@ describe("Runner work endpoints", () => {
 		}
 	})
 
+	it.each(["replaced", "deleted"])(
+		"keep work from a runner whose key was %s while it waited, for a runner with the new key",
+		async (change) => {
+			const base = makePiDurableTestLayer(async (model) =>
+				makeAssistantReply(model, null, "unused", 1, 1),
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const local = yield* makeLocalRunnerWork
+						const { fetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(RunnerWork, local.service),
+						)
+						const call = (
+							method: string,
+							path: string,
+							headers: Record<string, string>,
+							body?: unknown,
+						) =>
+							Effect.gen(function* () {
+								const response = yield* sendRequest(fetch, {
+									method,
+									path,
+									headers,
+									...(body === undefined ? {} : { body }),
+								})
+								const text = yield* Effect.promise(() => response.text())
+								return {
+									status: response.status,
+									body: (text === "" ? {} : JSON.parse(text)) as Body,
+								}
+							})
+						const { id } = (yield* call("POST", "/v1/environments", AUTH_HEADERS, {
+							name: "On-prem",
+							config: { type: "self_hosted" },
+						})).body
+						const path = `/v1/environments/${id}`
+						const newKey = Effect.map(
+							call("POST", `${path}/runner_key`, AUTH_HEADERS),
+							({ body }) => body.key,
+						)
+						const lease = (key: string, wait_seconds: number) =>
+							call(
+								"POST",
+								`${path}/work/lease`,
+								{ authorization: `Bearer ${key}` },
+								{ runner_id: "host-1", wait_seconds },
+							)
+						const waiting = yield* Effect.forkChild(lease(yield* newKey, 20))
+						while ((yield* local.service.runner(id)) === null) {
+							yield* Effect.sleep("5 millis")
+						}
+						if (change === "deleted") {
+							const deleted = yield* call("DELETE", `${path}/runner_key`, AUTH_HEADERS)
+							expect(deleted.status).toBe(200)
+						}
+						const key = change === "deleted" ? undefined : yield* newKey
+						const result = { exit_code: 0, stdout: "hi", stderr: "" }
+						const submitted = yield* Effect.forkChild(
+							local.submit(id, {
+								session_id: "sesn_1",
+								op: "exec",
+								argv: ["echo", "hi"],
+								cwd: null,
+								env: {},
+								stdin_base64: null,
+								stdin_file: null,
+							}),
+						)
+						const refused = yield* Fiber.join(waiting)
+						expect(refused.status).toBe(401)
+						expect(refused.body.items).toBeUndefined()
+
+						const taken = yield* lease(key ?? (yield* newKey), 0)
+						expect(taken.body.items).toMatchObject([{ argv: ["echo", "hi"] }])
+						yield* local.service.report(id, "host-1", taken.body.items[0]!.id, result)
+						expect(yield* Fiber.join(submitted)).toEqual({ _tag: "completed", result })
+					}).pipe(Effect.scoped, Effect.provide(base.layer)),
+				)
+			} finally {
+				await base.closeAll()
+			}
+		},
+	)
+
 	it("serve an environment's work only to that environment's runner key", async () => {
 		const base = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),

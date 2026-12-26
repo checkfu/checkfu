@@ -239,7 +239,7 @@ const keyOrigin = (savedCredential: string | null | undefined): string | undefin
 	}
 	return savedCredential === null
 		? "The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace."
-		: `The request used the saved provider credential ${savedCredential}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${savedCredential}.`
+		: `The request used the saved provider credential ${savedCredential}; replace its key on the Models page of the Dashboard, with "checkfu provider-credentials update" or with POST /v1/provider_credentials/${savedCredential}.`
 }
 
 const SWITCH_MODEL = "POST /v1/sessions/{session_id}/runtime"

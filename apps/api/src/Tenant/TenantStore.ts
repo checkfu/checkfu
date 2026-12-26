@@ -14,7 +14,6 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
-import { DELETED } from "@checkfu/domain/Listing"
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
@@ -108,34 +107,6 @@ const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
 const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
-
-/** The listing row that marks a file as deleted, so that lists leave it out. */
-export const fileDeletedListingRow = (
-	id: string,
-	workspaceId: string,
-	deletedAt: number,
-): TenantListingUpsertRow => ({
-	kind: "file",
-	id,
-	workspace_id: workspaceId,
-	created_at: deletedAt,
-	agent_id: null,
-	status: DELETED,
-	resource_created_at: null,
-	resource_name_search: null,
-	resource_name_version: null,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
 
 /** Parsed routing components extracted from a tenant-scoped API key. */
 export interface ParsedTenantApiKey {
@@ -1968,6 +1939,17 @@ ORDER BY 1 LIMIT ?`,
 				}
 			})
 
+		// Rows that v0.0.9 wrote for resources listed from their own records. An API Worker of that release
+		// still writes them during an update, so this is no migration.
+		const unreadListingRowsPruned = sqlAll(
+			sql,
+			`DELETE FROM listing WHERE rowid IN (
+				SELECT rowid FROM listing
+				WHERE kind IN ('agent', 'artifact', 'environment', 'file', 'memory_store') LIMIT ?
+			) RETURNING 1`,
+			limit,
+		).length
+
 		// 5. Prune superseded (> 30d) or deleted-webhook (> 30d) webhook_subscription_history rows, preserving the live baseline row.
 		const historyCutoff = nowMs - WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS
 		const webhookHistoryPruned = sqlAll(
@@ -2025,6 +2007,7 @@ ORDER BY 1 LIMIT ?`,
 			idempotencyPruned >= limit ||
 			budgetDedupPruned >= limit ||
 			listingTombstonesPruned >= limit ||
+			unreadListingRowsPruned >= limit ||
 			sessionListingMemoryPruned >= limit ||
 			sessionListingVaultsPruned >= limit ||
 			webhookHistoryPruned >= limit ||
@@ -2479,10 +2462,6 @@ export const runTenantAlarmJobs = async (
 			if (file === null || file.internal) {
 				return
 			}
-			store.recordListingRows(
-				[fileDeletedListingRow(file.id, file.workspace_id, file.updated_at)],
-				[],
-			)
 			if (options?.announceExpired === undefined) {
 				throw new Error("No publisher for expired files")
 			}

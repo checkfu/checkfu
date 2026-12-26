@@ -203,7 +203,7 @@ export const WebhookSigningSecret = Html.component({
 				.on("submit", Message.Submitted())
 				.children(
 					h.p.children(
-						"The previous secret keeps working during the grace period. Update your receiver with the new secret before it ends.",
+						"The previous secret keeps working for 24 hours. Update your receiver with the new secret before they end.",
 					),
 					needsSignIn
 						? Callout(h, "error", [

@@ -15,17 +15,6 @@ import { formatClientError, usageError } from "../Errors.ts"
 
 type DownloadError = Parameters<typeof formatClientError>[0]
 
-/** Where a download goes: the path given with --output, or the file's own name. */
-export type DownloadTarget =
-	| { readonly _tag: "Output"; readonly path: string }
-	| { readonly _tag: "OwnName"; readonly path: string }
-
-export const downloadTarget = (output: Option.Option<string>, ownName: string): DownloadTarget =>
-	Option.match(output, {
-		onNone: () => ({ _tag: "OwnName", path: ownName }),
-		onSome: (path) => ({ _tag: "Output", path }),
-	})
-
 /** A download's body, with the size and sha256 it must match. */
 export interface DownloadBody {
 	readonly body: Stream.Stream<Uint8Array, DownloadError>
@@ -50,19 +39,29 @@ export const requireFullDownload = <E, R>(
 		return yield* usageError(`Unexpected ${what} download response.`)
 	})
 
+/** Writes a download to the path or folder given with --output, or to the file's own name here. */
 export const downloadTo = <R>(
-	destination: DownloadTarget,
+	output: Option.Option<string>,
+	ownName: string,
 	read: Effect.Effect<DownloadBody, DownloadError, R>,
 ) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const target = destination.path
+		const given = Option.getOrElse(output, () => ownName)
+		if (given === "-") {
+			return yield* usageError("--output takes a file or a folder, not - for standard output.")
+		}
+		const intoFolder = yield* fs.stat(given).pipe(
+			Effect.map(({ type }) => type === "Directory"),
+			Effect.orElseSucceed(() => false),
+		)
+		const target = intoFolder && Option.isSome(output) ? path.join(given, ownName) : given
 		const unwritable = (error: PlatformError.PlatformError) =>
 			usageError(`${target}: ${error.message}`)
 		const targetExists = () =>
 			usageError(
-				destination._tag === "Output"
+				Option.isSome(output)
 					? `${target} already exists; choose another --output path or remove the file.`
 					: `${target} already exists; pass --output to write somewhere else.`,
 			)
@@ -74,7 +73,10 @@ export const downloadTo = <R>(
 		// Pin staging to the physical parent so cleanup survives changes to a symlink.
 		const parent = yield* Effect.tryPromise({
 			try: () => realpath(path.dirname(target)),
-			catch: (error) => usageError(`${target}: ${String(error)}`),
+			catch: () =>
+				usageError(
+					`${target}: the folder ${path.dirname(target)} does not exist or cannot be opened.`,
+				),
 		})
 		const temporary = path.join(parent, `checkfu-download-${suffix}`)
 		yield* Effect.acquireRelease(fs.makeDirectory(temporary, { mode: 0o700 }), () =>
@@ -113,5 +115,5 @@ export const downloadTo = <R>(
 					error.reason._tag === "AlreadyExists" ? targetExists() : unwritable(error),
 				),
 			)
-		return received
+		return { path: target, size: received }
 	}).pipe(Effect.scoped)

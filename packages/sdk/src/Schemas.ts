@@ -11,7 +11,7 @@ import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 import {
 	AgentId,
 	SessionId,
-	Actor,
+	RecordedActor,
 	SinglePathSegmentCheck,
 	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
@@ -2073,7 +2073,7 @@ export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
-		actor: Schema.optionalKey(Actor),
+		actor: Schema.optionalKey(RecordedActor),
 		traceparent: Schema.optionalKey(TraceParent),
 		imported: Schema.optionalKey(
 			Schema.Literal(true).annotate({
@@ -2081,7 +2081,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": { actor: Schema.optionalKey(Actor) },
+	"user.interrupt": { actor: Schema.optionalKey(RecordedActor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",
@@ -2100,7 +2100,7 @@ export const SessionEventFields = {
 		turn: PositiveInt.annotate({ description: "The later turn the message waits for." }),
 	},
 	"user.tool_confirmation": {
-		actor: Schema.optionalKey(Actor),
+		actor: Schema.optionalKey(RecordedActor),
 		tool_use_id: ResourceId,
 		result: ToolConfirmationResult,
 		deny_message: Schema.optionalKey(DenyMessage),
@@ -4899,6 +4899,20 @@ export const BudgetStop = Schema.Struct({
 		"Raising the budget's hard_limit or pausing it lets the next turn run; so does the session's own limit, or the window ending.",
 })
 export type BudgetStop = typeof BudgetStop.Type
+
+/** How a run's final reply matched its output_schema. */
+export const OutputGrade = Schema.Struct({
+	status: Schema.Literals(["valid", "invalid"]).annotate({
+		description: "valid: the final reply matched output_schema. invalid: it did not.",
+	}),
+	attempts: PositiveInt.annotate({
+		description: "Replies checked: the first and one for each correction sent back.",
+	}),
+	errors: Schema.Array(Schema.String).annotate({
+		description: "Why the final reply did not match, or empty when it did.",
+	}),
+})
+export type OutputGrade = typeof OutputGrade.Type
 
 export const ListBudgetsResponse = Schema.Struct({
 	data: Schema.Array(Budget),

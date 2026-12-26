@@ -9,6 +9,7 @@ import { Effect, Redacted, Schema } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import type { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import {
+	apiMessage,
 	Credential,
 	credentialChoice,
 	isProvider,
@@ -18,17 +19,6 @@ import {
 } from "../model-provider-credentials.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { dashboardFetch } from "../dashboard-fetch.ts"
-
-const apiMessage = (body: unknown) =>
-	typeof body === "object" &&
-	body !== null &&
-	"error" in body &&
-	typeof body.error === "object" &&
-	body.error !== null &&
-	"message" in body.error &&
-	typeof body.error.message === "string"
-		? body.error.message
-		: null
 
 async function createProviderCredential(
 	body: {

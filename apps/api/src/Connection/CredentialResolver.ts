@@ -1,4 +1,4 @@
-import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
+import { credentialBinding, matchesRepositoryBinding } from "@checkfu/sdk/CredentialTarget"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
 import type { HeldSecret, SecretCustody } from "./SecretCustody.ts"
 import type { McpRefusal } from "@checkfu/pi/mcp"
@@ -43,7 +43,7 @@ export const staticCredential = (
 					: "The credential holds no token. Update it with a token before trying again.",
 		)
 	}
-	if (!matchesBinding(credentialBinding(held.auth), url)) {
+	if (!matchesRepositoryBinding(credentialBinding(held.auth), url)) {
 		return credentialRefused("This credential is not for this address.")
 	}
 	const auth = JSON.stringify(held.auth)

@@ -719,6 +719,28 @@ export interface OperationInput {
 	readonly omit?: string | undefined
 }
 
+const checkQueryNames = (
+	id: string,
+	names: ReadonlyArray<string>,
+	query: QueryInput,
+	otherwise = "",
+): void => {
+	const unknown = Object.entries(query).flatMap(([name, value]) =>
+		value === undefined || value === null || names.includes(name) ? [] : [name],
+	)
+	if (unknown.length > 0) {
+		throw invalidRequest(
+			`${id} takes no query parameter ${unknown.join(", ")}. ${
+				names.length === 0 ? "It takes none." : `It takes ${names.join(", ")}.`
+			}${otherwise}`,
+		)
+	}
+}
+
+const STREAM_PARAMETERS = ["after", "event_deltas", "include"] as const satisfies ReadonlyArray<
+	keyof StreamSessionEventsParams
+>
+
 const queryPairs = (
 	spec: OperationSpec,
 	query: QueryInput | undefined,
@@ -727,16 +749,12 @@ const queryPairs = (
 		return []
 	}
 	const names = spec.query ?? []
-	const unknown = Object.keys(query).filter(
-		(name) => query[name] !== undefined && query[name] !== null && !names.includes(name),
+	checkQueryNames(
+		spec.id,
+		names,
+		query,
+		" For a parameter this SDK version does not know, call client.request.",
 	)
-	if (unknown.length > 0) {
-		throw invalidRequest(
-			`${spec.id} takes no query parameter ${unknown.join(", ")}. ${
-				names.length === 0 ? "It takes none." : `It takes ${names.join(", ")}.`
-			} For a parameter this SDK version does not know, call client.request.`,
-		)
-	}
 	return names.flatMap((name) => {
 		const value = query[name]
 		if (value === undefined || value === null) {
@@ -1164,6 +1182,7 @@ export const streamSessionEventsPromise = <Event>(
 					signal: streamOptions.signal,
 				}
 	const promise = (async (): Promise<EventStream<Event>> => {
+		checkQueryNames("sessions.events.stream", STREAM_PARAMETERS, { ...params })
 		const externalSignal = options?.signal
 		const disposal = runtime.lifecycle
 		if (isSignalAborted(externalSignal)) {

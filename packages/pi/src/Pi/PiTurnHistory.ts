@@ -22,6 +22,7 @@ import type {
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
+import { keptTailTokens } from "./Compaction.ts"
 import { hasAssistantReply } from "./PiRefusals.ts"
 import {
 	isRepeatableSummaryFailure,
@@ -642,13 +643,22 @@ export const changePiContext = (
 					return null
 				}
 				// A fork gets its model with its first turn.
-				if ((await conversation.agent(BACKGROUND_CONTEXT)).model === undefined) {
+				const agent = await conversation.agent(BACKGROUND_CONTEXT)
+				if (agent.model === undefined) {
 					return undefined
 				}
 				if ((await pi.commit(runUnderWay, BACKGROUND_CONTEXT)) !== undefined) {
 					return "running" as const
 				}
 				await finalizeNewestTurn(pi, restoredLimit)
+				const model = backend.model?.(agent.model.provider, agent.model.modelId)
+				if (model !== undefined) {
+					const keepRecentTokens = await keptTailTokens(pi, model.contextWindow)
+					await conversation.configure(
+						{ compaction: { ...agent.compaction, keepRecentTokens } },
+						BACKGROUND_CONTEXT,
+					)
+				}
 				return { pi, task: await conversation.compact(change.instructions, BACKGROUND_CONTEXT) }
 			}),
 		)
