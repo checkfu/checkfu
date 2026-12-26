@@ -6,18 +6,14 @@ import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
-import { Command, Component, Router, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import {
-	blockDraftNavigation,
-	Navigate,
-	RetryDiscardedNavigation,
-} from "../effect-ui/Navigation.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
+import { Navigate } from "../effect-ui/Navigation.ts"
 import {
 	configInput,
 	EMPTY_SETUP,
@@ -94,10 +90,6 @@ const Submission = Schema.Struct({
 })
 const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	ClickedEnvironments: {},
-	ReviewNavigation: { attempt: Router.Attempt },
-	KeepEditing: {},
-	Discard: {},
-	RetryBlocked: {},
 	FocusedDraft: {},
 	Cancelled: {},
 	ChangedName: { name: Schema.String },
@@ -161,6 +153,7 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 	)
 }
 
+const draftKey = "new-environment-draft"
 const EnvironmentName = Html.ref("NewEnvironmentName", "input")
 
 export const NewEnvironment = Html.component({
@@ -178,7 +171,6 @@ export const NewEnvironment = Html.component({
 		error: Schema.NullOr(Schema.String),
 		requiresSignIn: Schema.Boolean,
 		draftOpen: Schema.Boolean,
-		discard: Schema.NullOr(Router.Attempt),
 		leaving: Schema.Boolean,
 	}),
 	message: NewEnvironmentMessage,
@@ -194,7 +186,6 @@ export const NewEnvironment = Html.component({
 				error: null,
 				requiresSignIn: false,
 				draftOpen: false,
-				discard: null,
 				leaving: false,
 			}
 			return $.props.embedded === true
@@ -207,27 +198,10 @@ export const NewEnvironment = Html.component({
 				(model.saving ||
 					model.draft.execution !== emptyDraft.execution ||
 					!sameEnvironmentDraft(model.draft, emptyDraft)) &&
-				blockDraftNavigation("new-environment-draft", (attempt) =>
-					NewEnvironmentMessage.ReviewNavigation({ attempt }),
-				),
+				holdDraft(draftKey, { resource: "environment", saving: model.saving }),
 		],
 		update: {
 			ClickedEnvironments: ($) => $.run(Navigate.make({ href: "/environments" })),
-			ReviewNavigation: ($, { attempt }) => $.evolve({ discard: attempt }),
-			KeepEditing: ($) => $.evolve({ discard: null }),
-			Discard: ($) => {
-				const { discard, saving } = $.model
-				return saving || discard === null
-					? $.model
-					: $.evolve({ discard: null, leaving: true }).run(
-							RetryDiscardedNavigation.make({ attempt: discard }).pipe(
-								Command.map((outcome) =>
-									outcome === "navigated" ? Component.noop : NewEnvironmentMessage.RetryBlocked(),
-								),
-							),
-						)
-			},
-			RetryBlocked: ($) => $.evolve({ leaving: false }),
 			FocusedDraft: ($) =>
 				$.model.draftOpen
 					? $.model
@@ -268,8 +242,8 @@ export const NewEnvironment = Html.component({
 			},
 			SucceededCreateEnvironment: ($, { id, archived }) => {
 				if (!$.props.embedded) {
-					return $.evolve({ saving: false, previous: null, discard: null, leaving: true }).run(
-						Navigate.make({ href: `/environments/${encodeURIComponent(id)}` }),
+					return $.evolve({ saving: false, previous: null, leaving: true }).run(
+						AfterSave.make({ key: draftKey, href: `/environments/${encodeURIComponent(id)}` }),
 					)
 				}
 				return archived
@@ -284,21 +258,10 @@ export const NewEnvironment = Html.component({
 					.emit(Events.ChangedCreate({ pending: true, refresh: true }))
 					.run(HtmlCommand.focus(EnvironmentName, () => Component.noop)),
 		},
-		view: (h, { draft, archived, saving, error, requiresSignIn, draftOpen, discard }) => {
+		view: (h, { draft, archived, saving, error, requiresSignIn, draftOpen }) => {
 			const frame = h.div.attrs(sx(styles.root))
-			const draftReview =
-				discard === null
-					? null
-					: draftDiscardDialog(h, {
-							resource: "environment",
-							closing: false,
-							pending: saving,
-							keepEditing: NewEnvironmentMessage.KeepEditing(),
-							confirm: NewEnvironmentMessage.Discard(),
-						})
 			if (requiresSignIn || (archived === null && draftOpen && h.props.signedOut === true)) {
 				return frame.children(
-					draftReview,
 					SignIn(h, {
 						props: {
 							embedded: true,
@@ -318,7 +281,6 @@ export const NewEnvironment = Html.component({
 				.disabled(blocked || setupProblem !== undefined)
 				.children("Create environment")
 			return frame.children(
-				draftReview,
 				archived === null
 					? null
 					: Callout(h, "info", [
@@ -493,4 +455,4 @@ export const NewEnvironment = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([CreateEnvironment.layer, RetryDiscardedNavigation.layer]))
+	.pipe(Component.provide([CreateEnvironment.layer, AfterSave.layer]))

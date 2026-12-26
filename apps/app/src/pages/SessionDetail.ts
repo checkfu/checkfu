@@ -26,12 +26,8 @@ import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../text-limit
 import { sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
-import {
-	blockDraftNavigation,
-	hrefWith,
-	Navigate,
-	RetryDiscardedNavigation,
-} from "../effect-ui/Navigation.ts"
+import { blockDraftNavigation, RetryDiscardedNavigation } from "../effect-ui/DraftNavigation.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import {

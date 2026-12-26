@@ -6,7 +6,7 @@ import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { Command, Component, Router, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
 import {
@@ -18,9 +18,8 @@ import {
 	WorkspaceModels,
 	workspaceModelChoices,
 } from "../effect-ui/AgentData.ts"
-import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
 import { FocusFragmentTarget, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
-import { blockDraftNavigation, RetryDiscardedNavigation } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
@@ -56,10 +55,6 @@ const Message = UiSchema.TaggedEnum({
 	Submitted: {},
 	Saved: { choice: WorkspaceModelChoice },
 	SaveFailed: { message: Schema.String },
-	ReviewedNavigation: { attempt: Router.Attempt },
-	KeptEditing: {},
-	Discarded: {},
-	RetryBlocked: {},
 	WorkspaceRead: {},
 })
 
@@ -116,8 +111,6 @@ const DefaultModelForm = Html.component({
 		/** The choice the workspace has, as last read or saved here. */
 		stored: WorkspaceModelChoice,
 		error: Schema.NullOr(Schema.String),
-		navigation: Schema.NullOr(Router.Attempt),
-		leaving: Schema.Boolean,
 	}),
 	message: Message,
 	restore: false,
@@ -152,13 +145,10 @@ const DefaultModelForm = Html.component({
 			saved: false,
 			stored: props.current,
 			error: null,
-			navigation: null,
-			leaving: false,
 		}),
 		subscriptions: ({ model, props: { alias } }) => [
-			!model.leaving &&
-				!isStored(model, model.stored) &&
-				blockDraftNavigation(alias, (attempt) => Message.ReviewedNavigation({ attempt })),
+			!isStored(model, model.stored) &&
+				holdDraft(alias, { resource: "model", saving: model.saving }),
 		],
 		update: {
 			// A saved key belongs to one provider, so another model starts without one.
@@ -180,24 +170,8 @@ const DefaultModelForm = Html.component({
 					saving: false,
 					saved: true,
 					stored: choice,
-					navigation: null,
-				}),
+				}).run(AfterSave.make({ key: $.props.alias })),
 			SaveFailed: ($, { message }) => $.evolve({ saving: false, error: message }),
-			ReviewedNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),
-			KeptEditing: ($) => $.evolve({ navigation: null }),
-			Discarded: ($) => {
-				const { navigation, saving } = $.model
-				return navigation === null || saving
-					? $.model
-					: $.evolve({ navigation: null, leaving: true }).run(
-							RetryDiscardedNavigation.make({ attempt: navigation }).pipe(
-								Command.map((outcome) =>
-									outcome === "navigated" ? Component.noop : Message.RetryBlocked(),
-								),
-							),
-						)
-			},
-			RetryBlocked: ($) => $.evolve({ leaving: false }),
 			// A form nobody changed follows the workspace; typed text stays.
 			WorkspaceRead: ($) => {
 				const { stored, saved } = $.model
@@ -210,7 +184,7 @@ const DefaultModelForm = Html.component({
 					: $.evolve({ stored: choice })
 			},
 		},
-		view: (h, { id, credential, saving, saved, stored, error, navigation }) => {
+		view: (h, { id, credential, saving, saved, stored, error }) => {
 			const { alias } = h.props
 			const keys = valueOf(h.queries.keys) ?? []
 			const labelFor = credentialLabels(keys)
@@ -234,15 +208,6 @@ const DefaultModelForm = Html.component({
 				.attrs({ "aria-label": labels[alias], ...sx(styles.form) })
 				.on("submit", Message.Submitted())
 				.children(
-					navigation === null
-						? null
-						: draftDiscardDialog(h, {
-								resource: "model",
-								closing: false,
-								pending: saving,
-								keepEditing: Message.KeptEditing(),
-								confirm: Message.Discarded(),
-							}),
 					Field(
 						h,
 						{
@@ -317,7 +282,7 @@ const DefaultModelForm = Html.component({
 			ModelRetirement.layer,
 			WorkspaceModels.layer,
 			SaveModel.layer,
-			RetryDiscardedNavigation.layer,
+			AfterSave.layer,
 		]),
 	)
 

@@ -16,12 +16,8 @@ import { newIdempotencyKey } from "../api.ts"
 import { returnTo } from "../return-to.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
-import {
-	blockDraftNavigation,
-	hrefWith,
-	Navigate,
-	RetryDiscardedNavigation,
-} from "../effect-ui/Navigation.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
 	ReloadWorkspaceCredentials,
@@ -88,9 +84,6 @@ const WorkspaceResources = Component.lazy("SessionWorkspaceResources", () =>
 	),
 )
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
-const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
-	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
-)
 const loadWorkspaceSetup = () => import("./SessionWorkspaceSetup.ts")
 const SessionDraftReturn = Component.lazy("SessionDraftReturn", () =>
 	loadWorkspaceSetup().then(({ SessionDraftReturn }) => SessionDraftReturn),
@@ -273,7 +266,6 @@ const Model = Schema.Struct({
 	creatingEnvironment: Schema.Boolean,
 	inlineSetup: Schema.NullOr(Kind),
 	setupDrafts: Schema.Struct({ agent: SetupDraft, environment: SetupDraft }),
-	navigation: Schema.NullOr(Router.Attempt),
 	leaving: Schema.Boolean,
 	task: Schema.String,
 	sourceMessage: Schema.NullOr(UserMessage),
@@ -314,10 +306,6 @@ const Message = UiSchema.TaggedEnum({
 	RefusedSetup: { kind: Kind },
 	SetupSelected: { kind: Kind, choice: SetupChoice },
 	SetupDraftChanged: { kind: Kind, state: SetupDraft },
-	ReviewNavigation: { attempt: Router.Attempt },
-	KeepEditing: {},
-	DiscardDraft: {},
-	RetryBlocked: {},
 	AgentObserved: {},
 	AgentListed: { item: WorkspaceItem },
 	RetryList: { kind: Kind },
@@ -469,6 +457,7 @@ const startingAgent = (props: Props) =>
 const agentIdOf = (model: Model, props: Props) => model.agent ?? startingAgent(props) ?? ""
 const environmentIdOf = (model: Model, props: Props) =>
 	model.environment ?? singleChoice(props.environments) ?? ""
+const draftKey = "session-draft"
 const draftSaving = (model: Model) =>
 	model.saving ||
 	model.uploadBlocked ||
@@ -831,7 +820,6 @@ const SessionForm = Html.component({
 			creatingEnvironment: false,
 			inlineSetup: null,
 			setupDrafts: { agent: "clean", environment: "clean" },
-			navigation: null,
 			leaving: false,
 			task: "",
 			sourceMessage: null,
@@ -857,7 +845,7 @@ const SessionForm = Html.component({
 			return [
 				!model.leaving &&
 					draftEdited(model, props) &&
-					blockDraftNavigation("session-draft", (attempt) => Message.ReviewNavigation({ attempt })),
+					holdDraft(draftKey, { resource: "session", saving: draftSaving(model) }),
 				item !== undefined &&
 					Subscription.make("listed-created-agent", [item.id, item.version, item.name], () =>
 						Stream.make(Message.AgentListed({ item })),
@@ -865,21 +853,6 @@ const SessionForm = Html.component({
 			]
 		},
 		update: {
-			ReviewNavigation: ($, { attempt }) => $.evolve({ navigation: attempt }),
-			KeepEditing: ($) => $.evolve({ navigation: null }),
-			DiscardDraft: ($) => {
-				const { navigation } = $.model
-				return navigation === null || draftSaving($.model)
-					? $.model
-					: $.evolve({ navigation: null, leaving: true }).run(
-							RetryDiscardedNavigation.make({ attempt: navigation }).pipe(
-								Command.map((outcome) =>
-									outcome === "navigated" ? Component.noop : Message.RetryBlocked(),
-								),
-							),
-						)
-			},
-			RetryBlocked: ($) => $.evolve({ leaving: false }),
 			SetupDraftChanged: ($, { kind, state }) =>
 				$.model.setupDrafts[kind] === state
 					? $.model
@@ -1156,8 +1129,9 @@ const SessionForm = Html.component({
 				}).run(StartSession.make(attempt))
 			},
 			Saved: ($, { id }) =>
-				$.evolve({ saving: false, navigation: null, leaving: true }).run(
-					Navigate.make({
+				$.evolve({ saving: false, leaving: true }).run(
+					AfterSave.make({
+						key: draftKey,
 						href: hrefWith(`/sessions/${encodeURIComponent(id)}`, {
 							from: draftReturn($.props.search.from),
 						}),
@@ -1208,24 +1182,6 @@ const SessionForm = Html.component({
 			},
 		},
 		view: (h, model) => {
-			const discard =
-				model.navigation === null
-					? null
-					: DraftDiscardDialog(h, {
-							props: { resource: "session", closing: false, pending: draftSaving(model) },
-							onEmit: {
-								KeepEditing: () => Message.KeepEditing(),
-								Discard: () => Message.DiscardDraft(),
-							},
-							fallback: (result) =>
-								h.p
-									.attr("role", "status")
-									.children(
-										result._tag === "Failure"
-											? "Could not load the draft warning."
-											: "Loading draft review…",
-									),
-						})
 			if (model.signInRequired) {
 				return h.div.attrs(sx(styles.form)).children(
 					SignIn(h, {
@@ -1240,7 +1196,6 @@ const SessionForm = Html.component({
 						onEmit: { Authenticated: () => Message.Authenticated() },
 						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
-					discard,
 				)
 			}
 			const { props, queries } = h
@@ -1670,7 +1625,6 @@ const SessionForm = Html.component({
 						})
 					: null,
 				editor,
-				discard,
 			)
 		},
 	})
@@ -1688,7 +1642,7 @@ const SessionForm = Html.component({
 			GetWorkspaceEnvironment.layer,
 			ReadSourceMessage.layer,
 			StartSession.layer,
-			RetryDiscardedNavigation.layer,
+			AfterSave.layer,
 			Router.PatchSearch.layer,
 		]),
 	)

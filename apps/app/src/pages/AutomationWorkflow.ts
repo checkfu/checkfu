@@ -41,7 +41,7 @@ import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/con
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Router, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
@@ -52,11 +52,7 @@ import { workflowApi } from "../workflow-api.ts"
 import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import {
-	blockDraftNavigation,
-	DraftDiscard,
-	RetryDiscardedNavigation,
-} from "../effect-ui/Navigation.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -390,10 +386,8 @@ function configuredNodeOf(draft: ConfiguredStepDraft, parent: string) {
 }
 const Message = UiSchema.TaggedEnum({
 	Close: {},
-	Leave: { attempt: Router.Attempt },
 	KeepEditing: {},
 	Discard: {},
-	FinishDiscard: {},
 	Recipe: { id: Schema.Literals(workflowRecipeIds) },
 	ToggleMap: {},
 	SelectNode: { node: Schema.String },
@@ -452,6 +446,7 @@ const Message = UiSchema.TaggedEnum({
 	Decoded: { graph: AutomationGraph },
 	YamlOpened: { yaml: Schema.String },
 	Saved: { snapshot: Schema.optionalKey(WorkflowRevision) },
+	SaveSettled: { snapshot: Schema.optionalKey(WorkflowRevision) },
 	ReviewSave: { resource: SavedRevision, scope: Schema.String },
 	SaveFailed: {
 		error: Schema.NullOr(Schema.String),
@@ -1803,8 +1798,7 @@ const WorkflowEditorModel = Schema.Struct({
 	prompt: Schema.String,
 	source: Schema.NullOr(Schema.String),
 	baseSource: Schema.NullOr(Schema.String),
-	discard: DraftDiscard,
-	leaving: Schema.Boolean,
+	closing: Schema.Boolean,
 	removalReview: Schema.NullOr(RemovalReview),
 	sample: Schema.String,
 	stepSamples: Schema.String,
@@ -1894,8 +1888,7 @@ const AutomationWorkflow = Html.component({
 				prompt: props.prompt,
 				source: null,
 				baseSource: null,
-				discard: null,
-				leaving: false,
+				closing: false,
 				removalReview: null,
 				sample: "{}",
 				stepSamples: "{}",
@@ -1918,9 +1911,8 @@ const AutomationWorkflow = Html.component({
 				: editor.run(revealWorkflowCard(props.selected))
 		},
 		subscriptions: ({ props, model }) => [
-			!model.leaving &&
-				hasWorkflowChanges(model, props.id) &&
-				blockDraftNavigation(props.id, (attempt) => Message.Leave({ attempt })),
+			hasWorkflowChanges(model, props.id) &&
+				holdDraft(props.id, { resource: "workflow", saving: model.busy }, () => Message.Discard()),
 		],
 		update: {
 			Connection: ($, { name, url }) => {
@@ -1970,24 +1962,10 @@ const AutomationWorkflow = Html.component({
 			},
 			Close: ($) =>
 				hasWorkflowChanges($.model, $.props.id)
-					? $.evolve({ discard: "close" })
+					? $.evolve({ closing: true })
 					: $.emit(Events.Closed()),
-			Leave: ($, { attempt }) => $.evolve({ discard: attempt }),
-			KeepEditing: ($) => $.evolve({ discard: null }),
-			Discard: ($) => {
-				const { busy, discard } = $.model
-				if (busy || discard === null) {
-					return $.model
-				}
-				return discard === "close"
-					? $.emit(Events.Closed())
-					: $.evolve({ discard: null, leaving: true }).run(
-							RetryDiscardedNavigation.make({ attempt: discard }).pipe(
-								Command.map(() => Message.FinishDiscard()),
-							),
-						)
-			},
-			FinishDiscard: ($) => $.emit(Events.Closed()),
+			KeepEditing: ($) => $.evolve({ closing: false }),
+			Discard: ($) => ($.model.busy ? $.model : $.emit(Events.Closed())),
 			ToggleMap: ($) => $.evolve({ map: !$.model.map }),
 			SelectNode: ($, { node }) => $.evolve({ selected: node, removalReview: null }),
 			FocusMapCard: ($, { node }) => $.run(...focusWorkflowCard(node)),
@@ -2706,6 +2684,12 @@ const AutomationWorkflow = Html.component({
 				}),
 			YamlOpened: ($, { yaml }) => $.evolve({ busy: false, source: yaml, baseSource: yaml }),
 			Saved: ($, { snapshot }) =>
+				$.run(
+					AfterSave.make({ key: $.props.id }).pipe(
+						Command.map(() => Message.SaveSettled(snapshot === undefined ? {} : { snapshot })),
+					),
+				),
+			SaveSettled: ($, { snapshot }) =>
 				$.emit(
 					Events.Saved({
 						selected: $.model.selected,
@@ -3873,11 +3857,11 @@ const AutomationWorkflow = Html.component({
 								.on("click", Message.Close())
 								.children("Cancel"),
 						),
-						model.discard === null
+						!model.closing
 							? null
 							: draftDiscardDialog(h, {
 									resource: "workflow",
-									closing: model.discard === "close",
+									closing: true,
 									pending: model.busy,
 									keepEditing: Message.KeepEditing(),
 									confirm: Message.Discard(),
@@ -3981,7 +3965,7 @@ const AutomationWorkflow = Html.component({
 			Load.layer,
 			PlanRemoval.layer,
 			AgentCredentials.layer,
-			RetryDiscardedNavigation.layer,
+			AfterSave.layer,
 		]),
 	)
 
