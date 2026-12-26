@@ -5798,7 +5798,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										(row) =>
 											sessions
 												.forSession(SessionId.make(row.session_id))
-												.readTurnEvents(row.turn)
+												.readTurnEvents(row.turn, ["user.message", "agent.message"])
 												.pipe(
 													Effect.map((events) => ({
 														session_id: row.session_id,
@@ -6566,6 +6566,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`Turn ${payload.turn} did not start from a message of its own, so it cannot be replayed.`,
 						)
 					}
+					if (recorded.missing_result) {
+						return yield* reject(
+							409,
+							`A tool result of turn ${payload.turn} cannot be read, so the turn cannot be replayed.`,
+						)
+					}
 					if (
 						new TextEncoder().encode(JSON.stringify(recorded.calls)).length > MAX_REPLAY_CALLS_BYTES
 					) {
@@ -6752,7 +6758,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												? Effect.succeed(row)
 												: Effect.map(
 														sessions.forSession(id).listEvents({ afterSeq: row.seq - 1, limit: 1 }),
-														({ data }) => data[0] ?? row,
+														({ data: [stored] }) => (stored?.seq === row.seq ? stored : row),
 													),
 										),
 									)

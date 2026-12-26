@@ -9,6 +9,7 @@ import {
 	readSseUntil,
 	sendAndSettle,
 	sendRequest,
+	waitForSession,
 } from "./helpers/ApiHarness.ts"
 
 interface Event {
@@ -21,19 +22,29 @@ interface Event {
 const CONTEXT = "漢".repeat(60_000)
 const RESULT = "字".repeat(100_000)
 
-it("lists, streams and forks a large system message and tool result in any script", async () => {
+it("lists, streams, forks and replays a large system message and tool result in any script", async () => {
 	const systems: Array<string> = []
-	const { layer, closeAll } = makePiDurableTestLayer(
+	const results: Array<string> = []
+	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
 		async (model, context) => {
 			systems.push(extractSystemText(context))
 			const reply = makeAssistantReply(model, null, "Done", 1, 1)
-			return context.messages.some(({ role }) => role === "toolResult")
-				? reply
-				: {
-						...reply,
-						content: [{ type: "toolCall", id: "c1", name: "mcp__docs__read", arguments: {} }],
-						stopReason: "toolUse",
-					}
+			const last = context.messages.at(-1)
+			if (last?.role === "toolResult") {
+				results.push(JSON.stringify(last.content))
+				return reply
+			}
+			const calls = JSON.stringify(last?.content).includes("four times") ? 4 : 1
+			return {
+				...reply,
+				content: Array.from({ length: calls }, (_, index) => ({
+					type: "toolCall",
+					id: `c${index}`,
+					name: "mcp__docs__read",
+					arguments: {},
+				})),
+				stopReason: "toolUse",
+			}
 		},
 		{ mcpTools: [{ server: "docs", name: "read", run: () => RESULT }] },
 	)
@@ -114,6 +125,41 @@ it("lists, streams and forks a large system message and tool result in any scrip
 					)
 				expect(yield* add(39_000)).toBe(200)
 				expect(yield* add(2000)).toBe(400)
+
+				const replay = yield* made(`/v1/sessions/${id}/replay`, { turn: 1 })
+				yield* waitForSession(
+					fetch,
+					replay.id,
+					({ status }) => status === "idle",
+					"the replay did not settle",
+				)
+				// Both are cut at what a model reads of one result, each with a note of its own at the end.
+				expect(results.map((text) => text.slice(0, 16_000))).toEqual(
+					Array.from({ length: 2 }, () =>
+						JSON.stringify([{ type: "text", text: RESULT }]).slice(0, 16_000),
+					),
+				)
+
+				yield* sendAndSettle(fetch, id, ["Read it four times"], 2)
+				const refused = yield* call("POST", `/v1/sessions/${id}/replay`, { turn: 2 })
+				expect(refused.status).toBe(400)
+				expect(yield* Effect.promise(() => refused.text())).toContain(
+					"Turn 2's tool results are over 1048576 bytes, too many to replay.",
+				)
+
+				const sessions = Effect.gen(function* () {
+					const res = yield* call("GET", "/v1/sessions")
+					const page = yield* Effect.promise(() => res.json())
+					return (page as { readonly data: ReadonlyArray<unknown> }).data.length
+				})
+				const before = yield* sessions
+				sessionClient.spilloverObjects.clear()
+				const missing = yield* call("POST", `/v1/sessions/${id}/replay`, { turn: 1 })
+				expect(missing.status).toBe(409)
+				expect(yield* Effect.promise(() => missing.text())).toContain(
+					"A tool result of turn 1 cannot be read, so the turn cannot be replayed.",
+				)
+				expect(yield* sessions).toBe(before)
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
