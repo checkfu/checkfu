@@ -2612,3 +2612,38 @@ it("clears a pending create after replay definitively rejects its schedule", () 
 			}),
 		),
 	))
+
+// A server older than fallbacks refuses a field it does not know.
+it("sends no fallbacks for an Agent that has none", () =>
+	Effect.runPromise(
+		testProject(({ apply, write }) =>
+			Effect.gen(function* () {
+				const source = `name: Reporter\nmodel:\n  id: ${model}\n`
+				const sent: Array<unknown> = []
+				const recorded: CliRunOptions = {
+					interceptFetch: async (next, request) => {
+						if (
+							/^\/v1\/agents\/[^/]+$/u.test(new URL(request.url).pathname) &&
+							request.method !== "GET"
+						) {
+							sent.push(((await request.clone().json()) as { readonly model?: unknown }).model)
+						}
+						return next(request)
+					},
+				}
+				yield* write(reporter, source)
+				rows(yield* apply([reporter]))
+				yield* write(reporter, `${source}  effort: high\n`)
+				rows(yield* apply([reporter], ["--yes"], recorded))
+				yield* write(reporter, `${source}  fallbacks:\n    - id: ${model}\n`)
+				rows(yield* apply([reporter], ["--yes"], recorded))
+				yield* write(reporter, source)
+				rows(yield* apply([reporter], ["--yes"], recorded))
+				expect(sent).toEqual([
+					{ id: model, effort: "high" },
+					{ id: model, effort: null, fallbacks: [{ id: model }] },
+					{ id: model, effort: null, fallbacks: [] },
+				])
+			}),
+		),
+	))

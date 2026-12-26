@@ -800,8 +800,15 @@ export const updateResource = (
 	const changes = configurationChanges(current, definition.body)
 	switch (current.type) {
 		case "agent": {
+			const { fallbacks, ...model } = isJsonObject(changes.model) ? changes.model : {}
+			const clearsNothing =
+				isJsonArray(fallbacks) &&
+				fallbacks.length === 0 &&
+				(current.model.fallbacks ?? []).length === 0
 			return Schema.decodeEffect(UpdateAgentBody)({
 				...changes,
+				// A server older than fallbacks refuses the field, so an empty list goes only to clear one.
+				...(clearsNothing ? { model } : {}),
 				...(changes.metadata === undefined
 					? {}
 					: {
