@@ -127,6 +127,9 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.listPendingCredentialErasures is gone",
 			"TenantDO.publishArtifactV2 is gone",
 			"TenantDO.unpublishArtifactV2 is gone",
+			"WebhookDeliverer.activateRetained is gone",
+			"WebhookDeliverer.importRetained is gone",
+			"WebhookDeliverer.verifyRetainedImport is gone",
 		],
 	},
 	{
@@ -305,6 +308,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionEventFields.agent.thinking.content is new and optional",
 			"SessionEventFields.agent.tool_result.subagent_session_id is new and optional",
 			"SessionEventFields.user.interrupt.actor is new and optional",
+			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_read is new and optional",
+			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_write is new and optional",
 			"SessionHostWorker.heartbeatWork.args[3] is new and optional",
 			"SessionHostWorker.leaseWork.args[4] is new and optional",
 			"SessionHostWorker.prepareWorkspace.args[6] is new and optional",
