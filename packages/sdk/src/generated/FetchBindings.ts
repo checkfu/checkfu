@@ -11909,6 +11909,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 				}
 				readonly branch_waits?: ReadonlyArray<{
@@ -11916,6 +11917,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 					readonly branch_id: string
 				}>
@@ -12056,6 +12058,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 			}
 			readonly branch_waits?: ReadonlyArray<{
@@ -12063,6 +12066,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 				readonly branch_id: string
 			}>
@@ -13013,6 +13017,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 				}
 				readonly branch_waits?: ReadonlyArray<{
@@ -13020,6 +13025,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 					readonly branch_id: string
 				}>
@@ -13126,6 +13132,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 			}
 			readonly branch_waits?: ReadonlyArray<{
@@ -13133,6 +13140,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 				readonly branch_id: string
 			}>

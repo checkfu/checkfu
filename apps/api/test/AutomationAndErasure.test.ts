@@ -331,6 +331,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 						node: "a",
 						kind: "approval",
 						message: "private",
+						absent_references: ["trigger.body.private"],
 						deadline_at: 1,
 					},
 					pending_join: {

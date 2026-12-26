@@ -4394,6 +4394,10 @@ const AutomationRunWait = Schema.Struct({
 	kind: Schema.Literals(["delay", "approval", "signal"]),
 	visit: Schema.optionalKey(PositiveInt),
 	message: Schema.NullOr(Schema.String),
+	absent_references: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+		description:
+			"References in an approval's message that had no value when the run asked, such as trigger.body.amount, each as written in the message. The message has empty text in their place. A field that was sent as null or as an empty value is not listed. Left out when there are none. The approval can be answered as usual.",
+	}),
 	expires_at: Schema.DateTimeUtc,
 })
 
