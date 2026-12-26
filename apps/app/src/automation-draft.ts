@@ -2,9 +2,12 @@ import type { SessionScheduleSeed } from "./session-schedule.ts"
 import type { CreateAutomationBody, UpdateAutomationBody } from "@checkfu/sdk/Api"
 import type { Automation } from "./effect-ui/AutomationData.ts"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
-import { contextBody } from "./automation-context.ts"
-import type { AutomationContext } from "./automation-context.ts"
-
+import type {
+	AutomationContext,
+	AutomationResourceDraft,
+	ResourceInput,
+} from "./automation-context.ts"
+import { resourceBody } from "./session-resources.ts"
 import { messageOf } from "./automation-labels.ts"
 import { agentSelector, scheduleOf } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
@@ -12,6 +15,32 @@ import type { AutomationDraft } from "./automation-form-draft.ts"
 export { firingLabel } from "./automation-firing-label.ts"
 export { draftOf, emptyDraft } from "./automation-form-draft.ts"
 export type { AutomationDraft } from "./automation-form-draft.ts"
+
+const resourceOf = (row: AutomationResourceDraft): ResourceInput => {
+	const { key: _key, original, ...draft } = row
+	if (original !== undefined && canonicalJson(draft) === canonicalJson(original.draft)) {
+		return original.body
+	}
+	const safeDraft = draft.type === "github_repository" ? { ...draft, token: "" } : draft
+	return resourceBody(original === undefined ? safeDraft : { ...safeDraft, original })
+}
+
+const contextBody = (context: AutomationContext) => ({
+	resources: context.resources.map(resourceOf),
+	vault_ids: context.vaultIds,
+	mcp_server_credentials: context.bindings.map(({ mcp_server_name, credential_id }) => ({
+		mcp_server_name,
+		credential_id,
+	})),
+	machine_credentials: Object.entries(context.forMachine ? context.machine : {}).map(
+		([credential_id, env]) => ({
+			credential_id,
+			...(env.trim() === "" ? {} : { env: env.trim() }),
+		}),
+	),
+	custom_tools: context.customTools,
+	approvals: context.approvals,
+})
 
 const initialEvents = (message: string) => [
 	{ type: "user.message" as const, content: [{ type: "text" as const, text: message.trim() }] },

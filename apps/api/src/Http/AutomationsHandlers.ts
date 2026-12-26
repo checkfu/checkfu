@@ -445,6 +445,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* rejectUnavailableReference(404, `Memory store ${claimed.id} not found.`)
 				case "memory_store_archived":
 					return yield* rejectUnavailableReference(409, `Memory store ${claimed.id} is archived.`)
+				case "artifact_not_found":
+					return yield* rejectUnavailableReference(404, `Artifact ${claimed.id} not found.`)
 			}
 		})
 
@@ -517,6 +519,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
 			]
 			yield* requireMountScopes(resources)
+			if (
+				nodes.some(([, node]) => {
+					const step = node.type === "each" ? node.do : node
+					return step.type === "artifact" && step.action === "save"
+				})
+			) {
+				yield* requireScope(
+					"artifacts:write",
+					"Saving an Artifact version in a workflow step needs artifacts:write.",
+				)
+			}
 			yield* Effect.forEach(
 				resources,
 				(resource) =>

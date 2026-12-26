@@ -2,6 +2,7 @@ import type { AgentId } from "@checkfu/domain/Agent"
 import { MAX_LIVE_AUTOMATIONS, decodeGraph } from "@checkfu/domain/Automation"
 import type { EnvironmentId } from "@checkfu/domain/Environment"
 import type { MemoryStoreId } from "@checkfu/domain/Memory"
+import type { ArtifactId } from "@checkfu/domain/Artifact"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AutomationId, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -18,6 +19,12 @@ import { reject } from "./HttpHelpers.ts"
 export type ArchiveResource =
 	| { readonly field: "agent_id"; readonly id: AgentId }
 	| { readonly field: "environment_id"; readonly id: EnvironmentId }
+	/** `versions` are the Agent versions that have the artifact as a skill. */
+	| {
+			readonly field: "artifact_id"
+			readonly id: ArtifactId
+			readonly versions: ReadonlyArray<string>
+	  }
 	/** An archived store can still be read, so only its deletion waits for an Automation that reads it. */
 	| { readonly field: "memory_store_id"; readonly id: MemoryStoreId; readonly deleting: boolean }
 
@@ -80,16 +87,21 @@ export const refuseWhileClaimed = <A extends { readonly status: string } | null,
 	})
 
 const isReferenced = (
-	{ agent_ids, environment_ids, memory_stores }: ReturnType<typeof collectAutomationResourceRefs>,
+	refs: ReturnType<typeof collectAutomationResourceRefs>,
 	resource: ArchiveResource,
 ): boolean => {
 	switch (resource.field) {
 		case "agent_id":
-			return agent_ids.includes(resource.id)
+			return refs.agent_ids.includes(resource.id)
 		case "environment_id":
-			return environment_ids.includes(resource.id)
+			return refs.environment_ids.includes(resource.id)
+		case "artifact_id":
+			return (
+				refs.artifact_ids.includes(resource.id) ||
+				refs.agent_versions.some((version) => resource.versions.includes(version))
+			)
 		case "memory_store_id":
-			return memory_stores.some(
+			return refs.memory_stores.some(
 				({ id, read_only }) => id === resource.id && (resource.deleting || !read_only),
 			)
 	}

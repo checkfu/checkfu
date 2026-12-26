@@ -6,7 +6,7 @@ import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import { AgentToolset } from "../effect-ui/AgentReads.ts"
+import { AgentToolset } from "../effect-ui/AgentData.ts"
 
 const PermissionConfig = {
 	enabled: Schema.optionalKey(Schema.Boolean),

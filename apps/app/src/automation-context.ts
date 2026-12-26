@@ -1,12 +1,11 @@
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { Automation } from "./effect-ui/AutomationData.ts"
-import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { MachineChoices } from "./pages/session-machine-choices.ts"
 import type { ResourceDraftRow } from "./pages/resource-mount-errors.ts"
-import { checkoutText, resourceBody } from "./session-resources.ts"
+import { checkoutText } from "./session-resource-input.ts"
 import type { ResourceDraft } from "./session-resources.ts"
 
-type ResourceInput = NonNullable<CreateAutomationBody["resources"]>[number]
+export type ResourceInput = NonNullable<CreateAutomationBody["resources"]>[number]
 
 export type AutomationResourceDraft = ResourceDraftRow & {
 	readonly original?: { readonly draft: ResourceDraft; readonly body: ResourceInput }
@@ -91,30 +90,4 @@ export const contextOf = (automation: Automation): AutomationContext => ({
 	),
 	customTools: automation.custom_tools,
 	approvals: automation.approvals,
-})
-
-const resourceOf = (row: AutomationResourceDraft): ResourceInput => {
-	const { key: _key, original, ...draft } = row
-	if (original !== undefined && canonicalJson(draft) === canonicalJson(original.draft)) {
-		return original.body
-	}
-	const safeDraft = draft.type === "github_repository" ? { ...draft, token: "" } : draft
-	return resourceBody(original === undefined ? safeDraft : { ...safeDraft, original })
-}
-
-export const contextBody = (context: AutomationContext) => ({
-	resources: context.resources.map(resourceOf),
-	vault_ids: context.vaultIds,
-	mcp_server_credentials: context.bindings.map(({ mcp_server_name, credential_id }) => ({
-		mcp_server_name,
-		credential_id,
-	})),
-	machine_credentials: Object.entries(context.forMachine ? context.machine : {}).map(
-		([credential_id, env]) => ({
-			credential_id,
-			...(env.trim() === "" ? {} : { env: env.trim() }),
-		}),
-	),
-	custom_tools: context.customTools,
-	approvals: context.approvals,
 })
