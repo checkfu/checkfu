@@ -169,7 +169,7 @@ export const testAutomation = Effect.fnUntraced(function* (
 					checkResource: (request) =>
 						Effect.gen(function* () {
 							if (!(yield* canUseWorkflowResource(workspaceId, request))) {
-								return yield* Effect.fail(workflowResourceUnavailable)
+								return yield* Effect.fail(workflowResourceUnavailable(request))
 							}
 							switch (request.type) {
 								case "artifact":
