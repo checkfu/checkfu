@@ -317,6 +317,8 @@ const IdleTurnPayload = Schema.fromJsonString(
 	}),
 )
 const decodeIdleTurnPayload = Schema.decodeUnknownOption(IdleTurnPayload)
+const pausedTurn = (payloadJson: string): boolean =>
+	Option.getOrUndefined(decodeIdleTurnPayload(payloadJson))?.stop_reason.type === "requires_action"
 
 const decisionFeedbackKey = (id: AutomationId, node: string): string => `${id}:${node}`
 
@@ -572,7 +574,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				.listEvents({
 					turn: 1,
 					order: "desc",
-					limit: 1,
+					limit: 2,
 					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
 				})
 				.pipe(
@@ -580,7 +582,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						Effect.succeed({ data: [], nextAfterSeq: null, hasMore: false }),
 					),
 				)
-			const latest = page.data.find((ev) => ev.turn === 1)
+			const [last, before] = page.data.filter((ev) => ev.turn === 1)
+			// Archiving a session adds a termination to its latest turn, also when that turn had ended.
+			const latest =
+				last?.type === "session.status_terminated" &&
+				before?.type === "session.status_idle" &&
+				!pausedTurn(before.payloadJson)
+					? before
+					: last
 			if (latest === undefined) {
 				return undefined
 			}
