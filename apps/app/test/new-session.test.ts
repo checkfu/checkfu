@@ -2355,6 +2355,7 @@ it("keeps each first-session setup draft during an empty inventory refresh", asy
 		expect(fields.queryByRole("textbox", { name: "Environment name" })).toBeNull()
 		await type(await fields.findByRole<HTMLInputElement>("textbox", { name: "Model" }), "fixture")
 		await click(button(container, "Create agent"))
+		await click(await fields.findByRole("button", { name: "New environment" }))
 		await editThroughRefresh("Environment name", "Reading room workspace")
 		expect(fields.queryByRole("textbox", { name: "Agent name" })).toBeNull()
 	} finally {
@@ -2441,6 +2442,7 @@ it(
 			expect(agentWrites).toHaveLength(2)
 			expect(agentWrites[1]).toEqual(agentWrites[0])
 
+			await click(button(container, "New environment"))
 			await click(button(container, "Create environment"))
 			await vi.waitFor(() =>
 				expect(control("Environment")).toMatchObject({ value: createdEnvironment.id }),
@@ -2478,6 +2480,58 @@ it(
 		}
 	},
 )
+
+it("starts in the workspace's default environment when it has none, and repeats a lost start as it was", async () => {
+	let starts = 0
+	const requests = stubApi(({ method, path }) => {
+		if (method === "POST" && path === "/v1/sessions") {
+			starts += 1
+			return starts === 1
+				? {
+						status: 503,
+						body: { type: "error", error: { type: "api_error", message: "Unavailable." } },
+					}
+				: { status: 201, body: { id: "sess_default", type: "session" } }
+		}
+		if (path === `/v1/agents/${agent.id}`) {
+			return { body: { ...agent, mcp_servers: [] } }
+		}
+		if (path.startsWith("/v1/agents")) {
+			return { body: page([{ ...agent, mcp_servers: [] }]) }
+		}
+		if (path.startsWith("/v1/environments")) {
+			// The first start made the default environment before its answer was lost.
+			return {
+				body: page(
+					starts === 0 ? [] : [{ id: "env_made", name: "default", version: 1, archived_at: null }],
+				),
+			}
+		}
+		return { body: page([]) }
+	})
+	const mounted = await openSetup()
+	const { container } = mounted
+	try {
+		await vi.waitFor(() => expect(button(container, "Start session").disabled).toBe(false))
+		expect(container.textContent).toContain("Runs in the workspace’s default environment.")
+		expect(container.textContent).not.toContain("Create your first environment")
+		await click(button(container, "Start session"))
+		await vi.waitFor(() => expect(container.textContent).toContain("Unavailable."))
+		await refreshFromVisibility()
+		await vi.waitFor(() => expect(button(container, "Start session").disabled).toBe(false))
+		await click(button(container, "Start session"))
+		await vi.waitFor(() => expect(starts).toBe(2))
+		const [first, second] = requests.filter(({ method }) => method === "POST")
+		expect(first?.body).toEqual({
+			agent: { type: "agent", id: agent.id, version: agent.version },
+			title: null,
+		})
+		expect(second?.body).toEqual(first?.body)
+		expect(second?.headers.get("idempotency-key")).toBe(first?.headers.get("idempotency-key"))
+	} finally {
+		await mounted.unmount()
+	}
+})
 
 it("lets a peer's owner be used after a refused inline create", async () => {
 	let peerCreated = false
@@ -2520,7 +2574,10 @@ it("lets a peer's owner be used after a refused inline create", async () => {
 			return input
 		})
 		await type(task, "Keep the Task")
+		await click(button(container, "New environment"))
 		await click(button(container, "Create environment"))
+		await vi.waitFor(() => expect(container.textContent).toContain("Refused."))
+		await click(button(container, "Cancel"))
 		const start = await vi.waitFor(() => {
 			const control = button(container, "Start session")
 			expect(control.disabled).toBe(false)

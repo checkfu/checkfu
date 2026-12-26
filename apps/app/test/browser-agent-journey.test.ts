@@ -2158,6 +2158,7 @@ it.skipIf(!required && !chrome)(
 								expect((await other.sessions.list()).data).toHaveLength(0)
 								const task = "Fix the failing test.\nKeep the public behavior unchanged."
 								await fill("textarea", task)
+								await click("button", "New environment")
 								await click("button", "Create environment")
 								await until(
 									() =>
@@ -2995,12 +2996,10 @@ it.skipIf(!required && !chrome)(
 								expect(agentWrites).toEqual([agentWrites[0], agentWrites[0]])
 								await submitWithKeyboard("Retry creating agent")
 								await until(
-									() =>
-										evaluate<boolean>(
-											`document.activeElement?.textContent === "Create your first environment"`,
-										),
-									"keyboard focus on the next required setup step after saving the Agent",
+									() => evaluate<boolean>(`document.activeElement?.textContent === "Workspace"`),
+									"keyboard focus on the Workspace choices after saving the Agent",
 								)
+								await submitWithKeyboard("New environment")
 								await fill("session-setup-environment", "Reading list workspace")
 								await submitWithKeyboard("Create environment")
 								try {
@@ -3022,9 +3021,9 @@ it.skipIf(!required && !chrome)(
 								await until(
 									() =>
 										evaluate<boolean>(
-											`document.activeElement?.textContent === "Workspace" && !document.querySelector("#session-setup-environment")`,
+											`document.activeElement?.textContent === "New environment" && !document.querySelector("#session-setup-environment")`,
 										),
-									"keyboard focus on the saved Workspace choices after Environment setup",
+									"keyboard focus back on New environment after Environment setup",
 								)
 								expect(environmentWrites).toBe(1)
 								expect(await evaluate<number>("performance.timeOrigin")).toBe(documentStart)
@@ -3223,6 +3222,7 @@ it.skipIf(!required && !chrome)(
 									await send("Page.navigate", { url: origin + "/sessions/new" })
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await click("Sign in")
+									await click("New environment")
 									await click("Create environment")
 									try {
 										await text("Creating environment…")
