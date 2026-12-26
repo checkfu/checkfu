@@ -4,6 +4,7 @@ import * as Option from "effect/Option"
 import * as PubSub from "effect/PubSub"
 import { CREDENTIAL_LOCKED_MESSAGE } from "../Connection/CustodyCipher.ts"
 import { readRequestBodyBounded } from "./BoundedBody.ts"
+import type { MachineCredentialBinding } from "./MachineCredentials.ts"
 import type { RepositoryMount } from "./WorkspaceShapes.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { localDevBaseUrl } from "../Pi/PiModels.ts"
@@ -407,22 +408,53 @@ export const withRepositoryCredentials =
 				new Request(request, { headers }),
 			),
 		)
-		return token === undefined || isGitHubApiRequest(request.url)
+		return isGitHubApiRequest(request.url)
 			? forwarded
-			: forwarded.then((response) =>
-					response.status === 401 ? refusedTokenResponse(repository.url) : response,
-				)
+			: forwarded.then((response) => {
+					const name = repositoryOf(repository.url) ?? repository.url
+					if (response.status === 401) {
+						return gitRefusal(
+							token === undefined
+								? `GitHub asks for a token for ${name}, and this session has none for it. The repository is private, its address is wrong, or this is a push. Set a token with sessions.resources.update and run the turn again.`
+								: `GitHub refused the repository token for ${name} (401). Replace it with sessions.resources.update and run the turn again.`,
+						)
+					}
+					return response.status === 404 && token !== undefined && isGitDiscovery(request.url)
+						? gitRefusal(
+								`GitHub shows no repository ${name} to the session's token. Replace it with a token that covers this repository with sessions.resources.update, or start a new session with the right address.`,
+								404,
+							)
+						: response
+				})
 	}
 
 /**
- * Git answers a 401 by asking for a username it has no terminal to read, so a refused token
- * reaches it as a 403 whose text git prints, naming the token and how to replace it.
+ * An answer whose text git prints. Git answers a 401 by asking for a username it has no terminal
+ * to read, so a 401 reaches it as a 403.
  */
-const refusedTokenResponse = (url: string) =>
-	new Response(
-		`GitHub refused the repository token for ${repositoryOf(url) ?? url} (401). Replace it with sessions.resources.update and run the turn again.\n`,
-		{ status: 403, headers: { "content-type": "text/plain; charset=utf-8" } },
-	)
+const gitRefusal = (message: string, status: 403 | 404 = 403) =>
+	new Response(`${message}\n`, {
+		status,
+		headers: { "content-type": "text/plain; charset=utf-8" },
+	})
+
+/** GitHub's answer to a request with a vault's credential, where a refusal says which one it was. */
+export const vaultCredentialAnswer = (
+	binding: Pick<MachineCredentialBinding, "credential_id">,
+	request: Request,
+	response: Response,
+): Response => {
+	const url = new URL(request.url)
+	const repository = url.origin === GITHUB_ORIGIN ? repositoryOf(url.href) : undefined
+	return response.status === 401 && repository !== undefined
+		? gitRefusal(
+				`GitHub refused the credential ${binding.credential_id} for ${repository} (401). Replace its token in the vault and run the turn again.`,
+			)
+		: response
+}
+
+const isGitDiscovery = (href: string): boolean =>
+	URL.parse(href)?.pathname.endsWith("/info/refs") === true
 
 export type RepositoryCloneDepth = number | "full" | null
 
@@ -587,20 +619,41 @@ interface CloneMachine {
 	) => Promise<WorkspaceToolResult>
 }
 
-export const cloneRepository = (
+export const outputOf = ({ content }: WorkspaceToolResult): string =>
+	content.map((part) => (part.type === "text" ? part.text : "")).join("")
+
+const NO_SUCH_REF = /couldn't find remote ref|not our ref/u
+
+const checkoutName = (checkout: NonNullable<RepositoryMount["checkout"]>): string =>
+	checkout.type === "branch"
+		? `branch "${checkout.name}"`
+		: checkout.type === "commit"
+			? `commit ${checkout.sha}`
+			: `pull request #${checkout.number}`
+
+export const cloneRepository = async (
 	machine: CloneMachine,
 	repository: RepositoryMount,
 	signal: AbortSignal | undefined,
 	options?: { readonly depth?: RepositoryCloneDepth | undefined },
-): Promise<WorkspaceToolResult> =>
-	machine.command(
+): Promise<WorkspaceToolResult> => {
+	const cloned = await machine.command(
 		cloneCommand(repository, options),
 		{ cwd: "/", seconds: CLONE_SECONDS, internal: true },
 		signal,
 	)
-
-export const outputOf = ({ content }: WorkspaceToolResult): string =>
-	content.map((part) => (part.type === "text" ? part.text : "")).join("")
+	return cloned.isError && repository.checkout !== null && NO_SUCH_REF.test(outputOf(cloned))
+		? {
+				content: [
+					{
+						type: "text",
+						text: `The repository has no ${checkoutName(repository.checkout)}. A session keeps its checkout, so start a new session with another one. If it is created later, the next turn clones it.`,
+					},
+				],
+				isError: true,
+			}
+		: cloned
+}
 
 const NOT_CLONED = "not cloned"
 
