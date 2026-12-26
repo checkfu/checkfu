@@ -234,6 +234,7 @@ const Model = Schema.Struct({
 	setup: Schema.NullOr(WorkspaceChoiceKind),
 	contextOpen: Schema.Boolean,
 	choosingFile: Schema.Boolean,
+	retried: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
 	attachmentRecovery: AttachmentRecovery,
 	pending: Schema.Boolean,
@@ -488,6 +489,7 @@ export const AutomationForm = Html.component({
 				setup: null,
 				initialDraft: fingerprint(initial),
 				contextOpen: props.initial !== null || mounted !== undefined,
+				retried: false,
 				choosingFile: false,
 				uploadBlocked: false,
 				attachmentRecovery: null,
@@ -677,7 +679,7 @@ export const AutomationForm = Html.component({
 				return id === undefined ? $.model : $.run(reloadEnvironment(id))
 			},
 			RetryMounts: ($) => $.run(ReloadMountChecks.make(mountArgs($.model.draft.context.resources))),
-			RetryRules: ($) => $.run(RetryWorkspaceRules.make()),
+			RetryRules: ($) => $.evolve({ retried: true }).run(RetryWorkspaceRules.make()),
 			RetryCredentials: ($) =>
 				$.run(
 					ReloadWorkspaceCredentials.make(
@@ -1270,7 +1272,13 @@ export const AutomationForm = Html.component({
 								),
 							),
 							model.error === null ? null : Callout(h, "error", [model.error]),
-							state.failed ? checksFailed(h, h.queries.rules.waiting, Message.RetryRules()) : null,
+							state.failed
+								? checksFailed(
+										h,
+										{ waiting: h.queries.rules.waiting, retried: model.retried },
+										Message.RetryRules(),
+									)
+								: null,
 							h.div.attrs({ "data-form-buttons": "", ...sx(styles.buttonBar) }).children(
 								h.span
 									.attr("role", "status")

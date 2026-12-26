@@ -1376,6 +1376,8 @@ func removeStaleFiles(
 		}
 
 		if d.IsDir() {
+			// Also below .git: a save by an older image left such folders out, so they may hold a branch
+			// that is nowhere but here.
 			if _, skip := excluded[d.Name()]; skip {
 				return fs.SkipDir
 			}

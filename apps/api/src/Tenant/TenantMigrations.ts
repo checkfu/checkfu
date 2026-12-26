@@ -701,4 +701,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "workspace_records_erased",
 		statements: ["ALTER TABLE workspaces ADD COLUMN records_erased INTEGER NOT NULL DEFAULT 0"],
 	},
+	{
+		// Null for a credential made by hand, or before these columns: its service is not known.
+		version: 73,
+		name: "vault_credential_catalog_source",
+		statements: [
+			"ALTER TABLE vault_credentials ADD COLUMN catalog_service TEXT",
+			"ALTER TABLE vault_credentials ADD COLUMN catalog_credential TEXT",
+		],
+	},
 ]
