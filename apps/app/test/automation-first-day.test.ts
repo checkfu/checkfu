@@ -130,6 +130,43 @@ it.each([
 	},
 )
 
+it("keeps the approvals in place until somebody refreshes them", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
+	const waiting = (number: number) => ({
+		...run,
+		id: `arun_auto_1_${number}`,
+		run: number,
+		automation_name: "Morning report",
+		status: "waiting",
+		wait: {
+			node: "review",
+			kind: "approval",
+			visit: 1,
+			message: `Request ${number}`,
+			expires_at: "2099-01-05T09:00:00.000Z",
+		},
+	})
+	let numbers = [1]
+	stubApi((request) => ({
+		body: {
+			data: request.path.startsWith("/v1/automation_runs") ? numbers.map(waiting) : [],
+			next_page: null,
+		},
+	}))
+	const page = await mountRoute("/automations/approvals")
+	try {
+		await page.findByText("Request 1", {}, { timeout: 10_000 })
+		numbers = [2, 1]
+		await vi.advanceTimersByTimeAsync(60_000)
+		expect(page.queryByText("Request 2")).toBeNull()
+		await click(page.getByRole("button", { name: "Refresh" }))
+		await page.findByText("Request 2", {}, { timeout: 10_000 })
+	} finally {
+		await page.unmount()
+		vi.useRealTimers()
+	}
+})
+
 it("says what a new Automation still needs while it cannot be created", async () => {
 	stubApi(() => ({ body: { data: [], next_page: null } }))
 	const page = await mountRoute("/automations/new")

@@ -26,7 +26,9 @@ export class ListWorkspaceWorkflowRuns extends Query.InfiniteService<ListWorkspa
 				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
-		refetchInterval: whileFirstPage,
+		// Approve and Decline act at once, so rows must not move under the pointer.
+		refetchInterval: (result, { wait_kind }) =>
+			wait_kind === "approval" ? undefined : whileFirstPage(result),
 	},
 ) {
 	static readonly layer = this.toLayer(({ status, ...filters }, cursor) =>
