@@ -45,7 +45,8 @@ export const CurrentWorkspace = Context.Reference<WorkspaceId>("@checkfu/api/Cur
 	defaultValue: () => DEFAULT_WORKSPACE_ID,
 })
 
-const requireWorkspace = Effect.fnUntraced(function* (
+/** The workspace's record, refused with 409 while it is being erased and with 404 once it is gone. */
+export const requireWorkspace = Effect.fnUntraced(function* (
 	directory: TenantClient["Service"]["directory"],
 	workspaceId: WorkspaceId,
 ) {
@@ -68,7 +69,7 @@ const LATE_ROWS = 25
 export const keepOnlyInWorkspace = (
 	directory: TenantClient["Service"]["directory"],
 	workspaceId: WorkspaceId,
-	erase: (workspaceId: WorkspaceId, limit: number) => Effect.Effect<number>,
+	erase: (workspaceId: WorkspaceId, limit: number) => Effect.Effect<unknown>,
 ) =>
 	workspaceId === DEFAULT_WORKSPACE_ID
 		? Effect.void

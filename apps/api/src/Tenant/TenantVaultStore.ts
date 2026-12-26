@@ -381,6 +381,10 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		)
 	}
 
+	const isErasing = (workspaceId: string): boolean =>
+		sqlOne(sql, "SELECT 1 FROM workspace_byte_erasure WHERE workspace_id = ?", workspaceId) !==
+		undefined
+
 	const createVault = (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -392,13 +396,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 	}): TenantVaultCreateResult => {
 		const ts = input.now_ms ?? now()
 		return sql.transaction(() => {
-			if (
-				sqlOne(
-					sql,
-					"SELECT 1 FROM workspace_byte_erasure WHERE workspace_id = ?",
-					input.workspace_id,
-				) !== undefined
-			) {
+			if (isErasing(input.workspace_id)) {
 				return { status: "erasing" as const }
 			}
 			if (input.idempotency_key_hash !== undefined) {
@@ -1026,14 +1024,21 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		readonly id: string
 		readonly configuration: TenantMcpEventConfiguration
 		readonly now_ms?: number
-	}): { readonly configured: boolean; readonly subscription: TenantMcpEventSubscriptionRecord } => {
+	}): {
+		readonly configured: boolean
+		/** Null when the workspace is being erased, which takes no new subscription. */
+		readonly subscription: TenantMcpEventSubscriptionRecord | null
+	} => {
 		const ts = input.now_ms ?? now()
 		return sql.transaction(() => {
+			const cfg = input.configuration
+			if (isErasing(cfg.workspace_id)) {
+				return { configured: false, subscription: null }
+			}
 			const existing = getMcpEventSubscription(input.id)
 			if (existing !== null) {
 				return { configured: false, subscription: existing }
 			}
-			const cfg = input.configuration
 			sql.exec(
 				"INSERT INTO mcp_event_subscriptions (id, workspace_id, automation_id, vault_id, credential_id, credential_revision, address, callback_url, event, arguments_json, reconcile_by_subscribe, status, attempt, settle_by, reconciliations, lease_remote_id, lease_refresh_before, cleanup, cleanup_settle_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', 0, 0, 0, NULL, NULL, 'unclaimed', 0, ?, ?)",
 				input.id,
