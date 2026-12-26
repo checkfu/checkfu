@@ -51,7 +51,7 @@ flowchart TD
     SafeCheck -->|no| Reconcile["Read resource before re-sending"]
 ```
 
-A `503` carrying `x-should-retry: true` is safe to retry with the same `Idempotency-Key` and body: a write committed and could not be read back, and the retry returns the saved resource; a read got lost on its way; or the runtime was unreachable or updating to a new release. The TypeScript SDK retries it for reads and for writes that are safe to repeat or carry an idempotency key ([retries](/reference/typescript-sdk#retries)).
+A `503` carrying `x-should-retry: true` is safe to retry with the same `Idempotency-Key` and body: either a write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release. The TypeScript SDK retries it for reads and for writes that are safe to repeat or carry an idempotency key ([retries](/reference/typescript-sdk#retries)).
 
 ## Error codes
 
