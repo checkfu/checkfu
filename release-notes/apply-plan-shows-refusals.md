@@ -8,4 +8,6 @@
 
 Two plan rows carry a warning and are still applied: a new model that the deployment does not list, and a new file with the name of a resource that the lock file does not list.
 
+Breaking: `checkfu apply` refuses a workflow whose `batch` step pins an Agent version that the Agent will not have, and exits 2. Before, the Automation was saved and the items of that step failed. Pin a version that exists, or leave the version out.
+
 Config changes: none
