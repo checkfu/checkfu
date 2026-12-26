@@ -107,6 +107,12 @@ checkfu api-keys archive --api-key-id "$API_KEY_ID"
 
 </CodeGroup>
 
+[Session tokens](/concepts/sessions#session-tokens) made with the key keep working until they expire, at most 24 hours after they were made. To end them at once, revoke the tokens of each Session they were made for, with a key that is still active. This ends every token of that Session, whichever key made it:
+
+```sh
+checkfu sessions revoke-tokens --session-id "$SESSION_ID"
+```
+
 To rotate with zero downtime: create a replacement key, deploy it, verify traffic succeeds, then archive the old key. To rotate the root key itself, see [Rotate the API key](/self-hosting/configuration#rotate-the-api-key).
 
 API key management is intentionally excluded from MCP tools; use the Dashboard, CLI, SDK, or HTTP API.
