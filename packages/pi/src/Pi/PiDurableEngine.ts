@@ -350,6 +350,28 @@ const holdsTurn = (start: EntryRecord, userEntryId: EntryId): boolean =>
 	!ResetEntry.is(start) &&
 	!(CompactionEntry.is(start) && endsBefore(start, userEntryId))
 
+/** Whether the context was reset between two entries. What starts it after that holds nothing from before. */
+const resetBetween = async (
+	conversation: Conversation,
+	minEntryId: EntryId,
+	maxEntryId: EntryId,
+): Promise<boolean> => {
+	let cursor: Cursor | undefined
+	do {
+		const page = await conversation.entries(
+			{ minEntryId, maxEntryId },
+			TURN_ENTRY_PAGE_SIZE,
+			cursor,
+			BACKGROUND_CONTEXT,
+		)
+		if (page.items.some((entry) => ResetEntry.is(entry))) {
+			return true
+		}
+		cursor = page.next
+	} while (cursor !== undefined)
+	return false
+}
+
 /** Collects assistant and tool-result entry IDs and the newest usable summary for a single turn. */
 const readTurnEntries = async (
 	conversation: Conversation,
@@ -922,7 +944,9 @@ const omitTurnEntries = async (
 	while (!omitted) {
 		const start = await pi.commit(startOf, BACKGROUND_CONTEXT)
 		const restored =
-			start !== undefined && holdsTurn(start, entry)
+			start !== undefined &&
+			holdsTurn(start, entry) &&
+			!(await resetBetween(conversation, entry, start.id))
 				? await publishedBefore(conversation, entry, (await read()).published, restoredLimit)
 				: undefined
 		omitted = await commitOnce(pi, requestId, async (tx) => {

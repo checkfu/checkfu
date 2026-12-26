@@ -708,4 +708,54 @@ describe("the history before a failed turn", () => {
 		expect(cut).toBeGreaterThan(10)
 		expect(leaked).toEqual([])
 	}, 60_000)
+
+	it("keeps a reset placed in a turn, when a message that waited in it made a summary of its own", async () => {
+		const session = await setUp()
+		try {
+			session.provider.window += 40_000
+			session.provider.readsAtOnce = 5
+			const turn = `turn:${HISTORY + 1}`
+			const steer = `${turn}:steer:0`
+			session.provider.script.push("reads", "reads", "ok")
+			let ended: Promise<unknown> | undefined
+			let reset: Promise<string> | undefined
+			session.provider.onScripted = async (left) => {
+				if (left !== 2) {
+					return
+				}
+				expect(
+					await Effect.runPromise(
+						steerPiDurableTurn(session.backend, turn, steer, "failed-steer-0."),
+					),
+				).toBe("steered")
+				reset = Effect.runPromise(
+					changePiContext(session.backend, {
+						_tag: "Reset",
+						summary: `Start here. ${"z".repeat(300_000)}`,
+					}),
+				)
+				await reset
+				// The turn ends its late messages under this lock: Pi answers them first.
+				ended = Effect.runPromise(
+					session.backend.withLock(Effect.promise(() => session.backend.wait(steer))),
+				)
+			}
+			expect(await session.send("failed-1.")).toBe(false)
+			expect(await reset).toBe("changed")
+			await ended
+			const summaries = session.summaries.length
+
+			session.provider.window = Number.POSITIVE_INFINITY
+			expect(await session.send("again.")).toBe(true)
+			const context = session.answered.at(-1)
+			expect({
+				summaries: summaries > 0,
+				reset: count(context, "Start here."),
+				before: count(context, `published-${HISTORY}.`),
+				failed: count(context, "failed-"),
+			}).toEqual({ summaries: true, reset: 1, before: 0, failed: 0 })
+		} finally {
+			await session.close()
+		}
+	})
 })
