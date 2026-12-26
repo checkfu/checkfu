@@ -229,3 +229,48 @@ it.effect("bounds each drain by distinct delivery labels and retains both peaks"
 		expect(points[0]?.doubles).toEqual([99, 300])
 	}),
 )
+
+it("counts edit mismatches by model family without recording paths, model IDs or tool text", async () => {
+	const points: Array<DataPoint> = []
+	const metrics = makeMetrics((point) => Effect.sync(() => void points.push(point)))
+	const record = async (message: string, modelId?: string, server?: string) => {
+		const failures = toolFailuresOf(
+			[
+				{
+					type: "tool_use",
+					tool_use_id: "a",
+					name: "edit",
+					input: {},
+					...(server === undefined ? {} : { mcp_server_name: server }),
+				},
+				{
+					type: "tool_result",
+					tool_use_id: "a",
+					is_error: true,
+					content: [{ type: "text", text: message }],
+				},
+			],
+			modelId,
+		)
+		await Effect.runPromise(Effect.forEach(failures, metrics.toolCallFailed))
+	}
+	const missing =
+		"Could not find the exact text in /workspace/private.txt. The old text must match exactly including all whitespace and newlines."
+	await record(missing, "openai/gpt-5.4")
+	await record(
+		"Found 2 occurrences of edits[1] in /workspace/private.txt. Each oldText must be unique. Please provide more context to make it unique.",
+		"claude-sonnet-4-6",
+	)
+	await record(missing, "tenant-private-model")
+	await record(missing)
+	await record(missing, "gpt-5.4", "external")
+	await record("File not found", "gpt-5.4")
+	expect(points.map((point) => point.blobs)).toEqual([
+		["tool_call_failed", "edit", "error", "missing", "gpt"],
+		["tool_call_failed", "edit", "error", "ambiguous", "claude"],
+		["tool_call_failed", "edit", "error", "missing", "other"],
+		["tool_call_failed", "edit", "error", "missing", "unknown"],
+		["tool_call_failed", "mcp", "error"],
+		["tool_call_failed", "edit", "error"],
+	])
+})

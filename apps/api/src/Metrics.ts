@@ -15,9 +15,34 @@ import * as Schema from "effect/Schema"
 
 export type TurnOutcomeKind = "completed" | "paused" | "failed" | "interrupted" | "unreachable"
 
-export type ToolMetricName = BuiltinToolName | "custom" | "mcp"
+type ToolMetricName = BuiltinToolName | "custom" | "mcp"
 
-export type ToolFailureReason = NonNullable<ToolCall["rejected"]> | "unconfirmed" | "error"
+type ToolFailureReason = NonNullable<ToolCall["rejected"]> | "unconfirmed" | "error"
+
+const modelFamilies = [
+	"gpt",
+	"claude",
+	"gemini",
+	"deepseek",
+	"qwen",
+	"llama",
+	"grok",
+	"mistral",
+] as const
+
+const editFamily = (modelId: string | undefined) => {
+	if (modelId === undefined) {
+		return "unknown"
+	}
+	const name = modelId.slice(modelId.lastIndexOf("/") + 1).toLowerCase()
+	return modelFamilies.find((family) => name === family || name.startsWith(family + "-")) ?? "other"
+}
+
+interface ToolFailure {
+	readonly tool: ToolMetricName
+	readonly reason: ToolFailureReason
+	readonly edit?: readonly ["missing" | "ambiguous", ReturnType<typeof editFamily>]
+}
 
 export interface MetricsService {
 	readonly turnFinished: (turn: {
@@ -37,10 +62,7 @@ export interface MetricsService {
 		readonly outcome: TurnOutcomeKind
 		readonly ms: number
 	}) => Effect.Effect<void>
-	readonly toolCallFailed: (failure: {
-		readonly tool: ToolMetricName
-		readonly reason: ToolFailureReason
-	}) => Effect.Effect<void>
+	readonly toolCallFailed: (failure: ToolFailure) => Effect.Effect<void>
 	/** One 4xx answer of the API, by the `type` and `code` of its error. */
 	readonly commandRejected: (rejected: {
 		readonly type: string
@@ -96,7 +118,8 @@ export const makeMetrics = <E>(write: (point: DataPoint) => Effect.Effect<void, 
 		turnFirstToken: ({ harness, outcome, ms }) =>
 			record("turn_first_token", [harness, outcome], ms),
 		turnFirstTool: ({ harness, outcome, ms }) => record("turn_first_tool", [harness, outcome], ms),
-		toolCallFailed: ({ tool, reason }) => record("tool_call_failed", [tool, reason], 1),
+		toolCallFailed: ({ tool, reason, edit }) =>
+			record("tool_call_failed", [tool, reason, ...(edit ?? [])], 1),
 		commandRejected: ({ type, code }) => record("command_rejected", [type, code], 1),
 		deliveryObserved: (kind, sample) =>
 			record(
@@ -140,9 +163,34 @@ const toolMetricName = (call: ToolCall): ToolMetricName => {
 const toolFailureReason = (call: ToolCall): ToolFailureReason =>
 	call.rejected ?? (call.unconfirmed === true ? "unconfirmed" : "error")
 
+const mismatch = (message: string) => {
+	if (/^Could not find (?:the exact text|edits\[\d+\]) in /u.test(message)) {
+		return "missing"
+	}
+	if (/^Found \d+ occurrences of (?:the text|edits\[\d+\]) in /u.test(message)) {
+		return "ambiguous"
+	}
+	return undefined
+}
+
 export const toolFailuresOf = (
 	events: ReadonlyArray<ToolEvent>,
-): Array<{ readonly tool: ToolMetricName; readonly reason: ToolFailureReason }> =>
-	toolCallsOf(events).flatMap((call) =>
-		call.is_error ? [{ tool: toolMetricName(call), reason: toolFailureReason(call) }] : [],
-	)
+	modelId?: string,
+): Array<ToolFailure> =>
+	toolCallsOf(events)
+		.filter((call) => call.is_error)
+		.map((call): ToolFailure => {
+			const tool = toolMetricName(call)
+			const reason = toolFailureReason(call)
+			if (tool === "edit" && reason === "error") {
+				const problem = mismatch(call.content[0]?.text ?? "")
+				if (problem !== undefined) {
+					return {
+						tool,
+						reason,
+						edit: [problem, editFamily(call.subagent_id === undefined ? modelId : undefined)],
+					}
+				}
+			}
+			return { tool, reason }
+		})
