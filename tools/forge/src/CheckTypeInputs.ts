@@ -11,7 +11,7 @@ const filesRead = async (directory: string): Promise<ReadonlyArray<string>> => {
 	const { stdout } = await promisify(execFile)(
 		"effect-tsgo",
 		["tsc", "--noEmit", "--listFilesOnly", "-p", directory],
-		{ cwd: REPO_ROOT, maxBuffer: 64 * 1024 * 1024 },
+		{ cwd: REPO_ROOT, env: { ...process.env, PWD: REPO_ROOT }, maxBuffer: 64 * 1024 * 1024 },
 	)
 	const files = stdout
 		.split("\n")
