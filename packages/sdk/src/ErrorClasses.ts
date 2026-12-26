@@ -1,4 +1,4 @@
-import { ERROR_TYPES, isApiErrorCode } from "./ErrorCodes.ts"
+import { ERROR_TYPES } from "./ErrorCodes.ts"
 import type { ApiErrorCode } from "./ErrorCodes.ts"
 import { isJsonObject } from "./JsonParse.ts"
 import type { JsonObject } from "./JsonParse.ts"
@@ -52,7 +52,7 @@ const isFinite = (value: unknown): value is number =>
 const isList = (value: unknown): value is ReadonlyArray<unknown> => Array.isArray(value)
 
 /**
- * Reads an API error body. Malformed error codes and automation IDs are dropped; any
+ * Reads an API error body. Error codes that are not text and malformed automation IDs are dropped; any
  * other shape mismatch means the value is not an API error body.
  */
 export const parseApiErrorEnvelope = (value: unknown): ApiErrorEnvelope | undefined => {
@@ -79,7 +79,7 @@ export const parseApiErrorEnvelope = (value: unknown): ApiErrorEnvelope | undefi
 		error: {
 			type,
 			message,
-			...(isApiErrorCode(code) ? { code } : {}),
+			...(isString(code) ? { code } : {}),
 			...(isAutomationId(automationId) ? { automation_id: automationId } : {}),
 		},
 		...(requestId.value === undefined ? {} : { request_id: requestId.value }),
@@ -100,7 +100,7 @@ export const isApiErrorEnvelope = (value: unknown): value is ApiErrorEnvelope =>
 	}
 	const { code, automation_id } = value["error"]
 	return (
-		(code === undefined || isApiErrorCode(code)) &&
+		(code === undefined || isString(code)) &&
 		(automation_id === undefined || isAutomationId(automation_id))
 	)
 }

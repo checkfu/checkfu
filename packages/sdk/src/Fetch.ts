@@ -1,6 +1,6 @@
 import { parseJsonAs } from "./JsonParse.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
-import { ERROR_CODES, isApiErrorCode } from "./ErrorCodes.ts"
+import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ApiErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { errorBodyLimit } from "./ErrorBodyLimit.ts"
@@ -360,7 +360,7 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 				stringOr(error?.type) ?? null,
 				stringOr(error?.message) ?? `Request failed with status ${response.status}.`,
 				{
-					code: isApiErrorCode(error?.code) ? error.code : undefined,
+					code: stringOr(error?.code),
 					automationId:
 						response.status === 409 &&
 						error?.code === ERROR_CODES.automationDependencyInUse &&

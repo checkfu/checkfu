@@ -986,8 +986,8 @@ describe("the fetch client", () => {
 	it.each([
 		["idempotency_key_reused", "idempotency_key_reused"],
 		["newer_code", "newer_code"],
-		["Not a code", undefined],
-	])("exposes well-formed response codes from fetch (%s)", async (code, expected) => {
+		[404, undefined],
+	])("exposes response codes from fetch (%s)", async (code, expected) => {
 		const reply = recording(
 			409,
 			JSON.stringify({ error: { type: "conflict_error", message: "Conflict.", code } }),

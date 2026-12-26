@@ -102,7 +102,7 @@ describe("error hierarchy", () => {
 describe("errors for a non-2xx response", () => {
 	const fields = { message: "m", requestId: "req_1", body: "raw body" }
 
-	it("recognizes every well-formed response code, also one newer than the SDK", () => {
+	it("recognizes every response code, also one newer than the SDK", () => {
 		const error = { type: "invalid_request_error", message: "m" }
 		expect(isApiErrorEnvelope({ type: "error", error })).toBe(true)
 		for (const code of Object.values(ERROR_CODES)) {
@@ -111,9 +111,7 @@ describe("errors for a non-2xx response", () => {
 		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: "newer_code" } })).toBe(
 			true,
 		)
-		for (const code of [404, "", "Not a code"]) {
-			expect(isApiErrorEnvelope({ type: "error", error: { ...error, code } })).toBe(false)
-		}
+		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: 404 } })).toBe(false)
 	})
 
 	it.each([

@@ -35,9 +35,6 @@ export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES]
 /** The code of an API error: one of {@link ErrorCode}, or one a newer server added. */
 export type ApiErrorCode = ErrorCode | (string & Record<never, never>)
 
-export const isApiErrorCode = (value: unknown): value is ApiErrorCode =>
-	typeof value === "string" && /^[a-z][a-z0-9_]*$/u.test(value)
-
 /** Mapping from handler-produced HTTP error status codes to API error type strings. */
 export const HANDLER_ERROR_TYPES = {
 	400: "invalid_request_error",
