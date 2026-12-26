@@ -168,12 +168,27 @@ import {
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
-const imageUnavailable = (file_id: string): TurnFailed => ({
+const imageUnavailable = (message: string): TurnFailed => ({
 	_tag: "TurnFailed",
 	error_type: "image_unavailable",
-	message: `Image file ${file_id} is no longer available. Send the image again.`,
+	message,
 	terminal: false,
 })
+
+const imageUnread = (file_id: string, cause: unknown) =>
+	Effect.andThen(
+		Effect.logWarning("Image not read", file_id, cause),
+		Effect.fail(imageUnavailable(`Image file ${file_id} could not be read. Try again.`)),
+	)
+
+const withRetry = <A, E>(call: Effect.Effect<A, E>) =>
+	Effect.gen(function* () {
+		const { attempts, baseDelay } = yield* HarnessLimits
+		return yield* Effect.retry(call, {
+			times: attempts - 1,
+			schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
+		})
+	})
 
 const readTurnImages = (
 	store: FileStoreService,
@@ -187,18 +202,30 @@ const readTurnImages = (
 			images,
 			({ file_id, media_type }) =>
 				Effect.gen(function* () {
-					const state = yield* tenants.getFileById(file_id)
-					const body =
-						state !== null && state.status === "ready" ? yield* store.content(file_id) : null
-					if (body === null) {
-						return yield* Effect.fail(imageUnavailable(file_id))
+					const bytes = yield* withRetry(
+						Effect.gen(function* () {
+							const state = yield* tenants.getFileById(file_id)
+							if (state === null || state.status !== "ready") {
+								return null
+							}
+							const body = yield* store.content(file_id)
+							return body === null
+								? yield* imageUnread(file_id, "The file has no bytes.")
+								: yield* Stream.mkUint8Array(body)
+						}).pipe(
+							Effect.catchTag("FileStoreError", (error) => imageUnread(file_id, error)),
+							Effect.catchDefect((defect) => imageUnread(file_id, defect)),
+						),
+					)
+					if (bytes === null) {
+						return yield* Effect.fail(
+							imageUnavailable(
+								`Image file ${file_id} is no longer available. Send the image again.`,
+							),
+						)
 					}
-					const bytes = yield* Stream.mkUint8Array(body)
 					return { media_type, data: Base64.encode(bytes), size: bytes.byteLength }
-				}).pipe(
-					Effect.catchTag("FileStoreError", () => Effect.fail(imageUnavailable(file_id))),
-					Effect.catchDefect(() => Effect.fail(imageUnavailable(file_id))),
-				),
+				}),
 			{ concurrency: 4 },
 		)
 		const bytes = imageInputBytes(
@@ -238,15 +265,6 @@ const machineUnavailable = (preparation: WorkspacePreparation): MachineUnavailab
 		message: machineStarted(preparation)
 			? "The session's machine could not be started."
 			: preparation.message,
-	})
-
-const withRetry = <A, E>(call: Effect.Effect<A, E>) =>
-	Effect.gen(function* () {
-		const { attempts, baseDelay } = yield* HarnessLimits
-		return yield* Effect.retry(call, {
-			times: attempts - 1,
-			schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
-		})
 	})
 
 const retryRecording = <A, E, R>(write: Effect.Effect<A, E, R>, session_id: SessionId) =>
