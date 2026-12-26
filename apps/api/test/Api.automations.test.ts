@@ -9723,6 +9723,25 @@ describe("Automations API", () => {
 						],
 					})
 					expect(withToken.status).toBe(400)
+					const byRef = {
+						type: "github_repository",
+						url: "https://github.com/acme/reports",
+						checkout: { type: "branch", name: "refs/heads/main" },
+					}
+					for (const refused of [
+						{ resources: [byRef] },
+						{
+							start: "write",
+							nodes: { write: { type: "agent", resources: [byRef] } },
+						},
+					]) {
+						const answer = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+							...fields,
+							...refused,
+						})
+						expect(answer.status).toBe(400)
+						expect(answer.body.error.message).toContain("a branch name without refs/heads/")
+					}
 					expect(withToken.body.error.message).toContain("authorization_token")
 					expect(withToken.body.error.message).not.toContain("ghp_secret")
 					const missingStore = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
@@ -9736,7 +9755,7 @@ describe("Automations API", () => {
 					const repository = { type: "github_repository", url: "https://github.com/acme/reports" }
 					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
 						...fields,
-						resources: [memory, repository],
+						resources: [memory, { ...repository, url: `${repository.url}.git` }],
 						vault_ids: [vault.body.id],
 						custom_tools: "wait",
 						approvals: "wait",
@@ -9775,7 +9794,7 @@ describe("Automations API", () => {
 						apiFetch,
 						"POST",
 						`/v1/automations/${automation}`,
-						{ resources: [repository], vault_ids: [] },
+						{ resources: [{ ...repository, url: `${repository.url}/` }], vault_ids: [] },
 					)
 					expect(updated.status).toBe(200)
 					expect(updated.body).toMatchObject({

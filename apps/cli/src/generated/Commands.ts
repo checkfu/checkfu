@@ -6650,7 +6650,9 @@ const codingTasksDelegateTaskCommand = CommandMake(
 			FlagOptional,
 		),
 		repository: FlagString("repository").pipe(
-			FlagWithDescription("Required. HTTPS repository URL to clone"),
+			FlagWithDescription(
+				"Required. Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
+			),
 			FlagOptional,
 		),
 		checkout: FlagString("checkout").pipe(

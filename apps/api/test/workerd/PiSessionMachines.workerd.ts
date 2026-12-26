@@ -2939,7 +2939,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			resources: [
 				{
 					type: "github_repository",
-					url: "https://github.com/acme/secret",
+					url: "https://github.com/acme/secret.git",
 					mount_path: "/workspace/secret",
 					access: "read_only",
 				},

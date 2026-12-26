@@ -9216,9 +9216,7 @@ export const CodingTaskInput = Schema.Struct({
 	),
 	agent: ResourceId.annotate({ description: "Agent ID for the coding task" }),
 	environment_id: CreateSessionBody.fields.environment_id,
-	repository: GitHubRepositoryParams.fields.url
-		.check(Schema.isMinLength(1))
-		.annotate({ description: "HTTPS repository URL to clone" }),
+	repository: GitHubRepositoryParams.fields.url,
 	checkout: GitHubRepositoryParams.fields.checkout,
 	task: Schema.String.check(
 		Schema.isMinLength(1),

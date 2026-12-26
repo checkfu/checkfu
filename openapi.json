@@ -58696,8 +58696,9 @@
 					},
 					"url": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"access": {
 						"type": "string",
@@ -59976,10 +59977,9 @@
 					},
 					"repository": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
-						"minLength": 1,
-						"description": "HTTPS repository URL to clone"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"checkout": {
 						"anyOf": [
@@ -63257,8 +63257,9 @@
 					},
 					"url": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"authorization_token": {
 						"type": "string",

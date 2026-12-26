@@ -144,6 +144,8 @@ import {
 	REPOSITORY_MOUNT_PATH,
 	REPOSITORY_MOUNT_ROOT as repositoryMountRoot,
 	REPOSITORY_URL,
+	REPOSITORY_URL_INPUT,
+	canonicalRepositoryUrl,
 	isBranchName,
 	isRepositoryName,
 } from "./Repository.ts"
@@ -2328,6 +2330,26 @@ export const RepositoryUrl = Schema.String.check(
 	}),
 )
 
+const RepositoryUrlInput = Schema.String.annotate({
+	description:
+		"Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
+})
+	.check(
+		Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
+		Schema.isPattern(REPOSITORY_URL_INPUT, {
+			expected: "a repository URL of the form https://github.com/<owner>/<repository>",
+		}),
+		Schema.makeFilter((url) => isRepositoryName(canonicalRepositoryUrl(url)), {
+			expected: "a repository name, optionally followed by .git",
+		}),
+	)
+	.pipe(
+		Schema.decodeTo(RepositoryUrl, {
+			decode: SchemaGetter.transform(canonicalRepositoryUrl),
+			encode: SchemaGetter.passthrough(),
+		}),
+	)
+
 export const MAX_REPOSITORY_TOKEN_LENGTH = 4096
 
 export const RepositoryTokenText = Schema.String.annotate({ format: "password" }).check(
@@ -2372,6 +2394,14 @@ export const RepositoryCheckout = Schema.Union([
 	}),
 ])
 export type RepositoryCheckout = typeof RepositoryCheckout.Type
+
+/** Git adds refs/heads/ to a branch's name itself, so a name that has it is never found. */
+export const namesBranchByRef = (checkout: RepositoryCheckout | null | undefined): boolean =>
+	checkout?.type === "branch" && checkout.name.startsWith("refs/heads/")
+
+const RepositoryCheckoutParam = Schema.NullOr(RepositoryCheckout).annotate({
+	description: "Branch, commit or pull request to check out. Defaults to the default branch.",
+})
 
 export const RepositoryAccess = Schema.Literals(["read_write", "read_only"])
 
@@ -3837,9 +3867,7 @@ export type MemoryIndexEntry = typeof MemoryIndexEntry.Type
 
 export const GitHubRepositoryParams = Schema.Struct({
 	type: Schema.Literal("github_repository"),
-	url: RepositoryUrl.annotate({
-		description: "Repository URL, https://github.com/<owner>/<repository>",
-	}),
+	url: RepositoryUrlInput,
 	authorization_token: Schema.optionalKey(
 		RepositoryTokenText.annotate({
 			description:
@@ -3853,9 +3881,11 @@ export const GitHubRepositoryParams = Schema.Struct({
 		}),
 	),
 	checkout: Schema.optionalKey(
-		Schema.NullOr(RepositoryCheckout).annotate({
-			description: "Branch, commit or pull request to check out. Defaults to the default branch.",
-		}),
+		RepositoryCheckoutParam.check(
+			Schema.makeFilter((checkout) => !namesBranchByRef(checkout), {
+				expected: "a branch name without refs/heads/, such as main",
+			}),
+		),
 	),
 	depth: Schema.optionalKey(RepositoryCloneDepth),
 	sparse_paths: Schema.optionalKey(RepositorySparsePaths),
@@ -3959,9 +3989,10 @@ export const MachineCredentialRequests = Schema.Array(
 	}),
 ).check(Schema.isMaxLength(MAX_MACHINE_CREDENTIALS))
 
-export const AutomationRepositoryParams = Schema.Struct(
-	Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
-)
+export const AutomationRepositoryParams = Schema.Struct({
+	...Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
+	checkout: Schema.optionalKey(RepositoryCheckoutParam),
+})
 
 const automationSessionMounts = [
 	AutomationRepositoryParams,
