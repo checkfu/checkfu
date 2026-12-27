@@ -781,7 +781,11 @@ describe("a pending channel", () => {
 		},
 	}
 
-	const stubPending = (finish: () => { readonly status?: number; readonly body: unknown }) => {
+	const stubPending = (
+		finish: () => { readonly status?: number; readonly body: unknown },
+		store?: (attempt: number) => { status: number; body: unknown },
+	) => {
+		let writes = 0
 		let done = false
 		return stubApi((request) => {
 			const path = pathOf(request)
@@ -802,7 +806,7 @@ describe("a pending channel", () => {
 				}
 			}
 			if (path === "/v1/vaults/vlt_channel/catalog_credentials") {
-				return { status: 201, body: { id: "vcr_slack" } }
+				return store?.(++writes) ?? { status: 201, body: { id: "vcr_slack" } }
 			}
 			if (request.method === "DELETE") {
 				return { status: 204, body: null }
@@ -872,6 +876,55 @@ describe("a pending channel", () => {
 		await submit(view.getByRole("form", { name: "Finish the channel" }))
 	}
 
+	it("reuses a lost credential write until the token changes or the channel rejects it", async () => {
+		let finishedAttempts = 0
+		const sent = stubPending(
+			() => ({
+				status: 400,
+				body: {
+					error: {
+						type: "invalid_request_error",
+						message: `Signing secret refused ${++finishedAttempts}`,
+					},
+				},
+			}),
+			(attempt) =>
+				attempt <= 3
+					? {
+							status: 503,
+							body: {
+								type: "error",
+								error: { type: "service_unavailable", message: `Store interrupted ${attempt}` },
+							},
+						}
+					: { status: 201, body: { id: "vcr_slack" } },
+		)
+		const view = await mountPending()
+		const keys = () =>
+			posts(sent, "/v1/vaults/vlt_channel/catalog_credentials").map(({ headers }) =>
+				headers.get("idempotency-key"),
+			)
+		await fillFinish(view)
+		await view.findByText(/Store interrupted 1/, undefined, wait)
+		await fillFinish(view)
+		await view.findByText(/Store interrupted 2/, undefined, wait)
+		expect(keys()[0]).toBeTruthy()
+		expect(keys()[1]).toBe(keys()[0])
+		const retry = async () => {
+			await type(view.getByLabelText<HTMLInputElement>("Slack bot token"), "another-token")
+			await type(view.getByLabelText<HTMLInputElement>("Slack signing secret"), secret)
+			await submit(view.getByRole("form", { name: "Finish the channel" }))
+		}
+		await retry()
+		await view.findByText(/Store interrupted 3/, undefined, wait)
+		expect(keys()[2]).not.toBe(keys()[1])
+		await retry()
+		await view.findByText(/Signing secret refused 1/, undefined, wait)
+		expect(keys()[3]).toBe(keys()[2])
+		await retry()
+		await view.findByText(/Signing secret refused 2/, undefined, wait)
+		expect(keys()[4]).not.toBe(keys()[3])
+	})
 	it("shows the link, the manifest, the expiry and the finish form, and does not wait yet", async () => {
 		const sent = stubPending(() => ({ body: finished }))
 		const view = await mountPending()

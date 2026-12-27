@@ -8,7 +8,12 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
 import { redact, refusalField, TOKEN_FIELD } from "../channel-setup.ts"
-import { findOrCreateChannelVault, removeRefusedToken } from "../channel-vault.ts"
+import {
+	attemptKey,
+	findOrCreateChannelVault,
+	removeRefusedToken,
+	wasRefused,
+} from "../channel-vault.ts"
 import { GetAgentChannel, ListAgentChannels } from "../effect-ui/ChannelData.ts"
 
 const SECRET_FIELD = "signing_secret"
@@ -21,7 +26,11 @@ const styles = stylex.create({
 const Message = UiSchema.TaggedEnum({
 	Submit: { token: Schema.Redacted(Schema.String), secret: Schema.Redacted(Schema.String) },
 	Finished: {},
-	Failed: { field: Schema.NullOr(Schema.String), message: Schema.String },
+	Failed: {
+		retryStore: Schema.Boolean,
+		field: Schema.NullOr(Schema.String),
+		message: Schema.String,
+	},
 })
 
 /** Stores the app's bot token and gives the pending channel it and the signing secret. */
@@ -29,6 +38,7 @@ class FinishPendingChannel extends Command.Service<FinishPendingChannel>()(
 	"dashboard/FinishPendingChannel",
 	{
 		args: {
+			attempt: Schema.String,
 			id: Schema.String,
 			agent: Schema.String,
 			source: Schema.String,
@@ -47,23 +57,28 @@ class FinishPendingChannel extends Command.Service<FinishPendingChannel>()(
 		Effect.promise(async (signal) => {
 			const token = Redacted.value(input.token)
 			const secret = Redacted.value(input.secret)
-			const refused = (error: unknown, fallback: string | null) => {
+			const refused = (error: unknown, fallback: string | null, retryStore = false) => {
 				const message = redact(errorMessage(error), [token, secret])
-				return Message.Failed({ field: refusalField(message, FIELDS) ?? fallback, message })
+				return Message.Failed({
+					retryStore,
+					field: refusalField(message, FIELDS) ?? fallback,
+					message,
+				})
 			}
 			let vault: string
 			let credential: string
 			try {
 				vault = await findOrCreateChannelVault(signal)
+				const body = { service: input.source, credential: input.credential, token }
 				const stored = await apiRequest(vaultsCatalogCredentialsCreate, {
 					path: { vault_id: vault },
-					body: { service: input.source, credential: input.credential, token },
-					idempotencyKey: newIdempotencyKey(),
+					body,
+					idempotencyKey: await attemptKey(input.attempt, { vault, ...body }),
 					signal,
 				})
 				credential = stored.id
 			} catch (error) {
-				return refused(error, TOKEN_FIELD)
+				return refused(error, TOKEN_FIELD, !wasRefused(error))
 			}
 			try {
 				await apiRequest(inboundChannelsUpdate, {
@@ -79,6 +94,7 @@ class FinishPendingChannel extends Command.Service<FinishPendingChannel>()(
 				return (await removeRefusedToken(error, { vault_id: vault, credential_id: credential }))
 					? refused(error, null)
 					: Message.Failed({
+							retryStore: false,
 							field: null,
 							message: `${redact(errorMessage(error), [token, secret])} The channel may have been finished. Reload this page before you try again.`,
 						})
@@ -97,6 +113,7 @@ export const FinishChannel = Html.component({
 		credential: Schema.String,
 	}),
 	model: Schema.Struct({
+		attempt: Schema.NullOr(Schema.String),
 		busy: Schema.Boolean,
 		error: Schema.NullOr(
 			Schema.Struct({ field: Schema.NullOr(Schema.String), message: Schema.String }),
@@ -106,7 +123,7 @@ export const FinishChannel = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({ busy: false, error: null }),
+		init: () => ({ attempt: null, busy: false, error: null }),
 		update: {
 			Submit: ($, { token, secret }) => {
 				if ($.model.busy) {
@@ -122,8 +139,10 @@ export const FinishChannel = Html.component({
 					return $.evolve({ error: { field: missing, message: "Enter a value." } })
 				}
 				const { id, agent, source, credential } = $.props
-				return $.evolve({ busy: true, error: null }).run(
+				const attempt = $.model.attempt ?? newIdempotencyKey()
+				return $.evolve({ attempt, busy: true, error: null }).run(
 					FinishPendingChannel.make({
+						attempt,
 						id,
 						agent,
 						source,
@@ -133,8 +152,13 @@ export const FinishChannel = Html.component({
 					}),
 				)
 			},
-			Finished: ($) => $.evolve({ busy: false, error: null }),
-			Failed: ($, { field, message }) => $.evolve({ busy: false, error: { field, message } }),
+			Finished: ($) => $.evolve({ attempt: null, busy: false, error: null }),
+			Failed: ($, { field, message, retryStore }) =>
+				$.evolve({
+					attempt: retryStore ? $.model.attempt : null,
+					busy: false,
+					error: { field, message },
+				}),
 		},
 		view: (h, model) => {
 			const { id, vendor } = h.props
