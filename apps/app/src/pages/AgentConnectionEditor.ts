@@ -54,6 +54,9 @@ export const AgentConnectionEditor = Html.component({
 				const connection = parseAgentConnection($.props.connection)
 				return connection === undefined ? $.model : $.run(ReloadAgentConnection.make(connection))
 			}
+			if (message._tag === "ChangedEdit") {
+				return $.set(true).emit(message)
+			}
 			return message._tag === "Edit" ? true : $.emit(message)
 		},
 		view: (h, editing) => {
@@ -63,6 +66,7 @@ export const AgentConnectionEditor = Html.component({
 			const error = errorOf(query)
 			const parsed = parseAgentConnection(connection)
 			if (
+				!editing &&
 				parsed !== undefined &&
 				(query.waiting || (account === undefined && error === undefined))
 			) {
