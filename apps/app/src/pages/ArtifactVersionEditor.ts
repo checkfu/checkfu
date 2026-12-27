@@ -65,7 +65,7 @@ const Events = UiSchema.TaggedEnum({
 	Saved: Saved.fields,
 	Closed: {},
 	Reloaded: {},
-	PreviewAuthenticated: {},
+	ReadAuthenticated: {},
 })
 
 class ReadSource extends Query.Service<ReadSource>()("dashboard/ArtifactVersionSource", {
@@ -155,7 +155,7 @@ export const ArtifactVersionEditor = Html.component({
 		artifact: Artifact,
 		path: Schema.optionalKey(Schema.String),
 		viewedVersion: Schema.Finite,
-		previewSignIn: Schema.Boolean,
+		readSignIn: Schema.Boolean,
 	}),
 	model: Schema.Struct({
 		base: Base,
@@ -224,7 +224,7 @@ export const ArtifactVersionEditor = Html.component({
 				$.evolve({ edits: $.model.edits.filter((edit) => edit.path !== path) }),
 			Save: ($) =>
 				$.model.pending ||
-				$.props.previewSignIn ||
+				$.props.readSignIn ||
 				$.model.source !== null ||
 				$.model.uploadBlocked ||
 				$.model.edits.length === 0 ||
@@ -238,10 +238,10 @@ export const ArtifactVersionEditor = Html.component({
 			Authenticated: ($) => {
 				const { problem } = $.model
 				if (problem?.kind !== "sign-in") {
-					return $.props.previewSignIn ? $.emit(Events.PreviewAuthenticated()) : $.model
+					return $.props.readSignIn ? $.emit(Events.ReadAuthenticated()) : $.model
 				}
 				const resumed = $.evolve({ problem: null, focusSave: true })
-				return $.props.previewSignIn ? resumed.emit(Events.PreviewAuthenticated()) : resumed
+				return $.props.readSignIn ? resumed.emit(Events.ReadAuthenticated()) : resumed
 			},
 			Saved: ($, { version, path }) => $.emit(Events.Saved({ version, path })),
 			Failed: ($, { kind, message }) =>
@@ -256,17 +256,15 @@ export const ArtifactVersionEditor = Html.component({
 		},
 		view: (h, model) => {
 			const { base, edits, pending, replay, problem } = model
-			const { previewSignIn } = h.props
+			const { readSignIn } = h.props
 			const savingSignIn = problem?.kind === "sign-in"
 			const signIn =
-				savingSignIn || previewSignIn
+				savingSignIn || readSignIn
 					? SignIn(h, {
 							props: {
 								embedded: true,
 								idPrefix: "artifact-version-sign-in",
-								description: savingSignIn
-									? "Your version draft is still here. Sign in to continue."
-									: "Your version draft is still here. Sign in to reopen the file preview.",
+								description: "Your version draft is still here. Sign in to continue.",
 							},
 							onEmit: { Authenticated: () => Message.Authenticated() },
 							fallback: (result) => loadingPart(h, result, "sign-in"),
@@ -359,22 +357,25 @@ export const ArtifactVersionEditor = Html.component({
 									.on("click", Message.ChooseAnother())
 									.children("Choose another file")
 							: model.source === null
-								? h.div.attrs(sx(styles.stack)).children(
-										WorkspaceFileUpload(h, {
-											props: { mode: "upload" },
-											onEmit: {
-												Uploaded: Message.Pick,
-												Blocked: Message.UploadBlocked,
-												SignInRequired: () => undefined,
-											},
-										}),
-										model.uploadBlocked
-											? null
-											: WorkspaceSavedFiles(h, {
-													props: { excluded: [] },
-													onEmit: { Picked: Message.Pick },
-												}),
-									)
+								? h.div
+										.key("file-picker")
+										.attrs(sx(styles.stack))
+										.children(
+											WorkspaceFileUpload(h, {
+												props: { mode: "upload" },
+												onEmit: {
+													Uploaded: Message.Pick,
+													Blocked: Message.UploadBlocked,
+													SignInRequired: () => undefined,
+												},
+											}),
+											model.uploadBlocked
+												? null
+												: WorkspaceSavedFiles(h, {
+														props: { excluded: [] },
+														onEmit: { Picked: Message.Pick },
+													}),
+										)
 								: h.div.attrs(sx(styles.stack)).children(
 										source === undefined
 											? sourceError === undefined
@@ -464,10 +465,10 @@ export const ArtifactVersionEditor = Html.component({
 				signIn,
 				h.div
 					.attrs({
-						hidden: previewSignIn ? "" : undefined,
-						inert: previewSignIn ? "" : undefined,
+						hidden: readSignIn ? "" : undefined,
+						inert: readSignIn ? "" : undefined,
 					})
-					.children(savingSignIn && !previewSignIn ? null : form),
+					.children(savingSignIn && !readSignIn ? null : form),
 			)
 		},
 	})

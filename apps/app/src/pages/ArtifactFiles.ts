@@ -221,7 +221,7 @@ const Message = UiSchema.TaggedEnum({
 	PreviewFocused: FileLocation.fields,
 	CheckedSession: { signedOut: Schema.Boolean },
 	PreviewUnauthorized: ArtifactFileKey.fields,
-	PreviewAuthenticated: {},
+	ReadAuthenticated: {},
 })
 type Message = typeof Message.Type
 
@@ -243,7 +243,7 @@ export const ArtifactFiles = Html.component({
 		search: Schema.String,
 		editing: Schema.Boolean,
 		versionHistory: Schema.Boolean,
-		previewSignIn: Schema.NullOr(ArtifactFileKey),
+		readSignIn: Schema.NullOr(Schema.Union([ArtifactFileKey, Schema.Literal("version")])),
 		focusSavedFile: Schema.NullOr(FileLocation),
 	}),
 	message: Message,
@@ -252,13 +252,15 @@ export const ArtifactFiles = Html.component({
 	queries: {
 		history: {
 			query: GetArtifactVersion,
-			args: ({ props: { artifact, version } }) =>
-				version === undefined || version === artifact.version
+			args: ({ model, props: { artifact, version } }) =>
+				model.readSignIn === "version" || version === undefined || version === artifact.version
 					? undefined
 					: { id: artifact.id, version },
 			dropPrevious: true,
 			onChange: (result) =>
-				Message.CheckedSession({ signedOut: errorOf(result)?.signedOut === true }),
+				Message.CheckedSession({
+					signedOut: !result.waiting && errorOf(result)?.signedOut === true,
+				}),
 		},
 	},
 })
@@ -268,7 +270,7 @@ export const ArtifactFiles = Html.component({
 			search: "",
 			editing: false,
 			versionHistory: false,
-			previewSignIn: null,
+			readSignIn: null,
 			focusSavedFile: null,
 		}),
 		update: {
@@ -296,11 +298,11 @@ export const ArtifactFiles = Html.component({
 				$.run(patchArtifactSearch($.props.artifact.id, $.props.version, path)),
 			NewVersion: ($) => $.evolve({ editing: true }),
 			ClosedVersion: ($) =>
-				$.evolve({ editing: false, previewSignIn: null }).run(
+				$.evolve({ editing: false, readSignIn: null }).run(
 					HtmlCommand.focus(NewVersionButton, () => Component.noop),
 				),
 			ReloadLatest: ($) =>
-				$.evolve({ editing: false, draft: null, previewSignIn: null }).run(
+				$.evolve({ editing: false, draft: null, readSignIn: null }).run(
 					patchArtifactSearch($.props.artifact.id, undefined, $.props.path),
 				),
 			SavedVersion: ($, { version, path }) =>
@@ -308,7 +310,7 @@ export const ArtifactFiles = Html.component({
 					editing: false,
 					draft: null,
 					search: "",
-					previewSignIn: null,
+					readSignIn: null,
 					focusSavedFile: { version, path },
 				}).run(patchArtifactSearch($.props.artifact.id, version, path)),
 			PreviewFocused: ($, { version, path }) =>
@@ -317,16 +319,18 @@ export const ArtifactFiles = Html.component({
 					: $.model,
 			CheckedSession: ($, { signedOut }) =>
 				signedOut
-					? $.emit(
-							FilesEvents.Unauthorized({
-								returnTo: artifactPath(
-									$.props.artifact.id,
-									$.props.version,
-									$.props.path,
-									$.props.from,
-								),
-							}),
-						)
+					? $.model.editing
+						? $.evolve({ readSignIn: "version" })
+						: $.emit(
+								FilesEvents.Unauthorized({
+									returnTo: artifactPath(
+										$.props.artifact.id,
+										$.props.version,
+										$.props.path,
+										$.props.from,
+									),
+								}),
+							)
 					: $.model,
 			PreviewUnauthorized: ($, { id, version, path }) => {
 				const current = $.props.version ?? $.props.artifact.version
@@ -334,23 +338,28 @@ export const ArtifactFiles = Html.component({
 					return $.model
 				}
 				return $.model.editing
-					? $.evolve({ previewSignIn: { id, version, path } })
+					? $.evolve({ readSignIn: { id, version, path } })
 					: $.emit(
 							FilesEvents.Unauthorized({
 								returnTo: artifactPath(id, $.props.version, path, $.props.from),
 							}),
 						)
 			},
-			PreviewAuthenticated: ($) => {
-				const { previewSignIn } = $.model
-				return previewSignIn === null
+			ReadAuthenticated: ($) => {
+				const { readSignIn } = $.model
+				if (readSignIn === "version") {
+					return $.evolve({ readSignIn: null }).run(
+						HtmlCommand.focus(VersionInput, () => Component.noop),
+					)
+				}
+				return readSignIn === null
 					? $.model
-					: $.evolve({ previewSignIn: null })
-							.run(RefreshPreview.make(previewSignIn))
+					: $.evolve({ readSignIn: null })
+							.run(RefreshPreview.make(readSignIn))
 							.run(HtmlCommand.focus(SelectedFile, () => Component.noop))
 			},
 		},
-		view: (h, { draft, search, editing, versionHistory, previewSignIn, focusSavedFile }) => {
+		view: (h, { draft, search, editing, versionHistory, readSignIn, focusSavedFile }) => {
 			const { artifact, path, version: pinned, from } = h.props
 			const version = pinned ?? artifact.version
 			const viewed = version === artifact.version ? artifact : valueOf(h.queries.history)
@@ -433,7 +442,7 @@ export const ArtifactFiles = Html.component({
 							.on("toggle", ({ open }) => Message.ShowVersionHistory({ open }))
 							.children(
 								h.summary.attrs(sx(ui.label)).children("Version history"),
-								versionHistory
+								versionHistory && readSignIn !== "version"
 									? ArtifactVersionHistory(h, {
 											key: String(artifact.version),
 											props: {
@@ -458,7 +467,7 @@ export const ArtifactFiles = Html.component({
 										})
 									: null,
 							),
-				files?.some(({ path }) => path === "SKILL.md") === true
+				readSignIn !== "version" && files?.some(({ path }) => path === "SKILL.md") === true
 					? ArtifactSkill(h, {
 							key: String(version),
 							props: { id: artifact.id, version },
@@ -470,14 +479,14 @@ export const ArtifactFiles = Html.component({
 							props: {
 								artifact,
 								viewedVersion: version,
-								previewSignIn: previewSignIn !== null,
+								readSignIn: readSignIn !== null,
 								...(selected === undefined ? {} : { path: selected.path }),
 							},
 							onEmit: {
 								Closed: () => Message.ClosedVersion(),
 								Reloaded: () => Message.ReloadLatest(),
 								Saved: Message.SavedVersion,
-								PreviewAuthenticated: () => Message.PreviewAuthenticated(),
+								ReadAuthenticated: () => Message.ReadAuthenticated(),
 							},
 						})
 					: null,
