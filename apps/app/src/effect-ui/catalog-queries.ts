@@ -147,10 +147,17 @@ export const readCatalogPage = async (
 }
 
 export const catalogQueries = (readers = direct) =>
-	ListCatalog.toLayer(({ kind, page, include_archived, name }) =>
+	ListCatalog.toLayer((search) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				readCatalogPage(kind, page, signal, readers, include_archived === "true", name),
+				readCatalogPage(
+					search.kind,
+					search.page,
+					signal,
+					readers,
+					search.include_archived === "true",
+					search.name,
+				),
 			catch: collectionError,
-		}),
+		}).pipe(Effect.map((result) => ({ ...result, search }))),
 	)
