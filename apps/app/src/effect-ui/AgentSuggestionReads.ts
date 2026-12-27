@@ -1,4 +1,4 @@
-import { agentsSuggestInstructions, evalRunsRetrieve, evalSetsList } from "@checkfu/sdk/fetch"
+import { agentsSuggestInstructions, evalRunsRetrieve } from "@checkfu/sdk/fetch"
 import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -37,8 +37,6 @@ const InstructionChanges = Schema.Struct({
 	baseline: Schema.NullOr(RunTotals),
 	data: Schema.Array(InstructionChange),
 })
-
-const SetChoice = Schema.Struct({ id: Schema.String, name: Schema.String })
 
 const InstructionArgs = Schema.Struct({
 	agent: Schema.String,
@@ -98,23 +96,6 @@ export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
 					{ concurrency: 4 },
 				),
 			}
-		}),
-	)
-}
-
-/** The newest eval sets, to pick one to test changes on. */
-export class ListSetChoices extends Query.Service<ListSetChoices>()("dashboard/ListSetChoices", {
-	args: Schema.Struct({}),
-	success: Schema.Array(SetChoice),
-	error: CollectionError,
-	staleTime: 0,
-	tags: [SuggestionsChanged],
-}) {
-	static readonly layer = this.toLayer(() =>
-		Effect.tryPromise({
-			try: async (signal) =>
-				(await apiRequest(evalSetsList, { query: { limit: 100 }, signal })).data,
-			catch: collectionError,
 		}),
 	)
 }
