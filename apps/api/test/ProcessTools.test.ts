@@ -18,6 +18,7 @@ import {
 	PROCESS_TOOL_DECLARATIONS,
 	PROCESS_TOOL_NAMES,
 	listProcesses,
+	readProcess,
 	readProcessTimes,
 	runProcessTool,
 	startProcess,
@@ -292,6 +293,29 @@ describe("background process tools", () => {
 			})
 			expect(await start(late)).toBeUndefined()
 			expect(await stopProcess(machine.run, "p0123456789ab", signal)).toBe("stopped")
+		} finally {
+			machine.remove()
+		}
+	})
+
+	it("keeps the exit code when a process exits during the liveness check", async () => {
+		const machine = makeLocalMachine()
+		const id = "p0123456789ab"
+		const folder = join(machine.workspace, ".checkfu", "processes")
+		const exiting: MachineScript = (script, ...args) =>
+			machine.run(
+				`kill() { echo 3 >"$d/$id.exit"; return 1; }
+${script}`,
+				...args,
+			)
+		try {
+			mkdirSync(folder, { recursive: true })
+			writeFileSync(join(folder, id + ".pid"), "123")
+			writeFileSync(join(folder, id + ".log"), "done")
+			expect(await readProcess(exiting, id, 0, new AbortController().signal)).toMatchObject({
+				state: "exited 3",
+				text: "done",
+			})
 		} finally {
 			machine.remove()
 		}
