@@ -822,6 +822,16 @@ class Calls(BothClients):
         # A second try has to send the whole file, not what the first one left.
         self.assertEqual([file.tell() for file in files], [2, 2])
 
+    async def test_a_lost_completion_says_how_to_recover_the_same_file(self):
+        begun = dict(status_code=201, json={"id": "file_1", "part_size": 4})
+        lost = httpx.ReadError("receipt lost")
+        upload = lambda api: api.files.upload(b"ABC", filename="a.txt")
+        digest = hashlib.sha256(b"ABC").hexdigest()
+        for result, sent, _ in await self.both([begun, dict(status_code=200), lost], upload, max_retries=0):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual(sent[-1].url.path, "/v1/files/file_1/complete")
+            self.assertIn(f"files.complete_upload('file_1', body={{'sha256': '{digest}'}})", result.__notes__[0])
+
     async def test_starts_an_upload_again_when_the_first_answer_is_lost(self):
         begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
         done = [begun, dict(status_code=200, json={}), dict(status_code=201, json={"id": "file_1"})]
