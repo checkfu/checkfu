@@ -1504,6 +1504,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						signal,
 					)
 
+				// A reservation survives a restart. Only a start still in flight can lack its pid temporarily.
+				const startingProcesses = new Set<string>()
 				const waking = () => storage.kv.get<ReadonlyArray<WakingProcess>>(WAKING) ?? []
 				const holdWake = async (process: WakingProcess, signal: AbortSignal): Promise<WakeHold> => {
 					// The session decides again when the process ends, so an unanswered question holds the wake.
@@ -1794,6 +1796,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						if (isProcessTool(call.name)) {
 							const { name } = call
 							const starts = name === "process_start"
+							let starting: string | undefined
 							const result = await (starts ? machineMounts.ensure(signal) : Promise.resolve())
 								.then(() =>
 									runProcessTool(
@@ -1804,12 +1807,21 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											workingDirectory: WORKING_DIRECTORY,
 											newId: newProcessId,
 											sleep: pause,
-											wake: (id, command) => holdWake({ id, command, turn }, signal),
+											wake: (id, command) => {
+												starting = id
+												startingProcesses.add(id)
+												return holdWake({ id, command, turn }, signal)
+											},
 											sawEnd: dropWake,
 										},
 										signal,
 									),
 								)
+								.finally(() => {
+									if (starting !== undefined) {
+										startingProcesses.delete(starting)
+									}
+								})
 								.catch((error: unknown) => failed(messageOf(error)))
 							if (starts) {
 								processStarted()
@@ -2285,6 +2297,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				)
 
 				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
+					if (startingProcesses.has(process.id)) {
+						return "waiting"
+					}
 					if (process.stop === true) {
 						if (machine.awake()) {
 							const { stopProcess } = await import("./ProcessTools.ts")
@@ -2303,7 +2318,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (end === undefined) {
 						return "done"
 					}
-					if (end === "running") {
+					const current = waking().find((held) => held.id === process.id)
+					if (end === "running" || current === undefined || current.stop === true) {
 						return "waiting"
 					}
 					storage.kv.put(
@@ -2564,7 +2580,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										} else {
 											await runPromise(checkLater)
 										}
-										return answerProcessCall(
+										const answer = await answerProcessCall(
 											call,
 											starts ? machineScript : passiveScript,
 											{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
@@ -2574,6 +2590,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 												processStarted()
 											}
 										})
+										if (call.type === "stop" && answer.type === "stopped") {
+											dropWake(call.id)
+										}
+										return answer
 									}),
 								)
 								.catch((error: unknown) => {

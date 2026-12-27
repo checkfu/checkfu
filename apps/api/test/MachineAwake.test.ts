@@ -41,6 +41,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		/** Holds the next open until it resolves. */
 		opens: Promise.resolve(),
 		probe: () => Promise.resolve(),
+		beforeScript: (_script: string) => Promise.resolve(),
 		/** Whether anything can be asked of the machine's host. */
 		reachable: true,
 		incarnation: 1,
@@ -60,6 +61,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 	}
 	const api = {
 		paused: false,
+		acceptWake: true,
 		reportsToFail: 0,
 		resultTakenBy: null as "automation" | "parent" | null,
 	}
@@ -93,6 +95,9 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		}
 		if (script.includes("offset=$2")) {
 			const [last] = machine.processes.slice(-1)
+			if (last === undefined) {
+				return "missing"
+			}
 			return last?.to !== undefined && last.to <= Date.now() ? "exited 3 0 0\n" : "running 0 0\n"
 		}
 		return script.includes("kill -KILL") ? "missing" : script.includes("tar -c") ? "1\n" : ""
@@ -100,8 +105,9 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 	const sandbox = (): Sandbox => ({
 		incarnation: String(machine.incarnation),
 		exec: (command: string | ReadonlyArray<string>) =>
-			Effect.sync(() => {
+			Effect.promise(async () => {
 				const script = typeof command === "string" ? command : (command[2] ?? "")
+				await machine.beforeScript(script)
 				if (command[4] === "list") {
 					return { exitCode: 0, stdout: "[]", stderr: "" }
 				}
@@ -150,7 +156,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			resultTakenBy: async () => api.resultTakenBy,
 			wakeSession: async (_: string, wake: { readonly text: string }) => {
 				wakes.push(wake.text)
-				return true
+				return api.acceptWake
 			},
 			reportMachineTime: async (_: string, use: MachineUse) => {
 				if (api.reportsToFail > 0) {
@@ -616,4 +622,86 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		await session.until(BEGAN + 5 * MINUTE)
 		expect(session.machine.up).toBe(true)
 	})
+})
+describe("process wake ownership", () => {
+	const start = async (session: Awaited<ReturnType<typeof awakeSession>>) => {
+		const result = await session.tool("process_start", { command: "build", wake_on_exit: true })
+		const id = /p[a-f0-9]{12}/u.exec(JSON.stringify(result))?.[0]
+		if (!id) {
+			throw new Error("Process did not start")
+		}
+		return id
+	}
+	it("waits for the start to return before looking for a pid", async () => {
+		using session = await awakeSession("sess_starting")
+		const entered = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		session.machine.runsFor = 4000
+		session.machine.beforeScript = async (script) => {
+			if (script.includes("mkfifo")) {
+				entered.resolve()
+				await release.promise
+			}
+		}
+		const started = start(session)
+		await entered.promise
+		try {
+			await session.until(BEGAN + 16_000)
+		} finally {
+			release.resolve()
+		}
+		await started
+		await session.until(BEGAN + 31_000)
+		expect(session.wakes).toHaveLength(1)
+		expect(session.wakes[0]).toContain("exited with code 3")
+	})
+	it("discards an older poll after the agent reads the exit", async () => {
+		using session = await awakeSession("sess_seen")
+		session.machine.runsFor = 1000
+		const id = await start(session)
+		const entered = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		session.machine.beforeScript = async (script) => {
+			if (script.includes("offset=$2")) {
+				session.machine.beforeScript = () => Promise.resolve()
+				entered.resolve()
+				await release.promise
+			}
+		}
+		const poll = session.until(BEGAN + 16_000)
+		await entered.promise
+		try {
+			expect(JSON.stringify(await session.tool("process_read", { process_id: id }))).toContain(
+				"exited 3",
+			)
+		} finally {
+			release.resolve()
+		}
+		await poll
+		await session.until(BEGAN + 31_000)
+		expect(session.wakes).toEqual([])
+	})
+	it.each(["process_stop", "api", "restart"])(
+		"respects %s after a deferred wake",
+		async (action) => {
+			using session = await awakeSession("sess_retry")
+			session.machine.runsFor = 1000
+			session.api.acceptWake = false
+			const id = await start(session)
+			await session.until(BEGAN + 16_000)
+			expect(session.wakes).toHaveLength(1)
+			if (action === "restart") {
+				await session.restart()
+			} else if (action === "api") {
+				expect(await session.process({ type: "stop", id })).toEqual({ type: "stopped" })
+			} else {
+				expect(await session.tool("process_stop", { process_id: id })).toMatchObject({
+					isError: false,
+				})
+			}
+			session.api.acceptWake = true
+			await session.until(BEGAN + 60_000)
+			expect(session.wakes).toHaveLength(action === "restart" ? 2 : 1)
+		},
+	)
 })
