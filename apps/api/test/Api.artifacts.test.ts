@@ -2220,6 +2220,36 @@ describe("Artifact bytes", () => {
 			}),
 		))
 
+	it("does not discard inherited files when the active source manifest is unavailable", () =>
+		withApi(({ call, service }) =>
+			Effect.gen(function* () {
+				const base = yield* json<ArtifactBody>(
+					yield* call("POST", "/v1/artifacts", {
+						name: "Template",
+						files: [{ path: "base.css", content: "body{}" }],
+					}),
+				)
+				const made_from = { artifact_id: base.id, version: 1 }
+				const child = yield* json<ArtifactBody>(
+					yield* call("POST", "/v1/artifacts", {
+						name: "Report",
+						made_from,
+						files: [{ path: "report.txt", content: "original" }],
+					}),
+				)
+				yield* Effect.orDie(service.purge(ArtifactId.make(base.id)))
+				const route = `/v1/artifacts/${child.id}`
+				const saved = yield* call("POST", route + "/versions", {
+					version: 1,
+					files: [{ path: "report.txt", content: "replacement" }],
+				})
+				expect(saved.status).toBe(500)
+				const latest = yield* json<ArtifactBody>(yield* call("GET", route))
+				expect(latest).toMatchObject({ version: 1, made_from })
+				expect(latest.files.map((file) => file.path)).toEqual(["base.css", "report.txt"])
+			}),
+		))
+
 	it("refuses a new version that would silently drop the files its made_from supplied", () =>
 		withApi(({ call }) =>
 			Effect.gen(function* () {
