@@ -364,6 +364,18 @@ export const applyMessageReceipt = (
 		: moveMessage(received, receipt.id, moved)
 }
 
+const queueHalted = (state: ConnectState) => {
+	const { turn, stopReason } = state.calls.settled
+	return (
+		state.unsettledQueuedTurns.has(state.targetTurn) &&
+		turn < state.targetTurn &&
+		turn === observedTurnOf(state) &&
+		statusOf(state) === "idle" &&
+		stopReason !== undefined &&
+		!startsQueuedTurn(stopReason)
+	)
+}
+
 export const applySessionEvent = (
 	state: ConnectState,
 	event: ConnectSessionEvent,
@@ -510,11 +522,7 @@ export const applySessionEvent = (
 					baseState.latestTurnError?.turn === turn ? undefined : baseState.latestTurnError,
 			}
 			const shouldWakeWaiter =
-				(next.targetTurn > 0 && settledTurnOf(next) >= next.targetTurn) ||
-				(next.unsettledQueuedTurns.has(next.targetTurn) &&
-					settledTurnOf(next) === next.targetTurn - 1 &&
-					stopReason !== undefined &&
-					!startsQueuedTurn(stopReason))
+				(next.targetTurn > 0 && settledTurnOf(next) >= next.targetTurn) || queueHalted(next)
 			return { state: next, duplicate: false, shouldWakeWaiter }
 		}
 		case "user.message_steered":
@@ -621,15 +629,7 @@ export const evaluatePipedSettlement = (state: ConnectState): PipedSettlementAct
 	) {
 		return "awaiting_action"
 	}
-	const stopReason = state.calls.settled.stopReason
-	if (
-		statusOf(state) === "idle" &&
-		state.unsettledQueuedTurns.has(state.targetTurn) &&
-		settledTurnOf(state) === state.targetTurn - 1 &&
-		observedTurnOf(state) < state.targetTurn &&
-		stopReason !== undefined &&
-		!startsQueuedTurn(stopReason)
-	) {
+	if (queueHalted(state)) {
 		return "check_halted_queue"
 	}
 	return "wait"
@@ -643,13 +643,13 @@ export const evaluateHaltedQueueSnapshot = (
 ): HaltedQueueSnapshotDecision => {
 	if (
 		refreshedState.ended ||
-		observedTurnOf(refreshedState) >= checkedState.targetTurn ||
+		observedTurnOf(refreshedState) > settledTurnOf(checkedState) ||
 		settledTurnOf(refreshedState) >= checkedState.targetTurn ||
 		!refreshedState.unsettledQueuedTurns.has(checkedState.targetTurn)
 	) {
 		return { action: "continue_waiting" }
 	}
-	if (snapshot.turn >= checkedState.targetTurn) {
+	if (snapshot.turn > settledTurnOf(checkedState)) {
 		return { action: "continue_waiting" }
 	}
 	const haltedMessage = `Queued turn ${checkedState.targetTurn} did not start because turn ${settledTurnOf(checkedState)} stopped with ${checkedState.calls.settled.stopReason}.`
