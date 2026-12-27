@@ -1,7 +1,7 @@
 import { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { SessionId } from "@checkfu/sdk/Schemas"
+import { AgentId, isWorkspaceModelAlias, SessionId } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -357,9 +357,25 @@ const resolveSessionAgent = (
 		const agent = given?.startsWith(AGENT_ID_PREFIX)
 			? { id: given, modelId: undefined }
 			: yield* resolveOrCreateAgent(client, { agentName: given, model })
-		return model !== undefined && model !== agent.modelId
-			? { type: "agent", id: agent.id, overrides: { model } }
-			: agent.id
+		if (model === undefined || model === agent.modelId) {
+			return agent.id
+		}
+		if (isWorkspaceModelAlias(model)) {
+			// Workspace aliases are resolved on the saved agent and cannot be session overrides.
+			if (agent.modelId === undefined) {
+				const agentId = yield* decodePayload(AgentId, agent.id, "--agent")
+				const saved = yield* client.api.agents
+					.get({ params: { agent_id: agentId }, query: {} })
+					.pipe(Effect.mapError(formatClientError))
+				if (saved.model.id === model) {
+					return agent.id
+				}
+			}
+			return yield* usageError(
+				`This agent does not use ${model}. Set ${model} on the agent or pass a concrete model ID with --model.`,
+			)
+		}
+		return { type: "agent" as const, id: agent.id, overrides: { model } }
 	})
 
 /** The session the prompt goes to: the one named, or a new one. */

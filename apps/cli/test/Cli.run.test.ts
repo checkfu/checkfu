@@ -598,6 +598,55 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("runs an agent on its workspace model by ID just as by name", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const settings = yield* cli.run([
+					"workspaces",
+					"update",
+					"--workspace-id",
+					"ws_default",
+					"--default-model",
+					JSON.stringify({ id: "gpt-6-luna", provider_credential_id: null }),
+				])
+				expect(settings.exitCode, settings.stderr).toBe(0)
+				const created = yield* cli.run([
+					"agents",
+					"create",
+					"--name",
+					"Demo",
+					"--model",
+					"workspace-default",
+				])
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				for (const agent of ["Demo", id]) {
+					const result = yield* cli.run([
+						"run",
+						"--agent",
+						agent,
+						"--model",
+						"workspace-default",
+						"hello",
+					])
+					expect(result.exitCode, result.stderr).toBe(0)
+					const output = JSON.parse(result.stdout) as RunOutput
+					expect(output.status).toBe("completed")
+				}
+				const mismatch = yield* cli.run([
+					"run",
+					"--agent",
+					id,
+					"--model",
+					"workspace-fast",
+					"hello",
+				])
+				expect(mismatch.exitCode, mismatch.stderr).toBe(USAGE_EXIT_CODE)
+				expect(mismatch.stderr).toContain("workspace-fast")
+			}),
+		),
+	)
 	it.live("runs the version an agent's profile selects, with --model on top", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
