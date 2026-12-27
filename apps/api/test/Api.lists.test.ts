@@ -111,6 +111,18 @@ const create = (apiFetch: ApiFetch, path: string, body: unknown) =>
 	)
 
 describe("List endpoints", () => {
+	it.effect(
+		"keeps a continuation row for the next page if its separator would exceed the limit",
+		() =>
+			Effect.gen(function* () {
+				const row = { id: "a" }
+				const one = JSON.stringify([row]).length
+				const limit = JSON.stringify([row, row]).length - 1
+				const page = yield* hydratePage([1], () => Effect.succeed(row), limit, 1, one)
+				expect(page).toEqual({ data: [], bytes: one, firstOmitted: 1, lastHandled: undefined })
+			}),
+	)
+
 	it.effect("stops loading rows once the page is full", () =>
 		Effect.gen(function* () {
 			const loaded: Array<number> = []
@@ -128,6 +140,7 @@ describe("List endpoints", () => {
 				data: [{ row: 0 }, { row: 2 }, { row: 4 }],
 				lastHandled: 5,
 				firstOmitted: 6,
+				bytes: JSON.stringify(page.data).length,
 			})
 			expect(loaded.length).toBeLessThan(LIST_PAGE_MAX / 2)
 		}),
@@ -886,6 +899,56 @@ describe("List endpoints", () => {
 			}),
 		))
 
+	it("uses one byte budget across metadata scans in either direction", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* create(apiFetch, "/v1/agents", {
+					name: "Large",
+					model: "gpt-4o-mini",
+					system: "界".repeat(MAX_AGENT_SYSTEM_LENGTH),
+				})
+				const environment_id = yield* create(apiFetch, "/v1/environments", { name: "Cloud" })
+				const ids: Array<string> = []
+				for (let n = 0; n < 15; n++) {
+					ids.push(
+						yield* create(apiFetch, "/v1/sessions", {
+							agent,
+							environment_id,
+							metadata: { batch: "b" },
+							title: `Report ${n}`,
+						}),
+					)
+				}
+				const utf8 = new TextEncoder()
+				for (const order of ["asc", "desc"]) {
+					const read = (cursor: string | null) =>
+						call<SessionListBody>(
+							apiFetch,
+							"GET",
+							`/v1/sessions?metadata=batch%3Db&limit=100&order=${order}` +
+								(cursor === null ? "" : `&page=${encodeURIComponent(cursor)}`),
+						)
+					const first = yield* read(null)
+					expect(first.status).toBe(200)
+					expect(utf8.encode(JSON.stringify(first.body.data)).length).toBeLessThanOrEqual(
+						LIST_PAGE_BYTES,
+					)
+					expect(first.body.next_page).not.toBeNull()
+					const second = yield* read(first.body.next_page)
+					expect(second.status).toBe(200)
+					expect(utf8.encode(JSON.stringify(second.body.data)).length).toBeLessThanOrEqual(
+						LIST_PAGE_BYTES,
+					)
+					expect(second.body.next_page).toBeNull()
+					expect([...idsOf(first), ...idsOf(second)]).toEqual(
+						order === "asc" ? ids : ids.toReversed(),
+					)
+					expect(second.body.prev_page).not.toBeNull()
+					expect(idsOf(yield* read(second.body.prev_page))).toEqual(idsOf(first))
+				}
+			}),
+		))
+
 	it("ends a page before its UTF-8 JSON passes the byte budget and continues after it", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
@@ -972,8 +1035,7 @@ describe("List endpoints", () => {
 
 	it("counts a page's brackets and commas against its byte budget", () => {
 		const half = (LIST_PAGE_BYTES - 2) / 2
-		const fill = (sizes: ReadonlyArray<number>) =>
-			sizes.reduce((bytes, size, count) => pageBytesWith(bytes, count, size), 0)
+		const fill = (sizes: ReadonlyArray<number>) => sizes.reduce(pageBytesWith, 0)
 		expect(fill([half - 1, half - 1])).toBe(LIST_PAGE_BYTES - 1)
 		expect(fill([half, half])).toBe(LIST_PAGE_BYTES + 1)
 		expect(fill([LIST_PAGE_BYTES - 2])).toBe(LIST_PAGE_BYTES)

@@ -44,6 +44,7 @@ export interface ListQuery {
 /** `limit` is how many rows to read, `most` how many of them to return once a filter has looked at each. */
 interface ScanQuery extends ListQuery {
 	readonly most?: number
+	readonly priorBytes?: number
 }
 
 export const byResourceName = (query: ListQuery & { readonly name?: string }): ListQuery => {
@@ -86,8 +87,8 @@ const HYDRATE_CONCURRENCY = 10
 
 const utf8 = new TextEncoder()
 
-export const pageBytesWith = (bytes: number, count: number, size: number): number =>
-	(count === 0 ? 2 : bytes + 1) + size
+export const pageBytesWith = (bytes: number, size: number): number =>
+	(bytes === 0 ? 2 : bytes + 1) + size
 
 const isNotFound = Schema.is(ERRORS[404])
 
@@ -118,10 +119,11 @@ export const hydratePage = <Entry, A extends object, E, R>(
 	retrieve: (entry: Entry) => Effect.Effect<A | null, E, R>,
 	maxBytes = LIST_PAGE_BYTES,
 	most = Number.POSITIVE_INFINITY,
+	priorBytes = 0,
 ) =>
 	Effect.gen(function* () {
 		const data: Array<A> = []
-		let bytes = 0
+		let bytes = priorBytes
 		let lastHandled: Entry | undefined
 		let firstOmitted: Entry | undefined
 		yield* Stream.fromIterable(entries).pipe(
@@ -134,8 +136,8 @@ export const hydratePage = <Entry, A extends object, E, R>(
 					const resource = yield* outcome
 					if (resource !== null) {
 						const size = utf8.encode(JSON.stringify(resource)).length
-						const next = pageBytesWith(bytes, data.length, size)
-						if (data.length > 0 && (next > maxBytes || data.length >= most)) {
+						const next = pageBytesWith(bytes, size)
+						if (bytes > 0 && (next > maxBytes || data.length >= most)) {
 							firstOmitted = entry
 							return false
 						}
@@ -147,7 +149,7 @@ export const hydratePage = <Entry, A extends object, E, R>(
 				}),
 			),
 		)
-		return { data, lastHandled, firstOmitted }
+		return { data, lastHandled, firstOmitted, bytes }
 	})
 
 /** A page of saved resources whose names match, ended before it passes the byte limit. */
@@ -187,14 +189,17 @@ export const readNamedPage = <Row, A extends object, E, R>(
 
 const scanListingPage = <A extends object, E, R>(
 	page: PageResult<ListingEntry>,
-	input: Pick<ScanQuery, "include_archived" | "agent_id" | "name_contains" | "most">,
+	input: Pick<
+		ScanQuery,
+		"include_archived" | "agent_id" | "name_contains" | "most" | "priorBytes" | "page"
+	>,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 	ownedBy: OwnedBy = ownedByAgent,
 	include?: (resource: A) => boolean,
 ) =>
 	Effect.gen(function* () {
 		const includeArchived = input.include_archived ?? false
-		const { data, lastHandled, firstOmitted } = yield* hydratePage(
+		const { data, lastHandled, firstOmitted, bytes } = yield* hydratePage(
 			page.entries,
 			(entry) =>
 				retrieve(entry.id).pipe(
@@ -217,13 +222,18 @@ const scanListingPage = <A extends object, E, R>(
 				),
 			LIST_PAGE_BYTES,
 			input.most,
+			input.priorBytes,
 		)
 		const cursor =
-			firstOmitted !== undefined && lastHandled !== undefined
-				? listingCursor(lastHandled)
-				: page.cursor
+			firstOmitted === undefined
+				? page.cursor
+				: lastHandled === undefined
+					? (input.page ?? null)
+					: listingCursor(lastHandled)
 		return {
 			page: listPage(data, cursor),
+			bytes,
+			full: firstOmitted !== undefined,
 			lastScanned: lastHandled === undefined ? undefined : listingCursor(lastHandled),
 		}
 	})
