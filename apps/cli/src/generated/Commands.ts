@@ -12870,6 +12870,14 @@ const runsListCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: false,
 	flags: [
 		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "from",
 			flagName: "from",
 			wireName: "from",
@@ -12981,6 +12989,10 @@ const runsListCommandSpec: GeneratedOperationDescriptor = {
 const runsListCommand = CommandMake(
 	"list",
 	{
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order: asc (oldest first) or desc (newest first)"),
+			FlagOptional,
+		),
 		from: FlagString("from").pipe(
 			FlagWithDescription(
 				"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
@@ -13068,7 +13080,7 @@ const runsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(runsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
+		"List the workspace's settled runs with what each cost, newest first by default, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. Use order=asc for the earliest runs. With page, keep its order or omit order. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 	),
 )
 

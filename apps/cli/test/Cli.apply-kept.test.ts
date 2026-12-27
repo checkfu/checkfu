@@ -103,8 +103,8 @@ it("says which newer version of a Skill or subagent an Agent file without a vers
 				name: "Helper",
 				model: "gpt-6.2-sol",
 			})
-			const source = (skillVersion = "", helperVersion = "") =>
-				`${agentSource("Reporter")}skills: [{type: skill, artifact_id: ${skill}${skillVersion}}]\nsubagents: {agents: [{agent_id: ${helper}${helperVersion}}]}\n`
+			const source = (skillVersion = "", helperVersion = "", limits = "") =>
+				`${agentSource("Reporter")}skills: [{type: skill, artifact_id: ${skill}${skillVersion}}]\nsubagents: {${limits}agents: [{agent_id: ${helper}${helperVersion}}]}\n`
 			yield* write(reporter, source())
 			yield* reporterRow([reporter], "--yes")
 			expect(yield* reporterRow([reporter])).toEqual({ action: "unchanged", reason: undefined })
@@ -139,6 +139,15 @@ it("says which newer version of a Skill or subagent an Agent file without a vers
 				`The file names no version of ${skill}, so the Agent keeps version 1. ${line(helper)}`,
 			)
 
+			const limit = "max_concurrent: 2, "
+			yield* write(reporter, source("", "", limit))
+			const preview = yield* reporterRow([reporter])
+			yield* reporterRow([reporter], "--yes")
+			yield* write(reporter, source(", version: 1", ", version: 1", limit))
+			expect(yield* reporterRow([reporter])).toEqual({ action: "unchanged", reason: undefined })
+			expect(preview).toEqual({ action: "update", reason: `${line(skill)} ${line(helper)}` })
+			yield* write(reporter, source())
+			yield* reporterRow([reporter], "--yes")
 			yield* write(reporter, source(", version: 1", ", version: 1"))
 			expect(yield* reporterRow([reporter])).toEqual({ action: "unchanged", reason: undefined })
 			yield* write(reporter, source(", version: 2"))
@@ -148,6 +157,43 @@ it("says which newer version of a Skill or subagent an Agent file without a vers
 			expect((yield* reporterRow([reporter])).reason).toBe(
 				`The file names no version of ${helper}, so the Agent keeps version 1; the newest is 2. It is archived.`,
 			)
+		}),
+	))
+
+it("keeps a Skill version by ID when another Skill is inserted before it", () =>
+	testProject(({ created, reporterRow, write }) =>
+		Effect.gen(function* () {
+			const { id } = yield* created(["artifacts", "create"], {
+				name: "brief",
+				files: [skillFile("Be brief.")],
+			})
+			const { id: other } = yield* created(["artifacts", "create"], {
+				name: "careful",
+				files: [
+					{
+						path: "SKILL.md",
+						content: "---\nname: careful\ndescription: Check\n---\nCheck your work.\n",
+					},
+				],
+			})
+			const skill = (version = "") => `{type: skill, artifact_id: ${id}${version}}`
+			yield* write(reporter, `${agentSource("Reporter")}skills: [${skill()}]\n`)
+			yield* reporterRow([reporter], "--yes")
+			yield* created(["artifacts:versions", "create", "--artifact-id", id], {
+				version: 1,
+				files: [skillFile("Be shorter.")],
+			})
+			const edited = (version = "") =>
+				`${agentSource("Reporter")}skills: [{type: skill, artifact_id: ${other}}, ${skill(version)}]\n`
+			yield* write(reporter, edited())
+			expect((yield* reporterRow([reporter])).reason).toContain(
+				`${id}, so the Agent keeps version 1`,
+			)
+			yield* reporterRow([reporter], "--yes")
+			yield* write(reporter, edited(", version: 1"))
+			expect((yield* reporterRow([reporter])).action).toBe("unchanged")
+			yield* write(reporter, edited(", version: 2"))
+			expect((yield* reporterRow([reporter])).action).toBe("update")
 		}),
 	))
 

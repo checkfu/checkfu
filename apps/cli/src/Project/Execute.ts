@@ -247,11 +247,26 @@ export const executePlan = (
 			source,
 			current,
 			desired: planned,
+			selectedAgent,
 			deferredReferences,
 			pending,
 		} of plan.resources) {
 			const file = row.file
 			const targets = new Set(source.references.map(({ target }) => target))
+			if (selectedAgent !== undefined) {
+				const confirmed = applied.get(selectedAgent)
+				const agent = planned.kind === "automation" ? planned.body.agent : undefined
+				if (
+					typeof agent !== "object" ||
+					confirmed?.id !== agent.id ||
+					confirmed.version !== agent.version
+				) {
+					return yield* usageError(
+						`${selectedAgent}: the Agent changed after planning. Run apply again.`,
+					)
+				}
+				targets.add(selectedAgent)
+			}
 			for (const target of targets) {
 				const dependency = applied.get(target)
 				if (dependency === undefined) {

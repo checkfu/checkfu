@@ -4075,7 +4075,7 @@ export class RunsResource {
 		)
 	}
 
-	/** List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
+	/** List the workspace's settled runs with what each cost, newest first by default, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. Use order=asc for the earliest runs. With page, keep its order or omit order. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
 	list(
 		params?: PromiseOperationTypes["runs.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -4091,6 +4091,7 @@ export class RunsResource {
 				path: "/v1/runs",
 				safety: "idempotent",
 				query: [
+					"order",
 					"from",
 					"to",
 					"session_id",
@@ -15804,6 +15805,7 @@ export interface PromiseOperationTypes {
 	"runs.list": {
 		readonly path: never
 		readonly query: {
+			readonly order?: "asc" | "desc" | undefined
 			readonly from?: string | undefined
 			readonly to?: string | undefined
 			readonly session_id?: string | undefined

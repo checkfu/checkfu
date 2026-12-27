@@ -381,7 +381,7 @@ export const providerCredentialsUpdate =
 export const runsBatch = "runs.batch POST /v1/runs/batch 26" as SdkFetchRoute<"runs.batch">
 export const runsCreate = "runs.create POST /v1/runs 26" as SdkFetchRoute<"runs.create">
 export const runsList =
-	"runs.list GET /v1/runs 0 from to session_id agent_id agent_version status stop_reason error_type actor handed_off group_by limit page" as SdkFetchRoute<"runs.list">
+	"runs.list GET /v1/runs 0 order from to session_id agent_id agent_version status stop_reason error_type actor handed_off group_by limit page" as SdkFetchRoute<"runs.list">
 export const sessionsArchive =
 	"sessions.archive POST /v1/sessions/{session_id}/archive 0" as SdkFetchRoute<"sessions.archive">
 export const sessionsCompact =

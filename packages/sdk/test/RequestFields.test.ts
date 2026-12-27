@@ -125,6 +125,20 @@ it("lists each step type once when a workflow action has none of them", () => {
 	)
 })
 
+it.each(["", "/", "/mnt/session/uploads/"])(
+	"limits only the relative file path after %s",
+	(prefix) => {
+		const valid = (path: string) =>
+			Schema.is(FileMountParams)({ type: "file", file_id: "file_1", mount_path: prefix + path })
+		for (const length of [492, 493, 512]) {
+			expect(valid("x".repeat(length))).toBe(true)
+		}
+		expect(valid("x".repeat(513))).toBe(false)
+		expect(valid("📁".repeat(501) + "x")).toBe(true)
+		expect(valid("📁".repeat(502))).toBe(false)
+	},
+)
+
 it.each([
 	"reports//input.csv",
 	"../input.csv",

@@ -118,7 +118,8 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	writeHistoryStore: (...args) => Effect.sync(() => s().writeHistoryStore(...args)),
 	getHistoryStore: (...args) => Effect.sync(() => s().getHistoryStore(...args)),
 	listPeople: (...args) => Effect.sync(() => s().listPeople(...args)),
-	listRunIndex: (filter, after, limit) => Effect.sync(() => s().listRunIndex(filter, after, limit)),
+	listRunIndex: (filter, after, limit, order) =>
+		Effect.sync(() => s().listRunIndex(filter, after, limit, order)),
 	groupRunIndex: (filter, groupBy) => Effect.sync(() => s().groupRunIndex(filter, groupBy)),
 	listUsageLedgerRows: (filter, options) =>
 		Effect.sync(() => s().listUsageLedgerRows(filter, options)),

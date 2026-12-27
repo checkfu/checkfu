@@ -957,8 +957,20 @@ it(
 						eventId: "tool_time",
 						payload: { machine: { duration_ms: 1004 } },
 					})
+					yield* controller.appendEvent({
+						type: "session.machine_used",
+						turn: 1,
+						eventId: "manual_request",
+						payload: {
+							type: "session.machine_used",
+							reason: "request",
+							machine: { duration_ms: 700, setup_ms: 50 },
+						},
+					})
 					yield* controller.flushTenantOutbox()
 					type Time = { machine: { duration_ms: number }; agent: { duration_ms: number } }
+					const session = yield* request<Time>("GET", "/v1/usage?session_id=" + sessionId)
+					expect(session.machine.duration_ms).toBe(1754)
 					const usage = yield* request<Time>("GET", "/v1/usage?automation_id=" + owner.id)
 					expect(usage.machine.duration_ms).toBe(1004)
 					expect(usage.agent.duration_ms).toBeGreaterThan(0)

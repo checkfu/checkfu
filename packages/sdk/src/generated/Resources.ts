@@ -11806,7 +11806,7 @@ export class EffectRunsResource {
 		)
 	}
 
-	/** List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
+	/** List the workspace's settled runs with what each cost, newest first by default, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. Use order=asc for the earliest runs. With page, keep its order or omit order. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -11829,6 +11829,7 @@ export class EffectRunsResource {
 				executeWithRetries(this.#runtime, "checkfu.runs.list", "idempotent", options, () =>
 					this.#runtime.raw.sessions.listRunIndex({
 						query: {
+							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
 							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
 							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
 							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
@@ -11855,7 +11856,7 @@ export class EffectRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
+	/** Auto-paginate pages for List the workspace's settled runs with what each cost, newest first by default, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. Use order=asc for the earliest runs. With page, keep its order or omit order. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">>,
 		options?: RequestOptions<never>,
@@ -11870,7 +11871,7 @@ export class EffectRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
+	/** Auto-paginate items for List the workspace's settled runs with what each cost, newest first by default, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. Use order=asc for the earliest runs. With page, keep its order or omit order. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRunIndex">>,
 		options?: RequestOptions<never>,

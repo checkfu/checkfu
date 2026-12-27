@@ -252,7 +252,11 @@ export const Runs = Html.component({
 										cell: (row) => {
 											const { href, show } = filtered({
 												...(search.status === undefined ? {} : { status: search.status }),
-												agent_id: row.agent_id,
+												...(agent_id === row.agent_id ? agent : { agent_id: row.agent_id }),
+												...(search.error_type === undefined
+													? {}
+													: { error_type: search.error_type }),
+												...(search.within === undefined ? {} : { within: search.within }),
 											})
 											return routeLink(h, href, show)
 												.attrs(sx(ui.underlined, ui.cellText))
