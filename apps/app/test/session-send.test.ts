@@ -851,6 +851,7 @@ describe("sending a message from a session's page", () => {
 				submit.click()
 				await waitFor(() => expect(page.messages()).toHaveLength(1))
 				expect(page.messages()[0]?.headers.get("idempotency-key")).toBeTruthy()
+				await waitFor(() => expect(field.disabled).toBe(true))
 				expect(page.messages()[0]?.body).toEqual({
 					events: [
 						{
@@ -1283,6 +1284,10 @@ describe("sending a message from a session's page", () => {
 			await waitFor(() => expect(page.sessionReads()).toBeGreaterThan(previousReads))
 			await drain()
 			expect(button(page.container, "Send result").disabled).toBe(true)
+			expect(result.disabled).toBe(true)
+			expect(
+				within(form).getByRole<HTMLInputElement>("checkbox", { name: "The tool failed" }).disabled,
+			).toBe(true)
 			fireEvent.submit(form)
 			await drain()
 			expect(page.messages()).toHaveLength(1)
@@ -1419,6 +1424,7 @@ describe("sending a message from a session's page", () => {
 			await waitFor(() => expect(button(page.container, "Send answer").disabled).toBe(false))
 			button(page.container, "Send answer").click()
 			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			await waitFor(() => expect(words.disabled).toBe(true))
 			expect(page.messages()[0]?.body).toEqual({
 				events: [
 					{
