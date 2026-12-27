@@ -610,18 +610,30 @@ export const runProcessTool = async (
 				if (read._tag === "Gone") {
 					return goneAnswer(decoded.process_id, read.gone)
 				}
-				offset = read.next
-				const lines = (lastLine + read.text).split("\n")
-				lastLine = lines.at(-1) ?? ""
-				const matched = lines.find((line) => pattern.test(line))
-				seen = (seen + read.text).slice(-READ_BYTES)
-				if (matched !== undefined) {
-					return answered(
-						`${decoded.process_id} printed a matching line: ${matched}\nRead or watch on from offset ${offset}.\nOutput since the watch began (from offset ${from}):\n${seen}`,
-					)
-				}
 				const allRead = read.next >= read.size
-				if (allRead && read.state !== "running") {
+				const ended = allRead && read.state !== "running"
+				const resumeBefore = (suffix: string) => read.next - new TextEncoder().encode(suffix).length
+				let start = 0
+				while (start < read.text.length || (ended && lastLine !== "")) {
+					const newline = read.text.indexOf("\n", start)
+					if (newline < 0 && !ended) {
+						break
+					}
+					const line = lastLine + read.text.slice(start, newline < 0 ? undefined : newline)
+					lastLine = ""
+					start = newline < 0 ? read.text.length : newline + 1
+					if (pattern.test(line)) {
+						const next = resumeBefore(read.text.slice(start))
+						const throughMatch = (seen + read.text.slice(0, start)).slice(-READ_BYTES)
+						return answered(
+							`${decoded.process_id} printed a matching line: ${line}\nRead or watch on from offset ${next}.\nOutput since the watch began (from offset ${from}):\n${throughMatch}`,
+						)
+					}
+				}
+				lastLine += read.text.slice(start)
+				offset = read.next
+				seen = (seen + read.text).slice(-READ_BYTES)
+				if (ended) {
 					options.sawEnd(decoded.process_id)
 					return answered(
 						`${decoded.process_id} ${read.state} before printing a matching line.\nOutput since the watch began (from offset ${from}):\n${seen}`,
@@ -629,7 +641,7 @@ export const runProcessTool = async (
 				}
 				if (Date.now() >= deadline || signal.aborted) {
 					return answered(
-						`No matching line yet; ${decoded.process_id} ${read.state === "running" ? "still runs" : read.state}. Read on from offset ${offset}.\nOutput since the watch began (from offset ${from}):\n${seen}`,
+						`No matching line yet; ${decoded.process_id} ${read.state === "running" ? "still runs" : read.state}. Read on from offset ${resumeBefore(lastLine)}.\nOutput since the watch began (from offset ${from}):\n${seen}`,
 					)
 				}
 				if (allRead) {

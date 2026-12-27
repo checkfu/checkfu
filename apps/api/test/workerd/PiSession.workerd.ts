@@ -3201,13 +3201,25 @@ describe("PiSession real Durable Object under workerd", () => {
 				{
 					kind: "tool_call",
 					name: "process_start",
-					arguments: { command: "sleep 3; echo listening on 8080; sleep 300" },
+					arguments: {
+						command: String.raw`sleep 3; printf 'listening on 8080\nlistening on 8081\n'; sleep 300`,
+					},
 				},
 				{ kind: "tool_call", name: "bash", arguments: { command: "echo still working" } },
 				{
 					kind: "tool_call",
 					name: "process_watch",
 					arguments: { process_id: id, pattern: "listening", timeout_seconds: 60 },
+				},
+				{
+					kind: "tool_call",
+					name: "process_watch",
+					arguments: {
+						process_id: id,
+						pattern: "listening",
+						offset: Number(/from offset (\d+)/u.exec(req.toolOutputs[2] ?? "")?.[1] ?? 0),
+						timeout_seconds: 5,
+					},
 				},
 				{ kind: "tool_call", name: "process_list", arguments: {} },
 				{ kind: "tool_call", name: "process_stop", arguments: { process_id: id } },
@@ -3230,10 +3242,11 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(id).not.toBe("")
 		expect(outputs[1]).toContain("still working")
 		expect(outputs[2]).toContain(`${id} printed a matching line: listening on 8080`)
-		expect(outputs[3]).toContain(`${id} | running`)
-		expect(outputs[4]).toContain(`Stopped ${id}.`)
-		expect(outputs[5]).not.toContain(id)
-		expect(outputs[6]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
+		expect(outputs[3]).toContain(`${id} printed a matching line: listening on 8081`)
+		expect(outputs[4]).toContain(`${id} | running`)
+		expect(outputs[5]).toContain(`Stopped ${id}.`)
+		expect(outputs[6]).not.toContain(id)
+		expect(outputs[7]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
 	}, 240_000)
 
 	it.each([
