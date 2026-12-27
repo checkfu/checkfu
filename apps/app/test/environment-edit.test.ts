@@ -1067,6 +1067,51 @@ it.each([
 	},
 )
 
+it.each(["", "echo different"])(
+	"drops the previous build when the script changes to %j and the refresh fails",
+	async (script) => {
+		let saved = false
+		stubApi(({ method, path }) => {
+			if (path !== endpoint) {
+				return { body: { data: [], next_page: null } }
+			}
+			if (method === "GET") {
+				return saved
+					? { status: 503, body: { error: { type: "api_error", message: "Unavailable" } } }
+					: {
+							body: {
+								...environment,
+								config: { ...environment.config, setup: { script: "echo initial" } },
+								build: { state: "ready", started_at: at, finished_at: at },
+							},
+						}
+			}
+			saved = true
+			return {
+				body: {
+					...environment,
+					version: 2,
+					name: "Saved",
+					config: { ...environment.config, ...(script === "" ? {} : { setup: { script } }) },
+				},
+			}
+		})
+		const page = await showEnvironment()
+		try {
+			await page.findByText("Ready")
+			await click(button(page.container, "Edit"))
+			await type(text(page.container, "Name"), "Saved")
+			await type(setupField(page.container, "Setup script"), script)
+			await submit(page.container.querySelector("form"))
+			await page.findByRole("heading", { name: "Saved" })
+			expect(page.container.textContent).not.toContain("Ready")
+			expect(page.container.textContent).not.toContain("Rebuild")
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
 it("follows a running build to its end without a press", async () => {
 	vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
 	let ended = false

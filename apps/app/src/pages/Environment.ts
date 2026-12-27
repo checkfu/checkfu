@@ -332,6 +332,10 @@ class RebuildEnvironment extends Command.Service<RebuildEnvironment>()(
 		}),
 	)
 }
+
+const buildInputs = ({ packages, env, files, setup }: Environment["config"]) =>
+	JSON.stringify([packages, env, files, setup])
+
 class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/WriteEnvironment", {
 	args: { base: Environment, draft: Schema.NullOr(Draft) },
 	success: Message,
@@ -347,11 +351,13 @@ class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/Wr
 				const saved = await (draft === null
 					? environmentWrites.archive(base.id, base.version)
 					: environmentWrites.update(base.id, changesOf(base, draft)))
-				// Only a read reports the runner and the build, so the last known ones stay until then.
+				// Only a read reports build status, and a different setup has its own build.
 				return Message.Succeeded({
 					saved: {
 						...(base.runner === undefined ? {} : { runner: base.runner }),
-						...(base.build === undefined ? {} : { build: base.build }),
+						...(base.build === undefined || buildInputs(base.config) !== buildInputs(saved.config)
+							? {}
+							: { build: base.build }),
 						...saved,
 					},
 				})
