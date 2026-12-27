@@ -115,19 +115,24 @@ const verdict = <M>(h: Html.H<M>, value: boolean | null, waiting: boolean) =>
 			? Chip(h, "Passed", "green")
 			: Chip(h, "Failed", "red")
 
-const waits = (run: EvalRun | undefined, caseId: string) =>
-	run?.results.some((row) => row.case_id === caseId && row.waiting_reason !== undefined) === true
-
-/** A run of another set version may lack a case, which then has no verdict to wait for. */
+/** A null comparison verdict can mean an unfinished case or one absent from this set version. */
 const comparedVerdict = <M>(
 	h: Html.H<M>,
 	value: boolean | null,
-	{ settled, cases }: EvalSummary,
-	waiting: boolean,
-) =>
-	value === null && settled === cases
+	run: EvalRun | undefined,
+	caseId: string,
+) => {
+	if (value !== null) {
+		return verdict(h, value, false)
+	}
+	if (run === undefined) {
+		return "—"
+	}
+	const result = run.results.find((row) => row.case_id === caseId)
+	return result === undefined
 		? h.span.attrs(sx(ui.muted)).children("Not in this run")
-		: verdict(h, value, waiting)
+		: verdict(h, value, result.waiting_reason !== undefined)
+}
 
 const why = (result: EvalCaseResult) =>
 	result.grades
@@ -482,7 +487,11 @@ export const Evals = HtmlComponent.component({
 
 			const comparison = valueOf(h.queries.comparison)
 			const other = valueOf(h.queries.other)
-			const error = errorOf(h.queries.run) ?? errorOf(h.queries.comparison) ?? setError
+			const error =
+				errorOf(h.queries.run) ??
+				errorOf(h.queries.comparison) ??
+				errorOf(h.queries.other) ??
+				setError
 			const others = (runs?.items ?? []).filter((row) => row.id !== props.run)
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, {
@@ -557,25 +566,13 @@ export const Evals = HtmlComponent.component({
 										key: "base",
 										heading: label(comparison.base.eval_run_id),
 										namedWhenStacked: true,
-										cell: (row) =>
-											comparedVerdict(
-												h,
-												row.base_passed,
-												comparison.base.summary,
-												waits(run, row.case_id),
-											),
+										cell: (row) => comparedVerdict(h, row.base_passed, run, row.case_id),
 									},
 									{
 										key: "other",
 										heading: label(comparison.other.eval_run_id),
 										namedWhenStacked: true,
-										cell: (row) =>
-											comparedVerdict(
-												h,
-												row.other_passed,
-												comparison.other.summary,
-												waits(other, row.case_id),
-											),
+										cell: (row) => comparedVerdict(h, row.other_passed, other, row.case_id),
 									},
 								],
 							}),

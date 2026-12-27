@@ -103,9 +103,9 @@ it("keeps the run's replies and sessions beside a comparison", async () => {
 	}
 })
 
-it("says of each run side by side whether a case waits or runs, and which run it is", async () => {
+it("distinguishes missing, waiting and running cases across set versions", async () => {
 	const summary = {
-		cases: 2,
+		cases: 3,
 		settled: 0,
 		passed: 0,
 		failed: 0,
@@ -120,13 +120,13 @@ it("says of each run side by side whether a case waits or runs, and which run it
 	const runOf = (id: string, agent_version: number, waiting: string) => ({
 		id,
 		eval_set_id: set.id,
-		eval_set_version: 2,
+		eval_set_version: agent_version,
 		agent_id: "agent_1",
 		agent_version,
 		system: null,
 		status: "running",
 		summary,
-		results: ["first", "second"].map((case_id) => ({
+		results: ["first", "second", agent_version === 2 ? "added" : "removed"].map((case_id) => ({
 			case_id,
 			session_id: null,
 			passed: null,
@@ -148,7 +148,7 @@ it("says of each run side by side whether a case waits or runs, and which run it
 					base: { eval_run_id: base.id, agent_version: 2, system: null, summary },
 					other: { eval_run_id: other.id, agent_version: 1, system: null, summary },
 					better: "undecided",
-					cases: ["first", "second"].map((case_id) => ({
+					cases: ["first", "second", "added", "removed"].map((case_id) => ({
 						case_id,
 						base_passed: null,
 						other_passed: null,
@@ -168,6 +168,8 @@ it("says of each run side by side whether a case waits or runs, and which run it
 			expect(verdicts).toEqual([
 				[expect.stringMatching(/v2.* Waiting$/u), expect.stringMatching(/v1.* Running$/u)],
 				[expect.stringMatching(/v2.* Running$/u), expect.stringMatching(/v1.* Waiting$/u)],
+				[expect.stringMatching(/v2.* Running$/u), expect.stringMatching(/v1.* Not in this run$/u)],
+				[expect.stringMatching(/v2.* Not in this run$/u), expect.stringMatching(/v1.* Running$/u)],
 			])
 		})
 	} finally {
