@@ -9572,7 +9572,11 @@ export type JsonTurnCost = {
 	readonly unpriced_requests: number
 	readonly settled: boolean
 }
-export type JsonTurnContext = { readonly used_tokens: number; readonly compacted: boolean }
+export type JsonTurnContext = {
+	readonly window_tokens?: number | null
+	readonly used_tokens: number
+	readonly compacted: boolean
+}
 export type JsonSessionRunToolCall = {
 	readonly id: string
 	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
@@ -10652,7 +10656,11 @@ export type JsonSessionStatusIdleEvent = {
 		readonly unpriced_requests: number
 		readonly settled: boolean
 	}
-	readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
+	readonly context?: {
+		readonly window_tokens?: number | null
+		readonly used_tokens: number
+		readonly compacted: boolean
+	}
 }
 export type JsonSessionErrorSessionEvent = {
 	readonly id: string
@@ -15856,6 +15864,11 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly context?: {
+				readonly window_tokens?: number | null
+				readonly used_tokens: number
+				readonly compacted: boolean
+			}
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
@@ -15994,6 +16007,11 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonCreateSessionBodyInput
 		readonly result: {
+			readonly context?: {
+				readonly window_tokens?: number | null
+				readonly used_tokens: number
+				readonly compacted: boolean
+			}
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
@@ -16144,6 +16162,11 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonForkSessionBodyInput
 		readonly result: {
+			readonly context?: {
+				readonly window_tokens?: number | null
+				readonly used_tokens: number
+				readonly compacted: boolean
+			}
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
@@ -16311,6 +16334,11 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
+				readonly context?: {
+					readonly window_tokens?: number | null
+					readonly used_tokens: number
+					readonly compacted: boolean
+				}
 				readonly created_by_member?: string | null
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 				readonly machine?:
@@ -16455,6 +16483,11 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonReplaySessionTurnBodyInput
 		readonly result: {
+			readonly context?: {
+				readonly window_tokens?: number | null
+				readonly used_tokens: number
+				readonly compacted: boolean
+			}
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
@@ -16593,6 +16626,11 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly context?: {
+				readonly window_tokens?: number | null
+				readonly used_tokens: number
+				readonly compacted: boolean
+			}
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
@@ -16731,6 +16769,11 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: { readonly model: string | JsonAgentModelInput }
 		readonly result: {
+			readonly context?: {
+				readonly window_tokens?: number | null
+				readonly used_tokens: number
+				readonly compacted: boolean
+			}
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
@@ -16863,6 +16906,11 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: JsonUpdateSessionBodyInput
 		readonly result: {
+			readonly context?: {
+				readonly window_tokens?: number | null
+				readonly used_tokens: number
+				readonly compacted: boolean
+			}
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
@@ -17302,7 +17350,11 @@ export interface PromiseOperationTypes {
 							readonly unpriced_requests: number
 							readonly settled: boolean
 						}
-						readonly context?: { readonly used_tokens: number; readonly compacted: boolean }
+						readonly context?: {
+							readonly window_tokens?: number | null
+							readonly used_tokens: number
+							readonly compacted: boolean
+						}
 				  }
 				| {
 						readonly id: string

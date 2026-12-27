@@ -743,7 +743,7 @@ it("puts what a turn cost, and how full its context is, on its idle event and it
 					Effect.gen(function* () {
 						const response = yield* sendRequest(fetch, {
 							method: "GET",
-							path: `/v1/sessions/${session_id}/${path}`,
+							path: `/v1/sessions/${session_id}${path === "" ? "" : "/" + path}`,
 							headers: AUTH_HEADERS,
 						})
 						return (yield* Effect.promise(() => response.json())) as A
@@ -762,7 +762,7 @@ it("puts what a turn cost, and how full its context is, on its idle event and it
 						turn: 1,
 						provider: "openai",
 						model: "gpt-4o-mini",
-						pricing_json: "{}",
+						pricing_json: JSON.stringify({ window_tokens: 100_000 + index }),
 					})
 					if (request_id !== "open") {
 						yield* runner.settleModelUsage({
@@ -782,12 +782,13 @@ it("puts what a turn cost, and how full its context is, on its idle event and it
 				recorded.resolve()
 				yield* waitForSession(fetch, session.id, (view) => view.status === "idle")
 				const cost = { micro_usd: 108, unpriced_requests: 0, settled: false }
-				const context = { used_tokens: 14, compacted: true }
+				const context = { used_tokens: 14, window_tokens: 100_002, compacted: true }
 				expect(
 					(yield* get<{ readonly data: ReadonlyArray<unknown> }>(
 						"events?types=session.status_idle",
 					)).data,
 				).toMatchObject([{ cost, context }])
+				expect(yield* get("")).toMatchObject({ context })
 				expect((yield* get<{ readonly data: ReadonlyArray<unknown> }>("runs")).data).toMatchObject([
 					{ cost, context },
 				])

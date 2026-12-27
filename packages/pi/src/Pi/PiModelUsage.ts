@@ -1,3 +1,4 @@
+import { findProvider } from "../Providers/Providers.ts"
 import { compactionRequest } from "./CompactionRequest.ts"
 import { logWarning } from "../Log.ts"
 import { emptyTokenCounts } from "../Protocol/Usage.ts"
@@ -171,7 +172,11 @@ export const recordModelRequests = (
 			turn: betweenTurns ? Math.max(1, turn()) : turn(),
 			provider: model.provider,
 			model: model.id,
-			pricing_json: JSON.stringify(pricing),
+			// Capture capacity with the request's rate snapshot. A later turn may use another fallback or catalog.
+			pricing_json: JSON.stringify({
+				...pricing,
+				window_tokens: findProvider(model.provider) === undefined ? null : model.contextWindow,
+			}),
 			...possibleCost(pricing, context, options?.maxTokens ?? model.maxTokens),
 		}
 		const turnOver = () => signal?.aborted === true || (!betweenTurns && turn() !== input.turn)

@@ -22,7 +22,7 @@ import type {
 } from "@checkfu/pi/session-protocol"
 import { decodeSavedOutputs } from "@checkfu/domain/Outputs"
 import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
-import { MessageRepeat } from "@checkfu/sdk/Schemas"
+import { MessageRepeat, TurnContext } from "@checkfu/sdk/Schemas"
 import type {
 	BudgetStop,
 	ModelUsage,
@@ -854,6 +854,10 @@ export const runHandedOff = (
 }
 
 const decodeStoredRun = Schema.decodeUnknownSync(Schema.fromJsonString(SessionRunRecordSchema))
+
+const decodeIdleContext = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ context: Schema.optionalKey(TurnContext) })),
+)
 
 const decodeStopReason = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ stop_reason: Schema.Struct({ type: Schema.String }) })),
@@ -2553,7 +2557,7 @@ export const makeSessionStore = (
 		// The bare total_tokens is that of the row MAX picks, the turn's last request but for the `compact_` ones, by which Pi summarizes a full context.
 		const row = sqlOne(
 			sql,
-			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used, CASE WHEN json_valid(pricing_json) THEN json_extract(pricing_json, '$.window_tokens') END AS window_tokens FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			turn,
 		)
 		if (row === undefined) {
@@ -2571,6 +2575,7 @@ export const makeSessionStore = (
 				: {
 						context: {
 							used_tokens: rowNumber(row, "used"),
+							window_tokens: rowNullableNumber(row, "window_tokens"),
 							compacted: summarizedDuring(turn),
 						},
 					}),
@@ -4216,6 +4221,9 @@ FROM session_meta WHERE id=1`,
 			...(ended ? { interrupted: false } : {}),
 			system_context_json: JSON.stringify({
 				...(closing.context?.(context) ?? context),
+				...(settled?.type === "session.status_idle"
+					? { last_turn_context: decodeIdleContext(settled.payloadJson).context }
+					: {}),
 				...(ended && settled !== undefined
 					? {
 							turn_completed_at: {

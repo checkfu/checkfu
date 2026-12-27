@@ -21,6 +21,7 @@ import type { PublishedTurn } from "@checkfu/pi/session-protocol"
 import {
 	AutomationId,
 	SessionId as SdkSessionId,
+	TurnContext,
 	VaultId,
 	WorkspaceId,
 	WorkspaceModel,
@@ -72,6 +73,7 @@ export interface SessionExtendedContext {
 	readonly unattended?: Unattended
 	readonly usage: ModelUsage
 	readonly turn_usage: ModelUsage
+	readonly last_turn_context?: TurnContext
 	readonly preview: SessionPreviewStateRecord
 	readonly resources_added_at?: Readonly<Record<string, number>>
 	readonly system_messages?: ReadonlyArray<string>
@@ -181,6 +183,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	unattended: Schema.optionalKey(Unattended),
 	usage: Schema.optionalKey(StoredModelUsageSchema),
 	turn_usage: Schema.optionalKey(StoredModelUsageSchema),
+	last_turn_context: Schema.optionalKey(TurnContext),
 	preview: Schema.optionalKey(StoredPreviewStateSchema),
 	created_by_member: Schema.optionalKey(Schema.String),
 	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
@@ -253,6 +256,9 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
 		usage: record.usage ?? EMPTY_MODEL_USAGE,
 		turn_usage: record.turn_usage ?? EMPTY_MODEL_USAGE,
+		...(record.last_turn_context === undefined
+			? {}
+			: { last_turn_context: record.last_turn_context }),
 		preview: record.preview ?? EMPTY_PREVIEW_STATE,
 		...(record.resources_added_at === undefined
 			? {}
@@ -535,6 +541,7 @@ export const buildSessionViewSnapshot = (
 		turn: state.turn,
 		usage: ext.usage,
 		turn_usage: ext.turn_usage,
+		...(ext.last_turn_context === undefined ? {} : { context: ext.last_turn_context }),
 		mcp_server_credentials: ext.mcp_server_credentials,
 		machine_credentials: ext.machine_credentials,
 		vault_ids: ext.vault_ids.map((id) => VaultId.make(id)),

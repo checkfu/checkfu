@@ -120,6 +120,7 @@ describe("PiSession turn setup", () => {
 				usage: {
 					begin: async (input) => {
 						usageBeginTurns.push(input.turn)
+						expect(JSON.parse(input.pricing_json)).toMatchObject({ window_tokens: 128_000 })
 					},
 					settle: async ({ request_id }) => {
 						settledRequests.push(request_id)
