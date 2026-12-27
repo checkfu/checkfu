@@ -17,7 +17,7 @@ import { endWithRun } from "./Run.ts"
 
 const POLLS = Schedule.min([Schedule.exponential("250 millis", 1.5), Schedule.spaced("5 seconds")])
 
-type Seen = Pick<SessionSnapshot, "status" | "turn" | "machine"> | null
+type Seen = Pick<SessionSnapshot, "status" | "turn" | "machine" | "settled"> | null
 
 /** What the session was last seen doing; null when the deployment did not answer. */
 const whatHolds = (seen: Seen): string => {
@@ -71,51 +71,58 @@ export const sessionsWaitCommand = Command.make(
 		Effect.gen(function* () {
 			const client = yield* getClient
 			const seen = yield* Ref.make<Seen>(null)
-			const settled = waitUntilSettled(client, sessionId, seen)
-			yield* Option.match(timeout, {
-				onNone: () => settled,
+			const readResult = Effect.gen(function* () {
+				yield* waitUntilSettled(client, sessionId, seen)
+				// A message that was dropped or taken back has no run, so the last run is not the one waited for unless a
+				// turn started, or ended, since.
+				const [latest] = (yield* client.api.sessions
+					.listEvents({
+						params: { session_id: sessionId },
+						query: {
+							types: [
+								"session.status_running",
+								"session.status_idle",
+								"session.error",
+								"user.message_cancelled",
+							],
+							order: "desc",
+							limit: 1,
+						},
+					})
+					.pipe(Effect.mapError(formatClientError))).data
+				if (
+					latest?.type === "session.error" &&
+					latest.error.type === ERROR_CODES.admissionTimeout
+				) {
+					return yield* failure(latest.error.message)
+				}
+				if (latest?.type === "user.message_cancelled") {
+					return yield* failure(
+						`The last message of session ${sessionId} was taken back before its run started, so there is no run.`,
+					)
+				}
+				const runs = yield* client.api.sessions
+					.listRuns({ params: { session_id: sessionId }, query: { limit: 1, order: "desc" } })
+					.pipe(Effect.mapError(formatClientError))
+				return runs.data[0]
+			})
+			const last = yield* Option.match(timeout, {
+				onNone: () => readResult,
 				onSome: (seconds) =>
-					settled.pipe(
+					readResult.pipe(
 						Effect.timeoutOrElse({
 							duration: Duration.seconds(seconds),
 							orElse: () =>
-								Effect.flatMap(Ref.get(seen), (last) =>
+								Effect.flatMap(Ref.get(seen), (session) =>
 									networkFailure(
-										`Session ${sessionId} is not finished after ${seconds} seconds. ${whatHolds(last)}`,
+										session?.settled === true
+											? `Session ${sessionId} settled, but its final result was unavailable within ${seconds} ${seconds === 1 ? "second" : "seconds"}.`
+											: `Session ${sessionId} is not finished after ${seconds} seconds. ${whatHolds(session)}`,
 									),
 								),
 						}),
 					),
 			})
-			// A message that was dropped or taken back has no run, so the last run is not the one waited for unless a
-			// turn started, or ended, since.
-			const [latest] = (yield* client.api.sessions
-				.listEvents({
-					params: { session_id: sessionId },
-					query: {
-						types: [
-							"session.status_running",
-							"session.status_idle",
-							"session.error",
-							"user.message_cancelled",
-						],
-						order: "desc",
-						limit: 1,
-					},
-				})
-				.pipe(Effect.mapError(formatClientError))).data
-			if (latest?.type === "session.error" && latest.error.type === ERROR_CODES.admissionTimeout) {
-				return yield* failure(latest.error.message)
-			}
-			if (latest?.type === "user.message_cancelled") {
-				return yield* failure(
-					`The last message of session ${sessionId} was taken back before its run started, so there is no run.`,
-				)
-			}
-			const runs = yield* client.api.sessions
-				.listRuns({ params: { session_id: sessionId }, query: { limit: 1, order: "desc" } })
-				.pipe(Effect.mapError(formatClientError))
-			const last = runs.data[0]
 			yield* renderOutput(last ?? null)
 			if (last !== undefined) {
 				yield* endWithRun(last)
