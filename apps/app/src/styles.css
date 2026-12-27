@@ -333,3 +333,8 @@ label[for="agent-replies-only"] {
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
+
+/* The modal stops interaction even when the compact menu is closed. */
+[data-workspace-slot]:has(dialog:modal) {
+	display: block;
+}

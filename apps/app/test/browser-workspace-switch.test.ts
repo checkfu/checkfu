@@ -166,6 +166,37 @@ it.skipIf(!required && !chrome)(
 									await click(`${twin.name} · ${twin.id}`)
 									await waitWorkspace(twin.name)
 									expect(await agentIds()).toEqual([])
+
+									await send("Emulation.setDeviceMetricsOverride", {
+										width: 375,
+										height: 720,
+										deviceScaleFactor: 1,
+										mobile: true,
+									})
+									const other = await browser.openTab(origin + "/sessions")
+									await until(
+										() =>
+											other.evaluate<boolean>(
+												`!!document.querySelector(${JSON.stringify(workspaceButton(twin.name))})`,
+											),
+										"the other tab's workspace",
+									)
+									await other.evaluate(
+										`document.querySelector(${JSON.stringify(workspaceButton(twin.name))}).click()`,
+									)
+									await until(
+										() =>
+											other.evaluate<boolean>(
+												`[...document.querySelectorAll("button")].some(button=>button.innerText==="Default")`,
+											),
+										"the default workspace option",
+									)
+									await other.evaluate(
+										`[...document.querySelectorAll("button")].find(button=>button.innerText==="Default").click()`,
+									)
+									await send("Page.bringToFront")
+									await click("Reload")
+									await waitWorkspace("Default")
 								}),
 							)
 						} finally {
