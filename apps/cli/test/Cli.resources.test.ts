@@ -2599,3 +2599,33 @@ describe("CLI help, errors, and resource commands", () => {
 		)
 	})
 })
+
+it.live("preserves the entire contents of a memory imported from a UTF-8 file", () =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const store = yield* cli.run(["memory-stores", "create", "--name", "Notes"])
+			expect(store.exitCode, store.stderr).toBe(0)
+			const { id } = JSON.parse(store.stdout) as { id: string }
+			const content = "\uFEFFnotes\r\n"
+			const created = yield* cli.run(
+				[
+					"memory-stores:memories",
+					"create",
+					"--memory-store-id",
+					id,
+					"--path",
+					"/notes.md",
+					"--content",
+					"@notes.md",
+				],
+				{ files: { "notes.md": content } },
+			)
+			expect(created.exitCode, created.stderr).toBe(0)
+			expect(JSON.parse(created.stdout)).toMatchObject({
+				content,
+				content_size_bytes: Buffer.byteLength(content),
+			})
+		}),
+	),
+)

@@ -425,7 +425,11 @@ const collectFlags = (
 				continue
 			}
 			if (fl.kind === "file-text") {
-				body[fl.wireName] = yield* resolveTextOrFile(String(value), maxBytes)
+				body[fl.wireName] = yield* resolveTextOrFile(
+					String(value),
+					maxBytes,
+					fl.wireName === "content" ? "preserve" : "strip",
+				)
 			} else if (fl.kind === "text-or-object") {
 				body[fl.wireName] = yield* parseTextOrObjectFlag(String(value), fl.flagName, maxBytes)
 			} else if (fl.kind === "structured") {
