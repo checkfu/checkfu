@@ -1412,6 +1412,42 @@ class Reconnects(BothClients):
             self.assertEqual((getattr(result, "__notes__", []), len(sent)), ([], 6))
             self.assertLess(sum(waits), 16)
 
+    @patch("checkfu._HEALTHY_SECONDS", 0)
+    async def test_opening_keepalive_cannot_hide_repeated_read_timeouts(self):
+        class Stalled(httpx.SyncByteStream, httpx.AsyncByteStream):
+            def __iter__(self):
+                yield b": keepalive\n\n"
+                raise httpx.ReadTimeout("silent")
+
+            async def __aiter__(self):
+                for chunk in self:
+                    yield chunk
+
+        def follow(api):
+            return api.sessions.events.stream("ses_1", params={"after": 7}, max_reconnect_attempts=1)
+
+        def stalled():
+            return dict(status_code=200, headers={"Content-Type": "text/event-stream"}, stream=Stalled())
+
+        for result, sent, waits in await self.both([stalled(), stalled(), self.ended], follow):
+            self.assertIsInstance(result, httpx.ReadTimeout)
+            self.assertIn("params={'after': 7}", result.__notes__[0])
+            self.assertEqual([r.url.params["after"] for r in sent], ["7", "7"])
+            self.assertEqual(len(waits), 1)
+
+        for result, sent, _ in await self.both([stalled(), numbered(8), stalled(), self.ended], follow):
+            self.assertEqual(self.seqs(result), [8])
+            self.assertEqual([r.url.params["after"] for r in sent], ["7", "7", "8", "8"])
+
+    @patch("checkfu._HEALTHY_SECONDS", 0)
+    async def test_healthy_keepalive_close_costs_no_reconnect_attempt(self):
+        def once(api):
+            return api.sessions.events.stream("ses_1", max_reconnect_attempts=0)
+
+        healthy = dict(events(), content=b": keepalive\n\n")
+        for result, sent, waits in await self.both([healthy, self.ended], once):
+            self.assertEqual((result, len(sent), waits), ([], 2, [0]))
+
     async def test_fails_at_once_when_asked_to(self):
         def once(api):
             return api.sessions.events.stream("ses_1", max_reconnect_attempts=0)

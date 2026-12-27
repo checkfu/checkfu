@@ -5823,6 +5823,78 @@ describe("@checkfu/sdk", () => {
 				}),
 		)
 
+		it.live.each([
+			{ client: "Effect", stalls: true },
+			{ client: "Promise", stalls: true },
+			{ client: "Effect", stalls: false },
+			{ client: "Promise", stalls: false },
+		] as const)(
+			"charges silence after an opening keepalive but allows a healthy close ($client, stalls: $stalls)",
+			({ client, stalls }) =>
+				Effect.gen(function* () {
+					let calls = 0
+					let cancellations = 0
+					const fetch: typeof globalThis.fetch = async () => {
+						if (++calls > (stalls ? 2 : 1)) {
+							return new Response(null, { status: 204 })
+						}
+						return eventStreamResponse(
+							new ReadableStream<Uint8Array>({
+								start(controller) {
+									controller.enqueue(new TextEncoder().encode(": keepalive\n\n"))
+									if (!stalls) {
+										controller.close()
+									}
+								},
+								cancel() {
+									cancellations++
+								},
+							}),
+						)
+					}
+					const options = {
+						idleTimeoutMs: 40,
+						healthyIdleDurationMs: stalls ? 5 : 0,
+						maxReconnectAttempts: stalls ? 1 : 0,
+						baseReconnectDelayMs: 1,
+					}
+					const error =
+						client === "Effect"
+							? yield* Effect.flatMap(CheckfuClient, (api) =>
+									Stream.runCollect(api.sessions.events.stream("sess_wait", { after: 7 }, options)),
+								).pipe(
+									Effect.provide(makeEffectLayer(fetch)),
+									Effect.match({ onSuccess: () => undefined, onFailure: (e) => e }),
+								)
+							: yield* Effect.promise(async () => {
+									const api = new Checkfu({ apiKey: "ck_test_key", fetch })
+									try {
+										const events = await api.sessions.events.stream(
+											"sess_wait",
+											{ after: 7 },
+											options,
+										)
+										await events[Symbol.asyncIterator]().next()
+										return undefined
+									} catch (error_) {
+										return error_
+									} finally {
+										await api.close()
+									}
+								})
+					expect(calls).toBe(2)
+					if (stalls) {
+						expect(error).toMatchObject({ _tag: "APIConnectionTimeoutError" })
+						expect(String(error)).toContain(
+							'client.sessions.events.stream("sess_wait", { after: 7 })',
+						)
+						expect(cancellations).toBe(2)
+					} else {
+						expect(error).toBeUndefined()
+					}
+				}),
+		)
+
 		it.live("fails with a timeout when a stream stays silent through every reconnect", () =>
 			Effect.gen(function* () {
 				const signals: Array<AbortSignal> = []

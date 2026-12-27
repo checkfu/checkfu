@@ -505,7 +505,11 @@ class _Follower:
 
     def wait(self, outcome):
         """Seconds before the next connection. Raises a failure that stands or keeps repeating."""
-        if self._advanced or self._heard and time.monotonic() - self._opened >= _HEALTHY_SECONDS:
+        if self._advanced or (
+            self._heard
+            and not isinstance(outcome, httpx.ReadTimeout)
+            and time.monotonic() - self._opened >= _HEALTHY_SECONDS
+        ):
             self._failures = 0
             if outcome is None:
                 return 0

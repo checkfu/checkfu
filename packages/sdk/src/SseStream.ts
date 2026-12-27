@@ -704,7 +704,8 @@ export async function* streamSse<Event>(
 				if (!isRetryable(streamFailure)) {
 					throw toSdkError(streamFailure)
 				}
-				if (progressed || healthyIdle) {
+				const stalled = streamFailure.kind === "timeout" && streamFailure.phase === "idle"
+				if (progressed || (healthyIdle && !stalled)) {
 					state.attempt = 0
 					state.noProgressCloses = 0
 				}
