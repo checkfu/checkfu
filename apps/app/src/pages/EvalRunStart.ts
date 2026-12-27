@@ -38,7 +38,18 @@ export const runCostNotice = (agent: string, cases: number, rubrics: number): st
 		"A run cannot be stopped once it has started.",
 	].join(" ")
 
-const Attempt = Schema.Struct({ version: Schema.Finite, key: Schema.String })
+const StartRequest = Schema.Struct({
+	set: Schema.String,
+	setVersion: Schema.Finite,
+	agent: Schema.String,
+	version: Schema.Finite,
+	key: Schema.String,
+})
+const Attempt = Schema.Struct({
+	request: StartRequest,
+	cases: Schema.Finite,
+	rubrics: Schema.Finite,
+})
 
 const Message = UiSchema.TaggedEnum({
 	ChoseAgent: { id: Schema.String },
@@ -55,13 +66,7 @@ const Message = UiSchema.TaggedEnum({
 const Events = UiSchema.TaggedEnum({ Started: { run: Schema.String }, Closed: {}, SignedOut: {} })
 
 class StartEvalRun extends Command.Service<StartEvalRun>()("dashboard/StartEvalRun", {
-	args: {
-		set: Schema.String,
-		setVersion: Schema.Finite,
-		agent: Schema.String,
-		version: Schema.Finite,
-		key: Schema.String,
-	},
+	args: StartRequest.fields,
 	success: Message,
 	invalidates: () => [EvalsChanged],
 }) {
@@ -136,16 +141,23 @@ export const EvalRunStart = Html.component({
 			ChoseVersion: ($, { value }) =>
 				$.model.attempt === null ? $.evolve({ version: Number(value), error: null }) : $.model,
 			MoreVersions: ($) => $.loadMore("versions"),
-			Reviewed: ($, { version }) =>
-				$.evolve({ attempt: { version, key: newIdempotencyKey() }, error: null }),
+			Reviewed: ($, { version }) => {
+				const { set, setVersion, cases, rubrics } = $.props
+				return $.evolve({
+					attempt: {
+						request: { set, setVersion, agent: $.model.agent, version, key: newIdempotencyKey() },
+						cases,
+						rubrics,
+					},
+					error: null,
+				})
+			},
 			Confirmed: ($) => {
-				const { attempt, agent, starting } = $.model
-				const { set, setVersion } = $.props
+				const { attempt, starting } = $.model
+
 				return attempt === null || starting
 					? $.model
-					: $.evolve({ starting: true, error: null }).run(
-							StartEvalRun.make({ set, setVersion, agent, ...attempt }),
-						)
+					: $.evolve({ starting: true, error: null }).run(StartEvalRun.make(attempt.request))
 			},
 			Started: ($, { run }) => $.emit(Events.Started({ run })),
 			Failed: ($, { message, unknown }) =>
@@ -161,7 +173,6 @@ export const EvalRunStart = Html.component({
 			SignedOut: ($) => $.emit(Events.SignedOut()),
 		},
 		view: (h, { agent, version, attempt, starting, unknown, error }) => {
-			const { cases, rubrics } = h.props
 			const versions = valueOf(h.queries.versions)
 			const versionsError = errorOf(h.queries.versions)
 			const chosen = version ?? versions?.items[0]?.version
@@ -238,7 +249,11 @@ export const EvalRunStart = Html.component({
 								ConfirmAction(h, {
 									id: "eval-run",
 									label: starting ? "Starting…" : unknown ? "Try again" : "Start run",
-									description: runCostNotice(`${name} v${attempt.version}`, cases, rubrics),
+									description: runCostNotice(
+										`${name} v${attempt.request.version}`,
+										attempt.cases,
+										attempt.rubrics,
+									),
 									pending: starting,
 									confirm: Message.Confirmed(),
 									cancel: Message.Dismissed(),

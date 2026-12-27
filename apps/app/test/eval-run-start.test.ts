@@ -27,7 +27,10 @@ beforeAll(async () => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const openForm = async (start: (attempt: number) => { status?: number; body: unknown }) => {
+const openForm = async (
+	start: (attempt: number) => { status?: number; body: unknown },
+	currentSet = () => set,
+) => {
 	let attempts = 0
 	const sent = stubApi(({ path: url, method }) => {
 		const [path] = url.split("?")
@@ -36,7 +39,7 @@ const openForm = async (start: (attempt: number) => { status?: number; body: unk
 			return start(attempts)
 		}
 		return path === setPath
-			? { body: set }
+			? { body: currentSet() }
 			: path === "/v1/agents"
 				? list([agent])
 				: path === "/v1/agents/agent_1/versions"
@@ -93,19 +96,32 @@ it("says what a run costs before it starts, and starts nothing until then", asyn
 })
 
 it("asks for the same run again after the answer to its start was lost", async () => {
-	const { page, runs } = await openForm(() => {
-		throw new TypeError("Failed to fetch")
-	})
+	let latest = set
+	const { page, runs } = await openForm(
+		() => {
+			throw new TypeError("Failed to fetch")
+		},
+		() => latest,
+	)
 	try {
 		await click(await page.findByRole("button", { name: "Start run" }))
 		await page.findByText(
 			/you get that run, not a second one\. Before you cancel, look for it in the runs below\./u,
 		)
+		latest = {
+			...set,
+			version: 4,
+			cases: [...set.cases, { id: "new", input: "New", expected: "ok" }],
+		}
+		await click(page.getByRole("button", { name: "Refresh" }))
+		await page.findByText("v4")
 		await click(page.getByRole("button", { name: "Try again" }))
 		await waitFor(() => expect(runs()).toHaveLength(2))
 		const [first, second] = runs().map(({ headers }) => headers.get("idempotency-key"))
 		expect(first).toBeTruthy()
 		expect(second).toBe(first)
+		expect(runs()[1]?.body).toEqual(runs()[0]?.body)
+		expect(page.getByText(/Run 2 cases against Helper v1.*2 questions/u)).toBeTruthy()
 	} finally {
 		await page.unmount()
 	}
