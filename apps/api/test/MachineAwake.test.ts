@@ -6,7 +6,11 @@ import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../src/Sandbox/Sandboxes.ts"
 import type { RunnerSilence } from "../src/SelfHosted/RunnerContact.ts"
 import type { MachineUse } from "../src/Workspace/MachineUse.ts"
-import { PROCESS_DIRECTORY, PROCESS_TIMES_SCRIPT } from "../src/Workspace/ProcessTools.ts"
+import {
+	PROCESS_DIRECTORY,
+	PROCESS_STOP_SCRIPT,
+	PROCESS_TIMES_SCRIPT,
+} from "../src/Workspace/ProcessTools.ts"
 import type { SessionWorkspaceShape } from "../src/Workspace/SessionWorkspace.do.ts"
 import type { ProcessAnswer } from "../src/Workspace/WorkspaceShapes.ts"
 import { makeWorkspaceHarness } from "./SessionWorkspaceHarness.ts"
@@ -81,7 +85,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			})
 			return machine.startAnswer
 		}
-		if (script.includes('.stopped"; kill -TERM')) {
+		if (script === PROCESS_STOP_SCRIPT) {
 			machine.stopped += 1
 			machine.processes.pop()
 			return "stopped"

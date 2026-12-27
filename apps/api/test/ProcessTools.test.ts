@@ -18,6 +18,7 @@ import {
 	PROCESS_TOOL_DECLARATIONS,
 	PROCESS_TOOL_NAMES,
 	listProcesses,
+	readProcess,
 	readProcessTimes,
 	runProcessTool,
 	startProcess,
@@ -292,6 +293,57 @@ describe("background process tools", () => {
 			})
 			expect(await start(late)).toBeUndefined()
 			expect(await stopProcess(machine.run, "p0123456789ab", signal)).toBe("stopped")
+		} finally {
+			machine.remove()
+		}
+	})
+
+	it("keeps the exit code when a process exits during the liveness check", async () => {
+		const machine = makeLocalMachine()
+		const id = "p0123456789ab"
+		const folder = join(machine.workspace, ".checkfu", "processes")
+		const exiting: MachineScript = (script, ...args) =>
+			machine.run(
+				`kill() { echo 3 >"$d/$id.exit"; return 1; }
+${script}`,
+				...args,
+			)
+		try {
+			mkdirSync(folder, { recursive: true })
+			writeFileSync(join(folder, id + ".pid"), "123")
+			writeFileSync(join(folder, id + ".log"), "done")
+			expect(await readProcess(exiting, id, 0, new AbortController().signal)).toMatchObject({
+				state: "exited 3",
+				text: "done",
+			})
+		} finally {
+			machine.remove()
+		}
+	})
+
+	it("stops a process when its pid is published before its process group exists", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const id = "p0123456789ab"
+		const slowGroup: MachineScript = (script, ...args) =>
+			machine.run(
+				`setsid() { sleep 0.25; exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$@"; }
+${script}`,
+				...args,
+			)
+		try {
+			expect(
+				await startProcess(
+					slowGroup,
+					{ id, cwd: machine.workspace, command: "sleep 30", startedBy: "api", maxSeconds: 30 },
+					signal,
+				),
+			).toBeUndefined()
+			const pid = Number(
+				readFileSync(join(machine.workspace, ".checkfu", "processes", id + ".pid"), "utf8"),
+			)
+			expect(await stopProcess(machine.run, id, signal)).toBe("stopped")
+			await expect.poll(() => isAlive(pid)).toBe(false)
 		} finally {
 			machine.remove()
 		}

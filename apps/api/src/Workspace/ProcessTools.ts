@@ -173,7 +173,7 @@ ended=$(cat "$f.exit"); cat <&3; drop; exit "\${ended:-$code}"`
 
 // A workspace restored in a new machine brings old .pid files, whose numbers other programs may have there.
 const STATE = `alive() { kill -0 "$1" 2>/dev/null && { [ ! -r "/proc/$1/cmdline" ] || grep -qa "$2" "/proc/$1/cmdline"; }; }
-state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif alive "$(cat "$d/$1.pid" 2>/dev/null)" "$1"; then echo running; else echo ended; fi; }`
+state() { if [ ! -s "$d/$1.exit" ] && alive "$(cat "$d/$1.pid" 2>/dev/null)" "$1"; then echo running; elif [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; else echo ended; fi; }`
 
 // A stopped process keeps only its .stopped mark, so a later call can say it was stopped.
 const GONE = `[ -e "$d/$id.pid" ] || { if [ -e "$d/$id.stopped" ]; then echo stopped; else echo missing; fi; exit 0; }`
@@ -191,9 +191,15 @@ ${STATE}
 [ -p "$d/$id.in" ] || { echo "no input"; exit 0; }
 printf '%s' "$2" >"$d/$id.in"; echo written`
 
-const STOP = `d=${dir}; id=$1; ${GONE}
-pid=$(cat "$d/$id.pid"); date -r "$d/$id.pid" +%s >"$d/$id.stopped"; kill -TERM -- "-$pid" 2>/dev/null || true
-for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+// The pid can reach the caller before setsid creates the group. Send TERM once the group exists.
+export const PROCESS_STOP_SCRIPT = `d=${dir}; id=$1; ${GONE}
+pid=$(cat "$d/$id.pid"); date -r "$d/$id.pid" +%s >"$d/$id.stopped"
+sent=
+for i in 1 2 3 4 5 6 7 8 9 10; do
+ if [ -z "$sent" ] && kill -TERM -- "-$pid" 2>/dev/null; then sent=1; fi
+ kill -0 "$pid" 2>/dev/null || break
+ sleep 0.5
+done
 kill -KILL -- "-$pid" 2>/dev/null || true; [ ! -s "$d/$id.exit" ] || touch -r "$d/$id.exit" "$d/$id.stopped"; rm -f -- "$d/$id.in" "$d/$id.pid" "$d/$id.log" "$d/$id.cmd" "$d/$id.by" "$d/$id.exit"; echo stopped`
 
 const LIST = `d=${dir}; [ -d "$d" ] || exit 0
@@ -368,7 +374,9 @@ export const stopProcess = async (
 	id: string,
 	signal: AbortSignal,
 ): Promise<Gone | undefined> =>
-	goneOf((await run(STOP, [id], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)).output)
+	goneOf(
+		(await run(PROCESS_STOP_SCRIPT, [id], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)).output,
+	)
 
 export const listProcesses = async (run: MachineScript, signal: AbortSignal) => {
 	const { output } = await run(LIST, [], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)
