@@ -99,7 +99,7 @@ export const AgentChannels = Html.component({
 			}
 			if (channel !== undefined) {
 				return ChannelDetail(h, {
-					key: channel,
+					key: `${agent}:${channel}`,
 					props: { agent, id: channel, back: list },
 					fallback: (result) => loading(h, result, "Loading channel…"),
 				})

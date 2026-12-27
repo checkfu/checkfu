@@ -820,6 +820,49 @@ describe("a pending channel", () => {
 			),
 		)
 
+	it("offers a retry when the catalog lookup for a pending channel fails", async () => {
+		let down = true
+		stubApi((request) => {
+			if (pathOf(request) === `/v1/inbound_channels/${channelId}`) {
+				return { body: pending }
+			}
+			return down
+				? {
+						status: 503,
+						body: {
+							type: "error",
+							error: { type: "service_unavailable", message: "Catalog temporarily unavailable." },
+						},
+					}
+				: { body: slack }
+		})
+		const view = await mountPending()
+		await view.findByText(/Catalog temporarily unavailable/, undefined, wait)
+		down = false
+		await click(view.getByRole("button", { name: "Retry setup" }))
+		await view.findByLabelText("Slack bot token", undefined, wait)
+	})
+	it("does not wait for a message when webhook registration failed", async () => {
+		const sent = stubApi((request) => {
+			if (pathOf(request) === `/v1/inbound_channels/${channelId}`) {
+				return {
+					body: {
+						...created("telegram"),
+						registration: { status: "failed", detail: "Vendor refused the webhook." },
+					},
+				}
+			}
+			if (pathOf(request) === "/v1/catalog_entries/telegram") {
+				return { body: telegram }
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const view = await mountPending()
+		await view.findByText("Vendor refused the webhook.", undefined, wait)
+		expect(view.queryByText(/Nothing is left to do/)).toBeNull()
+		expect(view.queryByText(/Waiting for the first message/)).toBeNull()
+		expect(sent.some((request) => pathOf(request).endsWith("/conversations"))).toBe(false)
+	})
 	const fillFinish = async (view: Awaited<ReturnType<typeof mountPending>>) => {
 		await type(
 			await view.findByLabelText<HTMLInputElement>("Slack bot token", undefined, wait),
@@ -1097,6 +1140,33 @@ it("opens the channel flow with an agent picker from the Integration catalog", a
 	expect(view.getByRole("link", { name: "Integration catalog" })).toBeDefined()
 	await view.navigate("/integrations?view=catalog&category=channel&channel=twilio")
 	await view.findByRole("heading", { name: "Twilio channel" }, wait)
+})
+
+it("directs an old link to the current agent without opening that channel here", async () => {
+	const sent = stubApi((request) => {
+		if (pathOf(request) === `/v1/inbound_channels/${channelId}`) {
+			return {
+				body: {
+					...created("telegram"),
+					agent_id: "agt_new",
+					registration: { status: "registered" },
+				},
+			}
+		}
+		return { body: { data: [], next_page: null } }
+	})
+	const view = await mountView(`/agents/${agent}?view=channels&channel=${channelId}`, (container) =>
+		BrowserHost.mountEffect(
+			ChannelDetail,
+			Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+			container,
+		),
+	)
+	const open = await view.findByRole("link", { name: "Open channel on its current agent" }, wait)
+	expect(open.getAttribute("href")).toBe(`/agents/agt_new?view=channels&channel=${channelId}`)
+	expect(view.queryByRole("button", { name: "Revoke" })).toBeNull()
+	expect(view.container.textContent).not.toContain(receiver)
+	expect(sent.map(pathOf)).toEqual([`/v1/inbound_channels/${channelId}`])
 })
 
 describe("a channel set up by hand", () => {
