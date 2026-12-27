@@ -1038,7 +1038,7 @@ describe("agent revision navigation", () => {
 	}
 
 	const sourceIn = async (view: Awaited<ReturnType<typeof openRoute>>) => {
-		await click(view.getByRole("button", { name: "YAML" }))
+		await click(await view.findByRole("button", { name: "YAML" }, routeRenderWait))
 		await view.findByRole("textbox", { name: "Agent definition" }, routeRenderWait)
 		const field = view.container.querySelector("textarea")
 		if (field === null) {
