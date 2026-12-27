@@ -68,12 +68,12 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 				const base = `/v1/memory_stores/${store.body.id}/memories`
 				const created = yield* call<Memory>("POST", base, {
 					path: "/notes/a.md",
-					content: "first",
+					content: "\uFEFFfirst",
 				})
 				expect(created.status).toBe(201)
 				const other = yield* call<Memory>("POST", base, { path: "/notes/b.md", content: "other" })
 				const memory = `${base}/${created.body.id}`
-				yield* call("POST", memory, { content: "second" })
+				yield* call("POST", memory, { content: "\uFEFF" })
 				yield* call("POST", `${base}/${other.body.id}`, { content: "other, changed" })
 				yield* call("POST", memory, { content: "secret: hunter2" })
 
@@ -108,9 +108,9 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 				// One version reads with the content it had then.
 				const [latest, middle, oldest] = listed.body.data
 				const read = yield* call<Version>("GET", `${memory}/versions/${oldest?.id}`)
-				expect(read.body.content).toBe("first")
+				expect(read.body.content).toBe("\uFEFFfirst")
 				expect((yield* call<Version>("GET", `${memory}/versions/${middle?.id}`)).body.content).toBe(
-					"second",
+					"\uFEFF",
 				)
 				// A commit of another memory is no version of this one.
 				const foreign = yield* call<VersionPage>("GET", `${base}/${other.body.id}/versions`)

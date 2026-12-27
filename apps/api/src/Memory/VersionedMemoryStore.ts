@@ -57,10 +57,10 @@ type RedactionMap = Readonly<
 >
 
 const textEncoder = new TextEncoder()
-const textDecoder = new TextDecoder()
+const contentDecoder = new TextDecoder("utf-8", { ignoreBOM: true })
 
 const recordText = (file: { readonly bytes: Uint8Array } | null): string =>
-	file === null ? "{}" : textDecoder.decode(file.bytes)
+	file === null ? "{}" : new TextDecoder().decode(file.bytes)
 
 const withoutSlashes = (path: string) => path.replace(/^\/+/, "").replace(/\/+$/, "")
 
@@ -405,7 +405,7 @@ export const makeVersionedMemoryStoreFromStub = (
 			const wanted = withoutSlashes(path)
 			const entry = tree.find((candidate) => candidate.path === wanted)
 			const bytes = entry === undefined ? null : yield* stub.getBlob(entry.sha256)
-			return bytes === null ? null : textDecoder.decode(bytes)
+			return bytes === null ? null : contentDecoder.decode(bytes)
 		})
 
 	/**
