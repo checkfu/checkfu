@@ -2313,9 +2313,15 @@ export const TurnCost = Schema.Struct({
 export type TurnCost = typeof TurnCost.Type
 
 export const TurnContext = Schema.Struct({
+	window_tokens: Schema.optionalKey(
+		Schema.NullOr(NonNegativeInt).annotate({
+			description:
+				"Context window of the model that answered this request, in tokens. Null for custom providers and absent or null on older turns.",
+		}),
+	),
 	used_tokens: NonNegativeInt.annotate({
 		description:
-			"The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models.",
+			"The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with window_tokens when available.",
 	}),
 	compacted: Schema.Boolean.annotate({
 		description:
@@ -2787,6 +2793,10 @@ export const SessionMachine = Schema.Union([
 export type SessionMachine = typeof SessionMachine.Type
 
 export const SessionSnapshot = Schema.Struct({
+	context: Schema.optionalKey(TurnContext).annotate({
+		description:
+			"Context reported on the most recent idle event. Absent when that event reported no token counts or the session predates context reporting.",
+	}),
 	created_by_member: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	services: Schema.optionalKey(Schema.Array(EnvironmentServiceStatus).check(Schema.isMaxLength(8))),
 	machine: Schema.optionalKey(SessionMachine).annotate({
