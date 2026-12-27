@@ -232,7 +232,11 @@ const configuration = {
 
 export class ListCatalog extends Query.Service<ListCatalog>()("dashboard/ListCatalog", {
 	args: CatalogPage,
-	success: Schema.Struct({ rows: Schema.Array(CatalogRow), next: Schema.NullOr(Schema.String) }),
+	success: Schema.Struct({
+		search: CatalogPage,
+		rows: Schema.Array(CatalogRow),
+		next: Schema.NullOr(Schema.String),
+	}),
 	error: CollectionError,
 	tags: [CatalogChanged],
 	staleTime: 0,
@@ -362,10 +366,19 @@ export const Catalog = Html.component({
 						: `No ${noun} yet.`
 			const hasStatus = headings.includes("Status")
 			const entry = mcpConnector(connector)
-			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
+			const loaded = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.catalog))
 			const path = `/${kind}`
-			const listPath = catalogHref(h.props, page)
+			const requested = catalogHref(h.props, page)
+			const listPath = loaded
+				? catalogHref(
+						{ ...loaded.search, ...(connector === undefined ? {} : { connector }) },
+						loaded.search.page,
+					)
+				: requested
+			const current = requested === listPath
+			const result =
+				current || (loaded?.search.kind === kind && loaded.rows.length > 0) ? loaded : undefined
 			const canReturnToCatalog =
 				kind === "agents" ||
 				kind === "automations" ||
@@ -373,7 +386,9 @@ export const Catalog = Html.component({
 				kind === "environments" ||
 				kind === "vaults"
 			const from =
-				canReturnToCatalog && listPath !== path && (connector === undefined || page !== undefined)
+				canReturnToCatalog &&
+				listPath !== path &&
+				(connector === undefined || result?.search.page !== undefined)
 					? listPath
 					: undefined
 			const newPath = hrefWith(`${path}/new`, { connector })
@@ -536,7 +551,7 @@ export const Catalog = Html.component({
 					: (result?.rows ?? []).length === 0 && error !== undefined
 						? null
 						: catalogTable(result === undefined ? PENDING_ROWS : undefined),
-				result === undefined
+				result === undefined || !current
 					? null
 					: Pager(h, {
 							newest: page === undefined ? null : catalogHref(h.props),

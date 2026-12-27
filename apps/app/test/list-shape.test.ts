@@ -20,7 +20,10 @@ const session = (id: string, title: string) => ({
 })
 
 // A server whose session list is answered when the test lets it.
-const heldList = (answer: (status: string | null) => ReadonlyArray<unknown>) => {
+const heldList = (
+	answer: (status: string | null) => ReadonlyArray<unknown>,
+	nextPage: string | null = null,
+) => {
 	const waiting: Array<() => void> = []
 	const requests: Array<string | null> = []
 	stubApi(async ({ path }) => {
@@ -36,7 +39,7 @@ const heldList = (answer: (status: string | null) => ReadonlyArray<unknown>) => 
 		await new Promise<void>((resolve) => {
 			waiting.push(resolve)
 		})
-		return { body: { data: answer(status), next_page: null, prev_page: null } }
+		return { body: { data: answer(status), next_page: nextPage, prev_page: null } }
 	})
 	return {
 		requests,
@@ -89,20 +92,28 @@ it("keeps the filters and the header when there are no sessions, and says so und
 })
 
 it("keeps the sessions drawn while a filter's answer is on the way", async () => {
-	const server = heldList((status) =>
-		status === null ? [session("sess_1", "River maps")] : [session("sess_2", "Shelf notes")],
+	const server = heldList(
+		(status) =>
+			status === null ? [session("sess_1", "River maps")] : [session("sess_2", "Shelf notes")],
+		"cursor",
 	)
 	const page = await mountRoute("/sessions")
 	await server.release()
 	const first = await page.findByText("River maps")
+	const href = () => first.closest("a")?.getAttribute("href")
+	const original = href()
+	expect(page.getByRole("link", { name: "Older" }).getAttribute("href")).toContain("page=cursor")
 	await choose(page.container.querySelector("select"), "idle")
 	await waitFor(() => expect(server.requests).toEqual([null, "idle"]))
 	// The new answer has not come: the old rows stay, not a skeleton and not a word.
 	expect(page.getByText("River maps")).toBe(first)
+	expect(href()).toBe(original)
+	expect(page.queryByRole("link", { name: "Older" })).toBeNull()
 	expect(page.container.querySelector("table[aria-busy='true']")).toBeNull()
 	expect(page.queryByText("Loading sessions…")).toBeNull()
 	await server.release()
 	await waitFor(() => expect(page.getByText("Shelf notes")).toBeTruthy())
+	expect(page.getByRole("link", { name: "Older" }).getAttribute("href")).toContain("status=idle")
 })
 
 it("shows a visited list at once when it is opened again, and refreshes it behind", async () => {
@@ -135,7 +146,7 @@ it("draws the catalogs the same way: the table's rows while the first answer is 
 				data: [
 					{
 						id: "agent_1",
-						name: "Reader",
+						name: url.searchParams.has("name") ? "Writer" : "Reader",
 						version: 1,
 						model: { id: "gpt-4o-mini" },
 						archived_at: null,
@@ -143,7 +154,7 @@ it("draws the catalogs the same way: the table's rows while the first answer is 
 						created_at: "2026-12-18T10:00:00.000Z",
 					},
 				],
-				next_page: null,
+				next_page: url.searchParams.has("name") ? "filtered" : "all",
 			},
 		}
 	})
@@ -158,9 +169,21 @@ it("draws the catalogs the same way: the table's rows while the first answer is 
 	for (const resolve of waiting.splice(0)) {
 		resolve()
 	}
-	await page.findByText("Reader")
+	const reader = await page.findByText("Reader")
 	expect(rows(page.container)).toHaveLength(1)
 	expect(page.container.querySelector("table[aria-busy='true']")).toBeNull()
+	const older = () => page.queryByRole("link", { name: "Older" })
+	expect(older()?.getAttribute("href")).toContain("page=all")
+	await page.navigate("/agents?name=Writer")
+	await waitFor(() => expect(waiting.length).toBeGreaterThan(0))
+	expect(page.getByText("Reader")).toBe(reader)
+	expect(reader.closest("a")?.getAttribute("href")).toBe("/agents/agent_1")
+	expect(older()).toBeNull()
+	for (const resolve of waiting.splice(0)) {
+		resolve()
+	}
+	await page.findByText("Writer")
+	expect(older()?.getAttribute("href")).toContain("page=filtered")
 })
 
 it.each(["/webhooks", "/api-keys", "/budgets", "/files"])(
