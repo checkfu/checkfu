@@ -1259,6 +1259,15 @@ class LocalTools(BothClients):
                         "is_error": run["is_error"], "content": [{"type": "text", "text": run["output"]}],
                     } for run in calls])
 
+    async def test_keeps_the_output_cap_with_the_last_answer(self):
+        for capped in (True, False):
+            history = [running(2), {**says("Partial"), "truncated": True}]
+            if not capped:
+                history.append(says("Complete"))
+            for result, _ in await self.follow([*history, idle(2)], {}):
+                self.assertEqual(result.text, "Partial" if capped else "Complete")
+                self.assertIs(result.truncated, capped)
+
     async def test_sends_an_error_and_cuts_a_long_result(self):
         def fail(_):
             raise ValueError("No such order")
