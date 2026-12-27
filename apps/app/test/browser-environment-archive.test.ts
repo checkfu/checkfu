@@ -533,6 +533,14 @@ it.skipIf(!required && !chrome)(
 										await see(automation.name)
 									}
 									const review = async (name: string, version: number) => {
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector("main h1")?.textContent.trim() === ${JSON.stringify(name)}`,
+												),
+											name,
+										)
+										await see(`v${version}`)
 										await click("Archive")
 										await see(`Archive ${name} (v${version})?`)
 										await focused("Cancel")
