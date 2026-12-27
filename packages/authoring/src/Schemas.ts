@@ -24,6 +24,7 @@ import {
 	WebhookFilters,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { ChannelDefinition } from "./Channel.ts"
 
 export const projectSourceExtension =
@@ -148,6 +149,8 @@ const agentProject = Schema.Struct({
 	),
 })
 
+export const ProjectBudget = Schema.Struct(Struct.omit(CreateBudgetBody.fields, ["dry_run"]))
+
 export const projectSchemas = {
 	agent: agentProject,
 	environment: Schema.Struct({ ...CreateEnvironmentBody.fields, ...metadata("environment") }),
@@ -169,7 +172,7 @@ export const projectSchemas = {
 		),
 	}),
 	budget: Schema.Struct({
-		...CreateBudgetBody.fields,
+		...ProjectBudget.fields,
 		...metadata("budget"),
 		scope_resource_id: Schema.optionalKey(
 			Schema.NullOr(RelativeResourcePath).annotate({
