@@ -1265,7 +1265,8 @@ class LocalTools(BothClients):
 
         history = [
             running(2), custom_call("bad", "fail"), custom_call("long", "talk"),
-            idle(2, "requires_action", "bad", "long"), running(2), idle(2),
+            idle(2, "requires_action", "bad", "long"),
+            idle(2, "requires_action", "long"), running(2), idle(2),
         ]
         long = "\N{GRINNING FACE}" * 9000
         for result, sent in await self.follow(history, {"fail": fail, "talk": lambda _: long}, 2):
@@ -1276,10 +1277,23 @@ class LocalTools(BothClients):
             self.assertTrue(cut.endswith("[Cut: the tool returned 9000 characters]"))
             self.assertEqual(result.tool_runs[1].output, long)
 
+    async def test_interrupt_during_a_function_cancels_the_rest_of_the_pause(self):
+        history = [
+            running(2), custom_call("mine"), custom_call("next"),
+            idle(2, "requires_action", "mine", "next", "approval"),
+            {**idle(2), "interrupted": True, "cancelled_event_ids": ["mine", "next", "approval"]},
+        ]
+        calls = []
+        for result, sent in await self.follow(history, {"add": calls.append}, 1, dict(status_code=409, json={})):
+            self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])
+            self.assertEqual((result.stop_reason, result.pending_ids, result.interrupted), ("end_turn", (), True))
+        self.assertEqual(len(calls), 2)
+
     async def test_leaves_what_a_person_must_answer(self):
         history = [
             running(2), custom_call("mine"), custom_call("form", mcp_server_name="docs"), custom_call("lost", "none"),
             idle(2, "requires_action", "mine", "approval", "form", "lost"),
+            idle(2, "requires_action", "approval", "form", "lost"),
         ]
         for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1):
             self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])

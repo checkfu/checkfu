@@ -648,14 +648,19 @@ class _LocalTurn:
         if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
             self._turn, self._requeued, self._text = self._requeued, None, ""
             return {}
-        waiting = [call for call in reason.get("event_ids", ()) if call not in self._answered]
-        mine = {call: self._calls[call] for call in waiting if call in self._calls}
-        self._answered.update(mine)
-        others = tuple(call for call in waiting if call not in mine)
-        if reason["type"] != "requires_action" or others:
-            self._stopped = reason["type"], others
-            self._interrupted = event.get("interrupted", False)
-        return {call: (self._tools[event["name"]], event["input"]) for call, event in mine.items()}
+        waiting = tuple(reason.get("event_ids", ()))
+        if reason["type"] == "requires_action":
+            # Each result refreshes the pause. An intervening answer or interrupt can cancel the rest.
+            if self._answered.intersection(waiting):
+                return {}
+            for call in waiting:
+                if call in self._calls:
+                    self._answered.add(call)
+                    use = self._calls[call]
+                    return {call: (self._tools[use["name"]], use["input"])}
+        self._stopped = reason["type"], waiting
+        self._interrupted = event.get("interrupted", False)
+        return {}
 
     def answer(self, call, outcome):
         """The body that sends what a function returned, or the exception it raised."""
