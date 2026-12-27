@@ -101,6 +101,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
 	ChangedGitIdentity: { name: Schema.String, email: Schema.String },
+	ClearFallbacks: {},
 	ChangedEffort: { effort: Schema.NullOr(ReasoningEffort) },
 	ToggledRepliesOnly: { enabled: Schema.Boolean },
 	ToggledOpenApi: {},
@@ -574,6 +575,8 @@ export const AgentForm = Html.component({
 					},
 					source: null,
 				}),
+			ClearFallbacks: ($) =>
+				$.evolve({ draft: { ...$.model.draft, modelFallbacks: [] }, source: null }),
 			ChangedEffort: ($, { effort }) =>
 				$.evolve({
 					draft: {
@@ -643,6 +646,7 @@ export const AgentForm = Html.component({
 								: {
 										draft: {
 											...draft,
+											modelFallbacks: draft.modelFallbacks ?? $.model.base?.model.fallbacks,
 											modelEffort:
 												draft.modelEffort === undefined
 													? $.model.base?.model.effort
@@ -1016,6 +1020,18 @@ export const AgentForm = Html.component({
 														),
 												],
 											),
+											draft.modelFallbacks === undefined || draft.modelFallbacks.length === 0
+												? null
+												: h.div.children(
+														h.p
+															.attrs(sx(ui.hint))
+															.children(
+																`If the primary model is unavailable, try ${draft.modelFallbacks.map(({ id }) => id).join(", ")} in order. Edit the list in YAML.`,
+															),
+														Button(h, { type: "button", size: "sm", variant: "outline" })
+															.on("click", Message.ClearFallbacks())
+															.children("Remove backup models"),
+													),
 											AgentModelCredential(h, {
 												props: {
 													selected: draft.modelCredential,

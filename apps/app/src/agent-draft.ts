@@ -79,6 +79,7 @@ export interface AgentDraft extends Settings {
 	readonly name: string
 	readonly repliesOnly: boolean
 	readonly model: string
+	readonly modelFallbacks?: JsonAgent["model"]["fallbacks"]
 	readonly modelEffort?: AgentEffort | null | undefined
 	readonly modelCredential?: ProviderCredentialId | null | undefined
 	readonly system: string | null
@@ -179,6 +180,7 @@ export const draftOf = (input: Omit<CreateAgentBody, "harness">): AgentDraft => 
 		name: agent.name,
 		repliesOnly: agent.replies_only === true,
 		model: agent.model.id,
+		...(agent.model.fallbacks === undefined ? {} : { modelFallbacks: agent.model.fallbacks }),
 		...(agent.model.effort === undefined ? {} : { modelEffort: agent.model.effort }),
 		...(agent.model.provider_credential_id === undefined
 			? {}
