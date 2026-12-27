@@ -1,4 +1,10 @@
-import { AptPackage, NpmPackage, PipPackage } from "@checkfu/sdk/Schemas"
+import {
+	MAX_SETUP_STEPS,
+	MAX_ENVIRONMENT_VARIABLES,
+	AptPackage,
+	NpmPackage,
+	PipPackage,
+} from "@checkfu/sdk/Schemas"
 import type {
 	EnvironmentConfigInput,
 	EnvironmentFile,
@@ -354,7 +360,14 @@ export const importDockerfile = (
 			made.add(workdir)
 			steps.push({ command: `mkdir -p ${quoted(workdir)}` })
 		}
-		steps.push(workdir === "/" ? { command } : { command, cwd: workdir })
+		// Only valid-sized configs need snapshots. The schema rejects larger imports.
+		const capture =
+			steps.length < MAX_SETUP_STEPS && Object.keys(env).length <= MAX_ENVIRONMENT_VARIABLES
+		steps.push({
+			command,
+			...(workdir === "/" ? {} : { cwd: workdir }),
+			...(capture ? { env: { ...env } } : {}),
+		})
 	}
 
 	for (const instruction of instructionsOf(dockerfile)) {
@@ -377,7 +390,23 @@ export const importDockerfile = (
 				)
 				continue
 			}
-			for (const [name, value] of pairs) {
+			const assignments = new Map(pairs)
+			const changed = [...assignments].filter(([name, value]) => env[name] !== value)
+			if (changed.length > 0 && (packages.npm.length > 0 || packages.pip.length > 0)) {
+				skip(
+					instruction,
+					"A package install cannot use a separate environment. Move ENV before the install or use a setup step.",
+				)
+				continue
+			}
+			if (steps.length > 0 && changed.some(([name]) => !Object.hasOwn(env, name))) {
+				skip(
+					instruction,
+					"A new variable here would also affect earlier RUN commands. Define it before the first RUN or set it on individual steps.",
+				)
+				continue
+			}
+			for (const [name, value] of assignments) {
 				env[name] = value
 			}
 			continue
@@ -470,6 +499,10 @@ export const importDockerfile = (
 		)
 	}
 
+	const commands = steps.map(({ env: atRun, ...step }) => {
+		const overrides = Object.entries(atRun ?? {}).filter(([name, value]) => env[name] !== value)
+		return overrides.length === 0 ? step : { ...step, env: Object.fromEntries(overrides) }
+	})
 	const kept = (["apt", "npm", "pip"] as const).filter((manager) => packages[manager].length > 0)
 	return {
 		config: {
@@ -483,7 +516,7 @@ export const importDockerfile = (
 					}),
 			...(Object.keys(env).length === 0 ? {} : { env }),
 			...(files.length === 0 ? {} : { files }),
-			...(steps.length === 0 ? {} : { setup: { steps } }),
+			...(commands.length === 0 ? {} : { setup: { steps: commands } }),
 		},
 		base_image: baseImage,
 		unmapped,

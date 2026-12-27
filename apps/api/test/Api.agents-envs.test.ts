@@ -554,6 +554,23 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(saved.status).toBe(201)
 					expect(saved.body.config).toMatchObject(imported.body.config)
 
+					const ordered = yield* post("/v1/environments/import-dockerfile", {
+						dockerfile: "FROM debian\nENV MODE=build\nRUN echo $MODE\nENV MODE=run",
+						strict: true,
+					})
+					expect(ordered.status).toBe(200)
+					expect(ordered.body.config).toMatchObject({
+						env: { MODE: "run" },
+						setup: { steps: [{ command: "echo $MODE", env: { MODE: "build" } }] },
+					})
+					const late = "FROM debian\nRUN echo $MODE\nENV MODE=run"
+					const warned = yield* post("/v1/environments/import-dockerfile", { dockerfile: late })
+					expect(warned.body).toMatchObject({ unmapped: [{ line: 3, instruction: "ENV" }] })
+					expect(
+						(yield* post("/v1/environments/import-dockerfile", { dockerfile: late, strict: true }))
+							.status,
+					).toBe(400)
+
 					const strict = yield* post("/v1/environments/import-dockerfile", {
 						dockerfile,
 						strict: true,
