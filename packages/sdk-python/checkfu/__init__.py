@@ -656,6 +656,8 @@ class _LocalTurn:
     def answer(self, call, outcome):
         """The body that sends what a function returned, or the exception it raised."""
         if inspect.isawaitable(outcome):
+            if inspect.iscoroutine(outcome):
+                outcome.close()
             raise _needs_async(self._calls[call]["name"])
         failed = isinstance(outcome, Exception)
         if failed:
