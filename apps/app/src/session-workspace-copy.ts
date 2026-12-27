@@ -9,8 +9,12 @@ import { editModelSpendLimit } from "./session-usage-format.ts"
 export async function readSourceMessage(id: string, signal: AbortSignal) {
 	try {
 		const { readStartingEvents } = await import("./session-schedule.ts")
-		const [message] = await readStartingEvents(id, signal)
-		return { _tag: "SourceMessageLoaded", message: message ?? null } as const
+		const { startingEvents, omittedImages } = await readStartingEvents(id, signal)
+		return {
+			_tag: "SourceMessageLoaded",
+			message: startingEvents[0] ?? null,
+			omittedImages,
+		} as const
 	} catch (error) {
 		return { _tag: "SourceMessageFailed", signedOut: isSignedOut(error) } as const
 	}

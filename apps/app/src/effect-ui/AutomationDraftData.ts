@@ -30,6 +30,7 @@ export const ScheduleSeed = Schema.Struct({
 	title: Schema.String,
 	draft: Draft,
 	startingEvents: StartEvents,
+	omittedImages: Schema.Boolean,
 	runtime: Schema.Struct({
 		model: Schema.String,
 		customizedAgent: Schema.optionalKey(Schema.Boolean),

@@ -6,7 +6,7 @@ import { createBodyOf } from "../src/automation-draft.ts"
 import { SessionResourceInput } from "../src/effect-ui/WorkspaceData.ts"
 import { resourceBody } from "../src/session-resources.ts"
 import { loadSessionSchedule, readStartingEvents } from "../src/session-schedule.ts"
-import { loadSessionWorkspace } from "../src/session-workspace-copy.ts"
+import { loadSessionWorkspace, readSourceMessage } from "../src/session-workspace-copy.ts"
 import { stubApi } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
@@ -21,7 +21,10 @@ it("follows an empty history page to the first user task and preserves its liter
 			? { data: [{ id: "event_first", type: "user.message", content }], next_page: "3" }
 			: { data: [], next_page: "2" },
 	}))
-	expect(await readStartingEvents("sess_source")).toEqual([{ type: "user.message", content }])
+	expect(await readStartingEvents("sess_source")).toEqual({
+		startingEvents: [{ type: "user.message", content }],
+		omittedImages: false,
+	})
 	expect(
 		requests.map(({ path }) => {
 			const url = new URL(path, "https://dashboard.test")
@@ -47,7 +50,10 @@ it("refuses a repeated history cursor instead of fetching indefinitely", async (
 
 it("allows a session with no messages to start an empty task draft", async () => {
 	stubApi(() => ({ body: { data: [], next_page: null } }))
-	expect(await readStartingEvents("sess_source")).toEqual([])
+	expect(await readStartingEvents("sess_source")).toEqual({
+		startingEvents: [],
+		omittedImages: false,
+	})
 })
 
 const sourceSession = (): JsonSession => {
@@ -81,6 +87,28 @@ const sourceSession = (): JsonSession => {
 		archived_at: null,
 	}
 }
+
+it.each([false, true])(
+	"reports omitted images and never seeds an empty event (with text: %s)",
+	async (mixed) => {
+		const source = sourceSession()
+		const text = { type: "text", text: "Read this chart." }
+		const image = { type: "image", file_id: "file_1", media_type: "image/png" }
+		const event = { type: "user.message", content: mixed ? [text, image] : [image] }
+		stubApi(({ path }) => ({
+			body: path.includes("/events") ? { data: [event], next_page: null } : source,
+		}))
+		const message = mixed ? { type: "user.message", content: [text] } : null
+		expect(await readSourceMessage(source.id, new AbortController().signal)).toMatchObject({
+			message,
+			omittedImages: true,
+		})
+		const seed = await loadSessionSchedule(source.id)
+		expect(seed.omittedImages).toBe(true)
+		expect(seed.startingEvents).toEqual(message ? [message] : [])
+		expect(seed.draft.message).toBe(mixed ? text.text : "")
+	},
+)
 
 it("names an untitled session by its short id when scheduling it or reusing its workspace", async () => {
 	const untitled = sourceSession()

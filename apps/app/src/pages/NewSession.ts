@@ -272,7 +272,14 @@ const Model = Schema.Struct({
 	leaving: Schema.Boolean,
 	task: Schema.String,
 	sourceMessage: Schema.NullOr(UserMessage),
-	sourceMessageStatus: Schema.Literals(["idle", "loading", "empty", "failed", "signed-out"]),
+	sourceMessageStatus: Schema.Literals([
+		"idle",
+		"loading",
+		"empty",
+		"failed",
+		"signed-out",
+		"images",
+	]),
 	title: Schema.String,
 	spendLimit: Schema.String,
 	optionsOpen: Schema.Boolean,
@@ -316,7 +323,7 @@ const Message = UiSchema.TaggedEnum({
 	MoreList: { kind: Kind },
 	ChangedTask: { value: Schema.String },
 	UseFirstMessage: {},
-	SourceMessageLoaded: { message: Schema.NullOr(UserMessage) },
+	SourceMessageLoaded: { message: Schema.NullOr(UserMessage), omittedImages: Schema.Boolean },
 	SourceMessageFailed: { signedOut: Schema.Boolean },
 	ChangedTitle: { value: Schema.String },
 	ChangedSpendLimit: { value: Schema.String },
@@ -988,16 +995,16 @@ const SessionForm = Html.component({
 					? model
 					: $.evolve({ sourceMessageStatus: "loading" }).run(ReadSourceMessage.make({ id: source }))
 			},
-			SourceMessageLoaded: ($, { message }) => {
+			SourceMessageLoaded: ($, { message, omittedImages }) => {
 				if ($.model.sourceMessageStatus !== "loading") {
 					return $.model
 				}
 				return message === null
-					? $.evolve({ sourceMessageStatus: "empty" })
+					? $.evolve({ sourceMessageStatus: omittedImages ? "images" : "empty" })
 					: $.evolve({
 							task: messageText(message),
 							sourceMessage: message,
-							sourceMessageStatus: "idle",
+							sourceMessageStatus: omittedImages ? "images" : "idle",
 						}).run(focusWhenLost(TaskField))
 			},
 			SourceMessageFailed: ($, { signedOut }) =>
@@ -1404,6 +1411,9 @@ const SessionForm = Html.component({
 								.disabled(blocked)
 								.value(model.task)
 								.on("input", ({ value }) => Message.ChangedTask({ value })),
+							model.sourceMessageStatus === "images"
+								? SessionSourceMessageIssue(h, { props: { issue: "images" } })
+								: null,
 							props.reused !== null && model.task === ""
 								? h.div.attrs(sx(styles.row)).children(
 										Button(h, { type: "button", variant: "outline", size: "sm" })

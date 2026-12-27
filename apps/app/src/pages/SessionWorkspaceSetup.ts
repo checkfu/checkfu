@@ -148,7 +148,7 @@ export const SessionPinnedAgent = Html.component({
 
 export const SessionSourceMessageIssue = Html.component({
 	name: "SessionSourceMessageIssue",
-	props: Schema.Struct({ issue: Schema.Literals(["empty", "failed"]) }),
+	props: Schema.Struct({ issue: Schema.Literals(["empty", "failed", "images"]) }),
 	model: Schema.Null,
 	message: Schema.Never,
 	restore: false,
@@ -159,9 +159,11 @@ export const SessionSourceMessageIssue = Html.component({
 		h.span
 			.attrs({ role: "status", ...sx(ui.hint) })
 			.children(
-				h.props.issue === "empty"
-					? "The source Session has no saved user message."
-					: "Could not load the first message. Try again.",
+				h.props.issue === "images"
+					? "Images were left out. Describe them in the task or attach them in the new session."
+					: h.props.issue === "empty"
+						? "The source Session has no saved user message."
+						: "Could not load the first message. Try again.",
 			),
 })
 
