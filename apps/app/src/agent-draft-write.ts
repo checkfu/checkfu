@@ -51,13 +51,16 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 }
 
 const modelOf = (draft: AgentDraft, id: string) =>
-	draft.modelCredential === undefined && draft.modelEffort === undefined
+	draft.modelCredential === undefined &&
+	draft.modelEffort === undefined &&
+	draft.modelFallbacks === undefined
 		? id
 		: {
 				id,
 				...(draft.modelCredential === undefined
 					? {}
 					: { provider_credential_id: draft.modelCredential }),
+				...(draft.modelFallbacks === undefined ? {} : { fallbacks: draft.modelFallbacks }),
 				...(draft.modelEffort === undefined ? {} : { effort: draft.modelEffort }),
 			}
 
@@ -122,6 +125,8 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 		...(body.name === from.name ? {} : { name: body.name }),
 		...(repliesOnly === (from.replies_only === true) ? {} : { replies_only: repliesOnly }),
 		...(body.model.id === from.model.id &&
+		(body.model.fallbacks === undefined ||
+			same(body.model.fallbacks, from.model.fallbacks ?? [])) &&
 		(body.model.effort === undefined || body.model.effort === (from.model.effort ?? null)) &&
 		(body.model.provider_credential_id ?? null) === (from.model.provider_credential_id ?? null)
 			? {}
