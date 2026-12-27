@@ -16,12 +16,10 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
-import {
-	ListSetChoices,
-	SuggestInstructions,
-	SuggestionsChanged,
-} from "../effect-ui/AgentSuggestionReads.ts"
+import { SuggestInstructions, SuggestionsChanged } from "../effect-ui/AgentSuggestionReads.ts"
 import type { InstructionChange, RunTotals } from "../effect-ui/AgentSuggestionReads.ts"
+import { ListEvalSets, RefreshEvals } from "../effect-ui/EvalReads.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 
@@ -33,6 +31,8 @@ const styles = stylex.create({
 })
 
 const Message = UiSchema.TaggedEnum({
+	MoreSets: {},
+	RetrySets: {},
 	PickedSet: { id: Schema.String },
 	ClickedTest: {},
 	ClickedAgain: { run: Schema.String },
@@ -169,13 +169,18 @@ export const AgentInstructionSuggestions = Html.component({
 			query: SuggestInstructions,
 			args: ({ props, model }) => ({ agent: props.agent, evalSet: model.evalSet }),
 		},
-		sets: { query: ListSetChoices, args: () => ({}) },
+		sets: { query: ListEvalSets, args: () => ({}) },
 	},
 	restore: false,
 })
 	.make({
 		init: () => ({ evalSet: null, step: Step.Idle() }),
 		update: {
+			MoreSets: ($) => $.loadMore("sets"),
+			RetrySets: ($) =>
+				valueOf($.queries.sets)?.more._tag === "Failed"
+					? $.loadMore("sets")
+					: $.run(RefreshEvals.make({})),
 			PickedSet: ($, { id }) => $.evolve({ evalSet: id === "" ? null : id }),
 			ClickedTest: ($) =>
 				$.model.evalSet === null || busy($.model.step)
@@ -228,7 +233,10 @@ export const AgentInstructionSuggestions = Html.component({
 			const stale = suggestions !== undefined && suggestions.agent_version !== h.props.version
 			const result = stale ? undefined : suggestions
 			const error = errorOf(h.queries.suggestions)
-			const sets = valueOf(h.queries.sets) ?? []
+			const sets = listOf(h.queries.sets, ({ items }) => items)
+			const setsError =
+				errorOf(h.queries.sets) ?? (sets?.more._tag === "Failed" ? sets.more.error : undefined)
+			const choices = sets?.items ?? []
 			const pending = busy(step)
 			const again = (run: RunTotals, name: string) =>
 				h.span.children(
@@ -259,20 +267,46 @@ export const AgentInstructionSuggestions = Html.component({
 						h.label.attrs(sx(styles.field)).children(
 							h.span.attrs(sx(ui.label)).children("Eval set"),
 							Select(h)
+								.disabled(choices.length === 0)
 								.value(evalSet ?? "")
 								.on("change", ({ value }) => Message.PickedSet({ id: value }))
 								.children(
-									h.option.attrs({ value: "" }).children("Choose an eval set"),
-									...sets.map((set) => h.option.attrs({ value: set.id }).children(set.name)),
+									h.option
+										.attrs({ value: "" })
+										.children(
+											choices.length > 0
+												? "Choose an eval set"
+												: setsError !== undefined
+													? "Eval sets unavailable"
+													: sets === undefined
+														? "Loading eval sets…"
+														: "No eval sets",
+										),
+									...choices.map((set) => h.option.attrs({ value: set.id }).children(set.name)),
 								),
 						),
+						sets === undefined || sets.more._tag === "End" || sets.more._tag === "Failed"
+							? null
+							: Button(h, { variant: "outline" })
+									.disabled(sets.more._tag === "Loading")
+									.on("click", Message.MoreSets())
+									.children("Load more eval sets"),
 						Button(h, { variant: "outline" })
 							.disabled(
-								evalSet === null || pending || result === undefined || result.data.length === 0,
+								!choices.some((set) => set.id === evalSet) ||
+									pending ||
+									result === undefined ||
+									result.data.length === 0,
 							)
 							.on("click", Message.ClickedTest())
 							.children(step._tag === "Testing" ? "Starting runs…" : "Test changes"),
 					),
+					setsError === undefined
+						? null
+						: Callout(h, "error", [
+								setsError.message,
+								retryButton(h, setsError, Message.RetrySets()),
+							]),
 					step._tag === "Failed" ? Callout(h, "error", [step.message]) : null,
 					step._tag === "Applied" || step._tag === "Undoing"
 						? Callout(h, "info", [
@@ -382,7 +416,8 @@ export const AgentInstructionSuggestions = Html.component({
 	.pipe(
 		Component.provide([
 			SuggestInstructions.layer,
-			ListSetChoices.layer,
+			ListEvalSets.layer,
+			RefreshEvals.layer,
 			TestChanges.layer,
 			TestAgain.layer,
 			SaveInstructions.layer,

@@ -372,3 +372,87 @@ it("requires a new review when the agent changes during confirmation", async () 
 	await click(await page.findByRole("button", confirm))
 	await waitFor(() => expect(writes).toEqual([{ version: 2, system: `Second\n\n${CHANGE}` }]))
 })
+
+it("recovers eval set choices without losing the selection or starting tests", async () => {
+	const pages: Array<string | null> = []
+	const writes: Array<unknown> = []
+	const row = (id: string, name: string) => ({
+		id,
+		name,
+		version: 1,
+		case_count: 2,
+		updated_at: AT,
+	})
+	stubApi(({ path, method, body }) => {
+		const url = new URL(path, "https://dashboard.test")
+		if (method === "POST") {
+			writes.push(body)
+		}
+		switch (url.pathname) {
+			case "/auth/session":
+				return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
+			case "/v1/agents/agent_1":
+				return { body: agentAt(1, null) }
+			case "/v1/agents/agent_1/instruction_suggestions":
+				return { body: { agent_version: 1, baseline: null, data: [] } }
+			case "/v1/eval_sets": {
+				const cursor = url.searchParams.get("page")
+				pages.push(cursor)
+				if (pages.length === 1 || pages.length === 3) {
+					return {
+						status: 503,
+						body: { error: { message: "Sets unavailable", type: "api_error" } },
+					}
+				}
+				return {
+					body:
+						cursor === null
+							? { data: [row(SET, "Recent")], next_page: "older" }
+							: { data: [row("evset_1123456789abcdef01234567", "Earlier")], next_page: null },
+				}
+			}
+			default:
+				throw new Error(path)
+		}
+	})
+	const page = await mountRoute("/agents/agent_1?view=suggestions")
+	const retry = { name: "Try again" }
+	await click(await page.findByRole("button", retry))
+	const picker = page.getByRole<HTMLSelectElement>("combobox", { name: "Eval set" })
+	await within(picker).findByRole("option", { name: "Recent" })
+	picker.value = SET
+	picker.dispatchEvent(new Event("change", { bubbles: true }))
+	await click(await page.findByRole("button", { name: "Load more eval sets" }))
+	await click(await page.findByRole("button", retry))
+	await within(picker).findByRole("option", { name: "Earlier" })
+	expect(picker.value).toBe(SET)
+	expect(pages).toEqual([null, null, "older", "older"])
+	expect(page.queryByRole("button", retry)).toBeNull()
+	expect(page.queryByRole("button", { name: "Load more eval sets" })).toBeNull()
+	expect(writes).toEqual([])
+})
+
+it.each([200, 403])("distinguishes empty and forbidden eval sets (%i)", async (status) => {
+	stubApi(({ path }) => {
+		switch (new URL(path, "https://dashboard.test").pathname) {
+			case "/auth/session":
+				return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
+			case "/v1/agents/agent_1":
+				return { body: agentAt(1, null) }
+			case "/v1/agents/agent_1/instruction_suggestions":
+				return { body: { agent_version: 1, baseline: null, data: [] } }
+			case "/v1/eval_sets":
+				return status === 200
+					? { body: { data: [], next_page: null } }
+					: { status, body: { error: { type: "permission_error", message: "Cannot read sets" } } }
+			default:
+				throw new Error(path)
+		}
+	})
+	const page = await mountRoute("/agents/agent_1?view=suggestions")
+	await page.findByRole("option", {
+		name: status === 200 ? "No eval sets" : "Eval sets unavailable",
+	})
+	expect(page.getByRole<HTMLSelectElement>("combobox", { name: "Eval set" }).disabled).toBe(true)
+	expect(page.queryByRole("button", { name: "Try again" })).toBeNull()
+})
