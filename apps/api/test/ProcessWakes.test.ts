@@ -74,3 +74,14 @@ describe("waking a session when a process ends", () => {
 		expect(await call("process_read", { process_id: refused })).toMatchObject({ isError: true })
 	})
 })
+
+it.each([
+	{ ok: false, output: "missing" },
+	{ ok: true, output: "" },
+	{ ok: true, output: "unexpected 1 1" },
+])("keeps an inconclusive process check retryable ($ok, $output)", async (result) => {
+	await expect(processEnd(ID, async () => result, signal)).rejects.toThrow(/read/i)
+	expect(await processEnd(ID, async () => ({ ok: true, output: "exited 3 0 0\n" }), signal)).toBe(
+		"exited with code 3",
+	)
+})
