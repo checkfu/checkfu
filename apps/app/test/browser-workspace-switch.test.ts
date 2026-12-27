@@ -50,6 +50,9 @@ it.skipIf(!required && !chrome)(
 											() =>
 												evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
 								if (!button.getClientRects().length || button.disabled || (button.getAttribute('aria-label') ?? button.textContent.trim()) !== ${JSON.stringify(label)}) return false
+								button.scrollIntoView({ block: 'nearest' })
+								const { left, top, width, height } = button.getBoundingClientRect()
+								if (!button.contains(document.elementFromPoint(left + width / 2, top + height / 2))) return false
 								button.click()
 								return true
 							})`),
@@ -153,6 +156,16 @@ it.skipIf(!required && !chrome)(
 									expect((await owner.agents.retrieve(defaultAgent.id)).name).toBe(
 										defaultAgent.name,
 									)
+
+									await select(destination.name, "Default")
+									await waitWorkspace("Default")
+									for (let index = 0; index < 100; index++) {
+										await owner.workspaces.create({ name: `Newer ${index}` })
+									}
+									await select("Default", "Load more workspaces")
+									await click(`${twin.name} · ${twin.id}`)
+									await waitWorkspace(twin.name)
+									expect(await agentIds()).toEqual([])
 								}),
 							)
 						} finally {
