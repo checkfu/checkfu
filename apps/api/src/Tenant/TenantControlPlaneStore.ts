@@ -301,6 +301,7 @@ export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
 	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" }
 
+/** An update can also find a concurrent edit or require confirmation of a newly blocking limit. */
 export type TenantBudgetUpdateResult =
 	| TenantBudgetMutationResult
 	| { readonly ok: false; readonly error: "changed" }
