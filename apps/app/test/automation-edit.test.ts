@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { pickWhileUploading } from "./saved-file-upload.ts"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
 // The native browser journey covers cold loading; this suite drives editor behavior.
 import type { UpdateAutomationBody } from "@checkfu/sdk/Api"
@@ -581,6 +582,18 @@ it("keeps a pull request's checkout options when making the repository read-only
 		await page.unmount()
 	}
 })
+
+it.each([false, true])(
+	"keeps an Automation upload blocking after picking a saved File (failed %s)",
+	async (failed) => {
+		const page = await editor()
+		try {
+			await pickWhileUploading(page.container, "Save", failed, page.writes)
+		} finally {
+			await page.unmount()
+		}
+	},
+)
 
 it("preserves both Automation upload IDs while correcting overlapping paths", async () => {
 	const page = await editor()
