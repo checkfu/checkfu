@@ -87,9 +87,11 @@ const readBoundedBytes = <E extends { readonly message: string }>(
 export const decodeUtf8Strict = (
 	bytes: Uint8Array,
 	sourceLabel: string,
+	bom: "strip" | "preserve" = "strip",
 ): Effect.Effect<string, CliFailure> =>
 	Effect.try({
-		try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+		try: () =>
+			new TextDecoder("utf-8", { fatal: true, ignoreBOM: bom === "preserve" }).decode(bytes),
 		catch: () => usageError(`${sourceLabel} is not valid UTF-8.`),
 	})
 
@@ -105,6 +107,7 @@ export const optionalTrimmed = (value: Option.Option<string>, name: string) =>
 export const resolveTextOrFile = (
 	raw: string,
 	limit?: InputLimit,
+	bom?: "strip" | "preserve",
 ): Effect.Effect<string, CliFailure, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		if (raw.startsWith("@@")) {
@@ -123,7 +126,7 @@ export const resolveTextOrFile = (
 				return yield* tooLarge(label, budget)
 			}
 			const bytes = yield* readBoundedBytes(fs.stream(filePath), budget, readError, label)
-			return yield* decodeUtf8Strict(bytes, label)
+			return yield* decodeUtf8Strict(bytes, label, bom)
 		}
 		return raw
 	})
