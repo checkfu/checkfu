@@ -162,7 +162,7 @@ const ask = (message: string, initial?: string) =>
 		}),
 	).pipe(Effect.mapError(promptCancelled))
 
-const askSecret = (message: string) =>
+const askSecret = (message: string, pendingId?: string) =>
 	Prompt.run(
 		Prompt.Hidden({
 			message,
@@ -171,7 +171,12 @@ const askSecret = (message: string) =>
 		}),
 	).pipe(
 		Effect.mapBoth({
-			onFailure: promptCancelled,
+			onFailure: () =>
+				pendingId === undefined
+					? promptCancelled()
+					: interrupted(
+							`Cancelled. Channel ${pendingId} is still pending. Resume with ${COMMAND} channels finish and the channel ID.`,
+						),
 			onSuccess: (value) => Redacted.make(Redacted.value(value).trim()),
 		}),
 	)
@@ -387,9 +392,48 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
 				.pipe(Effect.mapError(formatClientError)),
 		)
-		let channel = channels.find(
-			(existing) => existing.type === summary.id && existing.agent_id === agent.id,
+		const requestedEnvironment = yield* optionalTrimmed(input.environment, "--environment")
+		const chooseEnvironment = (requested: string | undefined) =>
+			Effect.gen(function* () {
+				const environments = yield* listAll((page) =>
+					client.api.environments
+						.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
+						.pipe(Effect.mapError(formatClientError)),
+				)
+				return yield* pick(
+					{
+						noun: "environment",
+						flag: "--environment",
+						create: `Create one first with \`${COMMAND} environments create\`.`,
+					},
+					environments,
+					requested,
+				)
+			})
+		const existing = channels.filter(
+			(candidate) => candidate.type === summary.id && candidate.agent_id === agent.id,
 		)
+		const target =
+			requestedEnvironment !== undefined && existing.length > 0
+				? yield* chooseEnvironment(requestedEnvironment)
+				: undefined
+		const matching =
+			target === undefined
+				? existing
+				: existing.filter((candidate) => candidate.environment_id === target.id)
+		if (existing.length > 0 && matching.length === 0) {
+			return yield* usageError(
+				`The existing ${name} channel uses a different environment. Check --environment or run \`${COMMAND} inbound-channels list\` to see the channels.`,
+			)
+		}
+		if (matching.length > 1) {
+			return yield* usageError(
+				`More than one ${name} channel matches this agent. Check --environment or use \`${COMMAND} channels finish\` with a pending channel ID.`,
+			)
+		}
+		let channel = matching[0]
+		const selectedVault =
+			vaultRequested === undefined ? undefined : yield* resolveVault(client, vaultRequested)
 		const created = channel === undefined
 		const entry = yield* client.api.catalog_entries
 			.get({ params: { catalog_entry_id: summary.id } })
@@ -412,21 +456,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					}`,
 				)
 			}
-			const environments = yield* listAll((page) =>
-				client.api.environments
-					.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
-					.pipe(Effect.mapError(formatClientError)),
-			)
-			const environment = yield* pick(
-				{
-					noun: "environment",
-					flag: "--environment",
-					create: `Create one first with \`${COMMAND} environments create\`.`,
-				},
-				environments,
-				yield* optionalTrimmed(input.environment, "--environment"),
-			)
-
+			const environment = yield* chooseEnvironment(requestedEnvironment)
 			const needs = entry.channel
 			const appExists = tokenEnv !== undefined && signingSecretEnv !== undefined
 			if (needs?.create_without_credential === true && !appExists) {
@@ -511,7 +541,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					token = piped.value
 				}
 
-				const vaultId = yield* resolveVault(client, vaultRequested)
+				const vaultId = selectedVault ?? (yield* resolveVault(client, undefined))
 				const keyed = { headers: { "idempotency-key": yield* client.generateIdempotencyKey } }
 				const attached = yield* attachChannelToken(
 					client,
@@ -551,7 +581,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				discard: true,
 			})
 			if (!interactive && (tokenEnv === undefined || signingSecretEnv === undefined)) {
-				const command = finishCommand(COMMAND, channel)
+				const command = finishCommand(channel, selectedVault)
 				yield* say(`After installing the app, set those two variables and run: ${command}`)
 				if (!human) {
 					yield* renderOutput({
@@ -569,22 +599,21 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 			}
 			const token =
 				tokenEnv === undefined
-					? yield* askSecret(`${name} bot token`)
+					? yield* askSecret(`${name} bot token`, channel.id)
 					: yield* secretFromEnv(tokenEnv, "--token-env")
 			const signingSecret =
 				signingSecretEnv === undefined
-					? yield* askSecret(`${name} signing secret`)
+					? yield* askSecret(`${name} signing secret`, channel.id)
 					: yield* secretFromEnv(signingSecretEnv, "--signing-secret-env")
 			const offeredManifest = channel.setup?.manifest !== undefined
 			channel = yield* finishPendingChannel(client, {
 				name,
 				channel,
 				credential: credentialId,
-				vaultId: yield* resolveVault(client, vaultRequested),
+				vaultId: selectedVault ?? (yield* resolveVault(client, undefined)),
 				token,
 				signingSecret,
 				applicationId,
-				retry: `${COMMAND} channels add ${summary.id} --agent ${agent.id}`,
 			})
 			yield* Effect.forEach(
 				[
@@ -725,11 +754,11 @@ const channelsFinishCommand = Command.make("finish", finishFlags, (input) =>
 		}
 		const token =
 			tokenEnv === undefined
-				? yield* askSecret(`${name} bot token`)
+				? yield* askSecret(`${name} bot token`, channel.id)
 				: yield* secretFromEnv(tokenEnv, "--token-env")
 		const signingSecret =
 			signingSecretEnv === undefined
-				? yield* askSecret(`${name} signing secret`)
+				? yield* askSecret(`${name} signing secret`, channel.id)
 				: yield* secretFromEnv(signingSecretEnv, "--signing-secret-env")
 		const finished = yield* finishPendingChannel(client, {
 			name,
@@ -739,7 +768,6 @@ const channelsFinishCommand = Command.make("finish", finishFlags, (input) =>
 			token,
 			signingSecret,
 			applicationId,
-			retry: finishCommand(COMMAND, channel),
 		})
 		yield* Effect.forEach(
 			[

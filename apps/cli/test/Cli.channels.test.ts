@@ -7,6 +7,7 @@ import {
 	ACTION_REQUIRED_EXIT_CODE,
 	CONFLICT_EXIT_CODE,
 	FAILURE_EXIT_CODE,
+	INTERRUPTED_EXIT_CODE,
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
@@ -765,6 +766,27 @@ describe("checkfu channels add", () => {
 		30_000,
 	)
 
+	it.live("keeps the channel ID when setup is interrupted after creating a pending channel", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"])
+				const fake = fakeChannels()
+				const result = yield* cli.run(["channels", "add", "slack"], {
+					stdinIsTerminal: true,
+					stdoutIsTerminal: true,
+					interceptFetch: fake.intercept,
+					terminalInputs: [
+						{ input: Option.none(), key: { name: "c", ctrl: true, meta: false, shift: false } },
+					],
+				})
+				expect(result.exitCode, result.stderr).toBe(INTERRUPTED_EXIT_CODE)
+				expect(result.stderr).toContain("Channel inc_000000000000000000000001 is still pending")
+				expect(result.stderr).not.toContain("Nothing was created")
+				expect(fake.calls("POST", /.*/u).map(({ path }) => path)).toEqual(["/v1/inbound_channels"])
+			}),
+		),
+	)
+
 	it.live("stops after the link without a terminal and prints the command that finishes it", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -790,6 +812,68 @@ describe("checkfu channels add", () => {
 				expect(fake.calls("POST", /catalog_credentials$/u)).toEqual([])
 				expect(fake.calls("POST", /^\/v1\/inbound_channels\/inc_/u)).toEqual([])
 				expect(fake.polls).toBe(0)
+			}),
+		),
+	)
+
+	it.live("never attaches a token to a pending channel in another environment", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"], ["Stage", "Prod"])
+				const fake = fakeChannels()
+				const options = {
+					interceptFetch: fake.intercept,
+					env: env({ T: TOKEN, S: SIGNING_SECRET }),
+				}
+				const args = ["channels", "add", "slack", "--environment"]
+				const first = yield* cli.run([...args, "Stage"], options)
+				expect(first.exitCode, first.stderr).toBe(0)
+				const result = yield* cli.run(
+					[
+						...args,
+						"Prod",
+						"--token-env",
+						"T",
+						"--signing-secret-env",
+						"S",
+						"--application-id",
+						"A0123",
+						"--no-wait",
+					],
+					options,
+				)
+				expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+				expect(result.stderr).toContain("--environment")
+				expectNoSecrets(result)
+				expect(fake.calls("POST", /.*/u).map(({ path }) => path)).toEqual(["/v1/inbound_channels"])
+				const same = yield* cli.run([...args, "Stage"], options)
+				expect(same.exitCode, same.stderr).toBe(0)
+				expect(JSON.parse(same.stdout)).toMatchObject({ created: false })
+			}),
+		),
+	)
+
+	it.live("keeps the chosen vault when following the printed finish command", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"])
+				const fake = fakeChannels()
+				const vault = yield* cli.run(["vaults", "create", "--display-name", "Dedicated"])
+				expect(vault.exitCode, vault.stderr).toBe(0)
+				const { id } = JSON.parse(vault.stdout) as { id: string }
+				const options = {
+					interceptFetch: fake.intercept,
+					env: env({ SLACK_BOT_TOKEN: TOKEN, SLACK_SIGNING_SECRET: SIGNING_SECRET }),
+				}
+				const first = yield* cli.run(["channels", "add", "slack", "--vault", id], options)
+				expect(first.exitCode, first.stderr).toBe(0)
+				const output = JSON.parse(first.stdout) as { finish_command: string }
+				const result = yield* cli.run(output.finish_command.split(" ").slice(1), options)
+				expect(result.exitCode, result.stderr).toBe(0)
+				expectNoSecrets(result)
+				expect(fake.calls("POST", /catalog_credentials$/u).map(({ path }) => path)).toEqual([
+					`/v1/vaults/${id}/catalog_credentials`,
+				])
 			}),
 		),
 	)
@@ -927,6 +1011,9 @@ describe("checkfu channels finish", () => {
 				expectNoSecrets(refused)
 				expect(refused.stderr).toContain("answers for the installation")
 				expect(refused.stderr).toContain("The channel still waits for its Slack app.")
+				const stored = fake.calls("POST", /catalog_credentials$/u)[0]
+				expect(stored).toBeDefined()
+				expect(refused.stderr).toContain(`--vault ${stored?.path.split("/")[3]}`)
 				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(1)
 			}),
 		),

@@ -1,3 +1,4 @@
+import { shellQuote } from "../ShellQuote.ts"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import {
@@ -603,9 +604,6 @@ const renderConnectEvent = (
 			}
 		}
 	})
-
-export const shellQuote = (text: string): string =>
-	/^[A-Za-z0-9_@%+=:,./-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 
 export const MAX_SHOWN_ARGUMENT_CHARACTERS = 2000
 
