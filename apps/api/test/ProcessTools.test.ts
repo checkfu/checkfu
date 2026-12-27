@@ -415,6 +415,12 @@ ${script}`,
 		const kept = join(machine.workspace, ".checkfu", "processes")
 		const states = async () => (await listProcesses(machine.run, signal)).map(({ state }) => state)
 		try {
+			const group = join(machine.workspace, "finished-group")
+			await bash("p000000000006", `ps -o pgid= -p $$ > "${group}"; sleep 0.1`, 5, 12)
+			const pgid = Number(readFileSync(group, "utf8"))
+			expect(pgid).toBeGreaterThan(0)
+			await expect.poll(() => isAlive(-pgid)).toBe(false)
+
 			const ended = await bash("p000000000001", "echo out; echo err >&2; exit 3", 20)
 			expect(ended.isError).toBe(true)
 			expect(ended.text.split("\n").toSorted()).toEqual(["out", "stderr: err"])
