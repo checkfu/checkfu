@@ -242,6 +242,32 @@ it("warns at the default of a project budget that sets no soft limit, and moves 
 		}),
 	))
 
+it("warns that applying a paused webhook in another workspace turns deliveries on", () =>
+	provided(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const { root } = yield* declare
+			const source = onServer(yield* testServer)
+			yield* source.apply(root, "--yes")
+			const [hook] = yield* source.webhooks
+			if (!hook) {
+				throw new Error("Expected a webhook")
+			}
+			yield* source.read(["webhooks", "pause", "--webhook-id", hook.id])
+			const target = yield* fs.makeTempDirectoryScoped()
+			const result = yield* source.run("export", target)
+			expect(result.exitCode, result.stderr).toBe(0)
+			yield* fs.remove(`${target}/checkfu-lock.json`)
+			const empty = onServer(yield* testServer)
+			yield* empty.apply(target, "--yes")
+			expect((yield* empty.webhooks).map(({ status }) => status)).toEqual(["active"])
+			expect((yield* source.webhooks).map(({ status }) => status)).toEqual(["paused"])
+			expect(result.stderr).toContain("webhooks/alerts.yaml")
+			expect(result.stderr).toContain("creates them active")
+			expect(result.stderr).not.toContain(hook.url)
+		}),
+	))
+
 it("reproduces exported webhooks and budgets on an empty workspace", () =>
 	provided(
 		Effect.gen(function* () {
