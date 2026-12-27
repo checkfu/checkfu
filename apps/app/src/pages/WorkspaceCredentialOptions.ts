@@ -232,7 +232,9 @@ function credentialOptions<M>(
 					servers.some(({ type }) => type === "openapi")
 						? h.p
 								.attrs(sx(ui.controlHint))
-								.children("Choose a credential for each OpenAPI toolset that needs one.")
+								.children(
+									"Each OpenAPI toolset uses a matching prefix credential from the chosen vaults. If several match, choose one.",
+								)
 						: null,
 					checks.goneVaults.map((id) =>
 						h.div
@@ -324,9 +326,15 @@ function credentialOptions<M>(
 			const gone = checks.goneServers.includes(server.name)
 			const failed = checks.failedServers.includes(server.name)
 			const matches =
-				chosen === undefined && server.type === "url" && vaultsChecked
-					? matchVaultCredentials(claims, server.url)
-					: undefined
+				chosen !== undefined || !vaultsChecked
+					? undefined
+					: server.type === "url"
+						? matchVaultCredentials(claims, server.url)
+						: new Map(
+								options
+									.filter(({ vault_id }) => selected.includes(vault_id))
+									.map(({ id, vault_id }) => [id, vault_id]),
+							)
 			const matched =
 				matches?.size === 1
 					? options.find(({ id, vault_id }) => matches.get(id) === vault_id)
@@ -362,11 +370,7 @@ function credentialOptions<M>(
 								.value(chosen ?? "")
 								.on("change", ({ value }) => change(value))
 								.children(
-									h.option
-										.attr("value", "")
-										.children(
-											server.type === "openapi" ? "No credential" : "Match from the chosen vaults",
-										),
+									h.option.attr("value", "").children("Match from the chosen vaults"),
 									unset
 										? h.option
 												.attrs({ value: chosen, disabled: gone || failed ? "" : undefined })

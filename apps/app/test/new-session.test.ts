@@ -1064,7 +1064,7 @@ describe("choosing vaults for a session", () => {
 		}
 	})
 
-	it("offers only explicit prefix-scoped choices for an OpenAPI toolset", async () => {
+	it.each([1, 2])("shows how an OpenAPI toolset matches %i prefix credentials", async (count) => {
 		const api = server()
 		const baseUrl = "https://billing.example.com/v1"
 		api.state.agent = {
@@ -1092,7 +1092,10 @@ describe("choosing vaults for a session", () => {
 		const prefix = credential("vcrd_prefix", "vlt_work")
 		api.state.credentials.set("vlt_work", [
 			{ ...exact, auth: bearerScope({ match: "exact", targets: [baseUrl] }) },
-			{ ...prefix, auth: bearerScope({ match: "prefix", targets: [baseUrl] }) },
+			...[prefix, credential("vcrd_second", "vlt_work")].slice(0, count).map((entry) => ({
+				...entry,
+				auth: bearerScope({ match: "prefix", targets: [baseUrl] }),
+			})),
 		])
 		const { container, unmount } = await open()
 		try {
@@ -1114,8 +1117,17 @@ describe("choosing vaults for a session", () => {
 				},
 				{ timeout: 5000 },
 			)
-			expect([...select.options].map((option) => option.value)).toEqual(["", prefix.id])
-			expect(select.selectedOptions[0]?.textContent).toBe("No credential")
+			expect([...select.options].map((option) => option.value)).toEqual(
+				["", prefix.id, "vcrd_second"].slice(0, count + 1),
+			)
+			expect(select.selectedOptions[0]?.textContent).toBe("Match from the chosen vaults")
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain(
+					count === 1
+						? "Matching account · Credential vcrd_prefix"
+						: "More than one account matches this server.",
+				),
+			)
 			api.state.createStatus = 503
 			await submit(container.querySelector("form"))
 			expect(api.started()[0]?.body).not.toHaveProperty("mcp_server_credentials")
