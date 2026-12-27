@@ -563,9 +563,11 @@ export const runProcessTool = async (
 			if (decoded === undefined) {
 				return badArguments(name)
 			}
-			return (await stopProcess(run, decoded.process_id, signal)) === "missing"
-				? goneAnswer(decoded.process_id, "missing")
-				: answered(`Stopped ${decoded.process_id}.`)
+			if ((await stopProcess(run, decoded.process_id, signal)) === "missing") {
+				return goneAnswer(decoded.process_id, "missing")
+			}
+			options.sawEnd(decoded.process_id)
+			return answered(`Stopped ${decoded.process_id}.`)
 		}
 		case "process_list": {
 			if (Option.isNone(decoders.process_list(args))) {

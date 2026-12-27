@@ -1443,8 +1443,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					}
 					const { command, cwd = WORKING_DIRECTORY, timeout, wait_seconds } = decoded.value
+					let incarnation: string | undefined
 					const inMachine = (argv: ReadonlyArray<string>, seconds: number) =>
-						machine.command(argv, { cwd, seconds }, signal)
+						machine.command(
+							argv,
+							{
+								cwd,
+								seconds,
+								onEnter: (owner) => {
+									incarnation = owner
+								},
+							},
+							signal,
+						)
 					const run = async () => {
 						if (wait_seconds === undefined || (timeout !== undefined && timeout <= wait_seconds)) {
 							return inMachine(["bash", "-c", command], timeout ?? BASH_SECONDS)
@@ -1461,7 +1472,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							inMachine,
 							() => {
 								processStarted()
-								return holdWake({ id, command, turn }, signal)
+								return holdWake(
+									{ id, command, turn, ...(incarnation === undefined ? {} : { incarnation }) },
+									signal,
+								)
 							},
 						)
 					}
@@ -1494,16 +1508,24 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						} satisfies AwakeMachine)
 					}
 				}
-				const machineScript: MachineScript = (script, args, options, signal) =>
-					machine.script(["bash", "-c", script, "bash", ...args], options, signal)
-				/** A script that only looks at the machine, or stops something in it. */
-				const passiveScript: MachineScript = (script, args, options, signal) =>
-					machine.script(
-						["bash", "-c", script, "bash", ...args],
-						{ ...options, internal: true, passive: true },
-						signal,
-					)
+				const scriptWith =
+					(access: {
+						readonly internal?: true
+						readonly passive?: true
+						readonly owner?: string
+						readonly onEnter?: (incarnation: string) => void
+					}): MachineScript =>
+					(script, args, options, signal) =>
+						machine.script(
+							["bash", "-c", script, "bash", ...args],
+							{ ...options, ...access },
+							signal,
+						)
+				const machineScript = scriptWith({})
+				const passiveScript = scriptWith({ internal: true, passive: true })
 
+				// A reservation survives a restart. Only a start still in flight can lack its pid temporarily.
+				const startingProcesses = new Set<string>()
 				const waking = () => storage.kv.get<ReadonlyArray<WakingProcess>>(WAKING) ?? []
 				const holdWake = async (process: WakingProcess, signal: AbortSignal): Promise<WakeHold> => {
 					// The session decides again when the process ends, so an unanswered question holds the wake.
@@ -1652,7 +1674,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						turnWorkEnded,
 						busy: machine.busy,
 						sleep: async (then) => {
-							await sleepNow(false, async () => {
+							await sleepNow(undefined, async () => {
 								replacingFiles = true
 								try {
 									await Promise.allSettled(stored)
@@ -1794,22 +1816,45 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						if (isProcessTool(call.name)) {
 							const { name } = call
 							const starts = name === "process_start"
+							let starting: string | undefined
+							const run = scriptWith({
+								onEnter: (incarnation) => {
+									if (starting === undefined) {
+										return
+									}
+									storage.kv.put(
+										WAKING,
+										waking().map((held) =>
+											held.id === starting ? { ...held, incarnation } : held,
+										),
+									)
+								},
+							})
 							const result = await (starts ? machineMounts.ensure(signal) : Promise.resolve())
 								.then(() =>
 									runProcessTool(
 										name,
 										call.arguments,
-										machineScript,
+										run,
 										{
 											workingDirectory: WORKING_DIRECTORY,
 											newId: newProcessId,
 											sleep: pause,
-											wake: (id, command) => holdWake({ id, command, turn }, signal),
+											wake: (id, command) => {
+												starting = id
+												startingProcesses.add(id)
+												return holdWake({ id, command, turn }, signal)
+											},
 											sawEnd: dropWake,
 										},
 										signal,
 									),
 								)
+								.finally(() => {
+									if (starting !== undefined) {
+										startingProcesses.delete(starting)
+									}
+								})
 								.catch((error: unknown) => failed(messageOf(error)))
 							if (starts) {
 								processStarted()
@@ -2014,14 +2059,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 				})
 				/**
-				 * Stops the machine. With `holdForMemory` a save of its memory folders that fails keeps it up,
+				 * Stops the machine. On idle a save of its memory folders that fails keeps it up,
 				 * for one try less than MEMORY_SAVE_ATTEMPTS.
 				 */
 				const sleepNow = async (
-					holdForMemory: boolean,
+					stillIdle: (() => boolean) | undefined,
 					then?: () => Promise<void>,
 				): Promise<boolean> => {
-					const { notSaved, unanswered } = (await machine.gone())
+					const lost = await machine.gone()
+					if (stillIdle !== undefined && !stillIdle()) {
+						return false
+					}
+					const { notSaved, unanswered } = lost
 						? machineMounts.lost()
 						: await machineMounts.save().catch((error: unknown) => {
 								void runPromise(
@@ -2029,7 +2078,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								)
 								return { notSaved: [MEMORY_UNREAD], unanswered: true }
 							})
-					if (unanswered && holdForMemory) {
+					if (stillIdle !== undefined && !stillIdle()) {
+						return false
+					}
+					if (unanswered && stillIdle !== undefined) {
 						const failures = failedMemorySaves() + 1
 						if (failures < MEMORY_SAVE_ATTEMPTS) {
 							storage.kv.put(FAILED_MEMORY_SAVES, failures)
@@ -2049,7 +2101,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 						}
 						await then?.()
-					})
+					}, stillIdle)
 				}
 				const saves: WorkspaceSaveStore = {
 					get: () => storage.kv.get<WorkspaceSave>(WORKSPACE_SAVE),
@@ -2098,17 +2150,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						.schedule(FINISH_SAVE, { after: Duration.millis(PENDING_SAVE_RETRY_MS), payload: null })
 						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 				)
-				const putToSleep = Effect.promise(() => sleepNow(true)).pipe(
-					Effect.flatMap((slept) =>
-						slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
-					),
-					Effect.catchCause((cause) =>
-						Effect.andThen(
-							Effect.logError("Machine not put to sleep", sessionId, cause),
-							retrySleep,
+				const putToSleep = (stillIdle: () => boolean) =>
+					Effect.promise(() => sleepNow(stillIdle)).pipe(
+						Effect.flatMap((slept) =>
+							slept
+								? Effect.logInfo("Machine asleep", sessionId)
+								: machine.awake()
+									? checkLater
+									: Effect.void,
 						),
-					),
-				)
+						Effect.catchCause((cause) =>
+							Effect.andThen(
+								Effect.logError("Machine not put to sleep", sessionId, cause),
+								retrySleep,
+							),
+						),
+					)
 				const machineUses = makeMachineUses({
 					kv: storage.kv,
 					now: Date.now,
@@ -2257,6 +2314,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.promise(async () => {
 						noteAwake()
+						const stillIdle = machine.idleGuard()
 						const next = await nextCheck(await machine.shouldStayAwake())
 						if (next !== undefined) {
 							await runPromise(sleepAfter(Duration.millis(next)))
@@ -2266,31 +2324,36 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								sleepAfter(Duration.millis(Math.min(machineSize().idleMs, RECHECK_MS))),
 							)
 						} else {
-							await runPromise(putToSleep)
+							await runPromise(putToSleep(stillIdle))
 						}
 					}),
 				)
 
-				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
+				const tellEnded = async (
+					process: WakingProcess,
+					ownerOf: ReturnType<typeof machine.processOwners>,
+				): Promise<"waiting" | "done"> => {
+					if (startingProcesses.has(process.id)) {
+						return "waiting"
+					}
+					const owner = process.end === undefined ? await ownerOf(process.incarnation) : undefined
+					const run =
+						owner === undefined ? undefined : scriptWith({ internal: true, passive: true, owner })
 					if (process.stop === true) {
-						if (machine.awake()) {
+						if (run !== undefined) {
 							const { stopProcess } = await import("./ProcessTools.ts")
-							await stopProcess(passiveScript, process.id, new AbortController().signal)
+							await stopProcess(run, process.id, new AbortController().signal)
 						}
 						return "done"
 					}
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
 					const end =
-						process.end ??
-						(await processEnd(
-							process.id,
-							machine.awake() ? passiveScript : undefined,
-							new AbortController().signal,
-						))
+						process.end ?? (await processEnd(process.id, run, new AbortController().signal))
 					if (end === undefined) {
 						return "done"
 					}
-					if (end === "running") {
+					const current = waking().find((held) => held.id === process.id)
+					if (end === "running" || current === undefined || current.stop === true) {
 						return "waiting"
 					}
 					storage.kv.put(
@@ -2309,8 +2372,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				/** Tells the session of each process that ended, and whether it was told of one. */
 				const tellWakes = async (): Promise<boolean> => {
 					let told = false
+					const ownerOf = machine.processOwners()
 					for (const process of waking()) {
-						const answer = await tellEnded(process).catch((error: unknown) => {
+						const answer = await tellEnded(process, ownerOf).catch((error: unknown) => {
 							void runPromise(
 								Effect.logWarning("Process end not told", sessionId, process.id, error),
 							)
@@ -2551,7 +2615,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										} else {
 											await runPromise(checkLater)
 										}
-										return answerProcessCall(
+										const answer = await answerProcessCall(
 											call,
 											starts ? machineScript : passiveScript,
 											{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
@@ -2561,6 +2625,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 												processStarted()
 											}
 										})
+										if (call.type === "stop" && answer.type === "stopped") {
+											dropWake(call.id)
+										}
+										return answer
 									}),
 								)
 								.catch((error: unknown) => {

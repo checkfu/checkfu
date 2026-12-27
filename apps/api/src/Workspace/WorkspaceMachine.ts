@@ -595,6 +595,7 @@ export const makeWorkspaceMachine = (options: {
 	let attached: Sandbox | undefined
 	const calls = new Set<Promise<unknown>>()
 	let active = 0
+	let activity = 0
 	let prewarming = false
 	const liveCommands = (incarnation: string) => {
 		const now = clock()
@@ -1043,7 +1044,7 @@ export const makeWorkspaceMachine = (options: {
 		)
 	}
 
-	const rest = async (): Promise<void> => {
+	const rest = async (lost: boolean): Promise<void> => {
 		const now = record()
 		if (now.phase === "starting") {
 			await abandon(now.incarnation !== "")
@@ -1052,7 +1053,7 @@ export const makeWorkspaceMachine = (options: {
 		if (now.incarnation === "") {
 			return
 		}
-		if (await gone()) {
+		if (lost) {
 			attached = undefined
 			// One that still lives would be the next machine, with its files under the restored ones.
 			const removed = await run(options.sandboxes.remove(options.key)).then(
@@ -1179,16 +1180,27 @@ export const makeWorkspaceMachine = (options: {
 	const inMachine = async <A, E>(
 		call: (sandbox: Sandbox) => Effect.Effect<A, E>,
 		signal?: AbortSignal,
-		access?: SandboxCallOptions & { readonly seconds?: number },
+		access?: SandboxCallOptions & {
+			readonly seconds?: number
+			readonly owner?: string
+			readonly onEnter?: (incarnation: string) => void
+		},
 	): Promise<A> => {
 		signal?.throwIfAborted()
 		const enter = () => (access?.internal === true ? attach(signal) : forCall(signal))
 		const touched = access?.passive === true ? () => undefined : options.touched
 		active += 1
+		if (access?.passive !== true) {
+			activity += 1
+		}
 		touched()
 		try {
 			const sandbox = await enter()
 			signal?.throwIfAborted()
+			if (access?.owner !== undefined && sandbox.incarnation !== access.owner) {
+				throw new Error("The process belonged to a previous machine.")
+			}
+			access?.onEnter?.(sandbox.incarnation)
 			const startedAt = clock()
 			const finish =
 				access?.seconds === undefined
@@ -1207,7 +1219,9 @@ export const makeWorkspaceMachine = (options: {
 				calls.delete(running)
 				if (signal?.aborted !== true) {
 					attached = undefined
-					await reenter(enter, signal)
+					if (access?.owner === undefined) {
+						await reenter(enter, signal)
+					}
 				}
 				throw error
 			} finally {
@@ -1454,15 +1468,47 @@ export const makeWorkspaceMachine = (options: {
 		engaged: (): boolean => record().phase !== "local",
 		asleep: (): boolean => record().phase === "asleep",
 		busy,
+		idleGuard: () => {
+			const at = activity
+			const { incarnation } = record()
+			return () => activity === at && record().incarnation === incarnation && !busy()
+		},
 		/** Whether it starts ahead of the first command. */
 		prewarming: (): boolean => prewarming,
 		gone,
+		/** Share one non-starting probe across the processes checked in this alarm. */
+		processOwners: () => {
+			const { phase, incarnation } = record()
+			let lost: Promise<boolean> | undefined
+			return async (owner: string | undefined): Promise<string | undefined> => {
+				if (
+					phase !== "awake" ||
+					incarnation === "" ||
+					(owner !== undefined && owner !== incarnation)
+				) {
+					return undefined
+				}
+				if (options.sandboxes.gone !== undefined) {
+					lost ??= run(
+						options.sandboxes.gone(options.key, incarnation).pipe(Effect.timeout(PROBE_MS)),
+					)
+					if (await lost) {
+						return undefined
+					}
+				}
+				const current = record()
+				return current.phase === "awake" && current.incarnation === incarnation
+					? incarnation
+					: undefined
+			}
+		},
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (
 			argv: ReadonlyArray<string>,
 			settings: {
 				readonly cwd: string
 				readonly seconds: number
+				readonly onEnter?: (incarnation: string) => void
 				readonly internal?: true
 				readonly env?: Readonly<Record<string, string>>
 				readonly stdin?: string
@@ -1618,8 +1664,10 @@ export const makeWorkspaceMachine = (options: {
 			settings: {
 				readonly cwd: string
 				readonly seconds: number
+				readonly onEnter?: (incarnation: string) => void
 				readonly internal?: true
 				readonly passive?: true
+				readonly owner?: string
 			},
 			signal: AbortSignal | undefined,
 		): Promise<{ readonly ok: boolean; readonly output: string }> => {
@@ -1648,10 +1696,19 @@ export const makeWorkspaceMachine = (options: {
 		/** Whether the image of its last machine can save commits, and not only archives. */
 		savesCommits: (): boolean => options.store.get<string>(AGENT_ABSENT) === undefined,
 		/** Runs `then` before the next machine may start, so that machine starts from what `then` stored. */
-		sleep: (then?: (slept: boolean) => Promise<void>): Promise<boolean> =>
+		sleep: (
+			then?: (slept: boolean) => Promise<void>,
+			stillIdle?: () => boolean,
+		): Promise<boolean> =>
 			inTurn(async () => {
-				const awake = record().incarnation !== ""
-				await rest()
+				const now = record()
+				const awake = now.incarnation !== ""
+				const lost = awake && now.phase !== "starting" && (await gone())
+				// Once rest clears the attachment, a new command waits for this turn to finish.
+				if (stillIdle !== undefined && !stillIdle()) {
+					return false
+				}
+				await rest(lost)
 				await then?.(awake)
 				return awake
 			}),

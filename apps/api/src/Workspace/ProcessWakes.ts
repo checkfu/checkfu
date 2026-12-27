@@ -6,6 +6,7 @@ export interface WakingProcess {
 	readonly id: string
 	readonly command: string
 	readonly turn: number
+	readonly incarnation?: string
 	/** How it ended, once read: the machine can stop before the session is told. */
 	readonly end?: string
 	/** Its turn was stopped before it ended, so it is stopped too and wakes nobody. */
