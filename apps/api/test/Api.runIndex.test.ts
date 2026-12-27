@@ -162,6 +162,14 @@ it.live(
 				expect.objectContaining({ key: support, runs: 2, completed: 2 }),
 			])
 
+			const earliest = yield* call<RunList>("GET", "/v1/runs?status=failed&order=asc&limit=1")
+			expect(earliest.body.data.map((run) => run.id)).toEqual([`srun_${first}_2`])
+			const continuation = `/v1/runs?status=failed&page=${earliest.body.next_page ?? ""}`
+			const laterFailures = yield* call<RunList>("GET", continuation)
+			expect(laterFailures.body.data.map((run) => run.id)).toEqual([`srun_${third}_1`])
+			expect(laterFailures.body.next_page).toBeNull()
+			expect((yield* call("GET", `${continuation}&order=desc`)).status).toBe(400)
+
 			const pageOne = yield* call<RunList>("GET", "/v1/runs?limit=3")
 			expect(pageOne.body.data).toHaveLength(3)
 			// a token is URL-safe, so it is sent as it came, like every other list's

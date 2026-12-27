@@ -8065,6 +8065,12 @@
 					},
 					{
 						"in": "query",
+						"name": "order",
+						"required": false,
+						"schemaHash": "9b8522343e904a6908f65ec7db95490a63e30e948de8cb97c708687370b0bb03"
+					},
+					{
+						"in": "query",
 						"name": "page",
 						"required": false,
 						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
@@ -35996,6 +36002,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "N"
+				},
+				{
+					"name": "order",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "page",

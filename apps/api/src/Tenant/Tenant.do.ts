@@ -318,11 +318,12 @@ export type TenantObjectShape = {
 	readonly listPeople: (
 		...args: Parameters<TenantStore["listPeople"]>
 	) => Effect.Effect<ReturnType<TenantStore["listPeople"]>>
-	/** The runs that pass the filter, newest first. */
+	/** The runs that pass the filter, newest first by default. */
 	readonly listRunIndex: (
 		filter: TenantRunIndexFilter,
 		after: { readonly finished_at: number; readonly id: string } | null,
 		limit: number,
+		order?: "asc" | "desc",
 	) => Effect.Effect<TenantRunIndexPage>
 	/** The runs that pass the filter, grouped. */
 	readonly groupRunIndex: (
