@@ -78,6 +78,28 @@ const silentServer = Effect.acquireRelease(
 )
 
 describe("checkfu run", () => {
+	it.live("stops before creating the default agent when no models are available", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer(undefined, { configuredProviders: [] })
+				const writes: Array<string> = []
+				const result = yield* cli.run(["run", "hello"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: (next, request) => {
+						if (request.method !== "GET") {
+							writes.push(new URL(request.url).pathname)
+						}
+						return next(request)
+					},
+				})
+				expect(writes).toEqual([])
+				expect(result.exitCode).toBe(1)
+				expect(result.stderr).toContain("No models are available")
+				expect(result.stderr).toContain("checkfu models list")
+			}),
+		),
+	)
+
 	it.live("keeps agent_ values on the ID path even when a name matches", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
