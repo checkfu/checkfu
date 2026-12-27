@@ -561,7 +561,9 @@ const followSse = <Event, E extends ApiSseError = ApiSseError>(
 
 						if (hasStreamError && streamError !== undefined) {
 							if (isRetryableRawError(streamError)) {
-								if (progressed || healthyIdle) {
+								const stalled =
+									Predicate.isTagged(streamError, "SseTimeoutError") && streamError.phase === "idle"
+								if (progressed || (healthyIdle && !stalled)) {
 									loopState.attempt = 0
 									loopState.noProgressCloses = 0
 								}
