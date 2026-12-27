@@ -2578,7 +2578,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			return yield* reject(
 				409,
-				waitRefusal(branch === undefined ? "run" : "branch", node, saved, standing),
+				waitRefusal(
+					branch === undefined ? "run" : "branch",
+					node,
+					saved,
+					standing,
+					yield* Clock.currentTimeMillis,
+				),
 			)
 		})
 
