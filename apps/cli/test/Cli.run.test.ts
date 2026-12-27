@@ -10,6 +10,7 @@ import { FirstAnswerLimit } from "../src/Client.ts"
 import {
 	ACTION_REQUIRED_EXIT_CODE,
 	AUTH_EXIT_CODE,
+	CONFLICT_EXIT_CODE,
 	NOT_FOUND_EXIT_CODE,
 	RETRY_EXIT_CODE,
 	USAGE_EXIT_CODE,
@@ -620,6 +621,122 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("runs an agent on its workspace model by ID just as by name", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const settings = yield* cli.run([
+					"workspaces",
+					"update",
+					"--workspace-id",
+					"ws_default",
+					"--default-model",
+					JSON.stringify({ id: "gpt-6-luna", provider_credential_id: null }),
+				])
+				expect(settings.exitCode, settings.stderr).toBe(0)
+				const created = yield* cli.run([
+					"agents",
+					"create",
+					"--name",
+					"Demo",
+					"--model",
+					"workspace-default",
+				])
+				expect(created.exitCode, created.stderr).toBe(0)
+				const { id } = JSON.parse(created.stdout) as { id: string }
+				for (const agent of ["Demo", id]) {
+					const result = yield* cli.run([
+						"run",
+						"--agent",
+						agent,
+						"--model",
+						"workspace-default",
+						"hello",
+					])
+					expect(result.exitCode, result.stderr).toBe(0)
+					const output = JSON.parse(result.stdout) as RunOutput
+					expect(output.status).toBe("completed")
+				}
+				const mismatch = yield* cli.run([
+					"run",
+					"--agent",
+					id,
+					"--model",
+					"workspace-fast",
+					"hello",
+				])
+				expect(mismatch.exitCode, mismatch.stderr).toBe(USAGE_EXIT_CODE)
+				expect(mismatch.stderr).toContain("workspace-fast")
+			}),
+		),
+	)
+	it.live("does not send prompts to an unexpected model when the agent changes mid-run", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const runPromise = Effect.runPromiseWith(yield* Effect.context())
+				const settings = yield* cli.run([
+					"workspaces",
+					"update",
+					"--workspace-id",
+					"ws_default",
+					"--default-model",
+					JSON.stringify({ id: "gpt-6-luna", provider_credential_id: null }),
+				])
+				expect(settings.exitCode, settings.stderr).toBe(0)
+				for (const model of ["workspace-default", "gpt-6-luna"]) {
+					const name = "Agent-" + model
+					const created = yield* cli.run(["agents", "create", "--name", name, "--model", model])
+					expect(created.exitCode, created.stderr).toBe(0)
+					const { id } = JSON.parse(created.stdout) as { id: string }
+					const writes: Array<string> = []
+					const result = yield* cli.run(["run", "--agent", name, "--model", model, "hello"], {
+						interceptFetch: async (next, request) => {
+							if (request.method === "POST") {
+								const path = new URL(request.url).pathname
+								writes.push(path)
+								if (path === "/v1/sessions") {
+									const change = await runPromise(
+										cli.run([
+											"agents",
+											"update",
+											"--agent-id",
+											id,
+											"--current-version",
+											"1",
+											"--model",
+											"gpt-6.2-sol",
+										]),
+									)
+									expect(change.exitCode, change.stderr).toBe(0)
+								}
+							}
+							return next(request)
+						},
+					})
+					if (model === "workspace-default") {
+						expect(result.exitCode, result.stderr).toBe(CONFLICT_EXIT_CODE)
+						expect(result.stderr).toContain("workspace-default")
+						expect(result.stderr).toMatch(/Session ses\S+ selected agent version 2/u)
+						expect(writes).toEqual(["/v1/sessions"])
+					} else {
+						expect(result.exitCode, result.stderr).toBe(0)
+						const output = JSON.parse(result.stdout) as RunOutput
+						const session = yield* cli.run([
+							"sessions",
+							"retrieve",
+							"--session-id",
+							output.session_id,
+						])
+						expect(JSON.parse(session.stdout)).toMatchObject({
+							agent: { version: 2 },
+							overrides: { model: { id: model } },
+						})
+					}
+				}
+			}),
+		),
+	)
 	it.live("runs the version an agent's profile selects, with --model on top", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
