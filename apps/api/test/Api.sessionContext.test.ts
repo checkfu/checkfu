@@ -2,6 +2,8 @@ import type { TranscriptContext } from "@earendil-works/pi-ai"
 import { extractLastUserText } from "@checkfu/pi/testing/pi"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import { TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -244,6 +246,56 @@ describe("Session context", () => {
 						"[User]: [image]\n\n[Assistant]: It is a red square.\n\n[User]: And this one?\n[image]",
 					)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("counts a manual summary for the session without charging the last actor", async () => {
+		const { layer, tenantClient, sessionClient, closeAll } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 10, 5),
+			{ metered: true },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const base = `/v1/sessions/${session.id}`
+					for (let part = 1; part <= 6; part++) {
+						const turn = yield* post(fetch, base + "/runs", {
+							prompt: `Part ${part}: ${"filler words ".repeat(1200)}`,
+							actor: part === 6 ? "bob" : "alice",
+							wait: true,
+							timeout_ms: 10_000,
+						})
+						expect(turn.body).toMatchObject({ status: "completed" })
+					}
+					expect(
+						yield* post(fetch, base + "/compact", { instructions: "Summarize the parts." }),
+					).toMatchObject({ status: 200, body: { changed: true } })
+					yield* sessionClient.controllerFor(session.id).flushTenantOutbox()
+					const usage = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/usage?session_id=${session.id}&group_by=actor`,
+						headers: AUTH_HEADERS,
+					})
+					const body = yield* Effect.promise(() => usage.json())
+					expect(body).toMatchObject({
+						totals: { requests: 7, total_tokens: 105 },
+						groups: expect.arrayContaining([
+							expect.objectContaining({ key: "alice", requests: 5 }),
+							expect.objectContaining({ key: "bob", requests: 1, total_tokens: 15 }),
+							expect.objectContaining({ key: null, requests: 1, total_tokens: 15 }),
+						]),
+					})
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						Layer.merge(layer, TenantUsageStore.pipe(Layer.provide(tenantClient.layer))),
+					),
+				),
 			)
 		} finally {
 			await closeAll()

@@ -3847,7 +3847,7 @@ FROM session_meta WHERE id=1`,
 	): void => {
 		sql.exec(
 			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?, 'subagentOf', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
-			request.turn,
+			isContextChangeRequest(request.request_id) ? null : request.turn,
 			request.request_id,
 			usageModelId(request.provider, request.model),
 			request.input_tokens,
