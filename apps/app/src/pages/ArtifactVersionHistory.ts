@@ -51,6 +51,7 @@ class ListVersions extends Query.InfiniteService<ListVersions>()("dashboard/List
 			: Option.some(next),
 	error: CollectionError,
 	staleTime: 0,
+	idleTimeToLive: 0,
 }) {
 	static readonly layer = this.toLayer(({ id }, cursor) =>
 		Effect.tryPromise({

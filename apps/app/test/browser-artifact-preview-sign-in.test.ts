@@ -10,7 +10,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"renews sign-in for an Artifact preview without losing a staged version",
+	"keeps an Artifact draft and upload through sign-in and version navigation",
 	{ timeout: 80_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome)
@@ -51,9 +51,20 @@ it.skipIf(!required && !chrome)(
 						const versions = `/v1${detail}/versions`
 						const previews: Array<number> = []
 						let writes = 0
+						let expireHistory = false
+						const releaseUpload = Promise.withResolvers<void>()
+						let uploads = 0
 						const proxy: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const { pathname, searchParams } = new URL(request.url)
+							if (request.method === "POST" && pathname === "/v1/files") {
+								uploads++
+								await releaseUpload.promise
+							}
+							if (expireHistory && pathname === `${versions}/1` && request.method === "GET") {
+								expireHistory = false
+								return new Response(null, { status: 401 })
+							}
 							if (request.method === "POST" && pathname === versions) {
 								writes++
 							}
@@ -197,6 +208,64 @@ it.skipIf(!required && !chrome)(
 									(await owner.artifacts.versions.file(artifact.id, 2, { file: "guide.txt" }))
 										.content,
 								).toBe(guide)
+
+								await click("main button", "New version")
+								await click(
+									'[aria-label="Remove reports/appendix.txt from v3"]',
+									"Remove from version",
+								)
+								await contains("Removed")
+								expireHistory = true
+								await click("main a", "Previous (v1)")
+								await until(
+									() =>
+										evaluate<boolean>(
+											'location.pathname === "/sign-in" || document.activeElement?.id === "artifact-version-sign-in-key"',
+										),
+									"renew sign-in for history",
+								)
+								expect(await evaluate<string>("location.pathname")).toBe(detail)
+								await send("Input.insertText", { text: TEST_API_KEY })
+								await click("main button", "Sign in")
+								await contains("Viewing v1")
+								await click("main a", "Next (v2)")
+								await contains("Viewing v2")
+								await contains("Removed")
+								await contains("Save v3")
+								try {
+									await evaluate(`(() => {
+										const input = document.querySelector('main input[type="file"]')
+										const transfer = new DataTransfer()
+										transfer.items.add(new File(["new text"], "summary.txt", { type: "text/plain" }))
+										input.files = transfer.files
+										input.dispatchEvent(new Event("change", { bubbles: true }))
+									})()`)
+									await until(async () => uploads === 1, "upload started")
+									await click("main a", "Previous (v1)")
+									await contains("Viewing v1")
+								} finally {
+									releaseUpload.resolve()
+								}
+								await click("main a", "Next (v2)")
+								await contains("Viewing v2")
+								await contains("Selected File · summary.txt")
+								await evaluate('document.getElementById("artifact-draft-file-path").select()')
+								await send("Input.insertText", { text: "summary.txt" })
+								await click("main button", "Add to draft")
+								await contains("Removed")
+								await contains("summary.txt")
+								expect(uploads).toBe(1)
+								expect(writes).toBe(1)
+								await click("main button", "Save v3")
+								await contains("Viewing v3")
+								expect(writes).toBe(2)
+								expect(
+									(await owner.artifacts.versions.file(artifact.id, 3, { file: "summary.txt" }))
+										.content,
+								).toBe("new text")
+								await expect(
+									owner.artifacts.versions.file(artifact.id, 3, { file: destination }),
+								).rejects.toMatchObject({ status: 404 })
 							}),
 						)
 					} finally {
