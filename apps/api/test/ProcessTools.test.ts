@@ -297,6 +297,34 @@ describe("background process tools", () => {
 		}
 	})
 
+	it("stops a process when its pid is published before its process group exists", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const id = "p0123456789ab"
+		const slowGroup: MachineScript = (script, ...args) =>
+			machine.run(
+				`setsid() { sleep 0.25; exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$@"; }
+${script}`,
+				...args,
+			)
+		try {
+			expect(
+				await startProcess(
+					slowGroup,
+					{ id, cwd: machine.workspace, command: "sleep 30", startedBy: "api", maxSeconds: 30 },
+					signal,
+				),
+			).toBeUndefined()
+			const pid = Number(
+				readFileSync(join(machine.workspace, ".checkfu", "processes", id + ".pid"), "utf8"),
+			)
+			expect(await stopProcess(machine.run, id, signal)).toBe("stopped")
+			await expect.poll(() => isAlive(pid)).toBe(false)
+		} finally {
+			machine.remove()
+		}
+	})
+
 	it("keeps the exit code and end of a command that ended before its time limit, and stops what it left", async () => {
 		const machine = makeLocalMachine()
 		const { signal } = new AbortController()

@@ -191,9 +191,15 @@ ${STATE}
 [ -p "$d/$id.in" ] || { echo "no input"; exit 0; }
 printf '%s' "$2" >"$d/$id.in"; echo written`
 
+// The pid can reach the caller before setsid creates the group. Send TERM once the group exists.
 const STOP = `d=${dir}; id=$1; ${GONE}
-pid=$(cat "$d/$id.pid"); date -r "$d/$id.pid" +%s >"$d/$id.stopped"; kill -TERM -- "-$pid" 2>/dev/null || true
-for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+pid=$(cat "$d/$id.pid"); date -r "$d/$id.pid" +%s >"$d/$id.stopped"
+sent=
+for i in 1 2 3 4 5 6 7 8 9 10; do
+ if [ -z "$sent" ] && kill -TERM -- "-$pid" 2>/dev/null; then sent=1; fi
+ kill -0 "$pid" 2>/dev/null || break
+ sleep 0.5
+done
 kill -KILL -- "-$pid" 2>/dev/null || true; [ ! -s "$d/$id.exit" ] || touch -r "$d/$id.exit" "$d/$id.stopped"; rm -f -- "$d/$id.in" "$d/$id.pid" "$d/$id.log" "$d/$id.cmd" "$d/$id.by" "$d/$id.exit"; echo stopped`
 
 const LIST = `d=${dir}; [ -d "$d" ] || exit 0
