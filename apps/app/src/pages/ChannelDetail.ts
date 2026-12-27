@@ -9,6 +9,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
+import { agentChannelsPath } from "../agent-navigation.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { fillSteps, registrationLabel } from "../channel-setup.ts"
 import {
@@ -122,8 +123,11 @@ class SetAgentUpdates extends Command.Service<SetAgentUpdates>()("dashboard/SetA
 }
 
 class ReloadChannel extends Command.Service<ReloadChannel>()("dashboard/ReloadAgentChannel", {
-	args: { id: Schema.String },
-	invalidates: ({ id }) => [GetAgentChannel.entry({ id })],
+	args: { id: Schema.String, source: Schema.optionalKey(Schema.String) },
+	invalidates: ({ id, source }) => [
+		GetAgentChannel.entry({ id }),
+		...(source === undefined ? [] : [GetChannelEntry.entry({ id: source })]),
+	],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -146,17 +150,20 @@ export const ChannelDetail = Html.component({
 		channel: { query: GetAgentChannel, args: ({ props }) => ({ id: props.id }) },
 		entry: {
 			query: GetChannelEntry,
-			args: ({ queries }) => {
+			args: ({ props, queries }) => {
 				const channel = valueOf(queries.channel)
-				return channel === undefined ? undefined : channelEntryArgs(channel.type)
+				return channel?.agent_id === props.agent ? channelEntryArgs(channel.type) : undefined
 			},
 		},
 		first: {
 			query: WatchFirstMessage,
 			args: ({ props, model, queries }) => {
 				const channel = valueOf(queries.channel)
-				// A pending channel refuses every delivery, so there is no first message to wait for.
-				return model.waiting && channel !== undefined && channel.registration?.status !== "pending"
+
+				return model.waiting &&
+					channel?.agent_id === props.agent &&
+					channel.registration?.status !== "pending" &&
+					channel.registration?.status !== "failed"
 					? { id: props.id, attempt: model.attempt }
 					: undefined
 			},
@@ -173,15 +180,20 @@ export const ChannelDetail = Html.component({
 			ReviewRevoke: ($) => $.evolve({ confirm: true, error: null }),
 			CancelRevoke: ($) => ($.model.busy ? $.model : $.evolve({ confirm: false })),
 			Revoke: ($) =>
-				$.model.busy || !$.model.confirm
+				$.model.busy || !$.model.confirm || valueOf($.queries.channel)?.agent_id !== $.props.agent
 					? $.model
 					: $.evolve({ busy: true, error: null }).run(
 							RevokeChannel.make({ id: $.props.id, agent: $.props.agent }),
 						),
-			Retry: ($) => $.run(ReloadChannel.make({ id: $.props.id })),
+			Retry: ($) => {
+				const source = valueOf($.queries.channel)?.type
+				return $.run(
+					ReloadChannel.make({ id: $.props.id, ...(source === undefined ? {} : { source }) }),
+				)
+			},
 			Revoked: ($) => $.run(Navigate.make({ href: $.props.back, replace: true })),
 			SetUpdates: ($, { updates }) =>
-				$.model.busy
+				$.model.busy || valueOf($.queries.channel)?.agent_id !== $.props.agent
 					? $.model
 					: $.evolve({ busy: true, error: null }).run(
 							SetAgentUpdates.make({ id: $.props.id, updates }),
@@ -210,6 +222,18 @@ export const ChannelDetail = Html.component({
 							retry: Message.Retry(),
 						})
 			}
+			if (channel.agent_id !== h.props.agent) {
+				const href = agentChannelsPath(channel.agent_id, { channel: channel.id })
+				return h.section
+					.attrs(sx(styles.page))
+					.children(
+						PageHeader(h, { title: "Channel", breadcrumb }),
+						h.p.children("This channel belongs to a different agent."),
+						routeLink(h, href, Message.Navigate({ href })).children(
+							"Open channel on its current agent",
+						),
+					)
+			}
 			const steps = fillSteps(channel.setup?.steps ?? [], channel.receiver_url)
 			const found = valueOf(h.queries.first)
 			const received = found !== undefined && found !== null
@@ -222,6 +246,9 @@ export const ChannelDetail = Html.component({
 			)
 			const manifest = channel.setup?.manifest
 			const pending = channel.registration?.status === "pending"
+			const failed = channel.registration?.status === "failed"
+			const entry = valueOf(h.queries.entry)
+			const entryError = errorOf(h.queries.entry)
 			const setupSteps = [
 				manifest === undefined
 					? null
@@ -289,12 +316,23 @@ export const ChannelDetail = Html.component({
 						})
 					: null,
 				model.error === null ? null : Callout(h, "error", [model.error]),
-				channel.registration?.status === "failed" && channel.registration.detail !== undefined
+				failed && channel.registration?.detail !== undefined
 					? Callout(h, "error", [channel.registration.detail])
 					: null,
 				pending
-					? pendingSetup(h, channel, vendor, valueOf(h.queries.entry)?.channel?.credential)
-					: firstMessage(h, model, found, errorOf(h.queries.first)?.message),
+					? pendingSetup(
+							h,
+							channel,
+							vendor,
+							entry?.channel?.credential,
+							entryError?.message ??
+								(entry !== undefined && entry.channel?.credential === undefined
+									? "This channel has no setup credential in the catalog."
+									: undefined),
+						)
+					: failed
+						? null
+						: firstMessage(h, model, found, errorOf(h.queries.first)?.message),
 				pending
 					? null
 					: ChannelEvents(h, {
@@ -316,7 +354,7 @@ export const ChannelDetail = Html.component({
 								}),
 							),
 						),
-				pending
+				pending || (failed && steps.length === 0)
 					? null
 					: steps.length === 0
 						? h.p
@@ -399,6 +437,7 @@ function pendingSetup(
 	channel: AgentChannel,
 	vendor: string,
 	credential: string | undefined,
+	error: string | undefined,
 ) {
 	const manifest = channel.setup?.manifest
 	return h.div.attrs({ "aria-labelledby": "channel-pending", ...sx(styles.panel) }).children(
@@ -453,19 +492,27 @@ function pendingSetup(
 				.attrs(sx(styles.stage))
 				.children(
 					h.h3.attrs(sx(ui.label)).children("Finish"),
-					credential === undefined
-						? h.p.attr("role", "status").children("Loading…")
-						: FinishChannel(h, {
-								key: channel.id,
-								props: {
-									id: channel.id,
-									agent: channel.agent_id,
-									source: channel.type,
-									vendor,
-									credential,
-								},
-								fallback: (result) => loadingPart(h, result, "channel setup"),
-							}),
+					error !== undefined
+						? Callout(h, "error", [
+								error,
+								" ",
+								Button(h, { size: "sm", variant: "outline" })
+									.on("click", Message.Retry())
+									.children("Retry setup"),
+							])
+						: credential === undefined
+							? h.p.attr("role", "status").children("Loading…")
+							: FinishChannel(h, {
+									key: channel.id,
+									props: {
+										id: channel.id,
+										agent: channel.agent_id,
+										source: channel.type,
+										vendor,
+										credential,
+									},
+									fallback: (result) => loadingPart(h, result, "channel setup"),
+								}),
 				),
 		),
 	)
