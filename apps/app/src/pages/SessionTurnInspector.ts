@@ -215,7 +215,11 @@ export const SessionTurnInspector = Html.component({
 					: h.p
 							.attrs(sx(ui.hint))
 							.children(
-								`Context after this turn: ${context.used_tokens.toLocaleString()} tokens`,
+								`Context after this turn: ${context.used_tokens.toLocaleString()}`,
+								context.window_tokens === undefined || context.window_tokens === null
+									? null
+									: ` of ${context.window_tokens.toLocaleString()}`,
+								" tokens",
 								context.compacted ? " · Earlier messages were summarized" : null,
 							),
 				linkedSeq === undefined || requests.some(({ start }) => start.seq === linkedSeq)
