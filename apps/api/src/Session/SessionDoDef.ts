@@ -606,6 +606,9 @@ export type SessionObjectShape = {
 	readonly forkAttempt: (
 		identity: ForkIdentity,
 	) => Effect.Effect<"completed" | "pending" | "conflict">
+	readonly readIdempotency: (
+		keyHash: string,
+	) => Effect.Effect<{ readonly fingerprint: string; readonly result_json: string } | null>
 	readonly claimIdempotency: (input: {
 		readonly key_hash: string
 		readonly fingerprint: string

@@ -535,15 +535,22 @@ const eventFields = (item: PreparedEvent) => {
 	}
 }
 
-const scheduledTime = Effect.fnUntraced(function* (at: string, index: number) {
-	const now = yield* Clock.currentTimeMillis
+const invalidSchedule = (index: number) =>
+	reject(
+		400,
+		`Expected a time in the future, at most 30 days ahead\n  at events[${index}].scheduled_for`,
+	)
+
+const scheduledTime = Effect.fnUntraced(function* (at: string, index: number, now: number) {
+	// Check the wall clock before applying the offset. Parsing can roll February 29 or 24:00 into tomorrow.
+	const local = DateTime.make(at.replace(/[+-]\d{2}:\d{2}$/u, "Z"))
+	if (Option.isNone(local) || DateTime.formatIsoDateUtc(local.value) !== at.slice(0, 10)) {
+		return yield* invalidSchedule(index)
+	}
 	const parsed = DateTime.make(at)
 	const ms = Option.isSome(parsed) ? DateTime.toEpochMillis(parsed.value) : null
-	if (ms === null || ms <= now || ms > now + MAX_MESSAGE_SCHEDULE_AHEAD_MS) {
-		return yield* reject(
-			400,
-			`Expected a time in the future, at most 30 days ahead\n  at events[${index}].scheduled_for`,
-		)
+	if (ms === null || ms > now + MAX_MESSAGE_SCHEDULE_AHEAD_MS) {
+		return yield* invalidSchedule(index)
 	}
 	return ms
 })
@@ -4711,6 +4718,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							readonly commandId: string
 						}
 					> = []
+					const replayed = new Map<string, SendSessionEventReceipt>()
 					const events = yield* Effect.forEach(payload.events, asTokenActor)
 					for (const [index, event] of events.entries()) {
 						if (event.id !== undefined) {
@@ -4865,7 +4873,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							[id, commandId],
 							workspaceId,
 						)
-						prepared.push({
+						const now = yield* Clock.currentTimeMillis
+						const item = {
 							type: event.type,
 							eventId: event.id,
 							commandId,
@@ -4880,8 +4889,27 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								: { repeat: yield* checkRepeat({ ...event, repeat: event.repeat }, index) }),
 							...(event.scheduled_for === undefined
 								? {}
-								: { scheduled_for: yield* scheduledTime(event.scheduled_for, index) }),
-						})
+								: { scheduled_for: yield* scheduledTime(event.scheduled_for, index, now) }),
+						} as const
+						// A failed batch must not reserve a key or dispatch earlier events.
+						if (item.scheduled_for !== undefined && item.scheduled_for <= now) {
+							if (item.eventId === undefined && idempotencyKey === undefined) {
+								return yield* invalidSchedule(index)
+							}
+							const saved = yield* sessions.forSession(id).readIdempotency(commandId)
+							if (saved === null) {
+								return yield* invalidSchedule(index)
+							}
+							if (saved.fingerprint !== (yield* eventBatchFingerprint(digest, [item]))) {
+								return yield* item.eventId === undefined ? reusedKey : reusedEventId
+							}
+							const receipt = decodeSendReceipt(saved.result_json)
+							if (receipt === null) {
+								return yield* invalidSchedule(index)
+							}
+							replayed.set(commandId, receipt)
+						}
+						prepared.push(item)
 					}
 
 					yield* checkQueuedImages(
@@ -4912,6 +4940,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 
 					const accepted: Array<SendSessionEventReceipt> = []
 					for (const [index, item] of prepared.entries()) {
+						const replay = replayed.get(item.commandId)
+						if (replay !== undefined) {
+							accepted.push(replay)
+							continue
+						}
 						const eventId = submittedSessionEventId(id, item.commandId)
 						const eventConflict =
 							item.eventId === undefined && idempotencyKey !== undefined ? reusedKey : reusedEventId
