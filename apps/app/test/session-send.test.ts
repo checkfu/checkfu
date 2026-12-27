@@ -297,6 +297,42 @@ afterEach(() => {
 	document.body.innerHTML = ""
 })
 
+it("protects a pending tool turn before the pause event reaches the composer", async () => {
+	const page = await open(
+		[{ ...envelope(1), type: "session.status_running", turn: 1 }],
+		undefined,
+		{
+			reply: ({ path }) =>
+				path === "/v1/sessions/sesn_1"
+					? { body: { ...session, requires_action: true } }
+					: undefined,
+		},
+	)
+	try {
+		const field = await waitFor(() => message(page.container))
+		fireEvent.input(field, { target: { value: "Next" } })
+		await drain()
+		expect(button(page.container, "Send").disabled).toBe(true)
+		expect(button(page.container, "Interrupt").disabled).toBe(false)
+		expect(page.container.textContent).toContain("Waiting on you")
+		pressSubmitShortcut(field, "ctrlKey")
+		pressSubmitShortcut(field, "metaKey")
+		await drain()
+		expect(page.messages()).toEqual([])
+		await page.sendEvent({
+			...envelope(2),
+			type: "session.status_idle",
+			stop_details: null,
+			turn: 1,
+			stop_reason: { type: "interrupted" },
+		})
+		await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
+		expect(message(page.container).value).toBe("Next")
+	} finally {
+		await page.unmount()
+	}
+})
+
 it.each([
 	{ prior: 1_000_000, saved: undefined, expanded: false },
 	{ prior: undefined, saved: 1_000_000, expanded: true },

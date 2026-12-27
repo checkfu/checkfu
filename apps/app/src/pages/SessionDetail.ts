@@ -411,6 +411,25 @@ const endIn = (sessionId: string, events: (typeof Model.Type)["tail"]) => {
 	return terminated ? "terminated" : undefined
 }
 
+const sessionActivity = (
+	session:
+		| { readonly turn: number; readonly status: string; readonly requires_action?: boolean }
+		| undefined,
+	{ fold, waiting }: ReturnType<typeof sessionCallsOf>,
+) => {
+	const current =
+		session !== undefined &&
+		session.turn >= fold.turn.turn &&
+		(session.turn === 0 || session.turn > fold.settled.turn)
+	if (waiting.size > 0 || (current && session.requires_action === true)) {
+		return "waiting"
+	}
+	if (current ? session.status === "running" : fold.turn.status === "running") {
+		return "running"
+	}
+	return "idle"
+}
+
 const sessionEnd = (
 	sessionId: string,
 	session: { readonly archived_at: string | null; readonly status: string } | undefined,
@@ -494,12 +513,15 @@ export const SessionDetail = Html.component({
 				return []
 			}
 			const title = `${sessionTitle(session) ?? "Untitled session"} · Checkfu`
-			const { end } = sessionEnd(session.id, session, valueOf(queries.history)?.items, model.tail)
+			const items = valueOf(queries.history)?.items
+			const { end } = sessionEnd(session.id, session, items, model.tail)
+			const activity = sessionActivity(
+				session,
+				sessionCallsOf(transcriptEvents(items?.toReversed() ?? [], model.tail)),
+			)
 			return [
 				Head.title(
-					session.requires_action === true && end === undefined
-						? `Waiting on you: ${title}`
-						: title,
+					activity === "waiting" && end === undefined ? `Waiting on you: ${title}` : title,
 				),
 			]
 		},
@@ -577,7 +599,9 @@ export const SessionDetail = Html.component({
 			const history = valueOf($.queries.history)
 			const stored = history?.items.toReversed() ?? []
 			const events = transcriptEvents(stored, model.tail)
-			const { fold, waiting, unseen } = sessionCallsOf(events)
+			const calls = sessionCallsOf(events)
+			const { fold, waiting, unseen } = calls
+			const activity = sessionActivity(session, calls)
 			const { end } = sessionEnd(sessionId, session, stored, model.tail)
 			const open = session !== undefined && end === undefined
 			const canManage = session !== undefined && end !== "archived"
@@ -737,7 +761,7 @@ export const SessionDetail = Html.component({
 				case "RetryHistory":
 					return history?.more._tag === "Failed"
 						? $.loadMore("history")
-						: $.run(RestartSessionHistory.make({ sessionId }))
+						: $.run(refresh, RestartSessionHistory.make({ sessionId }))
 				case "LoadEarlier":
 					return $.loadMore("history")
 				case "ActedOnWaitingMessage":
@@ -823,7 +847,7 @@ export const SessionDetail = Html.component({
 						history === undefined ||
 						model.sending ||
 						model.readingImages ||
-						waiting.size > 0 ||
+						activity === "waiting" ||
 						(model.draft.trim() === "" && model.images.length === 0) ||
 						imageDraftTooLarge(model.draft, model.images) ||
 						model.draft.length > MAX_MESSAGE_TEXT_LENGTH
@@ -844,11 +868,7 @@ export const SessionDetail = Html.component({
 					)
 				}
 				case "Interrupt": {
-					if (
-						!open ||
-						model.interrupting ||
-						(session?.status !== "running" && waiting.size === 0)
-					) {
+					if (!open || model.interrupting || activity === "idle") {
 						return model
 					}
 					const interruptKey = submission(
@@ -1068,7 +1088,9 @@ export const SessionDetail = Html.component({
 			}
 			const history = valueOf(h.queries.history)
 			const events = transcriptEvents(history?.items.toReversed() ?? [], model.tail)
-			const { fold, waiting, unseen } = sessionCallsOf(events)
+			const calls = sessionCallsOf(events)
+			const { fold, waiting, unseen } = calls
+			const activity = sessionActivity(session, calls)
 			const { end } = sessionEnd(session.id, session, history?.items, model.tail)
 			const open = end === undefined
 			const archived = end === "archived"
@@ -1134,7 +1156,7 @@ export const SessionDetail = Html.component({
 					props: {
 						session: open ? session : { ...session, status: "terminated" },
 						returnHref: origin.href,
-						canChange: open && session.status === "idle" && waiting.size === 0 && !model.sending,
+						canChange: open && activity === "idle" && !model.sending,
 						eventView: showingEvents,
 					},
 					fallback: (result) => loadingPart(h, result, "session details"),
@@ -1151,14 +1173,7 @@ export const SessionDetail = Html.component({
 				terminated: ["Terminated", "red"],
 			} as const
 			const [label, tone] =
-				statuses[
-					end ??
-						(waiting.size > 0
-							? "waiting"
-							: session.status === "idle" && session.settled === false
-								? "unsettled"
-								: session.status)
-				]
+				statuses[end ?? (activity === "idle" && session.settled === false ? "unsettled" : activity)]
 			const captured = events.findLast((event) => captureTurnOf(event) !== undefined)
 			const outputTurn = captured === undefined ? 0 : (captureTurnOf(captured) ?? 0)
 			const outputs = h.queries.output
@@ -1185,7 +1200,7 @@ export const SessionDetail = Html.component({
 				history !== undefined &&
 				!model.sending &&
 				!model.readingImages &&
-				waiting.size === 0 &&
+				activity !== "waiting" &&
 				(model.draft.trim() !== "" || model.images.length > 0) &&
 				draftError === undefined
 			const pendingTool = open
@@ -1236,9 +1251,7 @@ export const SessionDetail = Html.component({
 						accessory: [
 							h.span
 								.attr("role", "status")
-								.children(
-									Chip(h, label, tone, open && waiting.size === 0 && session.status === "running"),
-								),
+								.children(Chip(h, label, tone, open && activity === "running")),
 						],
 						actions: [
 							Button(h, { variant: "outline", size: "sm" })
@@ -1468,6 +1481,16 @@ export const SessionDetail = Html.component({
 						open && unseen.length > 0
 							? missingToolCall(h, olderError, blocked, more?._tag !== "End")
 							: null,
+						open && activity === "waiting" && waiting.size === 0
+							? Callout(h, "info", [
+									h.p.children(
+										"A tool request is pending. Refresh to see it, or interrupt the turn.",
+									),
+									Button(h, { type: "button", variant: "outline", size: "sm" })
+										.on("click", Message.RetryHistory())
+										.children("Refresh tool request"),
+								])
+							: null,
 						open && waiting.size > 0 && unseen.length === 0
 							? Callout(h, "info", [
 									h.p.children(
@@ -1534,7 +1557,7 @@ export const SessionDetail = Html.component({
 														.on("click", Message.ShowImages())
 														.children("Attach images"),
 											jumpToLatest,
-											session.status === "running" || waiting.size > 0
+											activity !== "idle"
 												? Button(h, { variant: "outline" })
 														.disabled(model.interrupting)
 														.on("click", () =>
