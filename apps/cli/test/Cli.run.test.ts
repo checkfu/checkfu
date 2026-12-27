@@ -1620,3 +1620,47 @@ describe("checkfu run", () => {
 		),
 	)
 })
+
+it.live(
+	"shares a default agent between simultaneous first runs and keeps each prompt separate",
+	() =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const both = Promise.withResolvers<void>()
+				let arrivals = 0
+				const pair = yield* Effect.forEach(
+					["one", "two"],
+					(prompt) =>
+						cli.run(["run", prompt], {
+							interceptFetch: async (next, request) => {
+								const response = await next(request)
+								if (
+									request.method === "GET" &&
+									new URL(request.url).pathname === "/v1/agents" &&
+									arrivals < 2
+								) {
+									arrivals++
+									if (arrivals === 2) {
+										both.resolve()
+									}
+									await both.promise
+								}
+								return response
+							},
+						}),
+					{ concurrency: 2 },
+				)
+				const sessions = pair.map((result) => {
+					expect(result.exitCode, result.stderr).toBe(0)
+					return JSON.parse(result.stdout) as RunOutput
+				})
+				expect(new Set(sessions.map((output) => output.session_id)).size).toBe(2)
+				expect(sessions.map((output) => output.text)).toEqual(["Echo: one", "Echo: two"])
+				const agents = listedAgents(yield* cli.run(["agents", "list"]))
+				expect(agents.map((agent) => agent.name)).toEqual(["default"])
+				const third = yield* cli.run(["run", "three"])
+				expect(third.exitCode, third.stderr).toBe(0)
+			}),
+		),
+)
