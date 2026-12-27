@@ -6020,6 +6020,14 @@ const budgetsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "dryRun",
+			flagName: "dry-run",
+			wireName: "dry_run",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -6080,6 +6088,12 @@ const budgetsCreateCommand = CommandMake(
 		),
 		action: FlagLiterals("action", ["alert", "block"]).pipe(
 			FlagWithDescription('Action when hard_limit is reached: "alert" (default) or "block".'),
+			FlagOptional,
+		),
+		dryRun: FlagBoolean("dry-run").pipe(
+			FlagWithDescription(
+				"Preview the new budget and its effect without saving it or reserving the idempotency key. The returned ID is temporary.",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(

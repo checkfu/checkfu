@@ -4898,7 +4898,8 @@ export const Budget = Schema.Struct({
 			"A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends",
 	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 	effect: Schema.optionalKey(BudgetEffect).annotate({
-		description: "What the change would do. Present only in the answer to an update with dry_run.",
+		description:
+			"What the change would do. Present only in the answer to a create or update with dry_run.",
 	}),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
