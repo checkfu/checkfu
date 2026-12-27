@@ -22,6 +22,7 @@ import {
 	button,
 	click,
 	flush,
+	mountRoute,
 	mountView,
 	refreshFromVisibility,
 	settle,
@@ -2331,6 +2332,69 @@ it.each(["revoked elsewhere", "removed from the selected vaults", "refused on re
 const openSetup = async () => {
 	return open()
 }
+
+it.each(["/agents/new", "/sessions/new"])(
+	"keeps the model key choice explicit on %s",
+	async (route) => {
+		const key = "pcrd_" + "3".repeat(32)
+		const sent = stubApi(({ path, method }) => {
+			if (path === "/auth/session") {
+				return { status: 204, headers: { "checkfu-dashboard-scope": "fixture" }, body: null }
+			}
+			if (method === "POST" && path === "/v1/agents") {
+				return {
+					status: 400,
+					body: { error: { type: "invalid_request_error", message: "Choose again." } },
+				}
+			}
+			return {
+				body: page(
+					path.startsWith("/v1/provider_credentials")
+						? [{ id: key, provider: "openai", display_name: "Work" }]
+						: [],
+				),
+			}
+		})
+		const view = route === "/agents/new" ? await mountRoute("/agents/new") : await openSetup()
+		try {
+			const fields = within(view.container)
+			const name = await fields.findByLabelText<HTMLInputElement>(
+				route === "/agents/new" ? "Name" : "Agent name",
+			)
+			await type(name, "Triage")
+			await type(await fields.findByLabelText<HTMLInputElement>("Model"), "gpt-4o-mini")
+			const select = await fields.findByLabelText<HTMLSelectElement>("Model credential")
+			await fields.findByRole("option", { name: /Work · OpenAI/u })
+			expect(select.selectedOptions[0]?.textContent).toBe("Automatic")
+			const deployment = fields.getByRole<HTMLOptionElement>("option", {
+				name: "Deployment credentials",
+			})
+			const automatic = select.value
+			const post = async (index: number) => {
+				const save = button(view.container, "Create agent")
+				expect(save.disabled).toBe(false)
+				if (route === "/agents/new") {
+					await submit(save.closest("form"))
+				} else {
+					await click(save)
+				}
+				const writes = () =>
+					sent.filter(({ method, path }) => method === "POST" && path === "/v1/agents")
+				await vi.waitFor(() => expect(writes()).toHaveLength(index + 1))
+				await settle()
+				return writes()[index]?.body
+			}
+			await choose(select, key)
+			expect(await post(0)).toMatchObject({ model: { provider_credential_id: key } })
+			await choose(select, deployment.value)
+			expect(await post(1)).toMatchObject({ model: { provider_credential_id: null } })
+			await choose(select, automatic)
+			expect(await post(2)).not.toHaveProperty("model.provider_credential_id")
+		} finally {
+			await view.unmount()
+		}
+	},
+)
 
 it("keeps each first-session setup draft during an empty inventory refresh", async () => {
 	const created = { ...agent, name: "Reading room helper", mcp_servers: [] }

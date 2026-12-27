@@ -7,7 +7,7 @@ import { ModelCredentialField } from "./ModelCredentialField.ts"
 import { addProviderKey } from "./ProviderKeySetup.ts"
 
 const Event = UiSchema.TaggedEnum({
-	Changed: { id: Schema.NullOr(Schema.String) },
+	Changed: { id: Schema.UndefinedOr(Schema.NullOr(Schema.String)) },
 	Refresh: {},
 	Add: {},
 	Focused: {},
@@ -16,7 +16,9 @@ const Event = UiSchema.TaggedEnum({
 export const AgentModelCredential = Html.component({
 	name: "AgentModelCredential",
 	props: Schema.Struct({
-		selected: Schema.String,
+		selected: Schema.UndefinedOr(Schema.NullOr(Schema.String)),
+		creating: Schema.Boolean,
+		model: Schema.String,
 		keys: Schema.Array(Credential),
 		waiting: Schema.Boolean,
 		loadFailed: Schema.Boolean,
@@ -38,6 +40,8 @@ export const AgentModelCredential = Html.component({
 		ModelCredentialField(h, {
 			id: "agent-model-credential",
 			selected: h.props.selected,
+			creating: h.props.creating,
+			model: h.props.model,
 			keys: h.props.keys,
 			waiting: h.props.waiting,
 			description: h.props.loadFailed

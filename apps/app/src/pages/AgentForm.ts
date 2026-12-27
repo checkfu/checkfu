@@ -104,7 +104,7 @@ const Message = UiSchema.TaggedEnum({
 	ChangedEffort: { effort: Schema.NullOr(ReasoningEffort) },
 	ToggledRepliesOnly: { enabled: Schema.Boolean },
 	ToggledOpenApi: {},
-	ChangedCredential: { id: Schema.NullOr(Schema.String) },
+	ChangedCredential: { id: Schema.UndefinedOr(Schema.NullOr(Schema.String)) },
 	AddCredential: {},
 	CloseCredential: { id: Schema.NullOr(Schema.String) },
 	CredentialFocusRestored: {},
@@ -1018,7 +1018,9 @@ export const AgentForm = Html.component({
 											),
 											AgentModelCredential(h, {
 												props: {
-													selected: draft.modelCredential ?? "",
+													selected: draft.modelCredential,
+													creating: base === null,
+													model: draft.model,
 													keys,
 													waiting: h.queries.keys.waiting,
 													loadFailed: keysError !== undefined,

@@ -71,7 +71,7 @@ const styles = stylex.create({
 
 const Kind = Schema.Literals(["agent", "environment"])
 const STARTER_MODEL_COUNT = 3
-const ModelCredential = Schema.NullOr(ProviderCredentialId)
+const ModelCredential = Schema.UndefinedOr(Schema.NullOr(ProviderCredentialId))
 const Name = Html.ref("SessionResourceSetup.name", "input")
 const ModelId = Html.ref("SessionResourceSetup.model", "input")
 const CreateTrigger = Html.ref("SessionResourceSetup.create", "button")
@@ -143,7 +143,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 									name,
 									model: {
 										id: model,
-										...(credential === null ? {} : { provider_credential_id: credential }),
+										...(credential === undefined ? {} : { provider_credential_id: credential }),
 									},
 									...(instructions === null ? {} : { system: instructions }),
 								},
@@ -189,7 +189,7 @@ const draftState = (kind: Kind, model: SetupModel): typeof SetupDraft.Type => {
 	}
 	return model.name !== proposedName(kind) ||
 		model.model !== "" ||
-		model.credential !== null ||
+		model.credential !== undefined ||
 		model.instructions !== "" ||
 		model.addingCredential ||
 		model.submission?.outcomeUnknown === true
@@ -240,7 +240,7 @@ export const SessionResourceSetup = Html.component({
 			const initial = {
 				name: proposedName($.props.kind),
 				model: "",
-				credential: null,
+				credential: undefined,
 				instructions: "",
 				finding: false,
 				modelSearch: "",
@@ -497,7 +497,9 @@ export const SessionResourceSetup = Html.component({
 							agent
 								? ModelCredentialField(h, {
 										id: "session-setup-model-credential",
-										selected: credential ?? "",
+										selected: credential,
+										creating: true,
+										model,
 										keys: valueOf(h.queries.keys) ?? [],
 										waiting: h.queries.keys.waiting,
 										description:
