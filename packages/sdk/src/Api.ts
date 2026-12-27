@@ -15162,36 +15162,36 @@ export const ListActivityResponse = Schema.Struct({
 /** Decoded response of GET /v1/activity. */
 export type ListActivityResponse = typeof ListActivityResponse.Type
 
+const activityQuery = {
+	from: timeBound(
+		`Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); ${MAX_ACTIVITY_DAYS} days before to when left out.`,
+	),
+	to: timeBound(
+		`Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
+	),
+	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Only the calls of this agent." })),
+	session_id: Schema.optionalKey(
+		SessionId.annotate({ description: "Only the calls of this session." }),
+	),
+	actor: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "Only the calls of runs for this person.",
+		}),
+	),
+	include: Schema.optionalKey(
+		Schema.Literal("inputs").annotate({
+			description:
+				"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
+		}),
+	),
+	limit: Schema.optionalKey(ListLimitFromString),
+	page: Schema.optionalKey(NextPage),
+}
+
 const Activity = HttpApiGroup.make("activity")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/activity", {
-			query: {
-				from: timeBound(
-					`Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); ${MAX_ACTIVITY_DAYS} days before to when left out.`,
-				),
-				to: timeBound(
-					`Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
-				),
-				agent_id: Schema.optionalKey(
-					AgentId.annotate({ description: "Only the calls of this agent." }),
-				),
-				session_id: Schema.optionalKey(
-					SessionId.annotate({ description: "Only the calls of this session." }),
-				),
-				actor: Schema.optionalKey(
-					Schema.String.annotate({
-						description: "Only the calls of runs for this person.",
-					}),
-				),
-				include: Schema.optionalKey(
-					Schema.Literal("inputs").annotate({
-						description:
-							"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
-					}),
-				),
-				limit: Schema.optionalKey(ListLimitFromString),
-				page: Schema.optionalKey(NextPage),
-			},
+			query: activityQuery,
 			success: ListActivityResponse,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
@@ -15210,6 +15210,19 @@ const Activity = HttpApiGroup.make("activity")
 				"x-checkfu-endpoint": { group: "activity", endpoint: "list" },
 				"x-checkfu-mcp": false,
 			}),
+	)
+	.add(
+		HttpApiEndpoint.get("export", "/v1/activity/export", {
+			query: activityQuery,
+			success: Schema.String.pipe(HttpApiSchema.asText({ contentType: "application/x-ndjson" })),
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Export tool calls as newline-delimited JSON")
+			.annotate(
+				OpenApi.Description,
+				"Each line is one tool call. Pass the Checkfu-Next-Page header as page until the header is absent, even for an empty body. Checkfu-Unreadable-Calls counts omitted calls on this page. Each exported page is audited.",
+			)
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	)
 	.annotate(OpenApi.Description, "List the tool calls agents made.")
 	.middleware(WorkspaceScope)
