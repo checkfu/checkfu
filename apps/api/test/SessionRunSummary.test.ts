@@ -747,7 +747,7 @@ describe("run summaries", () => {
 		}
 	})
 
-	it("keeps the corrected cost and tokens when the run's first summary is delivered after it", async () => {
+	it.each([0, 2])("keeps late costs on the original version after %i moves", async (moves) => {
 		const { sql, close } = makeTestDoSql()
 		const tenants = makeTenantClientMemory(() => 1000)
 		let clock = 1000
@@ -812,6 +812,20 @@ describe("run summaries", () => {
 			})
 			const sending = Effect.runPromise(flushTenantOutbox())
 			await reading.promise
+			for (let from = 1; from <= moves; from++) {
+				expect(
+					store.moveAgentVersion({
+						from,
+						to: from + 1,
+						harness: "pi",
+						model: "fake/fake-1",
+						from_resources: "[]",
+						removed_resources: [],
+						patch: {},
+						context: {},
+					}).type,
+				).toBe("moved")
+			}
 			await Effect.runPromise(
 				settleModelRequest({
 					request_id: "req_late",
@@ -828,12 +842,18 @@ describe("run summaries", () => {
 					await Effect.runPromise(
 						tenants.service.forTenant("ws_1").listRunIndex({ workspace_id: "ws_1" }, null, 10),
 					)
-				).data.map((run) => [run.cost_micro_usd, run.input_tokens, run.output_tokens])
+				).data.map((run) => [
+					run.agent_version,
+					run.cost_micro_usd,
+					run.input_tokens,
+					run.output_tokens,
+				])
 			await Effect.runPromise(flushTenantOutbox())
-			expect(await sums()).toEqual([[500, 10, 5]])
+			const corrected = await sums()
 			held.resolve()
 			await sending
-			expect(await sums()).toEqual([[500, 10, 5]])
+			expect(corrected).toEqual([[1, 500, 10, 5]])
+			expect(await sums()).toEqual(corrected)
 		} finally {
 			tenants.close()
 			close()
