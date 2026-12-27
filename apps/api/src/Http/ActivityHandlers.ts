@@ -30,23 +30,21 @@ const CALLS: ReadonlyArray<string> = [
 	"agent.mcp_tool_use",
 	"agent.custom_tool_use",
 ]
-const CALL_EVENTS = [
-	...CALLS,
+const ANSWERS = [
 	"agent.tool_result",
 	"agent.mcp_tool_result",
 	"user.custom_tool_result",
 	"user.tool_confirmation",
 ]
+const CALL_EVENTS = [...CALLS, ...ANSWERS]
 
-/** The last call listed, by its run's end, its event's position and its run. Position 0 means the run is done. */
-const PageCursor = Schema.TemplateLiteralParser([
-	Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-	":",
-	Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-	":",
-	Schema.NonEmptyString,
-])
-const decodePageCursor = Schema.decodeUnknownOption(PageCursor)
+// The event position resumes a read. The call count survives deletion of the session between pages.
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const RunPosition = [Count, ":", Count, ":", Schema.NonEmptyString] as const
+const PageCursor = Schema.TemplateLiteralParser([...RunPosition, ":", Count])
+const decodePageCursor = Schema.decodeUnknownOption(
+	Schema.Union([PageCursor, Schema.TemplateLiteralParser(RunPosition)]),
+)
 const encodePageCursor = Schema.encodeSync(PageCursor)
 
 export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handlers) =>
@@ -55,45 +53,47 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 		const sessions = yield* SessionClient
 
 		/** Up to `room` of a run's calls after a position, and the position to go on from when it has more. */
-		const callsOf = (run: TenantRunIndexRow, withInputs: boolean, position: number, room: number) =>
+		const callsOf = (
+			run: TenantRunIndexRow,
+			withInputs: boolean,
+			position: number,
+			seen: number,
+			room: number,
+		) =>
 			Effect.gen(function* () {
 				const sessionId = SessionId.make(run.session_id)
 				const session = sessions.forSession(sessionId)
 				const record = yield* session.getRun(run.turn)
 				const calls = new Map<string, ActivityToolCall>()
 				if (record === null || record.firstSeq === null) {
-					return { calls: [], unreadable: 0, more: 0 }
+					const remaining = Math.max(0, run.tool_calls - seen)
+					const unreadable = Math.min(room, remaining)
+					return {
+						calls: [],
+						unreadable,
+						more: unreadable < remaining ? { position, seen: seen + unreadable } : null,
+					}
 				}
 				const lastSeq = record.lastSeq ?? record.firstSeq
 				let unreadable = 0
 				let taken = position
 				let more = false
-				let readPastFull = false
 				let afterSeq: number | null = Math.max(position, record.firstSeq - 1)
 				while (afterSeq !== null && afterSeq < lastSeq) {
-					if (calls.size + unreadable >= room) {
-						// One more read finds the answers and results of the last calls taken.
-						if (readPastFull) {
-							more = true
-							break
-						}
-						readPastFull = true
-					}
 					const page: SessionEventPage = yield* session.listEvents({
 						afterSeq,
+						turn: run.turn,
 						limit: EVENTS_PER_READ,
-						types: CALL_EVENTS,
+						types: more ? ANSWERS : CALL_EVENTS,
 					})
 					for (const row of page.data) {
-						if (row.turn !== run.turn) {
+						const isCall = CALLS.includes(row.type)
+						if (isCall && calls.size + unreadable >= room) {
+							more = true
 							continue
 						}
 						const event = serializeStoredEventRow(sessionId, row)
-						if (CALLS.includes(row.type)) {
-							if (calls.size + unreadable >= room) {
-								more = true
-								continue
-							}
+						if (isCall) {
 							taken = row.seq
 							if (event.type !== row.type) {
 								unreadable += 1
@@ -150,9 +150,22 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 							}
 						}
 					}
+					if (
+						more &&
+						[...calls.values()].every(
+							(call) =>
+								call.is_error !== null && (call.permission !== "ask" || call.approved !== null),
+						)
+					) {
+						break
+					}
 					afterSeq = page.nextAfterSeq
 				}
-				return { calls: [...calls.values()], unreadable, more: more ? taken : 0 }
+				return {
+					calls: [...calls.values()],
+					unreadable,
+					more: more ? { position: taken, seen: seen + calls.size + unreadable } : null,
+				}
 			})
 
 		const readPage = (query: Query, operation: "list" | "export") =>
@@ -181,7 +194,7 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 					}
 					const withInputs = query.include === "inputs"
 					const limit = query.limit ?? 50
-					const [endedAt, , position, , runId] = after ?? [0, ":", 0, ":", ""]
+					const [endedAt, , position, , runId, , seen = 0] = after ?? [0, ":", 0, ":", ""]
 					const runs = yield* tenants.forTenant(workspaceId).listRunIndex(
 						{
 							workspace_id: workspaceId,
@@ -192,7 +205,7 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 						// "!" sorts before every character of an ID, so a run with calls left is the first one read.
 						after === null
 							? null
-							: { finished_at: endedAt, id: position === 0 ? runId : `${runId}!` },
+							: { finished_at: endedAt, id: position === 0 && seen === 0 ? runId : `${runId}!` },
 						RUNS_PER_PAGE,
 					)
 					if (withInputs || operation === "export") {
@@ -211,7 +224,8 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 					}
 					const data: Array<ActivityToolCall> = []
 					let unreadable = 0
-					let next = runs.next === null ? null : { ...runs.next, position: 0 }
+					const done = { position: 0, seen: 0 }
+					let next = runs.next === null ? null : { ...runs.next, ...done }
 					for (const run of runs.data) {
 						if (run.tool_calls === 0) {
 							continue
@@ -220,15 +234,16 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 							run,
 							withInputs,
 							run.id === runId ? position : 0,
+							run.id === runId ? seen : 0,
 							limit - data.length - unreadable,
 						)
 						data.push(...listed.calls)
 						unreadable += listed.unreadable
 						if (
-							listed.more > 0 ||
+							listed.more !== null ||
 							(data.length + unreadable >= limit && run !== runs.data.at(-1))
 						) {
-							next = { finished_at: run.finished_at, id: run.id, position: listed.more }
+							next = { finished_at: run.finished_at, id: run.id, ...(listed.more ?? done) }
 							break
 						}
 					}
@@ -238,7 +253,15 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 						next_page:
 							next === null
 								? null
-								: encodePageCursor([next.finished_at, ":", next.position, ":", next.id]),
+								: encodePageCursor([
+										next.finished_at,
+										":",
+										next.position,
+										":",
+										next.id,
+										":",
+										next.seen,
+									]),
 					}
 				}),
 			)

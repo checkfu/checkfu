@@ -2,12 +2,15 @@ import type { ToolCall } from "@earendil-works/pi-ai"
 import { expect, it } from "@effect/vitest"
 import type { ActivityToolCall } from "@checkfu/sdk/Api"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
+import type { Json } from "effect/Schema"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import {
 	AUTH_HEADERS,
+	createIdleSession,
 	extractLastUserText,
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -282,7 +285,93 @@ it.live(
 			)
 			expect(paged.slice(0, 5).every(({ is_error }) => is_error === false)).toBe(true)
 			expect(paged.slice(5).map(({ id }) => id)).toEqual(all.body.data.map(({ id }) => id))
+
+			const stateless = yield* call<{ session_id: string; tool_call_count: number }>(
+				"POST",
+				"/v1/runs",
+				{ agent: agent.body.id, prompt: "search", timeout_ms: 10_000 },
+			)
+			expect(stateless.body.tool_call_count).toBe(1)
+			const missing = yield* list(`${window}&session_id=${stateless.body.session_id}`)
+			expect.soft(missing.body).toEqual({ data: [], unreadable_calls: 1, next_page: null })
+
+			const one = `session_id=${first}&limit=1`
+			const before = yield* list(`${window}&${one}`)
+			expect(before.body.data.map(({ id }) => id)).toEqual([asked[0]])
+			expect(before.body.next_page).toBeTruthy()
+			expect((yield* call("DELETE", `/v1/sessions/${first}`)).status).toBe(200)
+			const remaining = yield* list(
+				`${window}&${one}&page=${encodeURIComponent(before.body.next_page ?? "")}`,
+			)
+			expect.soft(remaining.body).toEqual({ data: [], unreadable_calls: 1, next_page: null })
+			const gone = yield* download(one)
+			expect.soft(gone.headers.get("checkfu-unreadable-calls")).toBe("1")
+			expect(yield* Effect.promise(() => gone.text())).toBe("")
+			const token = gone.headers.get("checkfu-next-page")
+			expect(token).toBeTruthy()
+			const last = yield* list(`${window}&${one}&page=${encodeURIComponent(token ?? "")}`)
+			expect(last.body).toEqual({ data: [], unreadable_calls: 1, next_page: null })
 		}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
 	},
 	60_000,
 )
+
+it.live("finds a result beyond the first two event pages even for a one-call activity page", () => {
+	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	return Effect.gen(function* () {
+		const { fetch } = yield* makeApiHandler
+		const { id } = yield* createIdleSession(fetch)
+		const store = sessionClient.storeFor(id)
+		yield* Effect.promise(async () => {
+			await store.submitUserInput({
+				runId: "run_1",
+				inputId: "in_1",
+				text: "ask",
+				images: [],
+				maxPending: 8,
+				eventPayload: { type: "user.message", content: [{ type: "text", text: "ask" }] },
+			})
+			const append = (type: string, index: number, fields: Record<string, Json>) =>
+				store.appendEvent({
+					eventId: `${type}_${index}`,
+					turn: 1,
+					type,
+					payload: { type, ...fields },
+				})
+			await append("session.status_running", 0, { turn: 1 })
+			for (let i = 0; i <= 200; i++) {
+				await append("agent.custom_tool_use", i, {
+					tool_use_id: `tu_1_${i}`,
+					name: "lookup",
+					input: { i },
+				})
+			}
+			for (let i = 200; i >= 0; i--) {
+				await append("user.custom_tool_result", i, {
+					custom_tool_use_id: `tu_1_${i}`,
+					is_error: i === 0,
+					content: [{ type: "text", text: "done" }],
+				})
+			}
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			await append("session.status_idle", 0, { turn: 1, stop_reason: { type: "end_turn" } })
+		})
+		yield* (yield* SessionClient).forSession(id).flushTenantOutbox()
+		const to = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 }))
+		const read = (path: string) =>
+			sendRequest(fetch, {
+				method: "GET",
+				path: `/v1/activity${path}?session_id=${id}&to=${to}&limit=1&include=inputs`,
+				headers: AUTH_HEADERS,
+			})
+		const response = yield* read("")
+		const page = (yield* Effect.promise(() => response.json())) as Activity
+		expect(page.data).toMatchObject([{ input: '{"i":0}', is_error: true }])
+		expect(page.next_page).toBeTruthy()
+		const exported = yield* read("/export")
+		expect(yield* Effect.promise(() => exported.text())).toBe(JSON.stringify(page.data[0]) + "\n")
+		expect(exported.headers.get("checkfu-next-page")).toBe(page.next_page)
+	}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
+})
