@@ -1443,8 +1443,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					}
 					const { command, cwd = WORKING_DIRECTORY, timeout, wait_seconds } = decoded.value
+					let incarnation: string | undefined
 					const inMachine = (argv: ReadonlyArray<string>, seconds: number) =>
-						machine.command(argv, { cwd, seconds }, signal)
+						machine.command(
+							argv,
+							{
+								cwd,
+								seconds,
+								onEnter: (owner) => {
+									incarnation = owner
+								},
+							},
+							signal,
+						)
 					const run = async () => {
 						if (wait_seconds === undefined || (timeout !== undefined && timeout <= wait_seconds)) {
 							return inMachine(["bash", "-c", command], timeout ?? BASH_SECONDS)
@@ -1461,7 +1472,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							inMachine,
 							() => {
 								processStarted()
-								return holdWake({ id, command, turn }, signal)
+								return holdWake(
+									{ id, command, turn, ...(incarnation === undefined ? {} : { incarnation }) },
+									signal,
+								)
 							},
 						)
 					}
@@ -1494,15 +1508,21 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						} satisfies AwakeMachine)
 					}
 				}
-				const machineScript: MachineScript = (script, args, options, signal) =>
-					machine.script(["bash", "-c", script, "bash", ...args], options, signal)
-				/** A script that only looks at the machine, or stops something in it. */
-				const passiveScript: MachineScript = (script, args, options, signal) =>
-					machine.script(
-						["bash", "-c", script, "bash", ...args],
-						{ ...options, internal: true, passive: true },
-						signal,
-					)
+				const scriptWith =
+					(access: {
+						readonly internal?: true
+						readonly passive?: true
+						readonly owner?: string
+						readonly onEnter?: (incarnation: string) => void
+					}): MachineScript =>
+					(script, args, options, signal) =>
+						machine.script(
+							["bash", "-c", script, "bash", ...args],
+							{ ...options, ...access },
+							signal,
+						)
+				const machineScript = scriptWith({})
+				const passiveScript = scriptWith({ internal: true, passive: true })
 
 				// A reservation survives a restart. Only a start still in flight can lack its pid temporarily.
 				const startingProcesses = new Set<string>()
@@ -1797,12 +1817,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							const { name } = call
 							const starts = name === "process_start"
 							let starting: string | undefined
+							const run = scriptWith({
+								onEnter: (incarnation) => {
+									if (starting === undefined) {
+										return
+									}
+									storage.kv.put(
+										WAKING,
+										waking().map((held) =>
+											held.id === starting ? { ...held, incarnation } : held,
+										),
+									)
+								},
+							})
 							const result = await (starts ? machineMounts.ensure(signal) : Promise.resolve())
 								.then(() =>
 									runProcessTool(
 										name,
 										call.arguments,
-										machineScript,
+										run,
 										{
 											workingDirectory: WORKING_DIRECTORY,
 											newId: newProcessId,
@@ -2296,25 +2329,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}),
 				)
 
-				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
+				const tellEnded = async (
+					process: WakingProcess,
+					ownerOf: ReturnType<typeof machine.processOwners>,
+				): Promise<"waiting" | "done"> => {
 					if (startingProcesses.has(process.id)) {
 						return "waiting"
 					}
+					const owner = process.end === undefined ? await ownerOf(process.incarnation) : undefined
+					const run =
+						owner === undefined ? undefined : scriptWith({ internal: true, passive: true, owner })
 					if (process.stop === true) {
-						if (machine.awake()) {
+						if (run !== undefined) {
 							const { stopProcess } = await import("./ProcessTools.ts")
-							await stopProcess(passiveScript, process.id, new AbortController().signal)
+							await stopProcess(run, process.id, new AbortController().signal)
 						}
 						return "done"
 					}
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
 					const end =
-						process.end ??
-						(await processEnd(
-							process.id,
-							machine.awake() ? passiveScript : undefined,
-							new AbortController().signal,
-						))
+						process.end ?? (await processEnd(process.id, run, new AbortController().signal))
 					if (end === undefined) {
 						return "done"
 					}
@@ -2338,8 +2372,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				/** Tells the session of each process that ended, and whether it was told of one. */
 				const tellWakes = async (): Promise<boolean> => {
 					let told = false
+					const ownerOf = machine.processOwners()
 					for (const process of waking()) {
-						const answer = await tellEnded(process).catch((error: unknown) => {
+						const answer = await tellEnded(process, ownerOf).catch((error: unknown) => {
 							void runPromise(
 								Effect.logWarning("Process end not told", sessionId, process.id, error),
 							)

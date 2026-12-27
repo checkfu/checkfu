@@ -45,6 +45,8 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		/** Whether anything can be asked of the machine's host. */
 		reachable: true,
 		incarnation: 1,
+		reads: 0,
+		afterProbe: (): void => {},
 		opened: 0,
 		commandMs: 0,
 		/** What its self-hosted runner's environment says of the runner's silence. */
@@ -94,6 +96,10 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			return "stopped"
 		}
 		if (script.includes("offset=$2")) {
+			machine.reads += 1
+			if (machine.incarnation !== 1) {
+				return "ended 0 0\n"
+			}
 			const [last] = machine.processes.slice(-1)
 			if (last === undefined) {
 				return "missing"
@@ -142,7 +148,9 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			machine.reachable
 				? Effect.promise(async () => {
 						await machine.probe()
-						return incarnation !== String(machine.incarnation)
+						const gone = incarnation !== String(machine.incarnation)
+						machine.afterProbe()
+						return gone
 					})
 				: Effect.fail(NO_HOST),
 		silence: Effect.sync(() => machine.silence),
@@ -224,6 +232,14 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			vi.setSystemTime(Math.max(Date.now(), at))
 		},
 		/** The state a deploy finds when the last release kept no record of an awake machine. */
+		forgetOwner: () => {
+			const key = "waking-processes"
+			const held = harness.kv.get(key) as Array<{ incarnation?: string }>
+			for (const process of held) {
+				delete process.incarnation
+			}
+			harness.kv.set(key, held)
+		},
 		forgetRecord: () => harness.kv.delete("awake-machine"),
 		/** Milliseconds reported for `reason`. */
 		reported: (reason: MachineUse["reason"]) =>
@@ -407,6 +423,59 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 			expect(JSON.stringify(refused)).toContain("takes the result of this turn")
 			expect(session.machine.processes).toEqual([])
 		}
+	})
+
+	it.each(["legacy", "current"])(
+		"waits through runner outages after a %s restart",
+		async (version) => {
+			using session = await awakeSession("sess_wait_runner")
+			session.machine.runsFor = 1000
+			await session.tool("process_start", { command: "build", wake_on_exit: true })
+			if (version === "legacy") {
+				session.forgetOwner()
+			}
+			session.machine.reachable = false
+			await session.restart()
+			await session.until(BEGAN + 16_000)
+			expect(session.wakes).toEqual([])
+			session.machine.reachable = true
+			await session.until(BEGAN + MINUTE)
+			expect(session.wakes).toEqual([expect.stringContaining("exited with code 3")])
+		},
+	)
+
+	it("does not stop a restored PID on another machine", async () => {
+		using session = await awakeSession("sess_lost_stop")
+		await session.tool("process_start", { command: "build", wake_on_exit: true })
+		session.machine.incarnation = 2
+		await Effect.runPromise(session.workspace.interrupt(TURN))
+		await session.restart()
+		await session.until(BEGAN + MINUTE)
+		expect(session.machine.stopped).toBe(0)
+		expect(session.wakes).toEqual([])
+	})
+
+	it("rejects a replacement attached after the runner probe", async () => {
+		using session = await awakeSession("sess_lost_attach")
+		await session.tool("process_start", { command: "build", wake_on_exit: true })
+		await session.restart()
+		session.machine.afterProbe = () => {
+			session.machine.incarnation = 2
+		}
+		await session.until(BEGAN + MINUTE)
+		expect(session.machine.reads).toBe(0)
+		expect(session.wakes).toEqual([expect.stringContaining("ended when the machine stopped")])
+	})
+
+	it("reports loss without opening a replacement to check a restored PID", async () => {
+		using session = await awakeSession("sess_lost_process")
+		await session.tool("process_start", { command: "build", wake_on_exit: true })
+		const { opened, reads } = session.machine
+		session.machine.incarnation = 2
+		await session.restart()
+		await session.until(BEGAN + MINUTE)
+		expect.soft(session.wakes).toEqual([expect.stringContaining("ended when the machine stopped")])
+		expect(session.machine).toMatchObject({ opened, reads })
 	})
 
 	it("tells the session how a process ended before it stops the machine", async () => {
@@ -691,6 +760,7 @@ describe("process wake ownership", () => {
 			await session.until(BEGAN + 16_000)
 			expect(session.wakes).toHaveLength(1)
 			if (action === "restart") {
+				session.machine.incarnation = 2
 				await session.restart()
 			} else if (action === "api") {
 				expect(await session.process({ type: "stop", id })).toEqual({ type: "stopped" })
@@ -702,6 +772,7 @@ describe("process wake ownership", () => {
 			session.api.acceptWake = true
 			await session.until(BEGAN + 60_000)
 			expect(session.wakes).toHaveLength(action === "restart" ? 2 : 1)
+			expect(session.wakes.at(-1)).toContain("exited with code 3")
 		},
 	)
 })
