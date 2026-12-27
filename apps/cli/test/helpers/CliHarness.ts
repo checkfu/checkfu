@@ -224,6 +224,7 @@ let temporaryDirectorySequence = 0
 export const makeTestServer = (
 	handler?: ModelHandler,
 	options?: {
+		readonly configuredProviders?: ReadonlyArray<string>
 		readonly pendingProjectWrites?: boolean
 		readonly typesafeKey?: string
 		readonly systemOneNetwork?: typeof fetch
@@ -493,6 +494,9 @@ export const makeTestServer = (
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
 						CHECKFU_API_KEY: TEST_API_KEY,
+						CHECKFU_CONFIGURED_PROVIDERS: JSON.stringify(
+							options?.configuredProviders ?? ["anthropic"],
+						),
 						...(options?.typesafeKey === undefined
 							? {}
 							: { TYPESAFE_API_KEY: options.typesafeKey }),

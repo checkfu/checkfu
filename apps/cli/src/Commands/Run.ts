@@ -47,8 +47,6 @@ const POLL_INTERVAL_MS = 250
 const MAX_AGENT_LIST_PAGES = 20
 const MAX_RUN_WAIT_MS = 120_000
 
-const DEFAULT_MODEL = "claude-sonnet-5-5"
-
 const runFlags = {
 	prompt: Argument.String("prompt").pipe(Argument.withDescription("Prompt to send to the agent")),
 	agent: Flag.String("agent").pipe(
@@ -249,12 +247,18 @@ export const endWithRun = Effect.fnUntraced(function* (
 })
 
 const resolveDefaultModel = (client: CheckfuClient): Effect.Effect<string, CliFailure> =>
-	client.api.models.list({ query: { limit: 1 } }).pipe(
-		Effect.mapBoth({
-			onFailure: formatClientError,
-			onSuccess: (page) => page.data[0]?.id ?? DEFAULT_MODEL,
-		}),
-	)
+	Effect.gen(function* () {
+		const page = yield* client.api.models
+			.list({ query: { limit: 1 } })
+			.pipe(Effect.mapError(formatClientError))
+		const model = page.data[0]
+		if (model === undefined) {
+			return yield* failure(
+				`No models are available in this workspace. Configure a provider key, then run ${COMMAND} models list to check which models you can use.`,
+			)
+		}
+		return model.id
+	})
 
 type NamedAgent = { readonly id: string; readonly modelId: string }
 

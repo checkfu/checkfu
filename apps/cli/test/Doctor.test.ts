@@ -8,7 +8,7 @@ import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 describe("checkfu doctor", () => {
 	it.live("reports deployment auth, credentials, and runnable models", () =>
 		Effect.gen(function* () {
-			const cli = yield* makeTestServer()
+			const cli = yield* makeTestServer(undefined, { configuredProviders: [] })
 			const env = { CHECKFU_API_KEY: TEST_API_KEY }
 
 			const result = yield* cli.run(["--format", "json", "doctor"], { env })
