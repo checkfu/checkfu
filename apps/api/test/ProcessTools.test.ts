@@ -82,6 +82,57 @@ describe("background process tools", () => {
 		expect(offsets).toEqual(["0", "8", "22"])
 	})
 
+	it.each([
+		{ chunks: ["ready", "ing\n"], pattern: "^ready$", answer: "exited 0 before printing" },
+		{ chunks: ["working\n"], pattern: "^$", answer: "exited 0 before printing" },
+		{
+			chunks: ["rea", "dy", ""],
+			pattern: "^ready$",
+			answer: "matching line: ready\nRead or watch on from offset 5.",
+		},
+		{
+			chunks: ["€\nready\n€\nready\n"],
+			pattern: "^ready$",
+			answer: "matching line: ready\nRead or watch on from offset 10.",
+		},
+	])(
+		"watches complete lines and resumes just after the match in $chunks",
+		async ({ chunks, pattern, answer }) => {
+			let poll = 0
+			let size = 0
+			const run: MachineScript = async () => {
+				const chunk = chunks[poll++] ?? ""
+				size += Buffer.byteLength(chunk)
+				const state = poll < chunks.length ? "running" : "exited 0"
+				return { ok: true, output: `${state} ${size} ${size}\n${chunk}` }
+			}
+			const result = await runProcessTool(
+				"process_watch",
+				{ process_id: "p0123456789ab", pattern },
+				run,
+				options,
+				new AbortController().signal,
+			)
+			expect(textOf(result)).toContain(answer)
+		},
+	)
+
+	it("resumes at the beginning of an incomplete line when the watch stops", async () => {
+		const controller = new AbortController()
+		const run: MachineScript = async () => {
+			controller.abort()
+			return { ok: true, output: "running 8 8\n€\nwait" }
+		}
+		const result = await runProcessTool(
+			"process_watch",
+			{ process_id: "p0123456789ab", pattern: "waiting" },
+			run,
+			options,
+			controller.signal,
+		)
+		expect(textOf(result)).toContain("Read on from offset 4.")
+	})
+
 	it("refuses a pattern that is not a JavaScript regular expression, before it reads any output", async () => {
 		const run: MachineScript = () => Promise.reject(new Error("No output is read."))
 		for (const pattern of ["[[:digit:]]+", String.raw`ready\-to`]) {
