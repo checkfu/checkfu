@@ -1073,8 +1073,7 @@ const SessionForm = Html.component({
 			ToggleFiles: ($) => $.evolve({ choosingFile: !$.model.choosingFile }),
 			FileSelected: ($, { id, fromPicker }) => {
 				const selected = $.evolve({
-					uploadBlocked: false,
-					attachmentRecovery: null,
+					...(fromPicker ? {} : { uploadBlocked: false, attachmentRecovery: null }),
 					choosingFile: false,
 					workspace: {
 						...$.model.workspace,
