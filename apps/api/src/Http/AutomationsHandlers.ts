@@ -108,6 +108,7 @@ import {
 	AUTOMATION_AT_CAPACITY,
 	AutomationRunExecutor,
 } from "../Workflow/AutomationRunExecutorService.ts"
+import type { StartAutomationRunResult } from "../Workflow/AutomationRunExecutorService.ts"
 import { runStanding, savedAnswer, waitRefusal } from "../Workflow/WaitRefusal.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -286,16 +287,37 @@ const parseRunIdempotencyMap = (
 }
 
 /** A run opens its own session only when it reaches an agent node with no exits. */
-const receipt = (id: AutomationId, graphJson: string, run: number) =>
+const receipt = (id: AutomationId, graph: AutomationGraph, run: number) =>
 	queuedRun(
 		id,
 		run,
-		Object.values(graphOfSnapshot(graphJson === "" ? undefined : graphJson).nodes).some(
-			(node) => node.type === "agent" && node.then === undefined,
-		)
+		Object.values(graph.nodes).some((node) => node.type === "agent" && node.then === undefined)
 			? sessionIdOfNextRun(id, run - 1)
 			: null,
 	)
+
+const batchStep = (graph: AutomationGraph, requested: string | undefined) => {
+	if (requested !== undefined) {
+		return requested
+	}
+	const batches = Object.keys(graph.nodes).filter((id) => graph.nodes[id]?.type === "batch")
+	return batches.length === 1 ? batches[0] : undefined
+}
+
+/** Another request can reach the run before the first one saves its receipt. */
+const admittedRequest = (id: AutomationId, triggerJson: string) => {
+	const trigger = parseRunTrigger(triggerJson)
+	if (trigger === null) {
+		return undefined
+	}
+	if (trigger.recovery !== undefined) {
+		return trigger.recovery.run_id
+	}
+	if (trigger.rerun_of !== undefined) {
+		return JSON.stringify([automationRunId(id, trigger.rerun_of), trigger.start_node])
+	}
+	return trigger.delivery?.body ?? "manual"
+}
 
 const decodeRunIdempotencyRecordJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(RunIdempotencyRecordSchema),
@@ -2117,12 +2139,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			readonly workspaceId: WorkspaceId
 			readonly idempotencyKey: string | undefined
 			readonly scopePrefix: string
-			readonly fingerprint: string
+			readonly fingerprint: (graph: AutomationGraph) => string
 			/** what v0.0.9 stored for the same request */
 			readonly previousFingerprint?: string
 			readonly graphJson: string
 			/** Starts the run; a keyed start passes its command as the run's slot, so it starts once. */
-			readonly start: (slot: string | null) => ReturnType<typeof executor.startRun>
+			readonly start: (slot: string | null) => Effect.Effect<StartAutomationRunResult, HandlerError>
 		}) {
 			const stub = automations.forAutomation(params.id)
 			const commandId =
@@ -2132,16 +2154,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							params.id,
 							params.idempotencyKey,
 						])
+			const replay = Effect.fnUntraced(function* (run: number, recorded?: string) {
+				const { meta } = yield* loadRunRecord(automationRunId(params.id, run), params.workspaceId)
+				const graph = graphOfSnapshot(meta.graphJson || undefined)
+				const saved = recorded ?? admittedRequest(params.id, meta.triggerJson)
+				if (
+					saved === undefined ||
+					(saved !== params.fingerprint(graph) && saved !== params.previousFingerprint)
+				) {
+					return yield* reusedKey
+				}
+				return receipt(params.id, graph, run)
+			})
 			if (commandId !== undefined) {
 				const prev = yield* readRunIdempotency(stub, commandId)
 				if (prev !== undefined) {
-					if (
-						prev.fingerprint !== params.fingerprint &&
-						prev.fingerprint !== params.previousFingerprint
-					) {
-						return yield* reusedKey
-					}
-					return receipt(params.id, params.graphJson, prev.run)
+					return yield* replay(prev.run, prev.fingerprint)
 				}
 			}
 			const result = yield* params.start(commandId ?? null)
@@ -2165,21 +2193,26 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			if (result.status === "duplicate") {
 				const pos = automationRunPosition(result.run_id)
-				const runNum = pos?.run ?? 1
-				return receipt(params.id, params.graphJson, runNum)
+				if (pos === undefined || pos.id !== params.id) {
+					return yield* reusedKey
+				}
+				return yield* replay(pos.run)
 			}
-			const sessionId = sessionIdOfNextRun(params.id, result.run_number - 1)
-			if (commandId !== undefined) {
-				yield* stub.setPollingCursor(
-					runIdempotencyKey(commandId),
-					JSON.stringify({
-						run: result.run_number,
-						session_id: sessionId,
-						fingerprint: params.fingerprint,
-					} satisfies RunIdempotencyRecord),
-				)
+			if (commandId === undefined) {
+				return receipt(params.id, graphOfSnapshot(params.graphJson || undefined), result.run_number)
 			}
-			return receipt(params.id, params.graphJson, result.run_number)
+			// The definition can change between the handler's check and admission.
+			const { meta } = yield* loadRunRecord(result.run_id, params.workspaceId)
+			const graph = graphOfSnapshot(meta.graphJson || undefined)
+			yield* stub.setPollingCursor(
+				runIdempotencyKey(commandId),
+				JSON.stringify({
+					run: result.run_number,
+					session_id: sessionIdOfNextRun(params.id, result.run_number - 1),
+					fingerprint: params.fingerprint(graph),
+				} satisfies RunIdempotencyRecord),
+			)
+			return receipt(params.id, graph, result.run_number)
 		})
 
 		const run = Effect.fnUntraced(function* (
@@ -2195,7 +2228,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: "run-automation",
-				fingerprint: "manual",
+				fingerprint: () => "manual",
 				graphJson: config.graphJson,
 				start: (slot) =>
 					executor.startRun({
@@ -2224,12 +2257,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(400, "The automation input exceeds 64 KiB.")
 			}
 			const delivery: AutomationDelivery = { source: "manual", body }
+			const fingerprint = yield* Effect.promise(() => runInputFingerprint(body))
 			return yield* queueRunWithIdempotency({
 				id,
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: RUN_WITH_INPUT_SCOPE,
-				fingerprint: yield* Effect.promise(() => runInputFingerprint(body)),
+				fingerprint: () => fingerprint,
 				previousFingerprint: body,
 				graphJson: config.graphJson,
 				start: (slot) =>
@@ -2257,42 +2291,33 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const graph = graphOfSnapshot(
 				current.config.graphJson === "" ? undefined : current.config.graphJson,
 			)
-			const start = requested ?? graph.start
-			const fingerprint = JSON.stringify([original, start])
-			if (key !== undefined) {
-				const commandId = yield* idempotentCommandId(digest, "rerun-automation", [position.id, key])
-				const prev = yield* readRunIdempotency(automations.forAutomation(position.id), commandId)
-				if (prev !== undefined) {
-					if (prev.fingerprint !== fingerprint) {
-						return yield* reusedKey
-					}
-					return receipt(position.id, current.config.graphJson, prev.run)
-				}
-			}
-			if (!Object.hasOwn(graph.nodes, start)) {
-				return yield* reject(
-					400,
-					`The published workflow has no step ${start}. Send start with one of its steps: ${Object.keys(graph.nodes).join(", ")}.`,
-					{ code: ERROR_CODES.automationGraphUnusable },
-				)
-			}
-			const origTrigger = parseRunTrigger(meta.triggerJson)
 			return yield* queueRunWithIdempotency({
 				id: position.id,
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: "rerun-automation",
-				fingerprint,
+				fingerprint: (published) => JSON.stringify([original, requested ?? published.start]),
 				graphJson: current.config.graphJson,
 				start: (slot) =>
-					executor.startRun({
-						slot_id: slot,
-						automation_id: position.id,
-						workspace_id: workspaceId,
-						trigger_type: "replay",
-						resume_from_run_id: original,
-						start_node: start,
-						...(origTrigger?.delivery === undefined ? {} : { delivery: origTrigger.delivery }),
+					Effect.gen(function* () {
+						const start = requested ?? graph.start
+						if (!Object.hasOwn(graph.nodes, start)) {
+							return yield* reject(
+								400,
+								`The published workflow has no step ${start}. Send start with one of its steps: ${Object.keys(graph.nodes).join(", ")}.`,
+								{ code: ERROR_CODES.automationGraphUnusable },
+							)
+						}
+						const origTrigger = parseRunTrigger(meta.triggerJson)
+						return yield* executor.startRun({
+							slot_id: slot,
+							automation_id: position.id,
+							workspace_id: workspaceId,
+							trigger_type: "replay",
+							resume_from_run_id: original,
+							start_node: start,
+							...(origTrigger?.delivery === undefined ? {} : { delivery: origTrigger.delivery }),
+						})
 					}),
 			})
 		})
@@ -2311,66 +2336,76 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(409, "Wait for the run to end before you retry its failed items.")
 			}
 			const { config } = yield* loadAutomation(position.id, workspaceId)
-			const { nodes } = graphOfSnapshot(config.graphJson === "" ? undefined : config.graphJson)
-			const batches = Object.keys(nodes).filter((id) => nodes[id]?.type === "batch")
-			const node =
-				requested === undefined && batches.length === 1
-					? batches[0]
-					: batches.find((id) => id === requested)
-			const batch = node === undefined ? undefined : nodes[node]
-			if (node === undefined || batch?.type !== "batch") {
-				return yield* reject(400, "Name the batch step whose failed items should run in start.", {
-					code: ERROR_CODES.automationGraphUnusable,
-				})
-			}
-			const ran = graphOfSnapshot(meta.graphJson === "" ? undefined : meta.graphJson).nodes[node]
-			if (ran?.type !== "batch" || ran.items !== batch.items) {
-				return yield* reject(
-					409,
-					`The items of ${node} changed since this run. Rerun the whole run instead.`,
-				)
-			}
-			const trigger = parseRunTrigger(meta.triggerJson)
-			const stub = automations.forRun(original)
-			const visit = (yield* stub.latestBatchVisit(node)) ?? 1
-			if (meta.status === "completed" && (yield* stub.countBatchItems(node, visit)).failed === 0) {
-				return yield* reject(409, `No item of ${node} failed in this run.`)
-			}
-			const indexes =
-				visit === 1 && trigger?.done_items?.node === node ? [...trigger.done_items.indexes] : []
-			let afterIndex = -1
-			for (;;) {
-				const page = yield* stub.listBatchItems({
-					node,
-					visit,
-					status: "done",
-					afterIndex,
-					limit: DONE_ITEMS_PAGE,
-				})
-				indexes.push(...page.map(({ index }) => index))
-				const last = page.at(-1)
-				if (last === undefined || page.length < DONE_ITEMS_PAGE) {
-					break
-				}
-				afterIndex = last.index
-			}
 			return yield* queueRunWithIdempotency({
 				id: position.id,
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: "rerun-failed-items",
-				fingerprint: JSON.stringify([original, node]),
+				fingerprint: (graph) => JSON.stringify([original, batchStep(graph, requested)]),
 				graphJson: config.graphJson,
 				start: (slot) =>
-					executor.startRun({
-						slot_id: slot,
-						automation_id: position.id,
-						workspace_id: workspaceId,
-						trigger_type: "replay",
-						resume_from_run_id: original,
-						start_node: node,
-						done_items: { node, indexes },
-						...(trigger?.delivery === undefined ? {} : { delivery: trigger.delivery }),
+					Effect.gen(function* () {
+						const graph = graphOfSnapshot(config.graphJson || undefined)
+						const node = batchStep(graph, requested)
+						const { nodes } = graph
+						const batch = node === undefined ? undefined : nodes[node]
+						if (node === undefined || batch?.type !== "batch") {
+							return yield* reject(
+								400,
+								"Name the batch step whose failed items should run in start.",
+								{
+									code: ERROR_CODES.automationGraphUnusable,
+								},
+							)
+						}
+						const ran = graphOfSnapshot(meta.graphJson === "" ? undefined : meta.graphJson).nodes[
+							node
+						]
+						if (ran?.type !== "batch" || ran.items !== batch.items) {
+							return yield* reject(
+								409,
+								`The items of ${node} changed since this run. Rerun the whole run instead.`,
+							)
+						}
+						const trigger = parseRunTrigger(meta.triggerJson)
+						const stub = automations.forRun(original)
+						const visit = (yield* stub.latestBatchVisit(node)) ?? 1
+						if (
+							meta.status === "completed" &&
+							(yield* stub.countBatchItems(node, visit)).failed === 0
+						) {
+							return yield* reject(409, `No item of ${node} failed in this run.`)
+						}
+						const indexes =
+							visit === 1 && trigger?.done_items?.node === node
+								? [...trigger.done_items.indexes]
+								: []
+						let afterIndex = -1
+						for (;;) {
+							const page = yield* stub.listBatchItems({
+								node,
+								visit,
+								status: "done",
+								afterIndex,
+								limit: DONE_ITEMS_PAGE,
+							})
+							indexes.push(...page.map(({ index }) => index))
+							const last = page.at(-1)
+							if (last === undefined || page.length < DONE_ITEMS_PAGE) {
+								break
+							}
+							afterIndex = last.index
+						}
+						return yield* executor.startRun({
+							slot_id: slot,
+							automation_id: position.id,
+							workspace_id: workspaceId,
+							trigger_type: "replay",
+							resume_from_run_id: original,
+							start_node: node,
+							done_items: { node, indexes },
+							...(trigger?.delivery === undefined ? {} : { delivery: trigger.delivery }),
+						})
 					}),
 			})
 		})
@@ -2449,57 +2484,47 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 
 		const recoverFailedRun = Effect.fnUntraced(function* (source: string, key: string | undefined) {
 			const workspaceId = yield* CurrentWorkspace
-			const { position, details } = yield* loadRunRecord(source, workspaceId)
-			const current = yield* loadAutomation(position.id, workspaceId)
-			if (key !== undefined) {
-				const commandId = yield* idempotentCommandId(digest, "recover-automation-run", [
-					position.id,
-					key,
-				])
-				const prev = yield* readRunIdempotency(automations.forAutomation(position.id), commandId)
-				if (prev !== undefined) {
-					if (prev.fingerprint !== source) {
-						return yield* reusedKey
-					}
-					return receipt(position.id, current.config.graphJson, prev.run)
-				}
-			}
-			if (details.delivery_erased || details.delivery_sealed) {
-				return yield* reject(409, "The original run’s delivery was deleted.")
-			}
-			const existingRecovery = parseRunRecovery(details.recovery_json)
-			if (existingRecovery.recovery_run_id !== undefined) {
-				return yield* reject(409, "A recovery was already queued for this run.")
-			}
-			const runRecord = yield* findRunById(source, workspaceId)
-			if (runRecord.status !== "failed") {
-				return yield* reject(
-					409,
-					runRecord.first_turn?.status === "failed" || runRecord.first_turn?.status === "terminated"
-						? "The turn failed in the session this run opened, so the run has no step to recover. Rerun it to run the current workflow again with the same delivery."
-						: "This run did not fail, so it has no step to recover.",
-				)
-			}
-			const point = yield* executor.findRecoverableStep({ run_id: source })
-			if (point === undefined) {
-				return yield* reject(
-					409,
-					"This run has no recoverable failed step. Rerun it to run the current workflow again with the same delivery.",
-				)
-			}
+			const { position, meta, details } = yield* loadRunRecord(source, workspaceId)
+			yield* loadAutomation(position.id, workspaceId)
 			return yield* queueRunWithIdempotency({
 				id: position.id,
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: "recover-automation-run",
-				fingerprint: source,
-				graphJson: current.config.graphJson,
+				fingerprint: () => source,
+				graphJson: meta.graphJson,
 				start: () =>
-					executor.recoverRun({
-						automation_id: position.id,
-						workspace_id: workspaceId,
-						run_id: source,
-						...(point.branch === undefined ? {} : { branch_id: point.branch.branch_id }),
+					Effect.gen(function* () {
+						if (details.delivery_erased || details.delivery_sealed) {
+							return yield* reject(409, "The original run’s delivery was deleted.")
+						}
+						const existingRecovery = parseRunRecovery(details.recovery_json)
+						if (existingRecovery.recovery_run_id !== undefined) {
+							return yield* reject(409, "A recovery was already queued for this run.")
+						}
+						const runRecord = yield* findRunById(source, workspaceId)
+						if (runRecord.status !== "failed") {
+							return yield* reject(
+								409,
+								runRecord.first_turn?.status === "failed" ||
+									runRecord.first_turn?.status === "terminated"
+									? "The turn failed in the session this run opened, so the run has no step to recover. Rerun it to run the current workflow again with the same delivery."
+									: "This run did not fail, so it has no step to recover.",
+							)
+						}
+						const point = yield* executor.findRecoverableStep({ run_id: source })
+						if (point === undefined) {
+							return yield* reject(
+								409,
+								"This run has no recoverable failed step. Rerun it to run the current workflow again with the same delivery.",
+							)
+						}
+						return yield* executor.recoverRun({
+							automation_id: position.id,
+							workspace_id: workspaceId,
+							run_id: source,
+							...(point.branch === undefined ? {} : { branch_id: point.branch.branch_id }),
+						})
 					}),
 			})
 		})

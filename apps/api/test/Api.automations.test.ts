@@ -7467,38 +7467,149 @@ it("reruns a workflow from its entry also when a later step is its only agent", 
 		}),
 	))
 
-it("returns the same rerun receipt after an edit removes the original start node", () =>
+it.each(["", "?start=old_end"])(
+	"returns the same rerun receipt after an edit removes the original start node (%s)",
+	(query) =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Editable workflow",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("End"),
+					start: "old_end",
+					nodes: { old_end: { type: "end", result: "Original" } },
+				})
+				const path = `/v1/automations/${created.body.id}`
+				const original = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+				const pathToRerun = `/v1/automation_runs/${original.body.id}/rerun`
+				const replay = pathToRerun + query
+				const headers = { "idempotency-key": "retry-old-start" }
+				const accepted = yield* call<RunBody>(apiFetch, "POST", replay, undefined, headers)
+				expect(accepted.status).toBe(201)
+				const changed = yield* call(apiFetch, "POST", path, {
+					start: "new_end",
+					nodes: { new_end: { type: "end" } },
+				})
+				expect(changed.status).toBe(200)
+				expect(yield* call(apiFetch, "POST", replay, undefined, headers)).toEqual(accepted)
+				expect(
+					(yield* call<ErrorBody>(apiFetch, "POST", pathToRerun + "?start=old_end")).body.error,
+				).toMatchObject({
+					code: "automation_graph_unusable",
+					message:
+						"The published workflow has no step old_end. Send start with one of its steps: new_end.",
+				})
+				expect(
+					yield* call(apiFetch, "POST", pathToRerun + "?start=new_end", undefined, headers),
+				).toMatchObject({ status: 409, body: { error: { code: "idempotency_key_reused" } } })
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 2 })
+			}),
+		),
+)
+
+it("retains a keyed run's original session after adding or removing a terminal agent", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const graph = { start: "finish", nodes: { finish: { type: "end" } } }
 			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
-				name: "Editable workflow",
+				name: "Terminal agent",
 				agent: agentId,
 				environment_id: environmentId,
 				initial_events: message("End"),
-				start: "old_end",
-				nodes: { old_end: { type: "end", result: "Original" } },
+				...graph,
 			})
 			const path = `/v1/automations/${created.body.id}`
-			const original = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
-			const replay = `/v1/automation_runs/${original.body.id}/rerun?start=old_end`
-			const headers = { "idempotency-key": "retry-old-start" }
-			const accepted = yield* call<RunBody>(apiFetch, "POST", replay, undefined, headers)
-			expect(accepted.status).toBe(201)
-			const changed = yield* call(apiFetch, "POST", path, {
-				start: "new_end",
-				nodes: { new_end: { type: "end" } },
+			const manual = call<RunBody>(apiFetch, "POST", path + "/run", undefined, {
+				"idempotency-key": "manual",
 			})
-			expect(changed.status).toBe(200)
-			expect(yield* call(apiFetch, "POST", replay, undefined, headers)).toEqual(accepted)
-			expect((yield* call<ErrorBody>(apiFetch, "POST", replay)).body.error).toMatchObject({
-				code: "automation_graph_unusable",
-				message:
-					"The published workflow has no step old_end. Send start with one of its steps: new_end.",
-			})
+			const first = yield* manual
+			expect(first).toMatchObject({ status: 201, body: { session_id: null } })
+			expect(
+				(yield* call(apiFetch, "POST", path, {
+					start: "worker",
+					nodes: { worker: { type: "agent" } },
+				})).status,
+			).toBe(200)
+			expect(yield* manual).toEqual(first)
+			const input = call<RunBody>(
+				apiFetch,
+				"POST",
+				path + "/run_with_input",
+				{ input: { title: "Report" } },
+				{ "idempotency-key": "report" },
+			)
+			const second = yield* input
+			expect(second).toMatchObject({ status: 201, body: { session_id: expect.any(String) } })
+			expect((yield* call(apiFetch, "POST", path, graph)).status).toBe(200)
+			expect(yield* input).toEqual(second)
 			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 2 })
 		}),
 	))
+
+it("checks input while a keyed run is saving its receipt", () => {
+	const reached = Deferred.makeUnsafe<void>()
+	const release = Deferred.makeUnsafe<void>()
+	let delayed = false
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Delayed receipt",
+					start: "finish",
+					nodes: { finish: { type: "end", result: "{{trigger.body.title}}" } },
+				})
+				const path = `/v1/automations/${created.body.id}`
+				const send = (title: string) =>
+					call<RunBody>(
+						apiFetch,
+						"POST",
+						path + "/run_with_input",
+						{ input: { title } },
+						{ "idempotency-key": "report" },
+					)
+				const first = yield* Effect.forkChild(send("A"))
+				yield* Deferred.await(reached).pipe(Effect.timeout("5 seconds"), Effect.orDie)
+				const conflict = yield* send("B")
+				const retry = yield* send("A")
+				yield* Deferred.succeed(release, undefined)
+				const accepted = yield* Fiber.join(first)
+				expect(accepted.status).toBe(201)
+				expect(conflict).toMatchObject({
+					status: 409,
+					body: { error: { code: "idempotency_key_reused" } },
+				})
+				expect(retry).toEqual(accepted)
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 1 })
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => {
+					const auto = client.forAutomation(id)
+					return {
+						...auto,
+						setPollingCursor: (key, value) =>
+							Effect.gen(function* () {
+								if (!delayed && key.startsWith("$internal:run_idem:")) {
+									delayed = true
+									yield* Deferred.succeed(reached, undefined)
+									yield* Deferred.await(release).pipe(Effect.timeout("5 seconds"), Effect.orDie)
+								}
+								yield* auto.setPollingCursor(key, value)
+							}),
+					}
+				},
+			}),
+		},
+	)
+})
 
 it("refuses to archive an agent or environment used only by a workflow node, with or without a version", () =>
 	run((apiFetch) =>
