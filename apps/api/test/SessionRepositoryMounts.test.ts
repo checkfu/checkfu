@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import type { ExecFileOptions } from "node:child_process"
 import { chmod, symlink, writeFile, readFile, readdir, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +15,21 @@ import {
 	keepClone,
 } from "../src/Workspace/Repositories.ts"
 
-const run = promisify(execFile)
+const execute = promisify(execFile)
+const run = (
+	file: string,
+	args: ReadonlyArray<string>,
+	options?: Pick<ExecFileOptions, "cwd" | "env">,
+) =>
+	execute(file, args, {
+		...options,
+		env: {
+			...process.env,
+			...options?.env,
+			GIT_CONFIG_GLOBAL: "/dev/null",
+			GIT_CONFIG_SYSTEM: "/dev/null",
+		},
+	})
 const roots: Array<string> = []
 
 afterEach(async () => {
@@ -255,7 +270,7 @@ it("says what a clone lacked, the same in every turn and in a copy", async () =>
 	const machine = {
 		command: async ([file = "", ...args]: ReadonlyArray<string>) => {
 			const { stdout } = await run(file, args, {
-				env: { ...process.env, PATH: bin, GIT_CONFIG_GLOBAL: "/dev/null" },
+				env: { PATH: bin },
 			})
 			return { content: [{ type: "text" as const, text: stdout || "(no output)" }], isError: false }
 		},
