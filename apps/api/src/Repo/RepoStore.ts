@@ -300,6 +300,7 @@ interface GrepMatch {
 
 /** Bounded search result returned by `grepRef`, and whether the search was cut short. */
 export interface GrepResult {
+	readonly unavailable?: true
 	readonly matches: ReadonlyArray<GrepMatch>
 	readonly scannedFiles: number
 	readonly scannedBytes: number
@@ -782,6 +783,7 @@ export const makeRepoStore = (
 
 	const getBlob = async (
 		sha256: string,
+		onFetch?: () => void,
 	): Promise<{ readonly bytes: Uint8Array; readonly fromR2: boolean } | null> => {
 		assertSha256(sha256)
 		const cached = sqlOne(sql, "SELECT bytes FROM blobs_cache WHERE sha256 = ?", sha256)
@@ -794,6 +796,7 @@ export const makeRepoStore = (
 			return null
 		}
 		const lineage = getLineage()
+		onFetch?.()
 		const fetched = await r2.get(lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256))
 		if (fetched === null) {
 			return null
@@ -1793,12 +1796,18 @@ export const makeRepoStore = (
 				truncated = true
 				break
 			}
-			const loaded = await getBlob(entry.sha256)
-			if (loaded === null) {
-				continue
-			}
-			if (loaded.fromR2) {
+			const loaded = await getBlob(entry.sha256, () => {
 				r2Fetches += 1
+			})
+			if (loaded === null) {
+				return {
+					matches: [],
+					scannedFiles,
+					scannedBytes,
+					r2Fetches,
+					truncated: true,
+					unavailable: true,
+				}
 			}
 			scannedFiles += 1
 			scannedBytes += loaded.bytes.byteLength
@@ -1807,14 +1816,17 @@ export const makeRepoStore = (
 				continue
 			}
 			const lines = decoder.decode(loaded.bytes).split("\n")
+			if (lines.at(-1) === "") {
+				lines.pop()
+			}
 			for (let i = 0; i < lines.length; i += 1) {
+				if (matches.length >= maxMatches) {
+					truncated = true
+					break
+				}
 				const lineText = lines[i] ?? ""
 				if (lineText.includes(input.query)) {
 					matches.push({ path: entry.path, line: i + 1, text: lineText.slice(0, 500) })
-					if (matches.length >= maxMatches) {
-						truncated = true
-						break
-					}
 				}
 			}
 		}
@@ -2013,7 +2025,7 @@ export const makeRepoStore = (
 		putBlob,
 		uploadBlob,
 		unsentBlobs,
-		getBlob,
+		getBlob: (sha256: string) => getBlob(sha256),
 		getRefBlob,
 		hasBlobs,
 		nextR2OutboxAttemptAt,

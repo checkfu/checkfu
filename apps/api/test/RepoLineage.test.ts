@@ -476,6 +476,43 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
+	it("stops a search on the first unavailable object and counts the read", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		const refName = "refs/heads/main"
+		try {
+			let reads = 0
+			const store = makeRepoStore(
+				sql,
+				{
+					...r2.port,
+					get: async (key) => {
+						reads++
+						return r2.port.get(key)
+					},
+				},
+				{ maxSqliteCacheBytes: 0 },
+			)
+			store.ensureLineage("t_acme", "lin_search")
+			await store.applyFileChanges({
+				refName,
+				author: "agent",
+				message: "save",
+				writes: ["one", "two"].map((path, i) => ({
+					path,
+					bytes: new Uint8Array(MAX_CACHED_BLOB_BYTES + 1).fill(97 + i),
+				})),
+			})
+			r2.objects.clear()
+			reads = 0
+			const result = await store.grepRef({ refName, query: "missing", maxR2Fetches: 1 })
+			expect(reads).toBe(1)
+			expect(result).toMatchObject({ r2Fetches: 1, truncated: true, unavailable: true })
+		} finally {
+			close()
+		}
+	})
+
 	it("runs 0-VM file tools (read/write/delete/diff/restore) and bounded 0-VM grep with wake hint", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
