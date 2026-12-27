@@ -657,7 +657,7 @@ it.each(["snapshot", "history", "live"])("archive refresh with %s first", async 
 		await settle()
 		later.resolve()
 	} else {
-		await page.findByText("Idle")
+		await page.findByText("Waiting on you")
 		await waitFor(() => expect(document.title).toBe("Waiting on you: Triage · Checkfu"))
 		const field = page.getByRole("textbox", { name: "Message" })
 		fireEvent.input(field, { target: { value: "Still working?" } })
