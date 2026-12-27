@@ -63,6 +63,8 @@ export const parseSessionPage = (
 }
 
 type Batch = {
+	readonly bytes: number
+	readonly full: boolean
 	readonly page: { readonly data: ReadonlyArray<Session>; readonly next_page: string | null }
 	readonly lastScanned: string | undefined
 }
@@ -74,6 +76,7 @@ export const readSessionPage = <E, R>(
 		readonly page?: string
 		readonly limit: number
 		readonly most: number
+		readonly priorBytes: number
 	}) => Effect.Effect<Batch, E, R>,
 ) => {
 	// Metadata is only available after hydration. Bound each direction independently.
@@ -81,19 +84,27 @@ export const readSessionPage = <E, R>(
 		Effect.gen(function* () {
 			const data: Array<Session> = []
 			let after = start
+			let priorBytes = 0
 			let lastScanned: string | undefined
 			let remaining = filterMetadata ? 4 : 1
 			while (true) {
 				remaining--
-				const { page, lastScanned: last } = yield* scan({
+				const {
+					page,
+					lastScanned: last,
+					bytes,
+					full,
+				} = yield* scan({
 					order: direction,
 					limit: filterMetadata ? LIST_PAGE_MAX : want,
 					most: want - data.length,
+					priorBytes,
 					...(after === undefined ? {} : { page: after }),
 				})
+				priorBytes = bytes
 				lastScanned = last ?? lastScanned
 				data.push(...page.data)
-				if (page.next_page === null || data.length === want || remaining === 0) {
+				if (full || page.next_page === null || data.length === want || remaining === 0) {
 					return { page: listPage(data, page.next_page), lastScanned }
 				}
 				after = page.next_page
