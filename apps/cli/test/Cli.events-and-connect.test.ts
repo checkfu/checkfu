@@ -1929,6 +1929,62 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	}, 30_000)
 
+	it("writes only our reply when piping a line behind two other users", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const started = Promise.withResolvers<void>()
+					const release = Promise.withResolvers<void>()
+					const cli = yield* makeTestServer({
+						generate: ({ turn }) =>
+							Effect.gen(function* () {
+								if (turn === 1) {
+									started.resolve()
+									yield* Effect.promise(() => release.promise)
+								}
+								return {
+									thinking: null,
+									text: `Reply ${turn}.`,
+									input_tokens: 4,
+									output_tokens: 4,
+									stop_reason: { type: "end_turn" as const },
+								}
+							}),
+					})
+					const id = yield* createReadySession(cli)
+					for (const actor of ["alice", "bob"]) {
+						const sent = yield* cli.run([
+							"sessions:events",
+							"send",
+							"--session-id",
+							id,
+							"--event",
+							JSON.stringify({
+								type: "user.message",
+								actor,
+								content: [{ type: "text", text: actor }],
+							}),
+						])
+						expect(sent.exitCode).toBe(0)
+						yield* Effect.promise(() => started.promise)
+					}
+					const result = yield* cli.run(["sessions", "connect", "--session-id", id], {
+						stdin: "mine\n",
+						interceptFetch: async (next, request) => {
+							const response = await next(request)
+							if (request.method === "POST" && request.url.endsWith("/events")) {
+								release.resolve()
+							}
+							return response
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(result.stdout).toBe("Reply 3.\n")
+				}),
+			),
+		)
+	})
+
 	it("handles queued turns halted by refusal/budget_reached, mid-turn archival, and rejected piped interrupts", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

@@ -18,6 +18,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as HttpClientError from "effect/http/HttpClientError"
+import * as Latch from "effect/Latch"
 import * as Option from "effect/Option"
 import * as Pull from "effect/Pull"
 import * as Queue from "effect/Queue"
@@ -74,6 +75,7 @@ import {
 	hasTurnToInterrupt,
 	markCallsShown,
 	markSessionEnded,
+	observedTurnOf,
 	resolveFinalPipedError,
 	resolveStreamEndedError,
 	shouldInterruptOnCtrlC,
@@ -416,6 +418,7 @@ const renderConnectEvent = (
 	expectArchivedEvent: boolean,
 	rawStructuredMode: boolean,
 	inputIsPiped: boolean,
+	receipt: Latch.Latch | undefined,
 ): Effect.Effect<void, CliFailure, Command.CommandContext<"checkfu"> | Stdio.Stdio> =>
 	Effect.gen(function* () {
 		const eventSeq = event.seq
@@ -479,6 +482,15 @@ const renderConnectEvent = (
 				break
 			}
 			case "agent.message": {
+				if (receipt !== undefined) {
+					// The stream can deliver a reply before POST returns its assigned turn.
+					const submitted = current.sendInFlight
+						? yield* receipt.whenOpen(Ref.get(stateRef))
+						: current
+					if (!submitted.unsettledSubmittedTurns.has(observedTurnOf(current))) {
+						break
+					}
+				}
 				const text = event.content.map((block) => block.text).join("")
 				if (!rawStructuredMode) {
 					if (text.length > 0) {
@@ -1076,6 +1088,7 @@ export const sessionsConnectCommand = Command.make(
 			const initiallyLive =
 				initialSession.status !== "terminated" && initialSession.archived_at === null
 			const startsAtEnd = Option.isNone(input.after) && !isInteractiveTty && initiallyLive
+			const receipt = startsAtEnd && !rawStructuredMode ? yield* Latch.make(true) : undefined
 			let after = Option.getOrUndefined(input.after)
 			let headSeq = 0
 			if ((after !== undefined && after > 0) || startsAtEnd) {
@@ -1153,6 +1166,7 @@ export const sessionsConnectCommand = Command.make(
 							expectArchivedEvent,
 							rawStructuredMode,
 							!isInteractiveTty,
+							receipt,
 						),
 					),
 					Effect.catchCause((cause) =>
@@ -1473,10 +1487,17 @@ export const sessionsConnectCommand = Command.make(
 						if (state.ended) {
 							return yield* failure(`Cannot send input: session ${session.id} has already ended.`)
 						}
-						const action = yield* dispatchUserLine(client, sessionId, item, stateRef, {
+						const dispatch = dispatchUserLine(client, sessionId, item, stateRef, {
 							failOnInterruptError: true,
 							onInterruptedSend: (failure) => Ref.set(incompleteTurnRef, failure),
 						})
+						const action = yield* receipt === undefined
+							? dispatch
+							: Effect.acquireUseRelease(
+									receipt.close,
+									() => dispatch,
+									() => receipt.open,
+								)
 						if (action === "exit") {
 							explicitExit = true
 							return "explicit_exit" as const
