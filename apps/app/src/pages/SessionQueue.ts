@@ -74,7 +74,7 @@ const Events = UiSchema.TaggedEnum({ Acted: {} })
 
 const Message = UiSchema.TaggedEnum({
 	Change: { id: Schema.String, action: Action },
-	Changed: {},
+	Changed: { id: Schema.String },
 	Refused: { id: Schema.String, error: CollectionError },
 	Reload: {},
 })
@@ -95,7 +95,7 @@ class ChangeWaitingMessage extends Command.Service<ChangeWaitingMessage>()(
 				await (action === "steer"
 					? apiRequest(sessionsInputsSteer, { path })
 					: apiRequest(sessionsInputsCancel, { path }))
-				return Message.Changed()
+				return Message.Changed({ id })
 			} catch (error) {
 				return Message.Refused({ id, error: collectionError(error) })
 			}
@@ -142,8 +142,7 @@ export const SessionQueue = Html.component({
 					: $.evolve({ changing: { ...$.model.changing, [id]: action }, error: null })
 							.emit(Events.Acted())
 							.run(ChangeWaitingMessage.make({ sessionId: $.props.sessionId, id, action })),
-			// The message stays marked: it leaves the list with the next read.
-			Changed: ($) => $.model,
+			Changed: ($, { id }) => $.evolve({ changing: Record.remove($.model.changing, id) }),
 			Refused: ($, { id, error }) =>
 				$.evolve({ changing: Record.remove($.model.changing, id), error: error.message }),
 			Reload: ($) => $.run(ReloadSessionQueue.make()),

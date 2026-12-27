@@ -1013,6 +1013,7 @@ describe("sending a message from a session's page", () => {
 				],
 			}),
 		]
+		let requeue = true
 		let refusal: string | undefined = "The turn is another person's."
 		const page = await open(
 			[
@@ -1037,7 +1038,12 @@ describe("sending a message from a session's page", () => {
 							refusal = undefined
 							return { status: 409, body }
 						}
-						queue.splice(0, 1)
+						if (requeue) {
+							requeue = false
+							queue.push(input("evt_6", "Next message.", { queue_reason: "held" }))
+						} else {
+							queue.splice(0, 1)
+						}
 						return { body: { type: "session_input_steered", id: "evt_3", turn: 1 } }
 					}
 					return { body: { data: queue, next_page: null } }
@@ -1062,6 +1068,10 @@ describe("sending a message from a session's page", () => {
 			within(await waiting())
 				.getByRole("button", sendNow)
 				.click()
+			await within(page.container).findByText("Next message.")
+			const returned = within(await waiting()).getByRole("button", sendNow)
+			expect(returned.hasAttribute("disabled")).toBe(false)
+			returned.click()
 			await waitFor(async () => {
 				expect(within(await waiting()).queryByRole("button", sendNow)).toBeNull()
 			})
@@ -1069,7 +1079,7 @@ describe("sending a message from a session's page", () => {
 				page.requests
 					.filter(({ method, path }) => method === "POST" && path.includes("/inputs"))
 					.map(({ path }) => path),
-			).toEqual(Array.from({ length: 2 }, () => `/v1/sessions/${session.id}/inputs/evt_3/steer`))
+			).toEqual(Array.from({ length: 3 }, () => `/v1/sessions/${session.id}/inputs/evt_3/steer`))
 		} finally {
 			await page.unmount()
 		}
