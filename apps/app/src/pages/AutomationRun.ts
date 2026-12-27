@@ -25,6 +25,7 @@ import {
 	readAutomationRunNumber,
 	childRunPath,
 } from "../automation-run-path.ts"
+import { approvalDeadline } from "../effect-ui/ApprovalDeadline.ts"
 import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
@@ -106,6 +107,7 @@ const ApprovalAnswer = Schema.Struct({
 const ApprovalResponse = Schema.Struct({ error: Schema.NullOr(CollectionError) })
 const Model = Schema.Struct({
 	taskOpen: Schema.Boolean,
+	expired: Schema.Finite,
 	live: Schema.NullOr(SessionUpdate),
 	disconnected: Schema.NullOr(Schema.String),
 	approval: Schema.NullOr(
@@ -122,6 +124,7 @@ const Message = UiSchema.TaggedEnum({
 	OpenStep: StepLink,
 	Retry: {},
 	PollRun: {},
+	Expired: { at: Schema.Finite },
 	RefreshStatus: {},
 	RetryToolOutcome: {},
 	AnswerApproval: ApprovalAnswer.fields,
@@ -357,7 +360,7 @@ export const AutomationRun = Html.component({
 				? []
 				: [Head.title(`${automation.name} · Run #${run.run} · Checkfu`)]
 		},
-		init: () => ({ taskOpen: false, live: null, disconnected: null, approval: null }),
+		init: () => ({ expired: 0, taskOpen: false, live: null, disconnected: null, approval: null }),
 		subscriptions: ({ queries, model }) => {
 			const run = valueOf(queries.run)
 			const sessionId = run?.session_id ?? undefined
@@ -365,6 +368,11 @@ export const AutomationRun = Html.component({
 			const problem = errorOf(queries.run)
 			// The Session can advance between the Run read and attaching the event stream.
 			return [
+				approvalDeadline(
+					approvalWaits(run).map((wait) => Date.parse(wait.expires_at)),
+					model.expired,
+					Message.Expired,
+				),
 				run !== undefined &&
 					runNeedsRefresh(run) &&
 					problem?.signedOut !== true &&
@@ -441,6 +449,7 @@ export const AutomationRun = Html.component({
 					run.automation_id !== $.props.id ||
 					run.run !== readAutomationRunNumber($.props.run) ||
 					wait === undefined ||
+					Date.parse(wait.expires_at) <= $.model.expired ||
 					(prior?.answer.runId === runId &&
 						(prior.response === null ||
 							(prior.response.error === null && sameVisit(prior.answer, wait))))
@@ -462,6 +471,7 @@ export const AutomationRun = Html.component({
 				const args = target($.props)
 				return args === undefined ? $.model : $.run(ReloadRun.make(args))
 			},
+			Expired: ($, { at }) => $.evolve({ expired: at }),
 			PollRun: ($) => {
 				const run = valueOf($.queries.run)
 				return run === undefined ||
@@ -472,7 +482,7 @@ export const AutomationRun = Html.component({
 					: $.run(ReloadRun.make({ id: run.automation_id, run: run.run }))
 			},
 		},
-		view: (h, { taskOpen, live, approval, disconnected }) => {
+		view: (h, { taskOpen, live, approval, disconnected, expired }) => {
 			const { id, runs, page } = h.props
 			const links = automationLinks(id, h.props.from)
 			const filter = readRunHistoryFilter(runs)
@@ -657,9 +667,12 @@ export const AutomationRun = Html.component({
 											`Step ${wait.node}${wait.visit === undefined ? "" : ` · Visit ${wait.visit}`} · Expires `,
 											time(wait.expires_at),
 										),
-									h.div
-										.attrs(sx(styles.status))
-										.children(decide(wait, "approved"), decide(wait, "declined")),
+									Date.parse(wait.expires_at) <= expired &&
+										!(submitting && sameVisit(answer.answer, wait))
+										? h.p.children("Expired")
+										: h.div
+												.attrs(sx(styles.status))
+												.children(decide(wait, "approved"), decide(wait, "declined")),
 								)
 							}),
 						submitting ? h.p.attr("role", "status").children("Recording decision…") : null,

@@ -199,7 +199,7 @@ it("names the values an approval message is missing above its buttons", async ()
 		kind: "approval",
 		message: "Pay  EUR?",
 		absent_references: ["trigger.body.amount"],
-		expires_at: at,
+		expires_at: new Date(Date.now() + 60_000).toISOString(),
 	} as const
 	const { page } = await openRun({ status: "waiting", session_id: null, wait })
 	const approve = await waitFor(() => {
@@ -211,6 +211,24 @@ it("names the values an approval message is missing above its buttons", async ()
 	expect(missing.compareDocumentPosition(approve!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 })
 
+it("retires expired branch approvals while another branch still waits", async () => {
+	const { page, asked } = await openRun({
+		status: "waiting",
+		session_id: null,
+		branch_waits: [-1000, 60_000].map((offset, index) => ({
+			branch_id: `wfbranch_${index}`,
+			node: "review",
+			kind: "approval" as const,
+			message: index === 0 ? "Reserve it?" : "Accept the price?",
+			expires_at: new Date(Date.now() + offset).toISOString(),
+		})),
+	})
+	await page.findByText("Expired")
+	expect(page.getAllByRole("button", { name: "Approve" })).toHaveLength(1)
+	expect(page.getAllByRole("button", { name: "Decline" })).toHaveLength(1)
+	expect(asked.some((path) => path.endsWith("/approval"))).toBe(false)
+})
+
 it("names the branch whose approval was recorded", async () => {
 	const { page } = await openRun({
 		status: "waiting",
@@ -220,7 +238,7 @@ it("names the branch whose approval was recorded", async () => {
 			node: "review",
 			kind: "approval" as const,
 			message,
-			expires_at: at,
+			expires_at: new Date(Date.now() + 60_000).toISOString(),
 		})),
 	})
 	const approve = await waitFor(() => {
