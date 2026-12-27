@@ -169,7 +169,7 @@ export const enqueueWebhookSubscriber = (
 			}
 			return yield* Effect.logWarning(
 				"Skipped webhook delivery because subscription filters could not be read",
-				{ webhookId },
+				{ webhook_id: webhookId },
 			)
 		}
 		const filters = [current.success, historical.success]

@@ -1810,7 +1810,7 @@ export const makeSessionObjectController = (
 				// The next look comes after the usual tick, not after the growing wait of a failed job.
 				await runEffect(
 					Effect.logWarning("A waiting message was not started", {
-						sessionId: meta.sessionId,
+						session_id: meta.sessionId,
 						error,
 					}),
 				)
