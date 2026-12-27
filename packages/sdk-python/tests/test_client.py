@@ -701,6 +701,39 @@ class Calls(BothClients):
         for _, sent, _ in await self.both([gone], lambda api: api.agents.list(params={"nme": None})):
             self.assertEqual(sent[0].url.query, b"")
 
+    async def test_pages_keep_all_values_of_a_repeated_filter(self):
+        answers = [
+            dict(status_code=200, json={"data": [], "next_page": "p2"}),
+            dict(status_code=200, json={"data": [], "next_page": None}),
+        ]
+        types = ["agent.message", "agent.tool_result"]
+        params = httpx.QueryParams(types=types)
+        walk = lambda api: api.pages(api.sessions.events.list, "sess_1", params=params)
+        for result, sent, _ in await self.both(answers, walk):
+            self.assertEqual(result, [])
+            self.assertEqual([r.url.params.get_list("types") for r in sent], [types, types])
+
+    async def test_pages_keep_the_original_filters_and_starting_cursor_after_a_yield(self):
+        answers = [
+            dict(status_code=200, json={"data": [{"id": "e1"}], "next_page": "p2"}),
+            dict(status_code=200, json={"data": [], "next_page": "p1"}),
+            dict(status_code=200, json={"data": [], "next_page": None}),
+        ]
+
+        async def walk(api):
+            params = {"types": ["agent.message"], "page": "p1"}
+            items = api.pages(api.sessions.events.list, "sess_1", params=params)
+            first = await anext(items) if isinstance(api, AsyncCheckfu) else next(items)
+            self.assertEqual(first["id"], "e1")
+            params["types"].append("agent.tool_result")
+            params["page"] = "other"
+            return [item async for item in items] if isinstance(api, AsyncCheckfu) else list(items)
+
+        for result, sent, _ in await self.both(answers, walk):
+            self.assertIsInstance(result, httpx.RemoteProtocolError)
+            self.assertEqual([r.url.params["page"] for r in sent], ["p1", "p2"])
+            self.assertEqual([r.url.params.get_list("types") for r in sent], [["agent.message"]] * 2)
+
     async def test_pages_stops_before_requesting_the_same_cursor_twice(self):
         for first, cursors in (("p1", ["p1"]), (1, ["1"]), (None, ["p1", "p2", "p1"])):
             answers = [dict(status_code=200, json={"data": [], "next_page": cursor}) for cursor in cursors]

@@ -209,11 +209,17 @@ def _decode(response):
     return response.json() if response.content else None
 
 
-def _query(route, params):
+def _query_params(params):
     """The query to send. What is None is left out, which httpx would send as an empty value."""
+    if isinstance(params, httpx.QueryParams):
+        return params
     if isinstance(params, Mapping):
         params = {k: v for k, v in params.items() if v is not None}
-    query = httpx.QueryParams(params)
+    return httpx.QueryParams(params)
+
+
+def _query(route, params):
+    query = _query_params(params)
     if unknown := [name for name in query if name not in route.query]:
         takes = ", ".join(route.query) or "none"
         raise TypeError(
@@ -693,11 +699,10 @@ def _items(page):
 def _next_page(params, cursor, seen):
     if not isinstance(cursor, str):
         raise httpx.RemoteProtocolError("Expected next_page to be a string or null")
-    first = (params or {}).get("page")
-    if cursor in seen or (first is not None and cursor == str(first)):
+    if cursor in seen or cursor in params.get_list("page"):
         raise httpx.RemoteProtocolError("The API returned a page cursor that was already requested")
     seen.add(cursor)
-    return {**(params or {}), "page": cursor}
+    return params.set("page", cursor)
 
 
 class _Group(SimpleNamespace):
@@ -843,11 +848,12 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
     ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
-        page = _list_method(method)(*ids, params=params)
+        query = _query_params(params)
+        page = _list_method(method)(*ids, params=query)
         yield from _items(page)
         seen: set[str] = set()
         while (cursor := page.get("next_page")) is not None:
-            page = method(*ids, params=_next_page(params, cursor, seen))
+            page = method(*ids, params=_next_page(query, cursor, seen))
             yield from _items(page)
 
     def run_with_local_tools(
@@ -978,12 +984,13 @@ class AsyncCheckfu(
         self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
-        page = await _list_method(method)(*ids, params=params)
+        query = _query_params(params)
+        page = await _list_method(method)(*ids, params=query)
         for item in _items(page):
             yield item
         seen: set[str] = set()
         while (cursor := page.get("next_page")) is not None:
-            page = await method(*ids, params=_next_page(params, cursor, seen))
+            page = await method(*ids, params=_next_page(query, cursor, seen))
             for item in _items(page):
                 yield item
 
