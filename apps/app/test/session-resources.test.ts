@@ -30,6 +30,32 @@ const repository = (fields: Partial<Extract<ResourceDraft, { type: "github_repos
 	}) satisfies ResourceDraft
 
 describe("session resources", () => {
+	it("retains checkout settings only for the same repository", () => {
+		const [draft] = resourceDraftsOf([
+			{
+				type: "github_repository",
+				url: "https://github.com/acme/api",
+				depth: 2,
+				sparse_paths: ["packages/api"],
+			},
+		])
+		if (draft?.type !== "github_repository") {
+			throw new Error("Expected a repository draft")
+		}
+		const same = "https://github.com/Acme/API.git"
+		expect(resourceBody({ ...draft, ...editRepositoryUrl(draft, same) })).toEqual({
+			type: "github_repository",
+			url: "https://github.com/Acme/API",
+			depth: 2,
+			sparse_paths: ["packages/api"],
+		})
+		const url = "https://github.com/acme/docs"
+		expect(resourceBody({ ...draft, ...editRepositoryUrl(draft, url) })).toEqual({
+			type: "github_repository",
+			url,
+		})
+	})
+
 	it("omits the default Artifact directory and includes an explicit directory in the body and identity", () => {
 		const draft = { type: "artifact", artifactId: "art_1", version: "3", mountPath: "" } as const
 		expect(resourceBody(draft)).toEqual({ type: "artifact", artifact_id: "art_1", version: 3 })

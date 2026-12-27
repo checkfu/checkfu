@@ -559,6 +559,29 @@ it("preserves the local clock when choosing a repeat preset during creation", as
 	}
 })
 
+it("keeps a pull request's checkout options when making the repository read-only", async () => {
+	const repository = {
+		type: "github_repository",
+		url: "https://github.com/acme/api",
+		checkout: { type: "pull_request", number: 12 },
+		depth: 3,
+		sparse_paths: ["packages/api"],
+	} as const
+	const page = await editor({ initial: { ...automation, resources: [repository] } })
+	try {
+		const readOnly = await within(page.container).findByRole("checkbox", { name: "Read-only" })
+		await click(readOnly)
+		await waitFor(() => expect(button(page.container, "Save").disabled).toBe(false))
+		await submit(page.container.querySelector("form"))
+		await waitFor(() => expect(page.writes()).toHaveLength(1))
+		expect(page.writes()).toEqual([
+			expect.objectContaining({ resources: [{ ...repository, access: "read_only" }] }),
+		])
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("preserves both Automation upload IDs while correcting overlapping paths", async () => {
 	const page = await editor()
 	const fetch = globalThis.fetch

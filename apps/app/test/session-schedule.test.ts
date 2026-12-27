@@ -1,5 +1,10 @@
+import { GitHubRepositoryResource } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { afterEach, expect, it, vi } from "vitest"
+import { createBodyOf } from "../src/automation-draft.ts"
+import { SessionResourceInput } from "../src/effect-ui/WorkspaceData.ts"
+import { resourceBody } from "../src/session-resources.ts"
 import { loadSessionSchedule, readStartingEvents } from "../src/session-schedule.ts"
 import { loadSessionWorkspace } from "../src/session-workspace-copy.ts"
 import { stubApi } from "./native-dom.ts"
@@ -45,9 +50,9 @@ it("allows a session with no messages to start an empty task draft", async () =>
 	expect(await readStartingEvents("sess_source")).toEqual([])
 })
 
-it("names an untitled session by its short id when scheduling it or reusing its workspace", async () => {
+const sourceSession = (): JsonSession => {
 	const at = "2026-12-19T00:00:00.000Z"
-	const untitled: JsonSession = {
+	return {
 		type: "session",
 		id: "sess_18e1aaaaaaaaaaaa80257260c0281255c2a3",
 		title: null,
@@ -75,6 +80,10 @@ it("names an untitled session by its short id when scheduling it or reusing its 
 		updated_at: at,
 		archived_at: null,
 	}
+}
+
+it("names an untitled session by its short id when scheduling it or reusing its workspace", async () => {
+	const untitled = sourceSession()
 	stubApi(({ path }) => ({
 		body: path.includes("/events") ? { data: [], next_page: null } : untitled,
 	}))
@@ -83,4 +92,26 @@ it("names an untitled session by its short id when scheduling it or reusing its 
 	expect(scheduled.draft.name).toBe("Scheduled session")
 	const reused = await loadSessionWorkspace(untitled.id, new AbortController().signal)
 	expect(reused.title).toBe(scheduled.title)
+})
+
+it("copies the history depth and sparse folders into both a session and an automation", async () => {
+	const mount = {
+		type: "github_repository",
+		url: "https://github.com/acme/api",
+		checkout: { type: "pull_request", number: 12 },
+		access: "read_only",
+		depth: 0,
+		sparse_paths: ["packages/api", "docs"],
+		mount_path: "/workspace/api",
+	}
+	const resource = Schema.decodeUnknownSync(GitHubRepositoryResource)({ ...mount, id: "sesrsc_1" })
+	const source = { ...sourceSession(), resources: [resource] }
+	stubApi(({ path }) => ({
+		body: path.includes("/events") ? { data: [], next_page: null } : source,
+	}))
+	const reused = await loadSessionWorkspace(source.id, new AbortController().signal)
+	const copies = reused.workspace.resources.map(resourceBody)
+	expect(Schema.decodeSync(Schema.Array(SessionResourceInput))(copies)).toEqual([mount])
+	const scheduled = await loadSessionSchedule(source.id)
+	expect(createBodyOf(scheduled.draft).resources).toEqual([mount])
 })
