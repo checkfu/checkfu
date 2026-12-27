@@ -135,6 +135,7 @@ import {
 	MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS,
 	MAX_FILE_MOUNT_RELATIVE_LENGTH,
 	MAX_MOUNT_PATH_LENGTH,
+	filePathWithinUploads,
 	isRelativeFileMountPath,
 	mountSegment,
 } from "./PathSegment.ts"
@@ -3987,12 +3988,12 @@ const StoredFileMountParams = Schema.Struct({
 
 const RootedFileMountPath = Schema.String.check(
 	Schema.isMinLength(2),
-	Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH + 1),
+	Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
 	Schema.isPattern(new RegExp(`^/${ARTIFACT_PATH.source.slice(1)}`, "u"), {
 		expected: "a path starting with / without empty segments, . or ..",
 	}),
 	Schema.makeFilter((path) =>
-		isRelativeFileMountPath(path.slice(1))
+		isRelativeFileMountPath(filePathWithinUploads(path))
 			? undefined
 			: "Expected a file path inside the uploads directory",
 	),
