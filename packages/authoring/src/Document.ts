@@ -111,7 +111,7 @@ export const agentDefinitionYaml = ({
 					? model
 					: model.provider_credential_id === undefined &&
 						  model.effort === undefined &&
-						  !model.fallbacks?.length
+						  model.fallbacks === undefined
 						? model.id
 						: model,
 			...(description === undefined || description === null ? {} : { description }),

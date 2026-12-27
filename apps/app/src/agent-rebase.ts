@@ -199,7 +199,8 @@ const sameField = (a: AgentDraft, b: AgentDraft, field: (typeof FIELDS)[number])
 		case "model":
 			return (
 				exactOrTrimmed(a.model, a.savedModel) === exactOrTrimmed(b.model, b.savedModel) &&
-				(a.modelCredential ?? null) === (b.modelCredential ?? null)
+				(a.modelCredential ?? null) === (b.modelCredential ?? null) &&
+				same(a.modelFallbacks ?? [], b.modelFallbacks ?? [])
 			)
 		case "gitIdentity":
 			return same(gitIdentityOf(a), gitIdentityOf(b))
@@ -500,6 +501,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 			model: changedDraft("model").model,
 			modelEffort: changedDraft("modelEffort").modelEffort,
 			modelCredential: changedDraft("model").modelCredential,
+			modelFallbacks: changedDraft("model").modelFallbacks,
 			savedModel: changedDraft("model").savedModel,
 			system: changedDraft("system").system,
 			description: changedDraft("description").description,

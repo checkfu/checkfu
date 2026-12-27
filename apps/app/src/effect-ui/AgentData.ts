@@ -19,6 +19,7 @@ import {
 	Skills,
 	Subagents,
 	ResourceMetadata,
+	ModelFallbacks,
 	ReasoningEffort,
 } from "./AgentReads.ts"
 import { isOtherTool } from "../agent-tool-kinds.ts"
@@ -159,6 +160,7 @@ export const Draft = Schema.Struct({
 	name: Schema.String,
 	repliesOnly: Schema.Boolean,
 	model: Schema.String,
+	modelFallbacks: Schema.optional(ModelFallbacks),
 	modelEffort: Schema.optional(Schema.NullOr(ReasoningEffort)),
 	modelCredential: Schema.optional(Schema.NullOr(Schema.String)),
 	system: Schema.NullOr(Schema.String),

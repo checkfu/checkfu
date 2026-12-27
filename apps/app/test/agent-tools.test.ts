@@ -1166,6 +1166,39 @@ describe("agent revision navigation", () => {
 		},
 	)
 
+	it("writes the reordered backup list after switching from YAML to the form", async () => {
+		const saved = {
+			...exactAgent,
+			model: { id: exactAgent.model.id, fallbacks: [{ id: "first" }, { id: "second" }] },
+		}
+		const view = await openRoute(agentPath, saved)
+		await click(await view.findByRole("button", { name: "Edit" }, routeRenderWait))
+		const source = await sourceIn(view)
+		const definition = codec.parseAgentDefinition(source.value)
+		expect(definition.model).toEqual(saved.model)
+		const model = { id: saved.model.id, fallbacks: [...saved.model.fallbacks].reverse() }
+		await type(source, codec.agentDefinitionYaml({ ...definition, model }))
+		await click(view.getByRole("button", { name: "Form" }))
+		await view.findByText(/second, first/, undefined, routeRenderWait)
+		await submit(view.container.querySelector("form"))
+		await view.findByRole("button", { name: "Edit" }, routeRenderWait)
+		expect(view.posts()).toEqual([{ version: saved.version, model }])
+	})
+	it("explicitly clears the saved backups before switching to a workspace model", async () => {
+		const saved = {
+			...exactAgent,
+			model: { id: exactAgent.model.id, fallbacks: [{ id: "second" }] },
+		}
+		const view = await openRoute(agentPath, saved)
+		await click(await view.findByRole("button", { name: "Edit" }, routeRenderWait))
+		await click(await view.findByRole("button", { name: "Remove backup models" }, routeRenderWait))
+		await type(view.container.querySelector("#agent-model"), "workspace-default")
+		await submit(view.container.querySelector("form"))
+		await view.findByRole("button", { name: "Edit" }, routeRenderWait)
+		expect(view.posts()).toEqual([
+			{ version: saved.version, model: { id: "workspace-default", fallbacks: [] } },
+		])
+	})
 	it("saves untouched YAML without writing or changing the saved representation", async () => {
 		const view = await editExactAgent()
 		const source = await sourceIn(view)

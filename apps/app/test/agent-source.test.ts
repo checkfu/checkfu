@@ -121,6 +121,27 @@ describe("dashboard agent definitions", () => {
 		expect(changesFromSource(saved, source)).toEqual({})
 	})
 
+	it("keeps ordered backup models in the form and writes explicit YAML edits", () => {
+		const saved = {
+			...agent,
+			model: { id: "gpt-6-luna", fallbacks: [{ id: "gpt-6.2-sol" }, { id: "gpt-6-mini" }] },
+		}
+		const draft = draftOf(saved)
+		const yaml = codec.agentDefinitionYaml(editSourceBody(draft))
+		expect(codec.parseAgentDefinition(yaml).model).toEqual(saved.model)
+		expect(bodyOf({ ...draft, name: "Edited" }).model).toEqual(saved.model)
+		expect(changesFromSource(saved, codec.parseAgentDefinition(yaml))).toEqual({})
+		for (const fallbacks of [[...saved.model.fallbacks].reverse(), []]) {
+			const model = { id: saved.model.id, fallbacks }
+			const edited = codec.parseAgentDefinition(
+				codec.agentDefinitionYaml({ ...editSourceBody(draft), model }),
+			)
+			expect(changesFromSource(saved, edited)).toEqual({ model })
+		}
+		expect(changesFromSource(saved, { ...editSourceBody(draft), model: saved.model.id })).toEqual(
+			{},
+		)
+	})
 	it("preserves reasoning effort across form and YAML edits and distinguishes omission from clearing", () => {
 		const saved = { ...agent, model: { id: agent.model.id, effort: "medium" as const } }
 		const draft = draftOf(saved)
