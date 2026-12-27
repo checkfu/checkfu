@@ -24,7 +24,7 @@ import {
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../text-limits.ts"
-import { sessionCallsOf } from "../tool-calls.ts"
+import { sessionCallsOf, unresolvedAnswers } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
@@ -660,7 +660,7 @@ export const SessionDetail = Html.component({
 					) {
 						return requestSignIn()
 					}
-					const current = observed()
+					const current = observed().evolve({ answers: unresolvedAnswers(model.answers, fold) })
 					const more = history?.more._tag
 					if (model.searchingEarlier && more !== "Loading") {
 						const searchingEarlier = more === "Available"
@@ -703,9 +703,11 @@ export const SessionDetail = Html.component({
 					const incoming = message.events
 					const tail = mergeBySeq(model.tail, incoming)
 					const loaded = transcriptEvents(stored, tail)
+					const calls = sessionCallsOf(loaded)
 					const first = firstUnselected(loaded)
 					const incomingEnd = endIn(sessionId, incoming)
 					const updated = $.evolve({
+						answers: unresolvedAnswers(model.answers, calls.fold),
 						tail,
 						...(incomingEnd === "archived" ? closeDialogs : {}),
 						selectedMatch: first?.seq ?? model.selectedMatch,
@@ -714,7 +716,7 @@ export const SessionDetail = Html.component({
 					return open &&
 						incomingEnd === undefined &&
 						history?.more._tag === "Available" &&
-						sessionCallsOf(loaded).unseen.length > 0
+						calls.unseen.length > 0
 						? next.loadMore("history")
 						: next
 				}
