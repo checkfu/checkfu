@@ -46,11 +46,21 @@ it.skipIf(!required && !chrome)(
 				.toMatchObject({ requires_action: true })
 
 			let archiveRequests = 0
+			const release = Promise.withResolvers<void>()
+			let reopening = false
+			let reading = false
 			const renameRequests: Array<unknown> = []
 			const listQueries: Array<URLSearchParams> = []
 			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search, searchParams } = new URL(request.url)
+				if (request.method === "GET" && archiveRequests > 0 && pathname === `/v1${path}`) {
+					reading = reopening
+					await release.promise
+				}
+				if (reopening && pathname === `/v1${path}/events/stream`) {
+					await release.promise
+				}
 				if (request.method === "POST" && pathname === `/v1${path}`) {
 					renameRequests.push(await request.clone().json())
 					if (renameRequests.length === 1) {
@@ -243,7 +253,21 @@ it.skipIf(!required && !chrome)(
 								),
 							"archived session listed in history",
 						)
-						await click(sessionRow, name)
+						reopening = true
+						try {
+							await click(sessionRow, name)
+							await until(() => reading, "reopening the archived session")
+							expect(
+								await evaluate("document.querySelector('textarea[aria-label=Message]')"),
+							).toBeNull()
+							expect(
+								await evaluate<boolean>(
+									`[...document.querySelectorAll("main button")].some(button=>["Archive","Rename"].includes(button.textContent.trim()))`,
+								),
+							).toBe(false)
+						} finally {
+							release.resolve()
+						}
 						await transcript(toolPauseExample.setupReply)
 						expect(await evaluate("location.pathname")).toBe(path)
 						expect(await evaluate("new URLSearchParams(location.search).get('from')")).toBe(
