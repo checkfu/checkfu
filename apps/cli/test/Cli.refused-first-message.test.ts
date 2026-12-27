@@ -133,3 +133,15 @@ it.live("lets a script repeat a refused command that finds the same session, or 
 		}),
 	),
 )
+
+it.live("removes the temporary doctor session when the workspace refuses its turn", () =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const { run, sessions } = yield* fullWorkspace
+			const before = yield* sessions
+			const refused = yield* run("doctor", "--probe", "--model", "gpt-6.2-sol")
+			expect(refused.exitCode).toBe(1)
+			expect(yield* sessions).toEqual(before)
+		}),
+	),
+)
