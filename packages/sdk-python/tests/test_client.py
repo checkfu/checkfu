@@ -1311,7 +1311,13 @@ class LocalTools(BothClients):
 
         receipt = {"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]}
         history = [running(2), custom_call("mine"), idle(2, "requires_action", "mine")]
-        for tool, count in ((add, 0), (lambda value: add(value), 3)):
+        pending = []
+
+        def wrapped(value):
+            pending.append(add(value))
+            return pending[-1]
+
+        for tool, count in ((add, 0), (wrapped, 3)):
             sent = []
             answers = [
                 dict(status_code=200, json={"data": []}), dict(status_code=200, json=receipt),
@@ -1328,6 +1334,7 @@ class LocalTools(BothClients):
                     with self.assertRaisesRegex(TypeError, "add is async: use AsyncCheckfu"):
                         api.run_with_local_tools("ses_1", "Add.", {"add": tool})
             self.assertEqual(len(sent), count)
+        self.assertEqual(inspect.getcoroutinestate(pending[0]), inspect.CORO_CLOSED)
 
     async def test_waits_for_an_async_function(self):
         async def add(value):
