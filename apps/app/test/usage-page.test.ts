@@ -66,6 +66,13 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 					totals: { ...totals(3, 1500, 3_000_000), unpriced_requests: 1 },
 					machine: { duration_ms: 125_000 },
 					agent: { duration_ms: 7_380_000 },
+					storage: {
+						counted_on: "2026-12-12T00:00:00.000Z",
+						bytes: 7168,
+						files_bytes: 4096,
+						artifacts_bytes: 2048,
+						memories_bytes: 1024,
+					},
 					groups: [
 						{ key: "agent_release", ...totals(2, 1200, 2_800_000), unpriced_requests: 1 },
 						{ key: "agent_missing", ...totals(1, 300, 200_000) },
@@ -86,6 +93,14 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	expect(shown?.textContent).toContain("1,500")
 	expect(shown?.textContent).toContain("2 min 5 s")
 	expect(shown?.textContent).toContain("2 h 3 min")
+	const stored = page.getByRole("region", { name: "Workspace storage" })
+	expect(stored.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-12T00:00:00.000Z")
+	expect([...stored.querySelectorAll("dd")].map((value) => value.textContent)).toEqual([
+		"7,168 bytes",
+		"4,096 bytes",
+		"2,048 bytes",
+		"1,024 bytes",
+	])
 	const since = "2026-12-13T00:00:00.000Z"
 	expect(
 		sent
