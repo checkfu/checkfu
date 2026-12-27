@@ -309,11 +309,22 @@ function ListedTools(
 				.children("Catalog server: tools it marks read-only run without asking by default."),
 		h.ul.attrs(sx(styles.previewList)).children(
 			page.items.map(({ name, description, effect }, index) => {
-				const rule = server?.overrides.find((item) => item.name === name)
+				const rules = server?.overrides ?? []
+				const rule = rules.find((item) => item.match === undefined && item.name === name)
 				const enabled = (rule?.enabled ?? server?.defaultEnabled) !== false
-				const policy = rule?.policy || server?.fallback
+				const excluded = rules.some((item) => item.match === "exclude" && item.name === name)
+				const prefix = excluded
+					? undefined
+					: rules
+							.filter((item) => item.match === "prefix" && name.startsWith(item.name))
+							.sort((a, b) => b.name.length - a.name.length)[0]
+				const policy = rule?.policy || prefix?.policy || server?.fallback
 				const permission =
-					policy === "always_allow" || (!policy && effect === "read") ? "Always run" : "Ask first"
+					policy === "always_allow" || (!policy && effect === "read")
+						? "Always run"
+						: policy === "allow_read_only"
+							? "Runs if marked read-only, otherwise asks first"
+							: "Ask first"
 				const usableName = name.length > 0 && name.length <= MAX_MCP_TOOL_NAME_LENGTH
 				const canAdd =
 					server !== undefined &&

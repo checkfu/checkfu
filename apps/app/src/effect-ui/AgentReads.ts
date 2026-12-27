@@ -76,7 +76,12 @@ export const Agent = Schema.Struct({
 	system: Schema.NullOr(Schema.String),
 	description: Schema.NullOr(Schema.String),
 	mcp_servers: Schema.Array(
-		Schema.Struct({ type: Schema.Literal("url"), name: Schema.String, url: Schema.String }),
+		Schema.Struct({
+			type: Schema.Literal("url"),
+			name: Schema.String,
+			url: Schema.String,
+			send_caller_token: Schema.optionalKey(Schema.Boolean),
+		}),
 	),
 	tools: Schema.Array(ApiAgentTool),
 	...AgentSettings,

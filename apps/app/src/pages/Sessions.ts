@@ -119,6 +119,7 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 	args: SessionCriteria,
 	tags: [SessionsChanged],
 	success: Schema.Struct({
+		search: SessionCriteria,
 		data: Schema.Array(SessionRow),
 		next_page: Schema.NullOr(Schema.String),
 		prev_page: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -127,33 +128,33 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 	staleTime: 0,
 	refetchInterval: "15 seconds",
 }) {
-	static readonly layer = this.toLayer(
-		({ page, status, agent, agent_version, title, include_archived }) =>
-			Effect.tryPromise({
-				try: (signal) =>
-					apiRequest(sessionsList, {
-						query: {
-							limit: 25,
-							order: "desc",
-							...(page === undefined ? {} : { page }),
-							...(status === "waiting"
-								? { requires_action: true }
-								: status === undefined
-									? {}
-									: {
-											statuses: [status],
-											...(status === "idle" ? { requires_action: false } : {}),
-										}),
-							...(title === undefined ? {} : { title }),
-							...(include_archived === "true" ? { include_archived: true } : {}),
-							...(agent === undefined ? {} : { agent_id: agent }),
-							...(agent_version === undefined ? {} : { agent_version }),
-						},
-						signal,
-					}),
-				catch: collectionError,
-			}),
-	)
+	static readonly layer = this.toLayer((search) => {
+		const { page, status, agent, agent_version, title, include_archived } = search
+		return Effect.tryPromise({
+			try: (signal) =>
+				apiRequest(sessionsList, {
+					query: {
+						limit: 25,
+						order: "desc",
+						...(page === undefined ? {} : { page }),
+						...(status === "waiting"
+							? { requires_action: true }
+							: status === undefined
+								? {}
+								: {
+										statuses: [status],
+										...(status === "idle" ? { requires_action: false } : {}),
+									}),
+						...(title === undefined ? {} : { title }),
+						...(include_archived === "true" ? { include_archived: true } : {}),
+						...(agent === undefined ? {} : { agent_id: agent }),
+						...(agent_version === undefined ? {} : { agent_version }),
+					},
+					signal,
+				}),
+			catch: collectionError,
+		}).pipe(Effect.map((result) => ({ ...result, search })))
+	})
 }
 
 const AgentScope = Schema.Struct({ id: Schema.String, version: Schema.optionalKey(Schema.Int) })
@@ -322,7 +323,11 @@ const Sessions = Html.component({
 				: hrefWith(`/agents/${encodeURIComponent(props.agent)}`, { version: props.agent_version })
 		const appliedTitle = props.title ?? ""
 		const title = model.titleDraft?.applied === appliedTitle ? model.titleDraft.value : appliedTitle
-		const result = Option.getOrUndefined(AsyncResult.value(page))
+		const loaded = Option.getOrUndefined(AsyncResult.value(page))
+		const requested = sessionListHref(h.props)
+		const listPath = loaded ? sessionListHref({ ...h.props, search: loaded.search }) : requested
+		const current = listPath === requested
+		const result = current || loaded?.data.length ? loaded : undefined
 		const previous = result?.prev_page ?? null
 		const error = Option.getOrUndefined(AsyncResult.error(page))
 		const link = (href: string) => SessionsMessage.ClickedLink({ href })
@@ -348,7 +353,6 @@ const Sessions = Html.component({
 				: null
 		const start = () =>
 			actionLink(h, startPath, link(startPath), "default").children(Plus(h), "New session")
-		const listPath = sessionListHref(h.props)
 		const sessionLink = (session: SessionRow) => {
 			const href = hrefWith(`/sessions/${encodeURIComponent(session.id)}`, {
 				from: listPath === "/sessions" ? undefined : listPath,
@@ -597,7 +601,7 @@ const Sessions = Html.component({
 				: (result?.data ?? []).length === 0 && error !== undefined
 					? null
 					: sessionTable(result?.data ?? [], result === undefined ? PENDING_ROWS : undefined),
-			result === undefined
+			result === undefined || !current
 				? null
 				: Pager(h, {
 						newest: props.page === undefined ? null : sessionListHref(h.props, { page: undefined }),

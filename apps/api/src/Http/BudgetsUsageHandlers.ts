@@ -60,7 +60,9 @@ const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): Budg
 		soft_threshold_reached: spent >= state.soft_limit,
 		hard_threshold_reached: spent >= state.hard_limit,
 		blocked_by_unpriced_request:
-			state.status === "active" && state.unpriced_period_key === currentPeriod,
+			state.status === "active" &&
+			state.action === "block" &&
+			state.unpriced_period_key === currentPeriod,
 		created_at: DateTime.makeUnsafe(state.created_at),
 		updated_at: DateTime.makeUnsafe(state.updated_at),
 		archived_at: state.status === "archived" ? DateTime.makeUnsafe(state.archived_at) : null,
@@ -403,9 +405,22 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						const updated = yield* tenants.forTenant(workspaceId).updateWorkspaceBudget({
 							id: params.budget_id,
 							workspace_id: workspaceId,
+							expected: {
+								name: current.name,
+								action: current.action,
+								hard_limit: current.hard_limit,
+								soft_limit: current.soft_limit,
+							},
 							...change,
 						})
 						if (!updated.ok) {
+							if (updated.error === "changed") {
+								return yield* reject(
+									409,
+									"The budget changed. Read it again before retrying this edit.",
+									{ resource_id: params.budget_id },
+								)
+							}
 							return yield* rejectBudgetMutation(params.budget_id, updated.error)
 						}
 						yield* appendWorkspaceAudit({

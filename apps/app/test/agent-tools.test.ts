@@ -63,8 +63,8 @@ const agent: JsonAgent = {
 
 const Changed = UiSchema.TaggedEnum({ Draft: { draft: Draft } })
 
-const open = async () => {
-	const held = { draft: draftOf(agent) }
+const open = async (initial = agent) => {
+	const held = { draft: draftOf(initial) }
 	const Form = Html.component({ name: "AgentToolFixture", model: Draft, message: Changed }).make({
 		init: () => held.draft,
 		update: {
@@ -103,6 +103,68 @@ const permissions = (container: HTMLElement): ReadonlyArray<string> =>
 	permissionFields(container).map((select) => select.value)
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([true, false])(
+	"retains caller tokens set to %s only for the saved URL",
+	async (send_caller_token) => {
+		const saved = {
+			type: "url",
+			name: "git",
+			url: "https://git.example.com/mcp",
+			send_caller_token,
+		} as const
+		const form = await open({ ...agent, mcp_servers: [saved] })
+		try {
+			const server = () => bodyOf(form.held.draft).mcp_servers?.[0]
+			await type(names(form.container)[0] ?? null, "issues")
+			expect(server()).toEqual({ ...saved, name: "issues" })
+			const url = within(form.container).getByLabelText<HTMLInputElement>("URL")
+			await type(url, "https://other.example.com/mcp")
+			expect(server()).not.toHaveProperty("send_caller_token")
+			await type(url, saved.url)
+			expect(server()).toEqual({ ...saved, name: "issues" })
+		} finally {
+			await form.unmount()
+		}
+	},
+)
+
+it("changes visibility without changing prefix rules, exceptions or tool retries", async () => {
+	const configs = [
+		{ name: "get", match: "prefix", permission_policy: { type: "always_ask" } },
+		{ name: "get_status", match: "exclude" },
+		{ name: "get", enabled: true, idempotent: false },
+	] as const
+	const form = await open({
+		...agent,
+		tools: [
+			{
+				type: "mcp_toolset",
+				mcp_server_name: "git",
+				default_config: { idempotent: true },
+				configs: [...configs],
+			},
+		],
+	})
+	try {
+		expect(within(form.container).getByText(/Tools starting with get/u)).toBeDefined()
+		expect(problemsOf(form.held.draft, duplicateJsonMember).servers.size).toBe(0)
+		await choose(
+			within(form.container).getByRole<HTMLSelectElement>("combobox", { name: "Available tools" }),
+			"selected",
+		)
+		expect(bodyOf(form.held.draft).tools).toEqual([
+			{
+				type: "mcp_toolset",
+				mcp_server_name: "git",
+				default_config: { enabled: false, idempotent: true },
+				configs,
+			},
+		])
+	} finally {
+		await form.unmount()
+	}
+})
 
 it("enables Session follow-ups with the reserved MCP connector and default approval", async () => {
 	const form = await open()
@@ -549,7 +611,7 @@ describe("agent revision navigation", () => {
 						return { body: current }
 					}
 					await beforeRevisionRead?.(pinned)
-					const saved = history.find(({ version }) => pinned === String(version))
+					const saved = [current, ...history].find(({ version }) => pinned === String(version))
 					if (saved !== undefined) {
 						return { body: saved }
 					}
@@ -934,6 +996,45 @@ describe("agent revision navigation", () => {
 		])
 	})
 
+	it("shows spending and execution changes even when the primary model and prompt match", async () => {
+		const before = { ...head, default_model_spend_limit_micro_usd: 1_000_000 }
+		const latest: JsonAgent = {
+			...before,
+			version: 3,
+			default_model_spend_limit_micro_usd: 7_000_001,
+			model: { ...head.model, fallbacks: [{ id: "alternate-a" }, { id: "alternate-b" }] },
+			turn_timeout_seconds: 300,
+			stream_idle_timeout_seconds: 90,
+			requires_action_timeout_seconds: 600,
+			max_identical_tool_calls: 4,
+			max_tool_calls_per_turn: 20,
+			handoff_tools: ["transfer"],
+			memory_stores: [{ type: "default", access: "read_only" }],
+			git_identity: { name: "Bot", email: "bot@example.test" },
+		}
+		const view = await openRoute(agentPath + "?compare=2", latest, [before, revision])
+		const table = within(
+			await view.findByRole("table", { name: "Agent version comparison" }, routeRenderWait),
+		)
+		const spend = table.getByRole("rowheader", { name: "Model spend limit" }).closest("tr")
+		expect(spend?.textContent).toContain("$1.00")
+		expect(spend?.textContent).toContain("$7.000001")
+		for (const label of [
+			"Backup models",
+			"Turn timeout",
+			"Stream idle timeout",
+			"Action timeout",
+			"Identical tool call limit",
+			"Tool calls per turn",
+			"Handoff tools",
+			"Memory stores",
+			"Git author",
+		]) {
+			expect(table.getByRole("rowheader", { name: label })).toBeDefined()
+		}
+		expect(table.getByText("alternate-a, alternate-b")).toBeDefined()
+		expect(table.queryByRole("rowheader", { name: "Model" })).toBeNull()
+	})
 	it("compares the current version with an older one on the live agent, which keeps Edit and Archive", async () => {
 		const latest = { ...head, version: 3, system: "Latest instructions" }
 		const view = await openRoute(agentPath, latest, [head, revision])

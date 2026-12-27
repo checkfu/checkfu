@@ -163,6 +163,29 @@ describe("Session workspace files", () => {
 					] as const) {
 						expect([path, (yield* get(apiFetch, path)).status]).toEqual([path, status])
 					}
+					const large = [...world.repoClient.r2Objects].find(
+						([, bytes]) => bytes.length === 1024 * 1024 + 1,
+					)
+					if (!large) {
+						throw new Error("Expected the uncached workspace file")
+					}
+					const search = `${base}/search?query=aaa&path=/workspace/big.txt`
+					world.repoClient.r2Objects.delete(large[0])
+					try {
+						expect((yield* get(apiFetch, search)).status).toBe(503)
+					} finally {
+						world.repoClient.r2Objects.set(...large)
+					}
+					expect((yield* get(apiFetch, search)).body).toMatchObject({
+						matches: [{ path: "/workspace/big.txt" }],
+					})
+					expect(
+						(yield* get(apiFetch, `${base}/search?query=needle&path=/workspace/src&limit=1`)).body,
+					).toMatchObject({
+						matches: [{ path: "/workspace/src/app.ts" }],
+						truncated: false,
+					})
+
 					// One session never reads another's files.
 					expect((yield* get(apiFetch, `/v1/sessions/${other.id}/workspace/files`)).body).toEqual({
 						data: [],

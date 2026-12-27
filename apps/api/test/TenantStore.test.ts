@@ -1565,6 +1565,21 @@ describe("TenantDO SQLite store", () => {
 				expect.objectContaining({ period_key: "2026-12-13", limit_units: MiB }),
 			])
 			expect(store.getWorkspaceBudget("bdg_storage")?.period_key).toBe("2026-12-13")
+
+			// Two counts can pass without any request to carry the earlier alert.
+			store.countStorage(counted + 2 * day)
+			store.countStorage(counted + 3 * day)
+			const later = call("evt_4", counted + 3 * day)
+			const pending = store.recordTimeUsage(later).alerts
+			expect(pending).toHaveLength(2)
+			expect(pending).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ period_key: "2026-12-14", occurred_at: counted + 2 * day }),
+					expect.objectContaining({ period_key: "2026-12-15", occurred_at: counted + 3 * day }),
+				]),
+			)
+			expect(store.recordTimeUsage(later).alerts).toEqual(pending)
+			expect(store.recordTimeUsage(call("evt_5", counted + 3 * day)).alerts).toEqual([])
 		} finally {
 			close()
 		}

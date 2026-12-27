@@ -9,6 +9,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
+import { usd } from "../session-usage-format.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels } from "../effort-labels.ts"
 
@@ -45,11 +46,51 @@ const versionLabel = (id: string, version: number | undefined) =>
 
 const kindOf = (tool: { readonly type: string }): string => tool.type
 
+const seconds = (value: number | undefined) => (value === undefined ? null : `${value} s`)
+const numberSetting = (value: number | undefined) => (value === undefined ? null : String(value))
+
 const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 	["Name", ({ name }) => name],
 	["Description", ({ description }) => description],
 	["System prompt", ({ system }) => system],
 	["Model", ({ model }) => model.id],
+	[
+		"Backup models",
+		({ model }) => ({
+			summary: (model.fallbacks ?? []).map(({ id }) => id).join(", "),
+			value: model.fallbacks ?? [],
+		}),
+	],
+	[
+		"Model spend limit",
+		(agent) =>
+			agent.default_model_spend_limit_micro_usd === undefined
+				? null
+				: usd(agent.default_model_spend_limit_micro_usd),
+	],
+	["Turn timeout", (agent) => seconds(agent.turn_timeout_seconds)],
+	["Stream idle timeout", (agent) => seconds(agent.stream_idle_timeout_seconds)],
+	["Action timeout", (agent) => seconds(agent.requires_action_timeout_seconds)],
+	["Identical tool call limit", (agent) => numberSetting(agent.max_identical_tool_calls)],
+	["Tool calls per turn", (agent) => numberSetting(agent.max_tool_calls_per_turn)],
+	[
+		"Git author",
+		({ git_identity }) =>
+			git_identity === undefined ? null : `${git_identity.name} <${git_identity.email}>`,
+	],
+	[
+		"Handoff tools",
+		({ handoff_tools = [] }) => ({ summary: handoff_tools.join(", "), value: handoff_tools }),
+	],
+	[
+		"Memory stores",
+		({ memory_stores = [] }) => ({
+			summary: memory_stores
+				.map((store) => (store.type === "default" ? "Default" : store.memory_store_id))
+				.join(", "),
+			value: memory_stores,
+		}),
+	],
 	["Reasoning effort", ({ model }) => (model.effort ? agentEffortLabels[model.effort] : "Default")],
 	["Provider credential", ({ model }) => model.provider_credential_id ?? null],
 	["Replies only", ({ replies_only }) => (replies_only === true ? "Yes" : "No")],
