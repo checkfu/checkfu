@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as TestClock from "effect/testing/TestClock"
 import {
 	ACTION_REQUIRED_EXIT_CODE,
 	AUTH_EXIT_CODE,
@@ -64,6 +65,54 @@ describe("checkfu sessions wait", () => {
 				expect((yield* wait("--timeout", "0")).exitCode).toBe(USAGE_EXIT_CODE)
 			}),
 		),
+	)
+
+	it.live.each([
+		{ events: 2000, runs: 0, timeout: 1, interrupted: "events" },
+		{ events: 0, runs: 2000, timeout: 1, interrupted: "runs" },
+		{ events: 650, runs: 650, timeout: 1, interrupted: "runs" },
+		{ events: 650, runs: 650, timeout: 5, interrupted: null },
+	])(
+		"shares a $timeout second deadline across events ($events ms) and runs ($runs ms)",
+		({ events, runs, timeout, interrupted }) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const id = sessionOf((yield* cli.run(["run", "first"], { env })).stdout)
+					const clock = yield* TestClock.make()
+					const runPromise = Effect.runPromiseWith(yield* Effect.context())
+					const reads: Array<{ path: string; signal: AbortSignal }> = []
+					const result = yield* cli.run(
+						["sessions", "wait", "--session-id", id, "--timeout", String(timeout)],
+						{
+							env,
+							clock,
+							interceptFetch: async (dispatch, request) => {
+								const path = new URL(request.url).pathname.split("/").at(-1)
+								if (request.method === "GET" && (path === "events" || path === "runs")) {
+									reads.push({ path, signal: request.signal })
+									await runPromise(clock.adjust(path === "events" ? events : runs))
+									request.signal.throwIfAborted()
+								}
+								return dispatch(request)
+							},
+						},
+					)
+					expect(reads.map(({ path }) => path)).toEqual(
+						interrupted === "events" ? ["events"] : ["events", "runs"],
+					)
+					if (interrupted === null) {
+						expect(result.exitCode, result.stderr).toBe(0)
+						expect(JSON.parse(result.stdout)).toMatchObject({ turn: 1 })
+					} else {
+						expect(result.exitCode, result.stderr).toBe(RETRY_EXIT_CODE)
+						expect(result.stdout).toBe("")
+						expect(result.errorMessage).toContain(`Session ${id} settled`)
+						expect(result.errorMessage).toContain("result")
+						expect(reads.at(-1)?.signal.aborted).toBe(true)
+					}
+				}),
+			),
 	)
 
 	it.live("says at the timeout what the session was last seen doing", () =>
