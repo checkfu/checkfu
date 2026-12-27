@@ -169,6 +169,21 @@ export const reject = <S extends ErrorStatus>(
 		),
 	)
 
+/** Converts optional time bounds to milliseconds. Equal bounds describe an empty range. */
+export const timeRange = (query: {
+	readonly from?: DateTime.Utc | undefined
+	readonly to?: DateTime.Utc | undefined
+}) => {
+	const from_ms = query.from === undefined ? undefined : DateTime.toEpochMillis(query.from)
+	const to_ms = query.to === undefined ? undefined : DateTime.toEpochMillis(query.to)
+	return from_ms !== undefined && to_ms !== undefined && from_ms > to_ms
+		? reject(400, "from must not be after to.")
+		: Effect.succeed({
+				...(from_ms === undefined ? {} : { from_ms }),
+				...(to_ms === undefined ? {} : { to_ms }),
+			})
+}
+
 export const requireEmptyBody = Effect.fnUntraced(function* (
 	request: HttpServerRequest.HttpServerRequest,
 	message: string,

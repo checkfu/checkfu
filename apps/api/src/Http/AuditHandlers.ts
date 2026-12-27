@@ -7,16 +7,12 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import {
-	AUDIT_CHRONOLOGICAL_PAGE_SIZE,
-	AuditStore,
-	makeWorkspaceAuditVerifier,
-} from "../Audit/AuditStore.ts"
+import { auditSnapshotReader, AuditStore, makeWorkspaceAuditVerifier } from "../Audit/AuditStore.ts"
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AuditFilter } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled, reject } from "./HttpHelpers.ts"
+import { handled, reject, timeRange } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const decodeDetailJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
@@ -43,19 +39,13 @@ const toAuditRecord = (row: StoredAuditRow): AuditRecord => ({
 	occurred_at: DateTime.makeUnsafe(row.occurred_at_ms),
 })
 
-const auditFilter = ({
-	from,
-	to,
-	action,
-	actor_id,
-	resource_id,
-}: typeof AuditFilterQuery.Type): AuditFilter => ({
-	...(action === undefined ? {} : { action }),
-	...(actor_id === undefined ? {} : { actor_id }),
-	...(resource_id === undefined ? {} : { resource_id }),
-	...(from === undefined ? {} : { from_ms: DateTime.toEpochMillis(from) }),
-	...(to === undefined ? {} : { to_ms: DateTime.toEpochMillis(to) }),
-})
+const auditFilter = ({ action, actor_id, resource_id, from, to }: typeof AuditFilterQuery.Type) =>
+	Effect.map(timeRange({ from, to }), (range): AuditFilter => ({
+		...range,
+		...(action === undefined ? {} : { action }),
+		...(actor_id === undefined ? {} : { actor_id }),
+		...(resource_id === undefined ? {} : { resource_id }),
+	}))
 
 const encodeAuditExportPageChunk = (
 	records: ReadonlyArray<StoredAuditRow>,
@@ -94,7 +84,7 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 							)
 						}
 						const result = yield* store.list(workspaceId, {
-							...auditFilter(query),
+							...(yield* auditFilter(query)),
 							...(query.limit === undefined ? {} : { limit: query.limit }),
 							...(page === undefined ? {} : { page }),
 						})
@@ -112,11 +102,10 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
+						const filter = yield* auditFilter(query)
 						const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
-						const firstPage = yield* store.listChronologicalPage(workspaceId, {
-							...auditFilter(query),
-							limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
-						})
+						const readPage = auditSnapshotReader(store, workspaceId, head.sequence, filter)
+						const firstPage = yield* readPage()
 						type ExportStreamState =
 							| {
 									readonly phase: "page"
@@ -166,29 +155,23 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 												}
 									return Effect.succeed([chunk, nextState] as const)
 								}
-								return store
-									.listChronologicalPage(workspaceId, {
-										...auditFilter(query),
-										after_sequence: state.afterSequence,
-										limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
-									})
-									.pipe(
-										Effect.map((page) => {
-											const { chunk, emittedAny } = encodeAuditExportPageChunk(
-												page.records,
-												state.emittedAny,
-											)
-											const nextState: ExportStreamState =
-												page.next_after_sequence === null
-													? { phase: "close" }
-													: {
-															phase: "fetch",
-															afterSequence: page.next_after_sequence,
-															emittedAny,
-														}
-											return [chunk, nextState] as const
-										}),
-									)
+								return readPage(state.afterSequence).pipe(
+									Effect.map((page) => {
+										const { chunk, emittedAny } = encodeAuditExportPageChunk(
+											page.records,
+											state.emittedAny,
+										)
+										const nextState: ExportStreamState =
+											page.next_after_sequence === null
+												? { phase: "close" }
+												: {
+														phase: "fetch",
+														afterSequence: page.next_after_sequence,
+														emittedAny,
+													}
+										return [chunk, nextState] as const
+									}),
+								)
 							},
 						)
 
