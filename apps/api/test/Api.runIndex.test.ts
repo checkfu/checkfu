@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -76,13 +77,14 @@ it.live(
 				)
 			const support = yield* agentNamed("Support")
 			const billing = yield* agentNamed("Billing")
+			const sessions = yield* SessionClient
 			const turn = (agent: string, texts: ReadonlyArray<string>) =>
 				Effect.gen(function* () {
 					const session = yield* call<{ readonly id: string }>("POST", "/v1/sessions", {
 						agent,
 						environment_id: environment.body.id,
 					})
-					const stub = (yield* SessionClient).forSession(session.body.id)
+					const stub = sessions.forSession(session.body.id)
 					for (const [index, text] of texts.entries()) {
 						const request_id = `req_${index}`
 						recordRequest = Effect.andThen(
@@ -193,6 +195,34 @@ it.live(
 				`/v1/runs?from=${encodeURIComponent(all.body.data[0]?.finished_at ?? "")}`,
 			)
 			expect(later.body.data.map((run) => run.session_id)).toEqual([third])
+
+			// A turn settles after the workspace has answered the page read, before HTTP responds.
+			const fresh = yield* agentNamed("Fresh")
+			const tenants = yield* TenantClient
+			const concurrent = yield* makeApiHandler.pipe(
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspace) => {
+						const tenant = tenants.forTenant(workspace)
+						return {
+							...tenant,
+							listRunIndex: (...args) =>
+								Effect.tap(tenant.listRunIndex(...args), () => turn(fresh, ["hello"])),
+						}
+					},
+				}),
+			)
+			const path = `/v1/runs?group_by=status&agent_id=${fresh}`
+			const empty = yield* sendRequest(concurrent.fetch, {
+				method: "GET",
+				path,
+				headers: AUTH_HEADERS,
+			})
+			expect(yield* Effect.promise(() => empty.json())).toMatchObject({ data: [], groups: [] })
+			expect((yield* call<RunList>("GET", path)).body).toMatchObject({
+				data: [{ agent_id: fresh, status: "completed" }],
+				groups: [{ key: "completed", runs: 1 }],
+			})
 		}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
 	},
 	60_000,
