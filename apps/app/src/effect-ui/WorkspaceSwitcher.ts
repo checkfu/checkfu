@@ -31,17 +31,22 @@ const defaultWorkspaceRequest = createFetchClient({
 	headers: { [WORKSPACE_HEADER]: DEFAULT_WORKSPACE_ID },
 })
 
-const listWorkspaces = async () => {
-	const input = { query: { limit: 100, order: "desc" } } as const
-	try {
-		return { page: await apiRequest(workspacesList, input), deleted: false }
-	} catch (error) {
-		// 409 while the workspace is being erased, 404 after.
-		if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
-			return { page: await defaultWorkspaceRequest(workspacesList, input), deleted: true }
+const listWorkspaces = async (cursor: string | null, deleted: boolean, signal: AbortSignal) => {
+	const input = {
+		query: { limit: 100, order: "desc", ...(cursor === null ? {} : { page: cursor }) },
+		signal,
+	} as const
+	if (!deleted) {
+		try {
+			return { page: await apiRequest(workspacesList, input), deleted: false }
+		} catch (error) {
+			// 409 while the workspace is being erased, 404 after.
+			if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 409)) {
+				throw error
+			}
 		}
-		throw error
 	}
+	return { page: await defaultWorkspaceRequest(workspacesList, input), deleted: true }
 }
 
 const styles = stylex.create({
@@ -129,7 +134,12 @@ const styles = stylex.create({
 
 const WorkspaceSwitcherMessage = UiSchema.TaggedEnum({
 	ToggledOpen: {},
-	LoadedWorkspaces: { workspaces: Schema.Array(WorkspaceOption), deleted: Schema.Boolean },
+	RequestedMore: {},
+	LoadedWorkspaces: {
+		workspaces: Schema.Array(WorkspaceOption),
+		deleted: Schema.Boolean,
+		nextPage: Schema.NullOr(Schema.String),
+	},
 	FailedLoad: { message: Schema.String },
 	SelectedWorkspace: { id: Schema.String, name: Schema.String },
 	CancelledSwitch: {},
@@ -157,14 +167,21 @@ class ReloadTab extends Command.Service<ReloadTab>()("dashboard/ReloadTab", {}) 
 }
 
 class LoadWorkspaces extends Command.Service<LoadWorkspaces>()("dashboard/LoadWorkspaces", {
-	args: {},
+	args: { cursor: Schema.NullOr(Schema.String), deleted: Schema.Boolean },
+	mode: "switch",
 	success: WorkspaceSwitcherMessage,
 }) {
-	static readonly layer = this.toLayer(() =>
+	static readonly layer = this.toLayer(({ cursor, deleted }) =>
 		Effect.tryPromise({
-			try: async () => {
-				const { page, deleted } = await listWorkspaces()
-				return { workspaces: page.data.map(({ id, name }) => ({ id, name })), deleted }
+			try: async (signal) => {
+				const result = await listWorkspaces(cursor, deleted, signal)
+				return {
+					workspaces: result.page.data
+						.filter(({ status }) => status !== "erasing")
+						.map(({ id, name }) => ({ id, name })),
+					deleted: result.deleted,
+					nextPage: result.page.next_page,
+				}
 			},
 			catch: errorMessage,
 		}).pipe(
@@ -258,6 +275,7 @@ export const WorkspaceSwitcher = Html.component({
 		creating: Schema.Boolean,
 		attempt: Schema.NullOr(Schema.Struct({ name: Schema.String, key: Schema.String })),
 		workspaces: Schema.Array(WorkspaceOption),
+		cursors: Schema.Array(Schema.String),
 		confirmSwitch: Schema.NullOr(WorkspaceOption),
 		error: Schema.NullOr(Schema.String),
 		switchedElsewhereTo: Schema.NullOr(Schema.String),
@@ -277,11 +295,14 @@ export const WorkspaceSwitcher = Html.component({
 				creating: false,
 				attempt: null,
 				workspaces: [],
+				cursors: [],
 				confirmSwitch: null,
 				error: null,
 				switchedElsewhereTo: null,
 			})
-			return own === undefined ? next : next.run(LoadWorkspaces.make({}))
+			return own === undefined
+				? next
+				: next.run(LoadWorkspaces.make({ cursor: null, deleted: false }))
 		},
 		subscriptions: ({ model }) => [
 			Subscription.make("workspace-switched-elsewhere", model.current, switchedElsewhere),
@@ -289,16 +310,33 @@ export const WorkspaceSwitcher = Html.component({
 		update: {
 			ToggledOpen: ($) => {
 				const open = !$.model.open
-				const next = $.evolve({ open, creating: false, error: null })
-				return open ? next.run(LoadWorkspaces.make({})) : next
+				const next = $.evolve({ open, creating: false, error: null, workspaces: [], cursors: [] })
+				return open ? next.run(LoadWorkspaces.make({ cursor: null, deleted: false })) : next
 			},
-			LoadedWorkspaces: ($, { workspaces, deleted }) => {
-				const active = workspaces.find((item) => item.id === $.model.current)
+			RequestedMore: ($) => {
+				const cursor = $.model.cursors.at(-1)
+				return cursor === undefined
+					? $.model
+					: $.evolve({ error: null }).run(LoadWorkspaces.make({ cursor, deleted: $.model.deleted }))
+			},
+			LoadedWorkspaces: ($, { workspaces, deleted, nextPage }) => {
+				const combined = new Map(
+					[...$.model.workspaces, ...workspaces].map((item) => [item.id, item]),
+				)
+				if (deleted) {
+					combined.delete($.model.current)
+				}
+				const active = combined.get($.model.current)
+				const invalidPage =
+					nextPage !== null && (nextPage.trim() === "" || $.model.cursors.includes(nextPage))
 				return $.evolve({
-					workspaces,
+					workspaces: [...combined.values()],
+					cursors: nextPage === null || invalidPage ? [] : [...$.model.cursors, nextPage],
 					deleted,
 					currentName: active?.name ?? ($.model.currentName || $.model.current),
-					error: null,
+					error: invalidPage
+						? "Could not load more workspaces. Reopen the menu to try again."
+						: null,
 				})
 			},
 			FailedLoad: ($, { message }) =>
@@ -352,6 +390,7 @@ export const WorkspaceSwitcher = Html.component({
 				open,
 				creating,
 				workspaces,
+				cursors,
 				error,
 				confirmSwitch,
 				switchedElsewhereTo,
@@ -454,6 +493,13 @@ export const WorkspaceSwitcher = Html.component({
 										)
 										.children(label(workspace)),
 								),
+								cursors.length === 0
+									? null
+									: Button(h, { variant: "ghost", size: "sm", style: styles.option })
+											.key("load-more")
+											.disabled(h.isRunning(LoadWorkspaces))
+											.on("click", WorkspaceSwitcherMessage.RequestedMore())
+											.children(h.isRunning(LoadWorkspaces) ? "Loading…" : "Load more workspaces"),
 							),
 							creating
 								? h.form
