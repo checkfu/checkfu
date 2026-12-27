@@ -405,6 +405,21 @@ it.each([
 						{ name: "Renamed", dry_run: true },
 					)
 					expect(preview.body.effect.blocks_now).toBe(true)
+					const changeAction = (action: "alert" | "block", dry_run: boolean) =>
+						call("POST", `/v1/budgets/${wide.body.id}`, { action, dry_run })
+					expect((yield* changeAction("alert", true)).body).toMatchObject({
+						blocked_by_unpriced_request: false,
+						effect: { blocks_now: false },
+					})
+					expect(yield* blocked(wide.body.id)).toBe(true)
+					expect((yield* changeAction("alert", false)).status).toBe(200)
+					expect(yield* blocked(wide.body.id)).toBe(false)
+					expect((yield* changeAction("block", true)).body).toMatchObject({
+						blocked_by_unpriced_request: true,
+						effect: { blocks_now: true },
+					})
+					expect((yield* changeAction("block", false)).status).toBe(200)
+					expect(yield* blocked(wide.body.id)).toBe(true)
 					expect((yield* call("POST", `/v1/budgets/${wide.body.id}/pause`)).status).toBe(200)
 					expect(yield* blocked(wide.body.id)).toBe(false)
 					expect(ledger().totals).toMatchObject({
