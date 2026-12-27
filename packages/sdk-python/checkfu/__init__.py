@@ -337,6 +337,16 @@ def _settle(outcome, request, repeatable, unknown):
         raise
 
 
+def _file_version(file):
+    """Track the open file even when its path is replaced. In-memory streams have no descriptor."""
+    try:
+        descriptor = file.fileno()
+    except (AttributeError, io.UnsupportedOperation):
+        return None
+    info = os.fstat(descriptor)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
 def _upload_source(data):
     """What to upload as a file, where it starts and how many bytes it has from there."""
     if not hasattr(data, "read") or isinstance(data, io.TextIOBase):
@@ -348,7 +358,7 @@ def _upload_source(data):
     data.seek(start)
     if size <= 0 < start:
         raise ValueError("The file has nothing left to read, it stands at its end. Call seek(0) on it to upload all of it")
-    return data, start, size
+    return data, start, size, _file_version(data)
 
 
 def _empty_upload(fields):
@@ -365,7 +375,7 @@ def _put_back(file, start, error):
             error.add_note(f"The file is no longer where it stood: {unmoved}. Open it again before the next upload.")
 
 
-def _upload_parts(upload, file, size, digest):
+def _upload_parts(upload, file, size, digest, version):
     """The request for each part. A part is in memory until it has arrived, so it can be sent again."""
     for number, at in enumerate(range(0, size, upload["part_size"]), 1):
         pieces, left = [], min(upload["part_size"], size - at)
@@ -376,6 +386,8 @@ def _upload_parts(upload, file, size, digest):
             pieces.append(piece)
             left -= len(piece)
         content = b"".join(pieces)
+        if version is not None and _file_version(file) != version:
+            raise ValueError("The file changed during upload. Open it again and retry")
         digest.update(content)
         path = f"/v1/files/{upload['id']}/parts/{number}"
         headers = {"Content-Type": "application/octet-stream"}
@@ -904,13 +916,13 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
         time, and stands where it stood before when the upload fails.
         """
-        file, start, size = _upload_source(data)
+        file, start, size, version = _upload_source(data)
         if size == 0:
             return _decode(self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = self.files.create_upload(body={**fields, "size": size})
-            for part in _upload_parts(upload, file, size, digest):
+            for part in _upload_parts(upload, file, size, digest, version):
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 self._send(part).stream = None
             return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
@@ -1033,13 +1045,13 @@ class AsyncCheckfu(
         `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
         time, and stands where it stood before when the upload fails.
         """
-        file, start, size = _upload_source(data)
+        file, start, size, version = _upload_source(data)
         if size == 0:
             return _decode(await self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = await self.files.create_upload(body={**fields, "size": size})
-            for part in _upload_parts(upload, file, size, digest):
+            for part in _upload_parts(upload, file, size, digest, version):
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 (await self._send(part)).stream = None
             return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})

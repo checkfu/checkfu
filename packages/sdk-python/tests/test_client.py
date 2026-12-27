@@ -6,6 +6,7 @@ import hmac
 import inspect
 import io
 import json
+import os
 import pickle
 import tempfile
 import threading
@@ -788,6 +789,36 @@ class Calls(BothClients):
                 self.assertIsInstance(result, TypeError)
                 self.assertIn(why, str(result))
                 self.assertEqual(sent, [])
+
+    async def test_refuses_a_file_rewritten_between_parts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "example.bin"
+            for client in (Checkfu, AsyncCheckfu):
+                path.write_bytes(b"..AAAAAAAA")
+                os.utime(path, (1_700_000_000, 1_700_000_000))
+                sent = []
+
+                def respond(request):
+                    sent.append(request.url.path)
+                    if request.url.path.endswith("/parts/1"):
+                        path.write_bytes(b"..BBBBBBBB")
+                    return httpx.Response(200, json={"id": "file_1", "part_size": 4})
+
+                transport = partial(client._transport, transport=httpx.MockTransport(respond))
+                with patch.object(client, "_transport", staticmethod(transport)), path.open("rb", buffering=0) as file:
+                    file.seek(2)
+                    api = client(base_url="https://example.test", api_key="test")
+                    if isinstance(api, AsyncCheckfu):
+                        self.addAsyncCleanup(api.aclose)
+                    else:
+                        self.addCleanup(api.close)
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        result = api.files.upload(file, filename="example.bin")
+                        if inspect.isawaitable(result):
+                            await result
+                    self.assertEqual(file.tell(), 2)
+                    self.assertEqual(len(sent), 2)
+                    self.assertTrue(sent[-1].endswith("/parts/1"))
 
     async def test_uploads_an_open_file_a_part_at_a_time(self):
         class Reads(io.BytesIO):
