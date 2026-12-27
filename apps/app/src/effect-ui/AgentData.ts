@@ -25,13 +25,15 @@ import { isOtherTool } from "../agent-tool-kinds.ts"
 import type { OtherTool } from "../agent-tool-kinds.ts"
 
 const ConnectorPermissionConfig = {
+	idempotent: Schema.optionalKey(Schema.Boolean),
 	enabled: Schema.optionalKey(Schema.Boolean),
 	permission_policy: Schema.optionalKey(
 		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask", "allow_read_only"]) }),
 	),
 }
+const Match = Schema.optionalKey(Schema.Literals(["prefix", "exclude"]))
 const ToolConfigs = Schema.optionalKey(
-	Schema.Array(Schema.Struct({ name: Schema.String, ...ConnectorPermissionConfig })),
+	Schema.Array(Schema.Struct({ name: Schema.String, match: Match, ...ConnectorPermissionConfig })),
 )
 const McpToolset = Schema.Struct({
 	type: Schema.Literal("mcp_toolset"),
@@ -111,6 +113,8 @@ const isStoredOtherTool = (value: unknown): value is OtherTool =>
 
 const Policy = Schema.Literals(["", "always_allow", "always_ask", "allow_read_only"])
 const Override = Schema.Struct({
+	match: Match,
+	idempotent: Schema.optionalKey(Schema.Boolean),
 	name: Schema.String,
 	policy: Policy,
 	enabled: Schema.optional(Schema.Boolean),
@@ -123,9 +127,11 @@ export const ServerDraft = Schema.Struct({
 	url: Schema.String,
 	fallback: Policy,
 	defaultEnabled: Schema.optional(Schema.Boolean),
+	defaultIdempotent: Schema.optionalKey(Schema.Boolean),
 	overrides: Schema.Array(Override),
 	stored: Schema.UndefinedOr(McpToolset),
 	savedUrl: Schema.optionalKey(Schema.String),
+	sendCallerToken: Schema.optionalKey(Schema.Boolean),
 })
 export const CustomToolDraft = Schema.Struct({
 	name: Schema.String,

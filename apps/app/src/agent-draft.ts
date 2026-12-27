@@ -31,6 +31,8 @@ export interface ToolOverride {
 	readonly policy: Policy | ""
 	readonly enabled?: boolean | undefined
 	readonly savedName?: string
+	readonly match?: "prefix" | "exclude"
+	readonly idempotent?: boolean
 }
 
 export interface ServerDraft {
@@ -40,9 +42,11 @@ export interface ServerDraft {
 	readonly url: string
 	readonly fallback: Policy | ""
 	readonly defaultEnabled?: boolean | undefined
+	readonly defaultIdempotent?: boolean
 	readonly overrides: ReadonlyArray<ToolOverride>
 	readonly stored: StoredToolset | undefined
 	readonly savedUrl?: string
+	readonly sendCallerToken?: boolean
 }
 
 export interface CustomToolDraft {
@@ -151,11 +155,16 @@ const draftPolicy = (type: string | undefined): Policy | "" =>
 const settingsOf = (toolset: StoredToolset | undefined) => ({
 	fallback: draftPolicy(toolset?.default_config?.permission_policy?.type),
 	defaultEnabled: toolset?.default_config?.enabled,
+	...(toolset?.default_config?.idempotent === undefined
+		? {}
+		: { defaultIdempotent: toolset.default_config.idempotent }),
 	overrides: (toolset?.configs ?? []).map((config): ToolOverride => ({
 		name: config.name,
 		policy: draftPolicy(config.permission_policy?.type),
 		enabled: config.enabled,
 		savedName: config.name,
+		...(config.match === undefined ? {} : { match: config.match }),
+		...(config.idempotent === undefined ? {} : { idempotent: config.idempotent }),
 	})),
 })
 
@@ -192,7 +201,7 @@ export const draftOf = (input: Omit<CreateAgentBody, "harness">): AgentDraft => 
 		...(input.metadata === undefined || Object.keys(input.metadata).length === 0
 			? {}
 			: { metadata: input.metadata }),
-		servers: (agent.mcp_servers ?? []).map(({ name, url }) => {
+		servers: (agent.mcp_servers ?? []).map(({ name, url, send_caller_token }) => {
 			const toolset = (agent.tools ?? []).flatMap((tool) =>
 				tool.type === "mcp_toolset" && tool.mcp_server_name === name ? [tool] : [],
 			)[0]
@@ -202,6 +211,7 @@ export const draftOf = (input: Omit<CreateAgentBody, "harness">): AgentDraft => 
 				nameEdited: true,
 				url,
 				savedUrl: url,
+				...(send_caller_token === undefined ? {} : { sendCallerToken: send_caller_token }),
 				...settingsOf(toolset),
 				stored: toolset,
 			}
@@ -295,7 +305,8 @@ export const problemsOf = (
 		const name = serverNames[index] ?? ""
 		const rules = server.overrides.map((override) => override.name)
 		const unnamed = rules.indexOf("")
-		const repeated = rules.findIndex((_, rule) => duplicates(rules, rule))
+		const keys = server.overrides.map(({ match, name }) => (match ?? "exact") + ":" + name)
+		const repeated = keys.findIndex((_, rule) => duplicates(keys, rule))
 		if (name.length > 32 || !SERVER_NAME.test(name)) {
 			servers.set(index, {
 				field: "name",
@@ -364,9 +375,17 @@ export const serverOf = (server: ServerDraft, preserveSaved: boolean) => ({
 	type: "url" as const,
 	name: server.name.trim(),
 	url: exactOrTrimmed(server.url, preserveSaved ? server.savedUrl : undefined),
+	...(server.sendCallerToken === undefined || server.url !== server.savedUrl
+		? {}
+		: { send_caller_token: server.sendCallerToken }),
 })
 
-const permissionConfig = (policy: Policy | "", enabled: boolean | undefined) => ({
+const permissionConfig = (
+	policy: Policy | "",
+	enabled: boolean | undefined,
+	idempotent: boolean | undefined,
+) => ({
+	...(idempotent === undefined ? {} : { idempotent }),
 	...(policy === "" ? {} : { permission_policy: { type: policy } }),
 	...(enabled === undefined ? {} : { enabled }),
 })
@@ -376,9 +395,15 @@ export const toolsetOf = (server: ServerDraft, preserveEmpty: boolean) => {
 	const settings = {
 		fallback: server.fallback,
 		defaultEnabled: server.defaultEnabled,
+		...(server.defaultIdempotent === undefined
+			? {}
+			: { defaultIdempotent: server.defaultIdempotent }),
 		overrides: server.overrides,
 	}
-	const hasDefault = server.fallback !== "" || server.defaultEnabled !== undefined
+	const hasDefault =
+		server.fallback !== "" ||
+		server.defaultEnabled !== undefined ||
+		server.defaultIdempotent !== undefined
 	const empty = !hasDefault && server.overrides.length === 0
 	if (
 		server.stored !== undefined &&
@@ -395,14 +420,21 @@ export const toolsetOf = (server: ServerDraft, preserveEmpty: boolean) => {
 			type: "mcp_toolset" as const,
 			mcp_server_name: name,
 			...(hasDefault
-				? { default_config: permissionConfig(server.fallback, server.defaultEnabled) }
+				? {
+						default_config: permissionConfig(
+							server.fallback,
+							server.defaultEnabled,
+							server.defaultIdempotent,
+						),
+					}
 				: {}),
 			...(server.overrides.length === 0
 				? {}
 				: {
-						configs: server.overrides.map(({ name, policy, enabled }) => ({
+						configs: server.overrides.map(({ name, policy, enabled, match, idempotent }) => ({
+							...(match === undefined ? {} : { match }),
 							name,
-							...permissionConfig(policy, enabled),
+							...permissionConfig(policy, enabled, idempotent),
 						})),
 					}),
 		},

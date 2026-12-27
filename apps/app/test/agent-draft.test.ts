@@ -535,6 +535,19 @@ describe("agent drafts with MCP servers and tools", () => {
 		})
 	})
 
+	it("flags a concurrent retry change before saving a permission edit", () => {
+		const saved = (version: number, idempotent: boolean) =>
+			agent(version, {
+				mcp_servers: [reportsServer],
+				tools: [{ ...reportsToolset, default_config: { idempotent } }],
+			})
+		const base = saved(1, false)
+		const draft = draftOf(base)
+		const mine = withServer(draft, { ...rowNamed(draft, "reports"), fallback: "always_ask" })
+		expect(rebase(base, mine, saved(2, true)).overlapping).toEqual(["MCP server reports"])
+		expect(rebase(base, mine, saved(2, false)).overlapping).toEqual([])
+	})
+
 	it("keeps the latest visibility alongside a concurrent form permission edit", () => {
 		const base = agent(1, { mcp_servers: [reportsServer], tools: [reportsToolset] })
 		const draft = draftOf(base)

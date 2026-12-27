@@ -120,6 +120,16 @@ const editableServer = (server: ServerDraft) => ({
 })
 
 const rebaseVisibility = (base: ServerDraft, mine: ServerDraft, latest: ServerDraft) => {
+	// A tool name alone cannot identify a prefix, exclusion and exact rule. Keep these edits together.
+	if (
+		[base, mine, latest].some(
+			(server) =>
+				server.defaultIdempotent !== undefined ||
+				server.overrides.some((rule) => rule.match !== undefined || rule.idempotent !== undefined),
+		)
+	) {
+		return { server: mine, overlapping: !sameServer(latest, base) && !sameServer(latest, mine) }
+	}
 	let overlapping = false
 	const choose = (
 		before: boolean | undefined,
