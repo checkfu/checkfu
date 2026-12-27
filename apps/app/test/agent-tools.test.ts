@@ -549,7 +549,7 @@ describe("agent revision navigation", () => {
 						return { body: current }
 					}
 					await beforeRevisionRead?.(pinned)
-					const saved = history.find(({ version }) => pinned === String(version))
+					const saved = [current, ...history].find(({ version }) => pinned === String(version))
 					if (saved !== undefined) {
 						return { body: saved }
 					}
@@ -934,6 +934,45 @@ describe("agent revision navigation", () => {
 		])
 	})
 
+	it("shows spending and execution changes even when the primary model and prompt match", async () => {
+		const before = { ...head, default_model_spend_limit_micro_usd: 1_000_000 }
+		const latest: JsonAgent = {
+			...before,
+			version: 3,
+			default_model_spend_limit_micro_usd: 7_000_001,
+			model: { ...head.model, fallbacks: [{ id: "alternate-a" }, { id: "alternate-b" }] },
+			turn_timeout_seconds: 300,
+			stream_idle_timeout_seconds: 90,
+			requires_action_timeout_seconds: 600,
+			max_identical_tool_calls: 4,
+			max_tool_calls_per_turn: 20,
+			handoff_tools: ["transfer"],
+			memory_stores: [{ type: "default", access: "read_only" }],
+			git_identity: { name: "Bot", email: "bot@example.test" },
+		}
+		const view = await openRoute(agentPath + "?compare=2", latest, [before, revision])
+		const table = within(
+			await view.findByRole("table", { name: "Agent version comparison" }, routeRenderWait),
+		)
+		const spend = table.getByRole("rowheader", { name: "Model spend limit" }).closest("tr")
+		expect(spend?.textContent).toContain("$1.00")
+		expect(spend?.textContent).toContain("$7.000001")
+		for (const label of [
+			"Backup models",
+			"Turn timeout",
+			"Stream idle timeout",
+			"Action timeout",
+			"Identical tool call limit",
+			"Tool calls per turn",
+			"Handoff tools",
+			"Memory stores",
+			"Git author",
+		]) {
+			expect(table.getByRole("rowheader", { name: label })).toBeDefined()
+		}
+		expect(table.getByText("alternate-a, alternate-b")).toBeDefined()
+		expect(table.queryByRole("rowheader", { name: "Model" })).toBeNull()
+	})
 	it("compares the current version with an older one on the live agent, which keeps Edit and Archive", async () => {
 		const latest = { ...head, version: 3, system: "Latest instructions" }
 		const view = await openRoute(agentPath, latest, [head, revision])

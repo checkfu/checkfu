@@ -14,6 +14,7 @@ const isDraft = (value: unknown): value is NonNullable<JsonAgent["draft"]> =>
 	typeof value === "object" && value !== null && "changes" in value && "base_version" in value
 // The API checks a draft when it is saved; the page reads its fields by name where it shows them.
 export const ApiAgentDraft = Schema.declare(isDraft)
+export const ModelFallbacks = Schema.Array(Schema.Struct({ id: Schema.String }))
 export const ReasoningEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
 export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
 export const ResourceWarnings = Schema.Array(
@@ -69,6 +70,7 @@ export const Agent = Schema.Struct({
 	model: Schema.Struct({
 		id: Schema.String,
 		effort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
+		fallbacks: Schema.optionalKey(ModelFallbacks),
 		provider_credential_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	}),
 	system: Schema.NullOr(Schema.String),
