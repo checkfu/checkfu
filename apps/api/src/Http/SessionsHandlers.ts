@@ -4761,14 +4761,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}
 						if (event.type === "user.answer") {
 							const toolUseId = yield* readToolUseId(id, event.question_id)
-							const asked = yield* sessions
-								.forSession(id)
-								.getToolConfirmation(toolConfirmationId(id, toolUseId))
+							const stub = sessions.forSession(id)
+							const asked = yield* stub.getToolConfirmation(toolConfirmationId(id, toolUseId))
+							// A retry can arrive after the answer closed the question. The receipt checks below still match the payload.
+							const retry =
+								asked?.status === "returned" &&
+								(event.id !== undefined || idempotencyKey !== undefined) &&
+								(yield* stub.getRunForEvent(submittedSessionEventId(id, commandId)))?.turn ===
+									asked.turn
 							const question =
 								asked === null ||
 								asked.tool_name !== ASK_USER_TOOL ||
 								asked.kind !== "custom_tool" ||
-								asked.status !== "pending"
+								(asked.status !== "pending" && !retry)
 									? undefined
 									: Option.getOrUndefined(decodeAskUserInput(asked.input_json))
 							if (question === undefined) {
