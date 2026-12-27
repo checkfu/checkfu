@@ -190,6 +190,20 @@ On `cloud` environments, pick container resources with `config.machine.instance_
 
 A background process keeps the machine awake while it runs, for at most `config.machine.max_awake_seconds` (`60` to `86400`, default 6 hours) after the last work in it. Listing, reading or stopping processes is not work. The workspace is then saved and the machine sleeps, which ends its processes. Pausing new work in the workspace does the same at the next idle check.
 
+### Keep a local server running between turns
+
+On a machine with Python 3 and curl, ask your agent to run this command with `process_start` and keep the returned process ID.
+
+```sh
+mkdir -p /tmp/probe
+echo ready > /tmp/probe/status
+python3 -m http.server 8108 --bind 127.0.0.1 --directory /tmp/probe
+```
+
+In a later turn in the same Session, ask the agent to run `curl -fsS --max-time 5 http://127.0.0.1:8108/status` with `bash`. It should print `ready`. The server listens only inside the machine. To keep it available for 30 minutes, set `max_awake_seconds` above 1800 and leave the process running.
+
+When you finish, ask the agent to call `process_stop` with the saved ID. Machine time accrues while the server keeps the machine awake.
+
 ## Browser
 
 An Agent with the [browser toolset](/concepts/tools#browser-tools) needs a browser on its Environment.
