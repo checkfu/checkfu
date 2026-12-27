@@ -6,7 +6,7 @@ import * as Fiber from "effect/Fiber"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { orDieObjectUpdating } from "../src/Placement.ts"
 import { makeSessionEventBusRemote } from "../src/Session/SessionEventBus.ts"
@@ -664,6 +664,94 @@ it(
 			)
 		} finally {
 			resume.resolve()
+			await world.closeAll()
+		}
+	},
+)
+
+it("rejects impossible local dates and hours without shifting a valid offset across midnight", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-02-20T12:00:00Z") })
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(fetch)
+				const schedule = (scheduled_for: string) =>
+					sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/events`,
+						headers: AUTH_HEADERS,
+						body: {
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Check in" }],
+									scheduled_for,
+								},
+							],
+						},
+					})
+				expect((yield* schedule("2027-02-28T23:30:00-04:00")).status).toBe(200)
+				expect((yield* schedule("2027-03-01T00:30+04:00")).status).toBe(200)
+				for (const invalid of ["2027-02-29T09:00:00Z", "2027-02-28T24:00:00Z"]) {
+					expect((yield* schedule(invalid)).status).toBe(400)
+				}
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		vi.useRealTimers()
+		await world.closeAll()
+	}
+})
+
+it.each(["key", "event id"])(
+	"replays a scheduled receipt by %s after the scheduled time without accepting a new past message",
+	async (identity) => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done", 1, 1),
+		)
+		try {
+			const now = Date.parse("2027-02-20T12:00:00Z")
+			vi.useFakeTimers({ toFake: ["Date"], now })
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const at = "2027-02-20T12:01:00Z"
+					const post = (key: string, scheduled_for = at, text = "Stretch") =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/events`,
+							headers:
+								identity === "key" ? { ...AUTH_HEADERS, "idempotency-key": key } : AUTH_HEADERS,
+							body: {
+								events: [
+									{
+										type: "user.message",
+										...(identity === "event id" ? { id: key } : {}),
+										content: [{ type: "text", text }],
+										scheduled_for,
+									},
+								],
+							},
+						})
+					const original = yield* post("reminder")
+					expect(original.status).toBe(200)
+					const receipt = yield* Effect.promise(() => original.json())
+					vi.setSystemTime(now + 120_000)
+					const replay = yield* post("reminder")
+					expect(replay.status).toBe(200)
+					expect(yield* Effect.promise(() => replay.json())).toEqual(receipt)
+					expect((yield* post("reminder", at, "Changed")).status).toBe(409)
+					expect((yield* post("another")).status).toBe(400)
+					expect((yield* post("another", "2027-02-20T12:03:00Z")).status).toBe(200)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			vi.useRealTimers()
 			await world.closeAll()
 		}
 	},

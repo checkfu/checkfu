@@ -2573,6 +2573,7 @@ export const makeSessionObjectController = (
 				const status = store().forkAttempt(identity)
 				return status === "pending" && pendingCreation()?.mode !== "fork" ? "conflict" : status
 			}),
+		readIdempotency: (keyHash) => Effect.sync(() => store().readIdempotency(keyHash)),
 		claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
 		flushTenantOutbox: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -3079,6 +3080,7 @@ export const SessionDOLive = SessionDO.make(
 					listModelRequests: controller.listModelRequests,
 					getUsageSummary: controller.getUsageSummary,
 					forkAttempt: controller.forkAttempt,
+					readIdempotency: controller.readIdempotency,
 					claimIdempotency: controller.claimIdempotency,
 					flushTenantOutbox: controller.flushTenantOutbox,
 					expediteTurnEndSync: controller.expediteTurnEndSync,

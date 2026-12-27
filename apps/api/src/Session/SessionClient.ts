@@ -151,6 +151,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("listModelRequests", (s) => s.listModelRequests(options)),
 			getUsageSummary: () => call("getUsageSummary", (s) => s.getUsageSummary()),
 			forkAttempt: (identity) => call("forkAttempt", (s) => s.forkAttempt(identity)),
+			readIdempotency: (keyHash) => call("readIdempotency", (s) => s.readIdempotency(keyHash)),
 			claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
 			flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
 			expediteTurnEndSync: () => call("expediteTurnEndSync", (s) => s.expediteTurnEndSync()),

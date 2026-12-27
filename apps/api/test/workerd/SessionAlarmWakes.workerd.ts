@@ -53,16 +53,21 @@ it(
 					agent: agent.id,
 					environment_id: environmentId,
 				})
-				const sent = await apiJson(`/v1/sessions/${id}/events`, {
-					method: "POST",
-					body: {
-						events: [
-							{ ...userMessage(text), ...(scheduled_for === undefined ? {} : { scheduled_for }) },
-						],
-					},
-				})
+				const submit = () =>
+					apiJson(`/v1/sessions/${id}/events`, {
+						method: "POST",
+						body: {
+							events: [
+								{
+									...userMessage(text),
+									...(scheduled_for === undefined ? {} : { scheduled_for, id: "wake-up" }),
+								},
+							],
+						},
+					})
+				const sent = await submit()
 				expect(sent.status, JSON.stringify(sent.body)).toBe(200)
-				return id
+				return { id, submit, receipt: sent.body }
 			}
 			const stops = async (id: string) =>
 				(await listAllEvents(id)).flatMap(({ type, stop_reason }) =>
@@ -79,13 +84,13 @@ it(
 				const ask = `Write a note ${when}.`
 				const later = `Good morning ${when}.`
 				const askedAt = Date.now()
-				const waiting = await send(ask)
+				const { id: waiting } = await send(ask)
 				await expect
 					.poll(() => stops(waiting), { timeout: 45_000, interval: 500 })
 					.toEqual(["requires_action"])
 				const dueAt = Date.now() + SCHEDULED_AHEAD_MS
-				const scheduled = await send(later, new Date(dueAt).toISOString())
-				return { ask, later, askedAt, dueAt, waiting, scheduled }
+				const { id: scheduled, submit, receipt } = await send(later, new Date(dueAt).toISOString())
+				return { ask, later, askedAt, dueAt, waiting, scheduled, submit, receipt }
 			}
 
 			// A read of a running session restarts a turn that was lost. So nothing here calls the API until the
@@ -97,6 +102,8 @@ it(
 				dueAt,
 				waiting,
 				scheduled,
+				submit,
+				receipt,
 			}: Awaited<ReturnType<typeof putToSleep>>) => {
 				await Promise.all([
 					fakeOpenAI
@@ -121,6 +128,9 @@ it(
 				await expect
 					.poll(() => stops(scheduled), { timeout: 30_000, interval: 500 })
 					.toEqual(["end_turn"])
+				const retry = await submit()
+				expect(retry.status).toBe(200)
+				expect(retry.body).toEqual(receipt)
 				const said = (await listAllEvents(scheduled)).filter(({ type }) => type === "user.message")
 				expect(said).toMatchObject([{ content: [{ type: "text", text: later }] }])
 				expect(requestsAfterWaking(ask, later)).toHaveLength(2)

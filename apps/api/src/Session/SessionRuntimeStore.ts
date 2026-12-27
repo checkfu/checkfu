@@ -646,6 +646,21 @@ export const makeSessionRuntimeStore = (
 		},
 	): number => sql.transaction(() => pruneIdempotencyInTx(nowMs, pruneOptions))
 
+	const readIdempotency = (keyHash: string) => {
+		const row = sqlOne(
+			sql,
+			"SELECT fingerprint, result_json FROM session_idempotency WHERE key_hash = ? AND created_at > ?",
+			keyHash,
+			now() - SESSION_IDEMPOTENCY_TTL_MS,
+		)
+		return row === undefined
+			? null
+			: {
+					fingerprint: rowString(row, "fingerprint"),
+					result_json: rowString(row, "result_json"),
+				}
+	}
+
 	const claimIdempotencyInTx = (input: {
 		readonly key_hash: string
 		readonly fingerprint: string
@@ -726,6 +741,7 @@ export const makeSessionRuntimeStore = (
 		getModelRequest,
 		listModelRequests,
 		getUsageSummary,
+		readIdempotency,
 		claimIdempotency,
 		claimIdempotencyInTx,
 		pruneIdempotency,
