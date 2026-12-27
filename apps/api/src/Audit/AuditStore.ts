@@ -152,6 +152,7 @@ type AuditAction =
 	| WebhookPublicationEventType
 	| `invite.${"created" | "accepted" | "revoked"}`
 	| `membership.${"create" | "update" | "delete" | "sync"}`
+	| "activity.exported"
 	| "activity.listed"
 	| "api_key.archived"
 	| "api_key.created"

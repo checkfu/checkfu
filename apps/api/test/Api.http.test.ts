@@ -880,6 +880,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/connect/{token}",
 						"/health",
 						"/v1/activity",
+						"/v1/activity/export",
 						"/v1/agents",
 						"/v1/agents/by-key/{key}",
 						"/v1/agents/{agent_id}",
