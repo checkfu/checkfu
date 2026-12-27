@@ -115,19 +115,24 @@ const verdict = <M>(h: Html.H<M>, value: boolean | null, waiting: boolean) =>
 			? Chip(h, "Passed", "green")
 			: Chip(h, "Failed", "red")
 
-const waits = (run: EvalRun | undefined, caseId: string) =>
-	run?.results.some((row) => row.case_id === caseId && row.waiting_reason !== undefined) === true
-
-/** A run of another set version may lack a case, which then has no verdict to wait for. */
+/** A null comparison verdict can mean an unfinished case or one absent from this set version. */
 const comparedVerdict = <M>(
 	h: Html.H<M>,
 	value: boolean | null,
-	{ settled, cases }: EvalSummary,
-	waiting: boolean,
-) =>
-	value === null && settled === cases
+	run: EvalRun | undefined,
+	caseId: string,
+) => {
+	if (value !== null) {
+		return verdict(h, value, false)
+	}
+	if (run === undefined) {
+		return "—"
+	}
+	const result = run.results.find((row) => row.case_id === caseId)
+	return result === undefined
 		? h.span.attrs(sx(ui.muted)).children("Not in this run")
-		: verdict(h, value, waiting)
+		: verdict(h, value, result.waiting_reason !== undefined)
+}
 
 const why = (result: EvalCaseResult) =>
 	result.grades
@@ -315,6 +320,13 @@ export const Evals = HtmlComponent.component({
 			}
 			const set = valueOf(h.queries.set)
 			const runs = listOf(h.queries.runs, ({ items }) => items)
+			const moreRuns =
+				runs === undefined || runs.more._tag === "End"
+					? null
+					: Button(h, { variant: "outline" })
+							.disabled(runs.more._tag === "Loading")
+							.on("click", Message.MoreRuns())
+							.children(props._tag === "Run" ? "Load more runs" : "Load more")
 			const run = valueOf(h.queries.run)
 			const rows = [...(runs?.items ?? [])]
 			for (const detail of [run, valueOf(h.queries.other)]) {
@@ -442,12 +454,7 @@ export const Evals = HtmlComponent.component({
 									},
 								],
 							}),
-					runs === undefined || runs.more._tag === "End"
-						? null
-						: Button(h, { variant: "outline" })
-								.disabled(runs.more._tag === "Loading")
-								.on("click", Message.MoreRuns())
-								.children("Load more"),
+					moreRuns,
 					set === undefined
 						? null
 						: h.section.attrs({ "aria-label": "Cases", ...sx(styles.stack) }).children(
@@ -482,7 +489,11 @@ export const Evals = HtmlComponent.component({
 
 			const comparison = valueOf(h.queries.comparison)
 			const other = valueOf(h.queries.other)
-			const error = errorOf(h.queries.run) ?? errorOf(h.queries.comparison) ?? setError
+			const error =
+				errorOf(h.queries.run) ??
+				errorOf(h.queries.comparison) ??
+				errorOf(h.queries.other) ??
+				setError
 			const others = (runs?.items ?? []).filter((row) => row.id !== props.run)
 			return h.div.attrs(sx(styles.stack)).children(
 				PageHeader(h, {
@@ -515,10 +526,10 @@ export const Evals = HtmlComponent.component({
 									),
 								summaryFacts(h, run.summary),
 							),
-				others.length === 0
+				others.length === 0 && moreRuns === null && props.with === null
 					? null
 					: h.nav.attrs({ ...sx(styles.row), "aria-label": "Compare with another run" }).children(
-							h.span.attrs(sx(ui.muted)).children("Compare with"),
+							others.length === 0 ? null : h.span.attrs(sx(ui.muted)).children("Compare with"),
 							...others.map((row) => {
 								const href = runPath(props.id, props.run, row.id)
 								return actionLink(
@@ -530,6 +541,7 @@ export const Evals = HtmlComponent.component({
 									.attr("aria-current", row.id === props.with ? "page" : undefined)
 									.children(label(row.id))
 							}),
+							moreRuns,
 							props.with === null
 								? null
 								: actionLink(
@@ -557,25 +569,13 @@ export const Evals = HtmlComponent.component({
 										key: "base",
 										heading: label(comparison.base.eval_run_id),
 										namedWhenStacked: true,
-										cell: (row) =>
-											comparedVerdict(
-												h,
-												row.base_passed,
-												comparison.base.summary,
-												waits(run, row.case_id),
-											),
+										cell: (row) => comparedVerdict(h, row.base_passed, run, row.case_id),
 									},
 									{
 										key: "other",
 										heading: label(comparison.other.eval_run_id),
 										namedWhenStacked: true,
-										cell: (row) =>
-											comparedVerdict(
-												h,
-												row.other_passed,
-												comparison.other.summary,
-												waits(other, row.case_id),
-											),
+										cell: (row) => comparedVerdict(h, row.other_passed, other, row.case_id),
 									},
 								],
 							}),

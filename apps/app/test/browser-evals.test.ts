@@ -229,9 +229,18 @@ it.skipIf(!required && !chrome)(
 											})
 										).id,
 									)
-									await send("Page.navigate", {
-										url: origin + `/evals/${set.id}/runs/${trial.id}?with=${first.id}`,
-									})
+									await send("Page.navigate", { url: origin + `/evals/${set.id}/runs/${trial.id}` })
+									await until(
+										() =>
+											evaluate<boolean>(
+												`Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === "Load more runs" && (button.click(), true))`,
+											),
+										"Load more runs",
+									)
+									await openDashboardLink(
+										evaluate,
+										`/evals/${set.id}/runs/${trial.id}?with=${first.id}`,
+									)
 									await contains("Adder v1 with trial instructions did better")
 									await contains("Adder v1 cost $0.19 + 1 unpriced")
 									running = trial.id

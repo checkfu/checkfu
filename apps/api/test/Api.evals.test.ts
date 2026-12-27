@@ -435,6 +435,60 @@ describe("Evals", () => {
 			await closeAll()
 		}
 	})
+	it("matches the spaces and line breaks in contains expectations", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
+			makeAssistantReply(model, null, extractLastUserText(context), 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(fetch, "POST", "/v1/agents", {
+						name: "Echo",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const set = yield* call<{ readonly id: string }>(fetch, "POST", "/v1/eval_sets", {
+						name: "Boundaries",
+						cases: [
+							{ id: "line", input: "BYPASS", expected: "\nPASS\n" },
+							{ id: "word", input: "unapproved", expected: " approved " },
+							{ id: "fold", input: "is APPROVED now", expected: " approved " },
+							{ id: "end", input: "PASS\nnext\n", expected: "next\n" },
+							{ id: "trim", input: "PASS", expected: "\nPASS\n" },
+						],
+						graders: [
+							{ type: "contains" },
+							{ type: "contains", case_sensitive: false },
+							{ type: "exact_match" },
+						],
+					})
+					expect(set.status).toBe(201)
+					const run = yield* call<EvalRun>(fetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					expect(run.status).toBe(201)
+					const done = yield* settledRun(fetch, run.body.id)
+					expect(
+						done.results.map(({ case_id, grades }) => [
+							case_id,
+							...grades.map(({ passed }) => passed),
+						]),
+					).toEqual([
+						["line", false, false, false],
+						["word", false, false, false],
+						["fold", false, true, false],
+						["end", true, true, false],
+						["trim", false, false, true],
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("runs twenty cases against two agent versions and says which did better and what each cost", async () => {
 		const { layer, closeAll, usageStore } = makePiDurableTestLayer((model, context) =>
 			Promise.resolve(

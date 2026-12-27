@@ -61,11 +61,11 @@ const gradeText = (grader: TextGrader, evalCase: EvalCase, text: string): EvalGr
 				return { type: grader.type, passed: false, reason: "The case has no expected text." }
 			}
 			const fold = (value: string) =>
-				grader.case_sensitive === false ? value.trim().toLowerCase() : value.trim()
+				grader.case_sensitive === false ? value.toLowerCase() : value
 			const reply = fold(text)
 			const expected = fold(evalCase.expected)
 			if (grader.type === "exact_match") {
-				return reply === expected
+				return reply.trim() === expected.trim()
 					? { type: grader.type, passed: true, reason: null }
 					: { type: grader.type, passed: false, reason: "The reply is not the expected text." }
 			}
