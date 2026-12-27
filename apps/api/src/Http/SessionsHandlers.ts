@@ -2,6 +2,7 @@ import { outliveInterrupt } from "../CloudflareWaitUntil.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
+	isInheritedSessionEnd,
 	sessionModelSpendLimitOf,
 	SessionId,
 	sessionEventId,
@@ -6773,7 +6774,31 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 												),
 											),
 										).pipe(
-											Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
+											Stream.mapEffect((row) => {
+												cursor = Math.max(cursor, row.seq)
+												if (!isInheritedSessionEnd(id, row.type, row.eventId)) {
+													return Effect.succeed(row)
+												}
+												if (row.type === "session.archived" || row.turn === 0) {
+													return Effect.undefined
+												}
+												// Only an archive that actually ended a turn interrupts it in the fork.
+												return Effect.map(sessions.forSession(id).getRun(row.turn), (run) =>
+													run?.settledBy?.seq === row.seq
+														? {
+																...row,
+																type: "session.status_idle",
+																payloadJson: JSON.stringify({
+																	turn: row.turn,
+																	event_ids: parseJsonObj(row.payloadJson).event_ids,
+																	type: "session.status_idle",
+																	stop_reason: { type: "interrupted" },
+																}),
+															}
+														: undefined,
+												)
+											}),
+											Stream.filter((row) => row !== undefined),
 										)
 									const deltaTypes = query["event_deltas[]"] ?? []
 									let caughtUp = false

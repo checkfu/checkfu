@@ -23,6 +23,7 @@ export type { MachineCredential } from "./Session/MachineCredentials.ts"
 export { OutputsSaver, OutputsUnsaved } from "./Session/OutputsSaver.external.ts"
 export {
 	SessionId,
+	isInheritedSessionEnd,
 	modelEventId,
 	sessionEventId,
 	submittedSessionEventId,

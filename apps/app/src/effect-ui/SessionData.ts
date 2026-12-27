@@ -88,6 +88,8 @@ export class ReadSession extends Query.Service<ReadSession>()("dashboard/ReadSes
 	success: SessionSnapshot,
 	error: CollectionError,
 	staleTime: 0,
+	// Leaving cancels the live stream's refresh, so the old snapshot may predate an archive.
+	idleTimeToLive: 0,
 	refetchInterval: (result) => {
 		const session = valueOf(result)
 		return session !== undefined && changesWithoutEvents(session) ? "15 seconds" : undefined

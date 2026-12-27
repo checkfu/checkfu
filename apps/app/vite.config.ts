@@ -129,7 +129,7 @@ export default defineConfig({
 								},
 								{
 									name: "session-page",
-									test: /[/\\](?:SessionDetail|SessionTranscript|SessionActions|SessionImages|SessionFold|session-origin|session-timing|tool-calls)\.ts$/u,
+									test: /[/\\](?:SessionDetail|Session\.id|SessionTranscript|SessionActions|SessionImages|SessionFold|session-origin|session-timing|tool-calls)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

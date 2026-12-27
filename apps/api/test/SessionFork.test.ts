@@ -29,6 +29,7 @@ import {
 	extractSystemText,
 	makeAssistantReply,
 	makePiDurableTestLayer,
+	readSseUntil,
 	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
@@ -634,6 +635,150 @@ describe("Session fork conversation", () => {
 		}
 	})
 
+	it("replays past an archived source and closes only on the fork's own archive", async () => {
+		const { layer, closeAll } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post, fork, lastSeq } = yield* calls
+					const stream = (id: string, after: number) =>
+						sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${id}/events/stream?after=${after}`,
+							headers: AUTH_HEADERS,
+						})
+					const archive = (id: string) => post(`/v1/sessions/${id}/archive`, {})
+					const source = yield* createIdleSession(fetch)
+					yield* sendAndSettle(fetch, source.id, ["From the parent"], 1)
+					const before = yield* lastSeq(source.id)
+					expect((yield* archive(source.id)).status).toBe(200)
+					const child = yield* fork(source.id)
+					expect(child).toMatchObject({ status: "idle", archived_at: null })
+					yield* sendAndSettle(fetch, child.id, ["From the fork"], 2)
+					const end = yield* lastSeq(child.id)
+					const listed = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${child.id}/events?limit=100`,
+						headers: AUTH_HEADERS,
+					})
+					const { data } = yield* Effect.promise(
+						async () =>
+							(await listed.json()) as { data: Array<{ seq: number; id: string; type: string }> },
+					)
+					expect(
+						data
+							.filter((row) => row.seq > before)
+							.slice(0, 2)
+							.map((row) => row.type),
+					).toEqual(["session.status_terminated", "session.archived"])
+					for (const after of [0, before]) {
+						const res = yield* stream(child.id, after)
+						const frames = yield* Effect.promise(() =>
+							readSseUntil(res, (row) => row.seq === end),
+						).pipe(Effect.timeout("5 seconds"))
+						expect(frames.map((frame) => frame.data.id)).toEqual(
+							data
+								.filter(
+									(row) =>
+										row.seq > after &&
+										row.type !== "session.status_terminated" &&
+										row.type !== "session.archived",
+								)
+								.map((row) => row.id),
+						)
+					}
+					const nested = yield* fork(child.id)
+					const live = yield* stream(nested.id, before)
+					const reading = readSseUntil(live, (event) => event.type === "session.archived")
+					yield* sendAndSettle(fetch, nested.id, ["Live in a fork"], 3)
+					expect((yield* archive(nested.id)).status).toBe(200)
+					const replay = yield* Effect.promise(() => reading).pipe(Effect.timeout("5 seconds"))
+					expect(replay.filter((row) => row.event === "agent.message")).toHaveLength(2)
+					expect(replay.slice(-2).map((row) => row.event)).toEqual([
+						"session.status_terminated",
+						"session.archived",
+					])
+					const head = yield* lastSeq(nested.id)
+					expect(replay.at(-1)?.id).toBe(String(head))
+					expect((yield* stream(nested.id, head)).status).toBe(204)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("ends the archived source's pending question as interrupted in the fork", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model) =>
+				Promise.resolve({
+					...makeAssistantReply(model, null, "", 1, 1),
+					content: [
+						{
+							type: "toolCall",
+							id: "ask-1",
+							name: "ask_user",
+							arguments: {
+								question: "Which?",
+								options: [
+									{ label: "A", value: "a" },
+									{ label: "B", value: "b" },
+								],
+							},
+						},
+					],
+					stopReason: "toolUse",
+				}),
+			{ mcpTools: [] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post, fork, lastSeq } = yield* calls
+					const source = yield* createIdleSession(fetch, undefined, {
+						tools: [{ type: "agent_toolset", configs: [{ name: "ask_user", enabled: true }] }],
+					})
+					const sent = yield* post(`/v1/sessions/${source.id}/events`, {
+						events: [{ type: "user.message", content: [{ type: "text", text: "Ask me." }] }],
+					})
+					expect(sent.status).toBe(200)
+					const res = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${source.id}/events/stream`,
+						headers: AUTH_HEADERS,
+					})
+					const seen = yield* Effect.promise(() =>
+						readSseUntil(res, (row) => row.type === "session.status_idle"),
+					).pipe(Effect.timeout("5 seconds"))
+					expect(seen.at(-1)?.data).toMatchObject({ stop_reason: { type: "requires_action" } })
+					const before = yield* lastSeq(source.id)
+					expect((yield* post(`/v1/sessions/${source.id}/archive`, {})).status).toBe(200)
+					const child = yield* fork(source.id)
+					expect(child).toMatchObject({ status: "idle", archived_at: null })
+					expect((yield* post(`/v1/sessions/${child.id}/archive`, {})).status).toBe(200)
+					const replay = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${child.id}/events/stream`,
+						headers: AUTH_HEADERS,
+					})
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(replay, (row) => row.type === "session.archived"),
+					).pipe(Effect.timeout("5 seconds"))
+					const waiting = frames.find((frame) => frame.event === "agent.custom_tool_use")
+					expect(waiting).toBeDefined()
+					expect(frames.find((frame) => frame.data.seq === before + 1)?.data).toMatchObject({
+						type: "session.status_idle",
+						turn: 1,
+						stop_reason: { type: "interrupted" },
+						cancelled_event_ids: [waiting?.data.id],
+					})
+					expect(frames.filter((frame) => frame.event === "session.archived")).toHaveLength(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 	it("forks, replays, lists and edits a session that holds 16 metadata pairs", async () => {
 		const { layer, closeAll } = world()
 		try {
