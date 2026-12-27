@@ -19,6 +19,8 @@ import {
 	usageError,
 } from "./Errors.ts"
 import { decodePayload } from "./Input.ts"
+import { COMMAND } from "./Invocation.ts"
+import { shellQuote } from "./ShellQuote.ts"
 import { saysItsOwnStop } from "./Signals.ts"
 
 /** The vault channel bot tokens are kept in when no other vault is named. */
@@ -305,7 +307,6 @@ export const finishPendingChannel = (
 		readonly token: Redacted.Redacted<string>
 		readonly signingSecret: Redacted.Redacted<string>
 		readonly applicationId: string | undefined
-		readonly retry: string
 	},
 ) =>
 	attachChannelToken(
@@ -328,12 +329,12 @@ export const finishPendingChannel = (
 				},
 			}),
 		() =>
-			`The channel still waits for its ${input.name} app. Check the bot token and signing secret, then run \`${input.retry}\`.`,
+			`The channel still waits for its ${input.name} app. Check the bot token and signing secret, then run \`${finishCommand(input.channel, input.vaultId)}\`.`,
 		Effect.void,
 	).pipe(Effect.map(({ channel }) => channel))
 
 /** The command that finishes a pending channel without prompts, naming the variables to set. */
-export const finishCommand = (command: string, channel: InboundChannel) => {
+export const finishCommand = (channel: InboundChannel, vault?: VaultId) => {
 	const prefix = channel.type.toUpperCase().replaceAll(/[^A-Z0-9]/gu, "_")
-	return `${command} channels finish ${channel.id} --token-env ${prefix}_BOT_TOKEN --signing-secret-env ${prefix}_SIGNING_SECRET`
+	return `${COMMAND} channels finish ${shellQuote(channel.id)} --token-env ${prefix}_BOT_TOKEN --signing-secret-env ${prefix}_SIGNING_SECRET${vault === undefined ? "" : ` --vault ${shellQuote(vault)}`}`
 }

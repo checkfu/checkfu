@@ -1,10 +1,10 @@
+import { shellQuote } from "../src/ShellQuote.ts"
 import { spawnSync } from "node:child_process"
 import { describe, expect, it } from "@effect/vitest"
 import {
 	MAX_SHOWN_ARGUMENT_CHARACTERS,
 	answerHint,
 	describeWaitingCall,
-	shellQuote,
 } from "../src/Commands/SessionsConnect.ts"
 
 describe("answering a waiting call from the terminal", () => {
