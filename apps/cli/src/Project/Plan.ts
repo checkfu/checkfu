@@ -61,6 +61,7 @@ interface PlannedResource {
 	readonly deferredReferences: ProjectResource["references"]
 	readonly pending: PendingCreate | undefined
 	readonly replayAgent: AgentPin | undefined
+	readonly selectedAgent: string | undefined
 }
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
@@ -273,6 +274,45 @@ const subagentDependents = (
 		return { dependents, unread: typeof listed === "string" ? listed : undefined }
 	})
 
+/** A literal ID can follow a selected Agent, but must stay an ID in a pending create. */
+const inApplyOrder = (sources: ReadonlyArray<ProjectResource>, state: ProjectLockfile) => {
+	const files = new Map(sources.map((source) => [source.key, source]))
+	const agents = new Map<string, string>()
+	for (const { key, definition } of sources) {
+		const entry = state.resources[key]
+		if (definition.kind === "agent" && entry?.kind === "agent") {
+			agents.set(entry.id, key)
+		}
+	}
+	const ordered = new Map<ProjectResource, string | undefined>()
+	const visit = (source: ProjectResource) => {
+		if (ordered.has(source)) {
+			return
+		}
+		const { definition, references } = source
+		const agent = definition.kind === "automation" ? definition.body.agent : undefined
+		const selected =
+			typeof agent === "string" && !references.some((ref) => ref.field === "agent")
+				? agents.get(agent)
+				: undefined
+		const targets = references.map((ref) => ref.target)
+		if (selected !== undefined) {
+			targets.push(selected)
+		}
+		for (const target of targets) {
+			const dependency = files.get(target)
+			if (dependency !== undefined) {
+				visit(dependency)
+			}
+		}
+		ordered.set(source, selected)
+	}
+	for (const source of sources) {
+		visit(source)
+	}
+	return ordered
+}
+
 export const planProject = (
 	client: CheckfuClient,
 	project: Effect.Success<ReturnType<typeof loadProject>>,
@@ -303,7 +343,7 @@ export const planProject = (
 					: `The file does not set model.provider_credential_id. The Agent uses the saved credential ${yield* Cache.get(credentialLabels, credential)}.`
 			})
 		const resources: Array<PlannedResource> = []
-		for (const source of project.resources) {
+		for (const [source, selectedAgent] of inApplyOrder(project.resources, state)) {
 			const { key: file, definition } = source
 			const entry = state.resources[file]
 			const pending = state.pending_creates?.[file]
@@ -329,10 +369,11 @@ export const planProject = (
 				withReferenceIds(source, (ref) => resolve(ref.target)),
 				replacing || pending !== undefined ? null : current,
 			)
+			const selected = selectedAgent === undefined ? undefined : applied.get(selectedAgent)
 			const desired =
 				activeOverlap || deferredReferences.some(({ field }) => field === "agent")
 					? requested
-					: yield* pinAutomationAgent(requested)
+					: yield* pinAutomationAgent(requested, selected)
 			let row: PlanRow
 			if (entry !== undefined && entry.kind !== definition.kind) {
 				row = {
@@ -506,6 +547,7 @@ export const planProject = (
 				desired,
 				deferredReferences,
 				pending,
+				selectedAgent: selected?.version === undefined || activeOverlap ? undefined : selectedAgent,
 				replayAgent: agentPin(replay),
 			})
 		}
