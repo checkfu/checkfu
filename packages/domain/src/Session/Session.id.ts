@@ -14,6 +14,23 @@ export const sessionEventId = (sessionId: string, position: string | number): st
 export const submittedSessionEventId = (sessionId: string, commandId: string): string =>
 	sessionEventId(sessionId, `input_${commandId.slice(4)}`)
 
+/** Forks retain source event IDs. Only a recognized foreign terminal event belongs to the source. */
+export const isInheritedSessionEnd = (
+	sessionId: string,
+	type: string,
+	eventId: string,
+): boolean => {
+	if (type !== "session.archived" && type !== "session.status_terminated") {
+		return false
+	}
+	const position = eventId.lastIndexOf("_input_")
+	return (
+		position > "sevt_sess_".length &&
+		eventId.startsWith("sevt_sess_") &&
+		eventId.slice(0, position + 1) !== sessionEventId(sessionId, "")
+	)
+}
+
 // A run is one turn of its session, so its ID names the turn.
 export const sessionRunId = (sessionId: string, turn: number): string => `srun_${sessionId}_${turn}`
 

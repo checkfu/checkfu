@@ -1,3 +1,4 @@
+import { isInheritedSessionEnd } from "@checkfu/domain/Session"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { Chip, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Textarea } from "@checkfu/ui/controls"
@@ -498,7 +499,12 @@ export const SessionDetail = Html.component({
 		subscriptions: ({ props: { sessionId }, queries, model }) => {
 			const session = valueOf(queries.session)
 			const history = valueOf(queries.history)
-			const archived = history?.items.some((event) => event.type === "session.archived") === true
+			const archived =
+				history?.items.some(
+					(event) =>
+						event.type === "session.archived" &&
+						!isInheritedSessionEnd(sessionId, event.type, event.id),
+				) === true
 			return [
 				(session === undefined || acceptsReply(session)) &&
 					!endedIn(model.tail) &&

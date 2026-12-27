@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { submittedSessionEventId } from "@checkfu/domain/Session"
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
@@ -527,4 +528,83 @@ it.runIf(process.env.CHECKFU_MEASURE_DASHBOARD_TRANSCRIPT === "1").each([1, 100,
 		}
 	},
 	60_000,
+)
+
+it.each([true, false])(
+	"only the current Session's archive detaches its stream (inherited %s)",
+	async (inherited) => {
+		const sources: Array<{ source: LiveSource; url: string }> = []
+		class FixtureSource extends LiveSource {
+			constructor(url: string) {
+				super()
+				sources.push({ source: this, url })
+			}
+		}
+		vi.stubGlobal("EventSource", FixtureSource)
+		const owner = inherited ? "sess_paging_parent" : id
+		serve(
+			() =>
+				Response.json({
+					data: [
+						{
+							id: submittedSessionEventId(owner, "archived:123"),
+							seq: 3,
+							type: "session.archived",
+							created_at: at,
+							processed_at: at,
+						},
+						{
+							id: submittedSessionEventId(owner, "terminated:123"),
+							seq: 2,
+							type: "session.status_terminated",
+							created_at: at,
+							processed_at: at,
+						},
+						{
+							id: "evt_source",
+							seq: 1,
+							type: "agent.message",
+							created_at: at,
+							processed_at: at,
+							content: [{ type: "text", text: "Earlier reply" }],
+						},
+					],
+					next_page: null,
+				}),
+			() => (inherited ? session : { ...session, status: "terminated", archived_at: at }),
+		)
+		const page = await open()
+		try {
+			await page.findByText("Earlier reply")
+			if (!inherited) {
+				await settle()
+				expect(sources).toHaveLength(0)
+				return
+			}
+			await waitFor(() => expect(sources).toHaveLength(1))
+			const [live] = sources
+			if (!live) {
+				throw new Error("Expected live subscription")
+			}
+			expect(new URL(live.url, "https://dashboard.test").searchParams.get("after")).toBe("3")
+			await flush(() =>
+				live.source.dispatchEvent(
+					new MessageEvent("agent.message", {
+						data: JSON.stringify({
+							id: "evt_new",
+							seq: 4,
+							type: "agent.message",
+							created_at: at,
+							processed_at: at,
+							content: [{ type: "text", text: "Fork reply" }],
+						}),
+					}),
+				),
+			)
+			await page.findByText("Fork reply")
+			expect(sources).toHaveLength(1)
+		} finally {
+			await page.unmount()
+		}
+	},
 )

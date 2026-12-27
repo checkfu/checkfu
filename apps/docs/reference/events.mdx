@@ -215,6 +215,7 @@ curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/strea
 
 - `Last-Event-ID` takes precedence over `?after=`.
 - A `: keepalive` comment arrives when the stream opens and every 15 seconds after. Treat a connection that brings nothing for 60 seconds as cut and open it again, as the TypeScript and Python SDKs do. Connections close after ~4 minutes so clients reconnect cleanly ([Resume a stream](/guides/resume-a-stream)).
+- A fork keeps its source's events in the history list. Its stream skips the source's archive and termination so you can follow new turns in the fork. If the source ended during a turn, the stream reports that turn as interrupted at the original sequence number.
 - Archived or terminated Sessions with no events after your cursor return `204`.
 
 ### New event types and values
