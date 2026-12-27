@@ -25,7 +25,7 @@ it.skipIf(!required && !chrome)(
 						fetch: apiFetch,
 					})
 					try {
-						const oldFile = { path: "old-agenda.txt", content: "Read one chapter before Tuesday." }
+						const oldFile = { path: "PLAN.md", content: "Read one chapter before Tuesday." }
 						const plan = {
 							path: "plan.md",
 							content: "Read the updated chapter list.",

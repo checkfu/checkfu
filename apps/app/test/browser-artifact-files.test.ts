@@ -31,6 +31,7 @@ it.skipIf(!required && !chrome)(
 					})
 					try {
 						const notes = "Read chapter one before the meeting."
+						const other = { path: "SKILL.MD", content: "Keep this separate." }
 						const newerNotes = "The reading group moved to Thursday."
 						const instructions =
 							"---\nname: reading-review\ndescription: Review a reading list.\n---\n\nPreserve the reading order.\n"
@@ -143,6 +144,7 @@ it.skipIf(!required && !chrome)(
 								await owner.artifacts.versions.create(artifact.id, {
 									version: 1,
 									files: [
+										other,
 										{ path: "SKILL.md", sha256: kept.sha256, content_type: kept.content_type },
 										{ path: "notes.txt", content: newerNotes, content_type: "text/markdown" },
 									],
@@ -170,6 +172,8 @@ it.skipIf(!required && !chrome)(
 								await shows("Discuss the reading order.")
 							}),
 						)
+						const v2Other = await read(2, other.path)
+						expect((await read(3, other.path)).content).toBe(other.content)
 						const v2Notes = await read(2, "notes.txt")
 						expect(v2Notes.content).toBe(newerNotes)
 						expect(await read(3, "notes.txt")).toEqual(v2Notes)
@@ -184,6 +188,7 @@ it.skipIf(!required && !chrome)(
 						expect(attempts[2]?.body).toEqual({
 							version: 2,
 							files: [
+								{ path: other.path, sha256: v2Other.sha256, content_type: v2Other.content_type },
 								{ path: "notes.txt", sha256: v2Notes.sha256, content_type: v2Notes.content_type },
 								{ path: "SKILL.md", file_id: skill.id },
 								{ path: "appendix.txt", file_id: appendix.id },
