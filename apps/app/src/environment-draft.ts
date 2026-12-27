@@ -19,6 +19,7 @@ export interface SetupDraft {
 	readonly cargo: string
 	readonly go: string
 	readonly script: string
+	readonly steps?: NonNullable<NonNullable<EnvironmentConfig["setup"]>["steps"]>
 }
 
 export interface EnvironmentDraft {
@@ -44,6 +45,7 @@ const setupDraft = (input: SetupInput | undefined): SetupDraft => ({
 	cargo: (input?.packages?.cargo ?? []).join("\n"),
 	go: (input?.packages?.go ?? []).join("\n"),
 	script: input?.setup?.script ?? "",
+	...(input?.setup?.steps === undefined ? {} : { steps: input.setup.steps }),
 })
 
 const packageLines = (text: string): ReadonlyArray<string> =>
@@ -60,13 +62,19 @@ export const setupInput = (draft: SetupDraft): SetupInput | undefined => {
 		}),
 	)
 	const script = draft.script.trim() === "" ? undefined : draft.script
+	const setup =
+		draft.steps !== undefined
+			? { steps: draft.steps }
+			: script === undefined
+				? undefined
+				: { script }
 	const hasPackages = Object.keys(packages).length > 0
-	if (!hasPackages && script === undefined) {
+	if (!hasPackages && setup === undefined) {
 		return undefined
 	}
 	return {
 		...(hasPackages ? { packages } : {}),
-		...(script === undefined ? {} : { setup: { script } }),
+		...(setup === undefined ? {} : { setup }),
 	}
 }
 
@@ -126,12 +134,17 @@ export const sameEnvironmentDraft = (left: EnvironmentDraft, right: EnvironmentD
 	left.network.mcp === right.network.mcp &&
 	left.network.packageManagers === right.network.packageManagers &&
 	sameHosts(hostValues(left.network.hosts), hostValues(right.network.hosts)) &&
-	SETUP_FIELDS.every(({ key }) => left.setup[key] === right.setup[key])
+	SETUP_FIELDS.every(({ key }) => sameField(left.setup, right.setup, key))
 
-export type SetupField = keyof SetupDraft
+export type SetupField = (typeof SETUP_FIELDS)[number]["key"]
+const sameField = (left: SetupDraft, right: SetupDraft, key: SetupField) =>
+	left[key] === right[key] &&
+	(key !== "script" || JSON.stringify(left.steps) === JSON.stringify(right.steps))
+
 export interface SetupConflict {
 	readonly key: SetupField
 	readonly label: string
+	readonly savedLabel: string
 	readonly saved: string
 	readonly draft: string
 }
@@ -181,21 +194,23 @@ export const rebaseDraft = (
 ): EnvironmentDraft => {
 	const normalizedDraft = setupDraft(setupInput(draft.setup))
 	const normalizedBase = setupDraft(setupInput(base.setup))
-	const setupValue = (key: SetupField) =>
-		keepSavedSetup.includes(key) || normalizedDraft[key] === normalizedBase[key]
-			? current.setup[key]
-			: draft.setup[key]
+	const choice = (key: SetupField) =>
+		keepSavedSetup.includes(key) || sameField(normalizedDraft, normalizedBase, key)
+			? current.setup
+			: draft.setup
+	const commands = choice("script")
 	return {
 		name: reviewedField(draft.name, base.name, current.name),
 		description: reviewedField(draft.description, base.description, current.description),
 		network: rebaseNetwork(draft.network, base.network, current.network),
 		setup: {
-			apt: setupValue("apt"),
-			npm: setupValue("npm"),
-			pip: setupValue("pip"),
-			cargo: setupValue("cargo"),
-			go: setupValue("go"),
-			script: setupValue("script"),
+			apt: choice("apt").apt,
+			npm: choice("npm").npm,
+			pip: choice("pip").pip,
+			cargo: choice("cargo").cargo,
+			go: choice("go").go,
+			script: commands.script,
+			...(commands.steps === undefined ? {} : { steps: commands.steps }),
 		},
 	}
 }
@@ -208,13 +223,28 @@ export const setupConflictsOf = (
 	const normalizedDraft = setupDraft(setupInput(draft))
 	const normalizedBase = setupDraft(setupInput(base))
 	const normalizedSaved = setupDraft(setupInput(saved))
-	return SETUP_FIELDS.flatMap(({ key, label }) =>
-		normalizedDraft[key] !== normalizedBase[key] &&
-		normalizedSaved[key] !== normalizedBase[key] &&
-		normalizedDraft[key] !== normalizedSaved[key]
-			? [{ key, label, saved: normalizedSaved[key], draft: normalizedDraft[key] }]
-			: [],
-	)
+	return SETUP_FIELDS.flatMap(({ key, label }) => {
+		if (
+			sameField(normalizedDraft, normalizedBase, key) ||
+			sameField(normalizedSaved, normalizedBase, key) ||
+			sameField(normalizedDraft, normalizedSaved, key)
+		) {
+			return []
+		}
+		const steps = key === "script" ? saved.steps : undefined
+		return [
+			{
+				key,
+				label,
+				savedLabel: steps === undefined ? label : "Setup steps",
+				saved:
+					steps
+						?.map(({ command, cwd }) => (cwd === undefined ? command : `${cwd}: ${command}`))
+						.join("\n") ?? normalizedSaved[key],
+				draft: normalizedDraft[key],
+			},
+		]
+	})
 }
 
 export const changesOf = (
@@ -239,8 +269,7 @@ export const changesOf = (
 			(policy.allow_mcp_servers !== previous.allow_mcp_servers ||
 				policy.allow_package_managers !== previous.allow_package_managers ||
 				!sameHosts(policy.allowed_hosts, previous.allowed_hosts)))
-	const { packages: _edited, setup: saved, ...untouched } = base.config
-	const kept = saved?.steps === undefined ? setup?.setup : saved
+	const { packages: _edited, setup: _setup, ...untouched } = base.config
 	return {
 		version: base.version,
 		...(name === base.name ? {} : { name }),
@@ -250,8 +279,7 @@ export const changesOf = (
 					config: {
 						...untouched,
 						networking: policy,
-						...(setup?.packages === undefined ? {} : { packages: setup.packages }),
-						...(kept === undefined ? {} : { setup: kept }),
+						...setup,
 					},
 				}
 			: {}),
