@@ -159,6 +159,7 @@ function questionForm<M>(
 							"aria-label": options.length === 0 ? "Your answer" : "Your answer (optional)",
 							placeholder: options.length === 0 ? "Your answer" : "Or answer in your own words",
 						})
+						.disabled(answer.disabled)
 						.value(answer.draft)
 						.on("input", ({ value }) => answer.edited({ draft: value }))
 				: null,
@@ -279,11 +280,13 @@ function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): Vie
 					.children("Your application runs this tool. Send its result and the agent carries on."),
 				Textarea(h)
 					.attrs({ "aria-label": "Result", placeholder: "What the tool returned" })
+					.disabled(answer.disabled)
 					.value(answer.draft)
 					.on("input", ({ value }) => answer.edited({ draft: value })),
 				h.label.attrs(sx(styles.answerOption)).children(
 					h.input
 						.attr("type", "checkbox")
+						.disabled(answer.disabled)
 						.checked(answer.failed)
 						.on("change", ({ checked }) => answer.edited({ failed: checked })),
 					"The tool failed",
@@ -309,6 +312,7 @@ function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): Vie
 				"aria-describedby": denialError === undefined ? undefined : denialErrorId,
 				placeholder: "Reason for denying (optional; the agent reads it)",
 			})
+			.disabled(answer.disabled)
 			.value(answer.draft)
 			.on("input", ({ value }) => answer.edited({ draft: value })),
 		denialError === undefined
