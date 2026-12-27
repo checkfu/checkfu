@@ -62,16 +62,16 @@ const text = (container: HTMLElement, label: string) => {
 	return control
 }
 
-const selectLimited = async (container: HTMLElement) => {
-	const associated = field(container, "Network access")
+const selectField = async (container: HTMLElement, label: string, value: string) => {
+	const associated = field(container, label)
 	const selector = Array.from(container.querySelectorAll("select")).find(
 		(item) => item === associated,
 	)
 	if (selector === undefined) {
-		throw new Error("Expected the network access selector.")
+		throw new Error(`Expected a selector for ${label}.`)
 	}
 	await flush(async () => {
-		selector.value = "limited"
+		selector.value = value
 		selector.dispatchEvent(new Event("change", { bubbles: true }))
 	})
 }
@@ -86,20 +86,23 @@ const host = (container: HTMLElement, index = 1) => {
 	return input
 }
 
-const showEnvironment = async () => {
+const showEnvironment = async (limitedNetworking = false) => {
 	const page = await mountView("/environments/" + environment.id, (container) =>
-		BrowserHost.mountEffect(EnvironmentPage, { id: environment.id }, container),
+		BrowserHost.mountEffect(EnvironmentPage, { id: environment.id, limitedNetworking }, container),
 	)
 	await page.findByRole("heading", { name: environment.name })
 	return page
 }
 
-const newEnvironment = () =>
+const newEnvironment = (limitedNetworking = false) =>
 	mountView("/environments/new", (container) =>
-		BrowserHost.mountEffect(NewEnvironment, {}, container),
+		BrowserHost.mountEffect(NewEnvironment, { limitedNetworking }, container),
 	)
 
-const editor = async (initial = environment, staleReadAfterConflict = false) => {
+const editor = async (
+	initial = environment,
+	{ staleReadAfterConflict = false, limitedNetworking = false } = {},
+) => {
 	let current = initial
 	let staleAfterConflict = false
 	let delayedRead = false
@@ -132,7 +135,7 @@ const editor = async (initial = environment, staleReadAfterConflict = false) => 
 		}
 		return { body: { data: [], next_page: null } }
 	})
-	const page = await showEnvironment()
+	const page = await showEnvironment(limitedNetworking)
 	await click(button(page.container, "Edit"))
 	return {
 		...page,
@@ -182,6 +185,98 @@ it("keeps the loaded environment on a temporary failure and clears it on a confi
 	}
 })
 
+it("uses the host's limited policy for a new managed environment", async () => {
+	const sent = stubApi(() => ({ body: environment }))
+	const page = await newEnvironment(true)
+	try {
+		await type(text(page.container, "Name"), "Reports")
+		await submit(page.container.querySelector("form"))
+		expect(sent.find(({ method }) => method === "POST")?.body).toMatchObject({
+			config: {
+				type: "cloud",
+				networking: {
+					type: "limited",
+					allowed_hosts: [],
+					allow_mcp_servers: false,
+					allow_package_managers: false,
+				},
+			},
+		})
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("keeps runner networking independent of the managed machine policy", async () => {
+	const sent = stubApi(() => ({ body: environment }))
+	const page = await newEnvironment(true)
+	try {
+		await type(text(page.container, "Name"), "Local")
+		await selectField(page.container, "Run machines on", "self_hosted")
+		expect(page.container.querySelector("#network-access")).toBeNull()
+		await submit(page.container.querySelector("form"))
+		expect(sent.find(({ method }) => method === "POST")?.body).toMatchObject({
+			config: { type: "self_hosted", networking: { type: "unrestricted" } },
+		})
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("renames a previously unrestricted machine without changing its policy", async () => {
+	const page = await editor(
+		{
+			...environment,
+			config: { type: "cloud", networking: { type: "unrestricted" } },
+		},
+		{ limitedNetworking: true },
+	)
+	try {
+		await type(text(page.container, "Name"), "Updated")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()[0]?.body).toEqual({ version: 1, name: "Updated" })
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("keeps the host's limited policy when editing allowed hosts", async () => {
+	const page = await editor(environment, { limitedNetworking: true })
+	try {
+		expect(page.queryByRole("option", { name: /Unrestricted/ })).toBeNull()
+		await type(host(page.container), "new.example.test")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()[0]?.body).toMatchObject({
+			config: { networking: { type: "limited", allowed_hosts: ["new.example.test"] } },
+		})
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("requires choosing Limited before saving setup for a previously unrestricted machine", async () => {
+	const page = await editor(
+		{
+			...environment,
+			config: { type: "cloud", networking: { type: "unrestricted" } },
+		},
+		{ limitedNetworking: true },
+	)
+	try {
+		await type(text(page.container, "Setup script"), "echo done")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toHaveLength(0)
+		expect(button(page.container, "Save changes").disabled).toBe(true)
+		await selectField(page.container, "Network access", "limited")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()[0]?.body).toMatchObject({
+			config: { networking: { type: "limited" }, setup: { script: "echo done" } },
+		})
+	} finally {
+		await page.unmount()
+	}
+})
+
 it.each(["unrestricted", "limited"] as const)(
 	"creates an environment with the selected %s policy",
 	async (mode) => {
@@ -198,7 +293,7 @@ it.each(["unrestricted", "limited"] as const)(
 			expect(selector.value).toBe("unrestricted")
 			await type(text(page.container, "Name"), "New environment")
 			if (mode === "limited") {
-				await selectLimited(page.container)
+				await selectField(page.container, "Network access", "limited")
 				await click(button(page.container, "Add host"))
 				await type(host(page.container), "reports.example.test")
 				await click(button(page.container, "Add host"))
@@ -249,7 +344,7 @@ it("renames a limited environment without sending a policy change", async () => 
 })
 
 it("keeps edits across a conflict and waits for review before saving to a newer version", async () => {
-	const page = await editor(environment, true)
+	const page = await editor(environment, { staleReadAfterConflict: true })
 	try {
 		await type(text(page.container, "Name"), "Draft name")
 		await click(field(page.container, "Allow MCP servers"))
@@ -489,7 +584,7 @@ it("preserves disjoint changes when both reviewers select limited networking", a
 		config: { type: "cloud", networking: { type: "unrestricted" } },
 	})
 	try {
-		await selectLimited(page.container)
+		await selectField(page.container, "Network access", "limited")
 		await click(field(page.container, "Allow MCP servers"))
 		page.advance({
 			config: {

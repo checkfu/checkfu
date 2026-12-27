@@ -2,7 +2,7 @@ import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
 import { environmentWrites } from "../resource-writes-api.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ResourceWarnings } from "../effect-ui/AgentReads.ts"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -38,7 +38,7 @@ import {
 } from "../environment-draft.ts"
 import type { EnvironmentDraft } from "../environment-draft.ts"
 import { signInSearch } from "../return-to.ts"
-import { EnvironmentHostFields } from "./EnvironmentHostFields.ts"
+import { EnvironmentHostFields, NetworkAccess } from "./EnvironmentHostFields.ts"
 import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 
@@ -196,6 +196,7 @@ type Environment = typeof Environment.Type
 const EnvironmentKey = Schema.Struct({ id: Schema.String })
 const EnvironmentLocation = Schema.Struct({
 	...EnvironmentKey.fields,
+	limitedNetworking: Schema.optionalKey(Schema.Boolean),
 	from: Schema.optionalKey(Schema.String),
 })
 const ArchiveTrigger = Html.ref("Environment.archiveTrigger", "button")
@@ -405,7 +406,7 @@ function reviewed(current: Environment, edit: Edit, hosts: Edit["hosts"]): Edit 
 	}
 }
 
-const canSave = (current: Environment, edit: Edit) => {
+const canSave = (current: Environment, edit: Edit, limitedNetworking: boolean) => {
 	const changes = changesOf(edit.base, edit.draft)
 	return (
 		current.archived_at === null &&
@@ -413,6 +414,11 @@ const canSave = (current: Environment, edit: Edit) => {
 		!edit.conflicted &&
 		Object.keys(changes).length > 1 &&
 		changes.name !== "" &&
+		!(
+			limitedNetworking &&
+			current.config.type === "cloud" &&
+			changes.config?.networking?.type === "unrestricted"
+		) &&
 		setupNetworkingProblem(edit.draft) === undefined
 	)
 }
@@ -640,7 +646,7 @@ export const EnvironmentPage = Html.component({
 				const edit = $.model.edit
 				return current === undefined ||
 					edit === null ||
-					!canSave(current, edit) ||
+					!canSave(current, edit, $.props.limitedNetworking === true) ||
 					$.model.recovery !== null ||
 					$.model.writing
 					? $.model
@@ -848,7 +854,14 @@ export const EnvironmentPage = Html.component({
 									})
 								: null,
 						]
-					: editor(h, current, edit, blocked, model.error?.message ?? null),
+					: editor(
+							h,
+							current,
+							edit,
+							blocked,
+							model.error?.message ?? null,
+							h.props.limitedNetworking === true,
+						),
 			)
 		},
 	})
@@ -983,6 +996,7 @@ function editor(
 	edit: Edit,
 	blocked: boolean,
 	error: string | null,
+	limitedNetworking: boolean,
 ) {
 	const review = reviewOf(current, edit)
 	const archived = current.archived_at !== null
@@ -1006,6 +1020,7 @@ function editor(
 						h,
 						edit.draft,
 						current.config.type === "self_hosted",
+						limitedNetworking,
 						current.config.setup?.steps?.length ?? 0,
 					),
 				),
@@ -1017,7 +1032,7 @@ function editor(
 			error === null || reviewing ? null : Callout(h, "error", [error]),
 			h.div.attrs(sx(styles.actions)).children(
 				Button(h, { type: "submit" })
-					.disabled(blocked || !canSave(current, edit))
+					.disabled(blocked || !canSave(current, edit, limitedNetworking))
 					.children("Save changes"),
 				Button(h, { variant: "outline" })
 					.disabled(blocked)
@@ -1118,6 +1133,7 @@ function fields(
 	h: Html.H<Message>,
 	draft: EnvironmentDraft,
 	selfHosted: boolean,
+	limitedNetworking: boolean,
 	savedSteps: number,
 ) {
 	const { network, setup } = draft
@@ -1141,20 +1157,9 @@ function fields(
 		selfHosted
 			? null
 			: h.div.attrs(sx(styles.stack)).children(
-					Field(h, { id: "environment-edit-network", label: "Network access" }, (attrs) => [
-						Select(h)
-							.attrs(attrs)
-							.value(network.type)
-							.on("change", ({ value }) =>
-								change({
-									network: { ...network, type: value === "limited" ? "limited" : "unrestricted" },
-								}),
-							)
-							.children(
-								h.option.attr("value", "unrestricted").children("Unrestricted (default)"),
-								h.option.attr("value", "limited").children("Limited"),
-							),
-					]),
+					NetworkAccess(h, "environment-edit-network", network.type, limitedNetworking, (type) =>
+						change({ network: { ...network, type } }),
+					),
 					network.type === "limited"
 						? [
 								EnvironmentHostFields(h, {
