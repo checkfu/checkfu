@@ -40,6 +40,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		answers: true,
 		/** Holds the next open until it resolves. */
 		opens: Promise.resolve(),
+		probe: () => Promise.resolve(),
 		/** Whether anything can be asked of the machine's host. */
 		reachable: true,
 		incarnation: 1,
@@ -133,7 +134,10 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			}),
 		gone: (_, incarnation) =>
 			machine.reachable
-				? Effect.succeed(incarnation !== String(machine.incarnation))
+				? Effect.promise(async () => {
+						await machine.probe()
+						return incarnation !== String(machine.incarnation)
+					})
 				: Effect.fail(NO_HOST),
 		silence: Effect.sync(() => machine.silence),
 	}
@@ -227,6 +231,38 @@ afterEach(() => {
 })
 
 describe("a machine that background processes keep awake", { timeout: 30_000 }, () => {
+	it.each([2, 3])("keeps work admitted during idle probe %i alive", async (probe) => {
+		using session = await awakeSession("sess_during_idle")
+		await session.command(0)
+		const waiting = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		let checks = 0
+		session.machine.probe = async () => {
+			if (++checks === probe) {
+				waiting.resolve()
+				await release.promise
+			}
+		}
+		const idle = session.until(BEGAN + 10 * MINUTE + 50)
+		await waiting.promise
+		try {
+			session.machine.runsFor = 2 * MINUTE
+			expect(
+				await session.tool("process_start", { command: "build", wake_on_exit: true }),
+			).toMatchObject({ isError: false })
+		} finally {
+			release.resolve()
+		}
+		await idle
+		await session.until(BEGAN + 11 * MINUTE)
+		expect(session.machine.up).toBe(true)
+		expect(session.wakes).toEqual([])
+		await session.until(BEGAN + 13 * MINUTE)
+		expect(session.wakes).toHaveLength(1)
+		expect(session.wakes[0]).toContain("exited with code 3")
+		await session.until(BEGAN + 25 * MINUTE)
+		expect(session.machine.up).toBe(false)
+	})
 	it("reports the whole time one runs, once, and stops it at the limit", async () => {
 		using session = await awakeSession("sess_left_running")
 		await session.tool("process_start", { command: "serve" })

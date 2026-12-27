@@ -1652,7 +1652,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						turnWorkEnded,
 						busy: machine.busy,
 						sleep: async (then) => {
-							await sleepNow(false, async () => {
+							await sleepNow(undefined, async () => {
 								replacingFiles = true
 								try {
 									await Promise.allSettled(stored)
@@ -2014,14 +2014,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 				})
 				/**
-				 * Stops the machine. With `holdForMemory` a save of its memory folders that fails keeps it up,
+				 * Stops the machine. On idle a save of its memory folders that fails keeps it up,
 				 * for one try less than MEMORY_SAVE_ATTEMPTS.
 				 */
 				const sleepNow = async (
-					holdForMemory: boolean,
+					stillIdle: (() => boolean) | undefined,
 					then?: () => Promise<void>,
 				): Promise<boolean> => {
-					const { notSaved, unanswered } = (await machine.gone())
+					const lost = await machine.gone()
+					if (stillIdle !== undefined && !stillIdle()) {
+						return false
+					}
+					const { notSaved, unanswered } = lost
 						? machineMounts.lost()
 						: await machineMounts.save().catch((error: unknown) => {
 								void runPromise(
@@ -2029,7 +2033,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								)
 								return { notSaved: [MEMORY_UNREAD], unanswered: true }
 							})
-					if (unanswered && holdForMemory) {
+					if (stillIdle !== undefined && !stillIdle()) {
+						return false
+					}
+					if (unanswered && stillIdle !== undefined) {
 						const failures = failedMemorySaves() + 1
 						if (failures < MEMORY_SAVE_ATTEMPTS) {
 							storage.kv.put(FAILED_MEMORY_SAVES, failures)
@@ -2049,7 +2056,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 						}
 						await then?.()
-					})
+					}, stillIdle)
 				}
 				const saves: WorkspaceSaveStore = {
 					get: () => storage.kv.get<WorkspaceSave>(WORKSPACE_SAVE),
@@ -2098,17 +2105,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						.schedule(FINISH_SAVE, { after: Duration.millis(PENDING_SAVE_RETRY_MS), payload: null })
 						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 				)
-				const putToSleep = Effect.promise(() => sleepNow(true)).pipe(
-					Effect.flatMap((slept) =>
-						slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
-					),
-					Effect.catchCause((cause) =>
-						Effect.andThen(
-							Effect.logError("Machine not put to sleep", sessionId, cause),
-							retrySleep,
+				const putToSleep = (stillIdle: () => boolean) =>
+					Effect.promise(() => sleepNow(stillIdle)).pipe(
+						Effect.flatMap((slept) =>
+							slept
+								? Effect.logInfo("Machine asleep", sessionId)
+								: machine.awake()
+									? checkLater
+									: Effect.void,
 						),
-					),
-				)
+						Effect.catchCause((cause) =>
+							Effect.andThen(
+								Effect.logError("Machine not put to sleep", sessionId, cause),
+								retrySleep,
+							),
+						),
+					)
 				const machineUses = makeMachineUses({
 					kv: storage.kv,
 					now: Date.now,
@@ -2257,6 +2269,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.promise(async () => {
 						noteAwake()
+						const stillIdle = machine.idleGuard()
 						const next = await nextCheck(await machine.shouldStayAwake())
 						if (next !== undefined) {
 							await runPromise(sleepAfter(Duration.millis(next)))
@@ -2266,7 +2279,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								sleepAfter(Duration.millis(Math.min(machineSize().idleMs, RECHECK_MS))),
 							)
 						} else {
-							await runPromise(putToSleep)
+							await runPromise(putToSleep(stillIdle))
 						}
 					}),
 				)
