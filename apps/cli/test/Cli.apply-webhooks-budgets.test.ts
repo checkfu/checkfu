@@ -226,22 +226,6 @@ it("says in an empty folder where it looked, and how a Markdown resource starts"
 		}),
 	))
 
-it("warns at the default of a project budget that sets no soft limit, and moves it with the limit", () =>
-	provided(
-		Effect.gen(function* () {
-			const { root, write } = yield* project
-			const server = onServer(yield* testServer)
-			const warning = Effect.map(server.budgets, ([budget]) => budget?.soft_limit)
-			yield* write("budgets/all.yaml", { name: "All", hard_limit: 1 })
-			yield* server.apply(root, "--yes")
-			expect(yield* warning).toBe(1)
-			yield* write("budgets/all.yaml", { name: "All", hard_limit: 2000 })
-			yield* server.apply(root, "--yes")
-			expect(yield* warning).toBe(1600)
-			expect(actions(yield* server.apply(root, "--yes"))).toEqual(["unchanged ./budgets/all.yaml"])
-		}),
-	))
-
 it("keeps an explicit warning equal to the old default when raising a project budget", () =>
 	provided(
 		Effect.gen(function* () {
@@ -258,6 +242,22 @@ it("keeps an explicit warning equal to the old default when raising a project bu
 			expect(actions(yield* server.apply(root, "--dry-run"))).toEqual([
 				"unchanged ./budgets/all.yaml",
 			])
+		}),
+	))
+
+it("warns at the default of a project budget that sets no soft limit, and moves it with the limit", () =>
+	provided(
+		Effect.gen(function* () {
+			const { root, write } = yield* project
+			const server = onServer(yield* testServer)
+			const warning = Effect.map(server.budgets, ([budget]) => budget?.soft_limit)
+			yield* write("budgets/all.yaml", { name: "All", hard_limit: 1 })
+			yield* server.apply(root, "--yes")
+			expect(yield* warning).toBe(1)
+			yield* write("budgets/all.yaml", { name: "All", hard_limit: 2000 })
+			yield* server.apply(root, "--yes")
+			expect(yield* warning).toBe(1600)
+			expect(actions(yield* server.apply(root, "--yes"))).toEqual(["unchanged ./budgets/all.yaml"])
 		}),
 	))
 
