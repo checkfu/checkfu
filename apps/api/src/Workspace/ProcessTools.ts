@@ -156,7 +156,22 @@ drop() { quiet; rm -f -- "$f.log" "$f.cmd" "$f.by" "$f.exit" "$f.pid"; }
 trap 'p=\${p:-$!}; kill -TERM -- "-$p" || kill -TERM "$p"; { sleep 5; kill -KILL -- "-$p"; } </dev/null >/dev/null 3<&- & cat <&3; drop; exit 143' TERM
 late=; trap 'late=1' USR1
 marked='{ bash -c "$1"; code=$?; } 2> >(exec sed -u "s/^/stderr: /"); marker=$!; for try in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$marker" 2>/dev/null || break; sleep 0.1; done; exit "$code"'
-setsid bash -c 'if [ "$4" -gt 0 ]; then ( trap "" TERM; sleep "$4"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & guard=$!; fi; bash -c "$5" _ "$1" >"$2" 2>&1; code=$?; [ -s "$3" ] || echo "$code" >"$3"; [ -z "$guard" ] || kill -KILL "$guard"; exit "$code"' _ "$cmd" "$f.log" "$f.exit" "$max" "$marked" </dev/null >/dev/null 3<&- &
+setsid bash -c '
+if [ "$4" -gt 0 ]; then
+	(
+		trap "" TERM
+		cancel() { kill -KILL "$!"; wait "$!"; exit 0; }
+		trap cancel USR1
+		sleep "$4" & wait "$!"
+		trap "" USR1
+		[ -s "$3" ] || echo 124 >"$3"
+		kill -TERM -- -$$; sleep 5; kill -KILL -- -$$
+	) & guard=$!
+fi
+bash -c "$5" _ "$1" >"$2" 2>&1; code=$?
+[ -s "$3" ] || echo "$code" >"$3"
+[ -z "$guard" ] || kill -USR1 "$guard"
+exit "$code"' _ "$cmd" "$f.log" "$f.exit" "$max" "$marked" </dev/null >/dev/null 3<&- &
 p=$!
 setsid bash -c 'sleep "$1"; while kill -USR1 "$2"; do sleep 0.5; done' _ "$wait" "$$" </dev/null >/dev/null 3<&- &
 t=$!
