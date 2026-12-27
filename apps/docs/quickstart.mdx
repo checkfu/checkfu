@@ -32,7 +32,7 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
   <Step title="Create an Agent">
     An [Agent](/concepts/agents) holds the model and instructions. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-6.2-sol`) so both the CLI and TypeScript examples use it.
 
-    ```sh
+    ```sh Agent
     export CHECKFU_MODEL_ID=anthropic/claude-sonnet-5-5
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)
     ```
@@ -44,7 +44,7 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
   <Step title="Start a Session and talk to it">
     A [Session](/concepts/sessions) keeps its conversation log and `/workspace` files across turns.
 
-    ```sh
+    ```sh Session
     SESSION_ID=$(checkfu sessions create --agent "$AGENT_ID" --transform id -r)
     checkfu sessions connect "$SESSION_ID"
     ```
@@ -91,6 +91,19 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
 
   </Step>
 </Steps>
+
+## Continue the CLI Session with curl
+
+After `/exit`, use the same shell so `SESSION_ID` still names the Session you created with the CLI. Set `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` as above. This sends another message to that Session.
+
+```sh curl
+curl --fail-with-body -sS "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"Summarize our conversation.","wait":true}'
+```
+
+Look for `"status":"completed"` and read the reply in `text`. If the run is still working, use its `id` to [check the run](/concepts/sessions) before sending another message.
 
 ## Next steps
 
