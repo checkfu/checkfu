@@ -911,7 +911,11 @@ export const updateResource = (
 				Effect.mapBoth({ onSuccess: liveWebhook, onFailure: formatClientError }),
 			)
 		case "budget":
-			return Schema.decodeEffect(UpdateBudgetBody)(changes).pipe(
+			// The API moves the old default warning with the cap unless the update pins it.
+			return Schema.decodeEffect(UpdateBudgetBody)({
+				...(changes.hard_limit === undefined ? {} : { soft_limit: current.soft_limit }),
+				...changes,
+			}).pipe(
 				Effect.flatMap((payload) =>
 					api.budgets.update({ params: { budget_id: current.id }, payload }),
 				),

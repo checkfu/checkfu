@@ -226,6 +226,25 @@ it("says in an empty folder where it looked, and how a Markdown resource starts"
 		}),
 	))
 
+it("keeps an explicit warning equal to the old default when raising a project budget", () =>
+	provided(
+		Effect.gen(function* () {
+			const { root, write } = yield* project
+			const server = onServer(yield* testServer)
+			const file = "budgets/all.yaml"
+			const budget = { name: "All", soft_limit: 40_000_000 }
+			yield* write(file, { ...budget, hard_limit: 50_000_000 })
+			yield* server.apply(root, "--yes")
+			yield* write(file, { ...budget, hard_limit: 500_000_000 })
+			expect(actions(yield* server.apply(root, "--dry-run"))).toEqual(["update ./budgets/all.yaml"])
+			yield* server.apply(root, "--yes")
+			expect(yield* server.budgets).toMatchObject([{ ...budget, hard_limit: 500_000_000 }])
+			expect(actions(yield* server.apply(root, "--dry-run"))).toEqual([
+				"unchanged ./budgets/all.yaml",
+			])
+		}),
+	))
+
 it("warns at the default of a project budget that sets no soft limit, and moves it with the limit", () =>
 	provided(
 		Effect.gen(function* () {
