@@ -23,15 +23,19 @@ class StartSignIn extends Command.Service<StartSignIn>()("dashboard/StartCatalog
 	args: {
 		service: Schema.String,
 		vault: Schema.String,
+		credential: Schema.optionalKey(Schema.String),
 		settings: Values,
 		client: Schema.String,
 		secret: Schema.Redacted(Schema.String),
 	},
 	success: Outcome,
 }) {
-	static readonly layer = this.toLayer(({ service, vault, settings, client, secret }) =>
+	static readonly layer = this.toLayer(({ service, vault, credential, settings, client, secret }) =>
 		Effect.promise(async () => {
 			const body = new URLSearchParams({ vault_id: vault, service })
+			if (credential !== undefined) {
+				body.set("credential_id", credential)
+			}
 			for (const [name, value] of Object.entries(settings)) {
 				body.set(`setting.${name}`, value)
 			}
@@ -42,6 +46,7 @@ class StartSignIn extends Command.Service<StartSignIn>()("dashboard/StartCatalog
 			try {
 				const first = await startOAuthConnection(body)
 				const result =
+					credential === undefined &&
 					first.type === "refused" &&
 					first.reason === "already_exists" &&
 					first.credential !== undefined
@@ -78,7 +83,12 @@ const Message = UiSchema.TaggedEnum({
 
 export const CatalogApiSignIn = Html.component({
 	name: "CatalogApiSignIn",
-	props: Schema.Struct({ service: Schema.String }),
+	props: Schema.Struct({
+		service: Schema.String,
+		reconnect: Schema.optionalKey(
+			Schema.Struct({ vaultId: Schema.String, credentialId: Schema.String }),
+		),
+	}),
 	model: Schema.Struct({
 		vault: Schema.String,
 		settings: Values,
@@ -89,7 +99,13 @@ export const CatalogApiSignIn = Html.component({
 	}),
 	message: Message,
 	restore: false,
-	queries: { vaults: { query: ListWorkspaceItems, args: () => ({ kind: "vaults" as const }) } },
+	queries: {
+		vaults: {
+			query: ListWorkspaceItems,
+			args: ({ props }) =>
+				props.reconnect === undefined ? { kind: "vaults" as const } : undefined,
+		},
+	},
 })
 	.make({
 		init: ({ props }) => ({
@@ -114,6 +130,9 @@ export const CatalogApiSignIn = Html.component({
 							StartSignIn.make({
 								service: $.props.service,
 								vault,
+								...($.props.reconnect === undefined
+									? {}
+									: { credential: $.props.reconnect.credentialId }),
 								settings: $.model.settings,
 								client: $.model.client.trim(),
 								secret,
@@ -148,16 +167,20 @@ export const CatalogApiSignIn = Html.component({
 			}
 			const listing = valueOf(h.queries.vaults)
 			const vaults = listing?.items.filter(({ archived }) => !archived) ?? []
-			const vault = vaults.find(({ id }) => id === model.vault)?.id ?? vaults[0]?.id ?? ""
+			const { reconnect } = h.props
+			const vault =
+				reconnect?.vaultId ?? vaults.find(({ id }) => id === model.vault)?.id ?? vaults[0]?.id ?? ""
+			const formId =
+				reconnect === undefined ? "catalog-api-sign-in" : `reconnect-${reconnect.credentialId}`
 			const callback = model.callback ?? "the callback address shown below"
 			const ready = model.client.trim() !== ""
 			return h.form
-				.attrs({ "aria-labelledby": "catalog-api-sign-in", ...sx(styles.toolCard) })
+				.attrs({ "aria-labelledby": formId, ...sx(styles.toolCard) })
 				.on("submit", ({ fields }) =>
 					Message.Submit({ vault, secret: Redacted.make(fields["client_secret"] ?? "") }),
 				)
 				.children(
-					h.h3.attr("id", "catalog-api-sign-in").attrs(sx(ui.label)).children(option.label),
+					h.h3.attr("id", formId).attrs(sx(ui.label)).children(option.label),
 					option.permissions === undefined
 						? null
 						: h.p.attrs(sx(ui.hint)).children(option.permissions),
@@ -172,20 +195,26 @@ export const CatalogApiSignIn = Html.component({
 						.attrs(sx(styles.stack))
 						.disabled(model.starting)
 						.children(
-							Field(h, { id: "catalog-api-sign-in-vault", label: "Vault" }, (attrs) => [
-								Select(h)
-									.attrs(attrs)
-									.value(vault)
-									.on("change", ({ value }) => Message.Vault({ value }))
-									.children(
-										vaults.length === 0
-											? h.option
-													.attr("value", "")
-													.children(h.queries.vaults.waiting ? "Loading vaults…" : "Choose a vault")
-											: null,
-										vaults.map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
-									),
-							]),
+							reconnect === undefined
+								? Field(h, { id: "catalog-api-sign-in-vault", label: "Vault" }, (attrs) => [
+										Select(h)
+											.attrs(attrs)
+											.value(vault)
+											.on("change", ({ value }) => Message.Vault({ value }))
+											.children(
+												vaults.length === 0
+													? h.option
+															.attr("value", "")
+															.children(
+																h.queries.vaults.waiting ? "Loading vaults…" : "Choose a vault",
+															)
+													: null,
+												vaults.map(({ id, name }) =>
+													h.option.key(id).attr("value", id).children(name),
+												),
+											),
+									])
+								: null,
 							errorOf(h.queries.vaults) === undefined
 								? null
 								: Button(h, { type: "button", size: "sm", variant: "outline" })
@@ -206,7 +235,7 @@ export const CatalogApiSignIn = Html.component({
 								Field(
 									h,
 									{
-										id: `catalog-api-sign-in-setting-${id}`,
+										id: `${formId}-setting-${id}`,
 										label,
 										...(help === undefined ? {} : { description: help }),
 									},
@@ -220,16 +249,12 @@ export const CatalogApiSignIn = Html.component({
 							),
 							model.callback === null
 								? null
-								: Field(
-										h,
-										{ id: "catalog-api-sign-in-callback", label: "Callback URL" },
-										(attrs) => [
-											Input(h, { style: ui.code })
-												.attrs({ ...attrs, readonly: "" })
-												.value(model.callback ?? ""),
-										],
-									),
-							Field(h, { id: "catalog-api-sign-in-client", label: "Client ID" }, (attrs) => [
+								: Field(h, { id: `${formId}-callback`, label: "Callback URL" }, (attrs) => [
+										Input(h, { style: ui.code })
+											.attrs({ ...attrs, readonly: "" })
+											.value(model.callback ?? ""),
+									]),
+							Field(h, { id: `${formId}-client`, label: "Client ID" }, (attrs) => [
 								Input(h)
 									.attrs({ ...attrs, autocomplete: "off", spellcheck: "false" })
 									.value(model.client)
@@ -238,7 +263,7 @@ export const CatalogApiSignIn = Html.component({
 							Field(
 								h,
 								{
-									id: "catalog-api-sign-in-secret",
+									id: `${formId}-secret`,
 									label: "Client secret",
 									description:
 										"Stored with the credential to refresh its token. Never shown again.",

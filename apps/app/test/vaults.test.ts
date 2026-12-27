@@ -1248,7 +1248,7 @@ describe("vault pages", () => {
 			target: "https://api.github.com/",
 			status: { state: "reconnect", reason: "no_refresh_token" },
 			shows: ["Sign-in required", "This sign-in expired and the provider gave no way to renew it."],
-			signIn: "/agents/new?api=github",
+			signIn: "github",
 		},
 		{
 			target: "https://graph.microsoft.com/",
@@ -1287,11 +1287,36 @@ describe("vault pages", () => {
 					expect(row.textContent).toContain(text)
 				}
 			})
-			await waitFor(() =>
-				expect(
-					within(row).queryByRole("link", { name: "Sign in again" })?.getAttribute("href") ?? null,
-				).toBe(signIn),
-			)
+			const action = { name: "Sign in again" }
+			if (signIn === null) {
+				expect(within(row).queryByRole("button", action)).toBeNull()
+			} else {
+				const starts: Array<Record<string, string>> = []
+				const original = globalThis.fetch
+				vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+					if (path !== "/connections/start") {
+						return original(path, init)
+					}
+					starts.push(Object.fromEntries(new URLSearchParams(String(init?.body))))
+					return Response.json(
+						{ type: "refused", reason: "already_exists", credential_id: "vcrd_other" },
+						{ status: 409 },
+					)
+				})
+				await click(await within(row).findByRole("button", action))
+				const client = await within(row).findByLabelText<HTMLInputElement>("Client ID")
+				expect(within(row).queryByLabelText("Vault")).toBeNull()
+				await type(client, "fixture-client")
+				await submit(client.closest("form"))
+				await within(row).findByText(/already has a credential in this vault/u)
+				expect(starts).toEqual([
+					expect.objectContaining({
+						service: signIn,
+						vault_id: vault.id,
+						credential_id: signedIn.id,
+					}),
+				])
+			}
 			expect(sent.map(({ path }) => path)).toContain(
 				`/connections/status?vault=${vault.id}&credential=${signedIn.id}`,
 			)

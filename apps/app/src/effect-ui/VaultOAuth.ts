@@ -1,4 +1,4 @@
-import { Button, ButtonLink, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -17,7 +17,6 @@ import {
 } from "../mcp-connection-api.ts"
 import { defaultMcpOAuthScopes, hasMcpOAuth, mcpConnectors } from "../mcp-connectors.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
-import { hrefWith } from "./Navigation.ts"
 import { Credential } from "./VaultData.ts"
 
 const styles = stylex.create({
@@ -540,6 +539,11 @@ const signInBinding = ({ scope, send }: Credential["auth"]) => {
 		: undefined
 }
 
+const Reconnect = Component.lazy("ReconnectApiCredential", () =>
+	import("../pages/CatalogApiSignIn.ts").then(({ CatalogApiSignIn }) => CatalogApiSignIn),
+)
+const ReconnectMessage = UiSchema.TaggedEnum({ Toggle: {} })
+
 export const VaultApiOAuth = Html.component({
 	name: "VaultApiOAuth",
 	props: Schema.Struct({
@@ -547,8 +551,8 @@ export const VaultApiOAuth = Html.component({
 		credentialId: Schema.String,
 		auth: Credential.fields.auth,
 	}),
-	model: Schema.Null,
-	message: Schema.Never,
+	model: Schema.Boolean,
+	message: ReconnectMessage,
 	restore: false,
 	queries: {
 		status: {
@@ -559,9 +563,9 @@ export const VaultApiOAuth = Html.component({
 	},
 })
 	.make({
-		init: () => null,
-		update: {},
-		view: (h) => {
+		init: () => false,
+		update: { Toggle: ($) => !$.model },
+		view: (h, open) => {
 			const connection = Option.getOrUndefined(AsyncResult.value(h.queries.status))
 			if (connection === undefined) {
 				return pendingStatus(h, AsyncResult.isFailure(h.queries.status))
@@ -579,11 +583,25 @@ export const VaultApiOAuth = Html.component({
 						: null,
 					service === null
 						? null
-						: ButtonLink(h, hrefWith("/agents/new", { api: service }), {
-								size: "sm",
-								variant: "ghost",
-							}).children("Sign in again"),
+						: Button(h, { size: "sm", variant: "ghost", type: "button" })
+								.attr("aria-expanded", open ? "true" : "false")
+								.on("click", ReconnectMessage.Toggle())
+								.children(open ? "Cancel sign-in" : "Sign in again"),
 				),
+				service !== null && open
+					? Reconnect(h, {
+							props: {
+								service,
+								reconnect: { vaultId: h.props.vaultId, credentialId: h.props.credentialId },
+							},
+							fallback: (result) =>
+								h.p
+									.attr("role", result._tag === "Failure" ? "alert" : "status")
+									.children(
+										result._tag === "Failure" ? "Could not load sign-in." : "Loading sign-in…",
+									),
+						})
+					: null,
 				failure === null ? null : h.p.attrs(sx(ui.controlHint)).children(failure),
 			)
 		},
