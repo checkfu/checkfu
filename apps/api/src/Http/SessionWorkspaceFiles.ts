@@ -217,6 +217,9 @@ export const searchWorkspace = (
 			maxMatches: query.limit ?? 50,
 			...(prefix === "" ? {} : { pathPrefix: prefix }),
 		})
+		if (found.unavailable) {
+			return yield* reject(503, "Workspace storage is unavailable. Retry the request.")
+		}
 		return {
 			type: "session_workspace_search",
 			matches: found.matches.map((match) => ({ ...match, path: machinePath(match.path) })),
