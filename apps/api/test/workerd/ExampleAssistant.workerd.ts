@@ -1,6 +1,7 @@
 import { createServer } from "node:http"
 import type { IncomingMessage } from "node:http"
 import type { AddressInfo } from "node:net"
+import { MAX_LIVE_AUTOMATIONS } from "@checkfu/domain/Automation"
 import Checkfu from "@checkfu/sdk"
 import { expect, it } from "vitest"
 import { createAssistant } from "../../../../examples/assistant/src/Assistant.ts"
@@ -259,6 +260,21 @@ it(
 			expect(sends).toBe(3)
 			expect(inbox.every((message) => message.user === "ada")).toBe(true)
 			await Promise.all(handled)
+
+			// Keep the next 8am outside the test so the extra users do not send messages.
+			const zone = new Date().getUTCHours() < 9 ? "America/New_York" : "UTC"
+			const sessions = new Set([checkIn])
+			for (let i = 0; i < MAX_LIVE_AUTOMATIONS; i++) {
+				const user = `person-${i}`
+				await assistant.addUser(user, zone)
+				const id = assistant.checkInOf(user)
+				sessions.add(id)
+				expect((await client.sessions.inputs.list(id)).data).toMatchObject([
+					{ repeat: { expression: "0 8 * * *", timezone: zone } },
+				])
+			}
+			expect(sessions.size).toBe(MAX_LIVE_AUTOMATIONS + 1)
+			expect((await client.automations.list()).data).toEqual([])
 		} finally {
 			await worker?.stop()
 			await fakeModel.close()
