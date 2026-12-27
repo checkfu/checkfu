@@ -1,18 +1,14 @@
-import { DateTime, Option, Schema } from "effect"
+import { DateTime } from "effect"
 import { automationWaitDeadline } from "@checkfu/domain/Automation"
-import { openWaitOf, parseRunPosition } from "./AutomationRunRecords.ts"
+import { answerExpired, openWaitOf, parseRunPosition, waitAnswer } from "./AutomationRunRecords.ts"
 import type { AutomationRunDetailsRecord } from "./AutomationRuntimeStore.ts"
 import type { AutomationRunMeta, RunWaitRecord } from "./AutomationStore.ts"
-
-const decodeSavedAnswer = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Struct({ resolution: Schema.String })),
-)
 
 /** The answer a wait ended with, or undefined while it is open or when it ended without one. */
 export const savedAnswer = (saved: RunWaitRecord | null): string | undefined =>
 	saved === null || saved.status !== "resolved" || saved.signalPayloadJson === null
 		? undefined
-		: Option.getOrUndefined(decodeSavedAnswer(saved.signalPayloadJson))?.resolution
+		: waitAnswer(saved.signalPayloadJson)
 
 const instant = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at))
 
@@ -91,8 +87,13 @@ export const waitRefusal = (
 	node: string,
 	saved: RunWaitRecord | null,
 	standing: string,
-): string =>
-	[
+	now: number,
+): string => {
+	if (saved !== null && saved.deadlineAt !== null && answerExpired(saved, now)) {
+		return `The ${nounOf(saved.kind)} at step ${node} expired at ${instant(saved.deadlineAt)}. The ${subject} is waiting for its timeout to be processed.`
+	}
+	return [
 		endedWait(node, saved) ?? `The ${subject} does not wait for this answer at step ${node}.`,
 		standing,
 	].join(" ")
+}

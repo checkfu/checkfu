@@ -58,6 +58,8 @@ import {
 	runInputFingerprint,
 	withEndedRun,
 	withoutRunContents,
+	answerExpired,
+	waitAnswer,
 } from "./AutomationRunRecords.ts"
 import type { AutomationInternalStats } from "./AutomationRunRecords.ts"
 
@@ -1193,11 +1195,14 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		) {
 			return false
 		}
-		const existing = sqlOne(sql, "SELECT status FROM run_waits WHERE wait_id = ?", waitId)
-		if (existing === undefined || rowString(existing, "status") !== "open") {
+		const existing = getWait(waitId)
+		if (existing === null || existing.status !== "open") {
 			return false
 		}
 		const ts = now()
+		if (!timedOut && answerExpired(existing, ts) && waitAnswer(signalPayloadJson) !== "cancelled") {
+			return false
+		}
 		sql.transaction(() => {
 			sql.exec(
 				"UPDATE run_waits SET status = ?, signal_payload_json = ?, resolved_at = ? WHERE wait_id = ?",

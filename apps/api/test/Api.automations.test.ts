@@ -5643,6 +5643,20 @@ for (const timeout of [2, 86_400, undefined]) {
 							status: "waiting",
 							wait: { node: "review", expires_at: DateTime.formatIso(DateTime.makeUnsafe(expiry)) },
 						})
+						now = expiry
+						expect(
+							yield* call(apiFetch, "POST", `${path}/approval`, {
+								node: "review",
+								resolution: "approved",
+							}),
+						).toMatchObject({
+							status: 409,
+							body: {
+								error: {
+									message: expect.stringContaining("The approval at step review expired at"),
+								},
+							},
+						})
 						now = expiry + 1
 						yield* Effect.promise(() => fireRunAlarm(queued.body.id, now))
 						const ended = yield* call<RunBody>(apiFetch, "GET", path).pipe(
@@ -5757,7 +5771,18 @@ it("expires the entire run while it is waiting for a signal", { timeout: 60_000 
 					`${path}/signal_token`,
 				)
 				expect(secret.status).toBe(200)
-				now += 2001
+				now += 2000
+				expect(yield* call(apiFetch, "POST", `${path}/resume`, secret.body)).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							message: expect.stringContaining(
+								"The wait for a signal at step await_input expired at",
+							),
+						},
+					},
+				})
+				now += 1
 				expect((yield* call(apiFetch, "GET", `${path}/signal_token`)).status).toBe(409)
 				const ended = yield* call<RunBody>(apiFetch, "GET", path).pipe(
 					Effect.repeat({

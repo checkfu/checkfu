@@ -5,14 +5,15 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { screen, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Clock, Effect, Schema, Stream } from "effect"
+import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { workflowApi } from "../workflow-api.ts"
 import { firingLabel, localTimezone } from "../automation-firing-label.ts"
 import { missingValues, workspaceRunLabels } from "../automation-run-label.ts"
 import { automationRunPath } from "../automation-run-path.ts"
+import { approvalDeadline } from "../effect-ui/ApprovalDeadline.ts"
 import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import {
@@ -23,15 +24,6 @@ import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, listOf } from "../effect-ui/query-result.ts"
-
-/** Looks at the clock again each minute: a timer stands still while the computer sleeps. */
-const sleepUntil = Effect.fnUntraced(function* (at: number) {
-	let left = at - (yield* Clock.currentTimeMillis)
-	while (left > 0) {
-		yield* Effect.sleep(Math.min(left, 60_000))
-		left = at - (yield* Clock.currentTimeMillis)
-	}
-})
 
 const styles = stylex.create({
 	wideCell: {
@@ -149,20 +141,15 @@ export const WorkflowApprovals = Html.component({
 })
 	.make({
 		init: () => ({ pending: null, answered: null, confirmed: [], expired: 0, refused: null }),
-		subscriptions: ({ queries, model }) => {
-			const next = Math.min(
-				...(listOf(queries.approvals, ({ items }) => items)?.items ?? [])
+		subscriptions: ({ queries, model }) => [
+			approvalDeadline(
+				(listOf(queries.approvals, ({ items }) => items)?.items ?? [])
 					.flatMap(approvalsOf)
-					.map(({ deadline }) => deadline)
-					.filter((deadline) => deadline > model.expired),
-			)
-			return [
-				Number.isFinite(next) &&
-					Subscription.make("next-approval-deadline", next, (at) =>
-						Stream.fromEffect(sleepUntil(at).pipe(Effect.as(Message.Expired({ at })))),
-					),
-			]
-		},
+					.map(({ deadline }) => deadline),
+				model.expired,
+				Message.Expired,
+			),
+		],
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Refresh: ($) => $.evolve({ refused: null }).run(RefreshWorkspaceWorkflowRuns.make({})),

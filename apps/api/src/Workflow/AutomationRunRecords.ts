@@ -38,7 +38,11 @@ import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
-import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
+import type {
+	AutomationRunMeta,
+	AutomationRunSettlement,
+	RunWaitRecord,
+} from "./AutomationStore.ts"
 
 const utf8 = new TextEncoder()
 const MAX_STATE_KEYS = 32
@@ -410,6 +414,18 @@ const decodeJsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.
 export const decodeSessionPositionJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(AutomationSessionPositionSchema),
 )
+const decodeWaitAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(ResolveWaitPayloadSchema))
+
+export const waitAnswer = (payload: string) =>
+	Option.getOrUndefined(decodeWaitAnswer(payload))?.resolution
+
+/** An alarm may still be queued after a wait has stopped accepting answers. */
+export const answerExpired = (wait: RunWaitRecord, now: number) =>
+	wait.status === "open" &&
+	(wait.kind === "approval" || wait.kind === "signal") &&
+	wait.deadlineAt !== null &&
+	now >= wait.deadlineAt
+
 export const decodeResolveWaitPayload = Schema.decodeUnknownOption(ResolveWaitPayloadSchema)
 export const decodeChildRunOutcomeJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(ChildRunOutcomeSchema),
