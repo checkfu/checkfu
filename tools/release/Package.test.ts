@@ -1634,6 +1634,52 @@ it(
 	},
 )
 
+it(
+	"follows the installed CLI and curl quickstart in the same session",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		const guide = await readFile(join(repoRoot, "apps/docs/quickstart.mdx"), "utf8")
+		const examples = new Map(
+			Array.from(
+				guide.matchAll(/^[ \t]*```sh (Agent|Session|curl)\r?\n([\s\S]*?)\r?\n[ \t]*```/gmu),
+				([, name, script]) => [name, script] as const,
+			),
+		)
+		expect([...examples.keys()]).toEqual(["Agent", "Session", "curl"])
+		await withTestApi(async (url) => {
+			const base = env({ CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY })
+			const child = execute(
+				"sh",
+				[
+					"-ec",
+					[
+						"CHECKFU_API_KEY=$(checkfu api-keys create --name quickstart --transform secret -r)",
+						examples.get("Agent"),
+						`${examples.get("Session")} <<'MESSAGE'\nSay hello.\nMESSAGE`,
+						'echo "$SESSION_ID"',
+						examples.get("curl"),
+					].join("\n"),
+				],
+				{
+					cwd: consumer,
+					env: { ...base, PATH: join(consumer, "node_modules/.bin") + ":" + base.PATH },
+					timeout: 45_000,
+				},
+			)
+			child.child.stdin?.end()
+			const { stdout } = await child
+			expect(stdout).toContain("Echo: Say hello.")
+			const [session, run] = stdout.trim().split("\n").slice(-2)
+			expect(session).toMatch(/^sess_/u)
+			expect(JSON.parse(run ?? "")).toMatchObject({
+				session_id: session,
+				status: "completed",
+				text: "Echo: Summarize our conversation.",
+			})
+		})
+	},
+)
+
 const installedCli = async (url: string) => {
 	const root = await mkdtemp(join(scratch, "installed-cli-"))
 	const config = join(root, "config")
