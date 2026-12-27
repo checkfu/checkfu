@@ -597,6 +597,60 @@ describe("checkfu export (KIR-876)", () => {
 						const partial = yield* fs.makeTempDirectoryScoped()
 						rows(yield* cli.run(["export", "--path", partial, "--include", "automations"], options))
 						expect(yield* readAgent(partial)).toEqual({ type: "agent", id, profile: "stable" })
+						const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+						const inSecond = {
+							...options,
+							env: {
+								CHECKFU_API_KEY: TEST_API_KEY,
+								CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+							},
+						}
+						const copy = ["apply", "--lock-file", path.join(target, "checkfu-lock.second.json")]
+						const preview = () =>
+							cli.run([...copy, target, "--dry-run"], inSecond).pipe(Effect.map(rows))
+						const blocked = (yield* preview()).find(
+							(row) => row.file === "./automations/report.yaml",
+						)
+						expect(blocked?.action).toBe("blocked")
+						expect(blocked?.reason).toContain("stable")
+						const attempt = yield* cli.run([...copy, target, "--yes"], inSecond)
+						expect(attempt.exitCode).toBe(USAGE_EXIT_CODE)
+						const empty = yield* cli.run(["agents", "list"], inSecond)
+						expect(JSON.parse(empty.stdout)).toMatchObject({ data: [] })
+						const agent =
+							rows(
+								yield* cli.run(
+									[...copy, path.join(target, "agents/reporter.yaml"), "--yes"],
+									inSecond,
+								),
+							)[0]?.id ?? ""
+						expect(
+							(yield* preview()).find((row) => row.file === "./automations/report.yaml")?.action,
+						).toBe("blocked")
+						const publish = yield* cli.run(
+							[
+								"agents",
+								"create-profile",
+								"--agent-id",
+								agent,
+								"--name",
+								"stable",
+								...(mode === "fixed" ? ["--at-version", "1"] : ["--follow", "latest"]),
+							],
+							inSecond,
+						)
+						expect(publish.exitCode, publish.stderr).toBe(0)
+						const copied = rows(yield* cli.run([...copy, target, "--yes"], inSecond)).find(
+							(row) => row.file === "./automations/report.yaml",
+						)
+						const live = yield* cli.run(
+							["automations", "retrieve", "--automation-id", copied?.id ?? ""],
+							inSecond,
+						)
+						expect(JSON.parse(live.stdout)).toMatchObject({
+							agent: { id: agent, profile: "stable" },
+						})
+						expect((yield* preview()).every((row) => row.action === "unchanged")).toBe(true)
 					}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 				),
 			),
