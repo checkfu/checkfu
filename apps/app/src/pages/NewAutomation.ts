@@ -135,6 +135,11 @@ export const NewAutomation = Html.component({
 								link(`/sessions/${encodeURIComponent(seed.sessionId)}`, seed.title),
 								". Each run starts a new workspace.",
 							),
+							seed.omittedImages
+								? h.p.children(
+										"Scheduled messages use text only. Describe the original images in the message before scheduling.",
+									)
+								: null,
 							seed.draft.context.forMachine
 								? h.p.children("Select Vaults for copied credential bindings.")
 								: null,

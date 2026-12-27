@@ -25,6 +25,7 @@ export interface SessionScheduleSeed {
 	readonly title: string
 	readonly draft: AutomationDraft
 	readonly startingEvents: StartingEvents
+	readonly omittedImages: boolean
 	readonly runtime: ScheduleRuntime
 	readonly hasRepositories: boolean
 	readonly customizedTools: boolean
@@ -32,7 +33,7 @@ export interface SessionScheduleSeed {
 
 const scheduleSeed = async (
 	session: JsonSession,
-	startingEvents: StartingEvents,
+	{ startingEvents, omittedImages }: Pick<SessionScheduleSeed, "startingEvents" | "omittedImages">,
 	signal?: AbortSignal,
 ): Promise<SessionScheduleSeed> => {
 	const title = sessionLabel(session)
@@ -47,6 +48,7 @@ const scheduleSeed = async (
 		sessionId: session.id,
 		title,
 		startingEvents,
+		omittedImages,
 		runtime: {
 			model: sessionModelId(session),
 			customizedAgent:
@@ -90,15 +92,14 @@ export const readStartingEvents = async (session_id: string, signal?: AbortSigna
 		})
 		const task = result.data.find((event) => event.type === "user.message")
 		if (task !== undefined) {
-			return [
-				{
-					type: "user.message" as const,
-					content: task.content.flatMap((block) => (block.type === "text" ? [block] : [])),
-				},
-			]
+			const content = task.content.filter((block) => block.type === "text")
+			return {
+				startingEvents: content.length ? [{ type: "user.message" as const, content }] : [],
+				omittedImages: content.length !== task.content.length,
+			}
 		}
 		if (result.next_page === null) {
-			return []
+			return { startingEvents: [], omittedImages: false }
 		}
 		if (seen.has(result.next_page)) {
 			throw new Error("Could not load the session's first message: the history cursor repeated.")
