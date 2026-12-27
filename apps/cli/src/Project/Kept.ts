@@ -23,29 +23,29 @@ interface KeptPin {
 
 /** The Skills and the subagents by ID whose version the file leaves to the saved Agent. */
 const keptPins = (
-	{ references }: ProjectResource,
+	{ definition, references }: ProjectResource,
 	desired: PlannedAgent,
-	current: SavedAgent,
-	fields: ReadonlyArray<string>,
 ): ReadonlyArray<KeptPin> => {
+	if (definition.kind !== "agent") {
+		return []
+	}
+	const authored = definition.body
 	const byFile = new Set(
 		references.flatMap((reference) => (reference.field === "subagent" ? [reference.index] : [])),
 	)
-	const skills = (fields.includes("skills") ? [] : (desired.skills ?? [])).flatMap(
-		({ artifact_id, version }, index): ReadonlyArray<KeptPin> => {
-			const saved = current.skills?.[index]?.version
-			return version !== undefined || saved === undefined
+	const skills = (desired.skills ?? []).flatMap(
+		({ artifact_id, version }, index): ReadonlyArray<KeptPin> =>
+			authored.skills?.[index]?.version !== undefined || version === undefined
 				? []
-				: [{ kind: "artifact", id: artifact_id, version: saved }]
-		},
+				: [{ kind: "artifact", id: artifact_id, version }],
 	)
-	const subagents = (fields.includes("subagents") ? [] : (desired.subagents?.agents ?? [])).flatMap(
-		({ agent_id, version }, index): ReadonlyArray<KeptPin> => {
-			const saved = current.subagents?.agents?.[index]?.version
-			return version !== undefined || saved === undefined || byFile.has(index)
+	const subagents = (desired.subagents?.agents ?? []).flatMap(
+		({ agent_id, version }, index): ReadonlyArray<KeptPin> =>
+			authored.subagents?.agents?.[index]?.version !== undefined ||
+			version === undefined ||
+			byFile.has(index)
 				? []
-				: [{ kind: "agent", id: agent_id, version: saved }]
-		},
+				: [{ kind: "agent", id: agent_id, version }],
 	)
 	return [...skills, ...subagents]
 }
@@ -113,7 +113,7 @@ export const keptChoices = (api: CheckfuClient["api"], { resources }: ProjectPla
 				? [
 						{
 							file: row.file,
-							pins: keptPins(source, desired.body, current, row.fields ?? []),
+							pins: keptPins(source, desired.body),
 							tools: row.fields?.includes("tools")
 								? []
 								: (current.tools ?? []).flatMap((tool) => {
