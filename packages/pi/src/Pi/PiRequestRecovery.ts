@@ -10,6 +10,7 @@ export const interruptPiRequestsOnOpen = async (
 	pi: Harness,
 	context: Context,
 	sessionId: string,
+	beforeInterrupt: () => void,
 ) => {
 	const { tasks } = await pi.inspect(context)
 	const interrupted = new Set<Parameters<Harness["abortTask"]>[0]>()
@@ -43,13 +44,15 @@ export const interruptPiRequestsOnOpen = async (
 			interrupted.add(record.id)
 		}
 	}
+	if (interrupted.size === 0) {
+		return
+	}
+	beforeInterrupt()
 	for (const taskId of interrupted) {
 		await pi.abortTask(taskId, context)
 	}
-	if (interrupted.size > 0) {
-		logInfo("Pi stopped unfinished model requests on open", {
-			session_id: sessionId,
-			tasks: interrupted.size,
-		})
-	}
+	logInfo("Pi stopped unfinished model requests on open", {
+		session_id: sessionId,
+		tasks: interrupted.size,
+	})
 }

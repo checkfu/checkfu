@@ -92,7 +92,7 @@ import {
 } from "./PiTurnHistory.ts"
 import type { PiDurableBackend } from "./PiDurableEngine.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
-import { firstToolExtension, notingFirstDelta, turnTimingLog } from "../Harness/TurnTiming.ts"
+import { toolTimingExtension, notingDeltas, turnTimingLog } from "../Harness/TurnTiming.ts"
 import type { McpResultWorkspace } from "./PiMcp.ts"
 import { dropRejectedImages } from "./PiImageQuarantine.ts"
 import { MODEL_RETRY_POLICY, retryTransientModelFailures } from "./PiModelRetry.ts"
@@ -707,7 +707,7 @@ export const makePiSession = (
 				registry.install(extension)
 			}
 			sessionExtensions = extensions
-			registry.install(firstToolExtension(turnTiming.tool))
+			registry.install(toolTimingExtension(turnTiming))
 			registry.install(
 				spendStopExtension(() => {
 					const operation = currentOperationId()
@@ -867,7 +867,7 @@ export const makePiSession = (
 				registry = createCheckfuRegistry(sessionId)
 				await installTools()
 				const models = withCompactionShortCircuit(
-					notingFirstDelta(
+					notingDeltas(
 						previewModelRequests(
 							retryTransientModelFailures(
 								dropRejectedImages(
@@ -877,7 +877,12 @@ export const makePiSession = (
 											LIVE_STREAM_LOOP_OPTIONS,
 											() => {
 												const seconds = admittedExecution()?.streamIdleTimeoutSeconds
-												return seconds === undefined ? undefined : seconds * 1000
+												if (seconds === undefined) {
+													return undefined
+												}
+												// A silent first request may still take a backup model or one bounded retry.
+												turnTiming.awaitRequest(seconds * 1000 + MODEL_RETRY_POLICY.maxDelayMs)
+												return seconds * 1000
 											},
 										),
 										sessionId,
@@ -924,7 +929,9 @@ export const makePiSession = (
 					context,
 				)
 				try {
-					await interruptPiRequestsOnOpen(pi, context, sessionId)
+					await interruptPiRequestsOnOpen(pi, context, sessionId, () =>
+						turnTiming.interruptOnOpen((op) => fence.isCancelled(op)),
+					)
 					return pi
 				} catch (error) {
 					await pi.close(BACKGROUND_CONTEXT).catch(() => undefined)
