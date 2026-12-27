@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -106,39 +107,21 @@ const uploadCommand = Command.make(
 					`${input.path}: a file may be at most ${MAX_PART_UPLOAD_FILE_BYTES} bytes.`,
 				)
 			}
-			const readRange = (start: number, length: number) =>
-				Effect.gen(function* () {
-					const bytes = new Uint8Array(length)
-					const last = start + length === size
-					let offset = 0
-					yield* fs
-						.stream(input.path, { offset: start, bytesToRead: last ? length + 1 : length })
-						.pipe(
-							Stream.mapError((error) => usageError(`${input.path}: ${error.message}`)),
-							Stream.runForEach((chunk) => {
-								if (chunk.byteLength > length - offset) {
-									return usageError(
-										`${input.path}: the file grew while it was being read. Try again.`,
-									)
-								}
-								bytes.set(chunk, offset)
-								offset += chunk.byteLength
-								return Effect.void
-							}),
-						)
-					if (offset !== length) {
-						return yield* usageError(
-							`${input.path}: the file shrank while it was being read. Try again.`,
-						)
-					}
-					return bytes
-				})
+			const unreadable = (error: PlatformError.PlatformError) =>
+				usageError(`${input.path}: ${error.message}`)
+			const changed = (how: "grew" | "shrank" | "changed") =>
+				usageError(`${input.path}: the file ${how} while it was being read. Try again.`)
 			const client = yield* getClient
 			if (size > MAX_MULTIPART_FILE_BYTES) {
 				if (idempotencyKey !== undefined) {
 					return yield* usageError(
 						`--idempotency-key applies to files of up to ${MAX_MULTIPART_FILE_BYTES} bytes; a larger file is sent in parts, each retried on its own.`,
 					)
+				}
+				const source = yield* fs.open(input.path).pipe(Effect.mapError(unreadable))
+				const opened = yield* source.stat.pipe(Effect.mapError(unreadable))
+				if (opened.type !== "File" || opened.size !== stat.size) {
+					return yield* changed("changed")
 				}
 				const upload = yield* client.api.files
 					.createUpload({
@@ -153,7 +136,27 @@ const uploadCommand = Command.make(
 				const hash = createHash("sha256")
 				for (let part = 1; part <= upload.parts; part++) {
 					const start = (part - 1) * upload.part_size
-					const bytes = yield* readRange(start, Math.min(upload.part_size, size - start))
+					const bytes = new Uint8Array(Math.min(upload.part_size, size - start))
+					let offset = 0
+					while (offset < bytes.length) {
+						const read = yield* source
+							.read(bytes.subarray(offset))
+							.pipe(Effect.mapError(unreadable))
+						if (read === 0) {
+							return yield* changed("shrank")
+						}
+						offset += read
+					}
+					const current = yield* source.stat.pipe(Effect.mapError(unreadable))
+					if (current.size !== opened.size) {
+						return yield* changed(current.size > opened.size ? "grew" : "shrank")
+					}
+					if (
+						Option.getOrUndefined(current.mtime)?.getTime() !==
+						Option.getOrUndefined(opened.mtime)?.getTime()
+					) {
+						return yield* changed("changed")
+					}
 					hash.update(bytes)
 					yield* client.api.files
 						.uploadPart({ params: { file_id: upload.id, part_number: part }, payload: bytes })
@@ -167,7 +170,22 @@ const uploadCommand = Command.make(
 					.pipe(Effect.retry(SEND_AGAIN), Effect.mapError(formatClientError))
 				return yield* renderOutput(file)
 			}
-			const bytes = yield* readRange(0, size)
+			const bytes = new Uint8Array(size)
+			let offset = 0
+			yield* fs.stream(input.path, { bytesToRead: size + 1 }).pipe(
+				Stream.mapError(unreadable),
+				Stream.runForEach((chunk) => {
+					if (chunk.byteLength > size - offset) {
+						return changed("grew")
+					}
+					bytes.set(chunk, offset)
+					offset += chunk.byteLength
+					return Effect.void
+				}),
+			)
+			if (offset !== size) {
+				return yield* changed("shrank")
+			}
 			const headers = yield* ensureIdempotencyKeyHeader(
 				client,
 				idempotencyKey === undefined ? {} : { "idempotency-key": idempotencyKey },
@@ -184,7 +202,7 @@ const uploadCommand = Command.make(
 				})
 				.pipe(Effect.mapError(formatClientError))
 			yield* renderOutput(file)
-		}),
+		}).pipe(Effect.scoped),
 ).pipe(Command.withDescription("Upload a local file"))
 
 const downloadCommand = Command.make(

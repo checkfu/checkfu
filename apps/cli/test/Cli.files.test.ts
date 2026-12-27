@@ -2,7 +2,7 @@ import { CLIENT_EVENT_ID_MAX_LENGTH } from "@checkfu/sdk/IdempotencyKey"
 import { MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { createHash } from "node:crypto"
 import { AUTH_EXIT_CODE, RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
-import { readdir, symlink, unlink, writeFile } from "node:fs/promises"
+import { readdir, rename, symlink, unlink, writeFile } from "node:fs/promises"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -194,7 +194,7 @@ describe("CLI files", () => {
 	)
 
 	it.live(
-		"sends a file over 16 MiB in parts read from disk, repeating each request that fails",
+		"sends a file over 16 MiB from the same open file across retries and path replacement",
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -207,24 +207,31 @@ describe("CLI files", () => {
 						bytes[index] = index % 251
 					}
 					yield* fs.writeFile(source, bytes)
+					const replacement = path.join(root, "next.bin")
+					yield* fs.writeFile(replacement, new Uint8Array(bytes.length).fill(65))
 					const cli = yield* makeTestServer()
 					const requests: Array<string> = []
 					const failed = new Set<string>()
 					const result = yield* cli.run(["files", "upload", source], {
 						fileSystem: NodeFileSystem.layer,
-						interceptFetch: (next, request) => {
+						interceptFetch: async (next, request) => {
 							const url = new URL(request.url)
 							requests.push(`${request.method} ${url.pathname.replace(/file_[^/]+/u, "{id}")}`)
 							const step = /\/(uploads|parts\/2|complete)$/u.exec(url.pathname)?.[1]
 							if (step !== undefined && !failed.has(step)) {
 								failed.add(step)
-								return Promise.resolve(new Response("busy", { status: 503 }))
+								return new Response("busy", { status: 503 })
 							}
-							return next(request)
+							const response = await next(request)
+							if (response.ok && url.pathname.endsWith("/parts/1")) {
+								await rename(replacement, source)
+							}
+							return response
 						},
 					})
 					expect(result.exitCode, result.stderr).toBe(0)
 					const uploaded = JSON.parse(result.stdout) as Uploaded & { readonly sha256: string }
+					expect((yield* fs.readFile(source))[0]).toBe(65)
 					expect(uploaded.size).toBe(bytes.length)
 					expect(uploaded.sha256).toBe(createHash("sha256").update(bytes).digest("hex"))
 					expect(requests).toEqual([
@@ -245,6 +252,44 @@ describe("CLI files", () => {
 					expect(download.exitCode, download.stderr).toBe(0)
 					const back = yield* fs.readFile(target)
 					expect(createHash("sha256").update(back).digest("hex")).toBe(uploaded.sha256)
+				}),
+			).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+	)
+
+	it.live.each([
+		["changed", 0],
+		["grew", 1],
+		["shrank", -10],
+	] as const)(
+		"refuses to complete an upload if the file %s after the first part",
+		([change, delta]) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const source = path.join(root, "changing.bin")
+					const bytes = new Uint8Array(MAX_MULTIPART_FILE_BYTES + 5)
+					yield* fs.writeFile(source, bytes)
+					yield* fs.utimes(source, 0, 0)
+					const cli = yield* makeTestServer()
+					const requests: Array<string> = []
+					const result = yield* cli.run(["files", "upload", source], {
+						fileSystem: NodeFileSystem.layer,
+						interceptFetch: async (next, request) => {
+							const { pathname } = new URL(request.url)
+							requests.push(pathname)
+							const response = await next(request)
+							if (response.ok && pathname.endsWith("/parts/1")) {
+								await writeFile(source, new Uint8Array(bytes.length + delta).fill(65))
+							}
+							return response
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+					expect(result.stdout).toBe("")
+					expect(result.errorMessage).toContain(`${change} while it was being read`)
+					expect(requests.some((url) => url.endsWith("/complete"))).toBe(false)
 				}),
 			).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 	)

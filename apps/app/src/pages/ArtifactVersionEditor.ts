@@ -1,7 +1,7 @@
 import { artifactsVersionsCreate } from "@checkfu/sdk/fetch"
 import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
-import { MAX_ARTIFACT_FILES, MAX_ARTIFACT_PATH_LENGTH } from "@checkfu/sdk/Limits"
-import { ARTIFACT_PATH } from "@checkfu/sdk/PathSegment"
+import { MAX_ARTIFACT_FILES } from "@checkfu/sdk/Limits"
+import { isArtifactPath } from "@checkfu/sdk/PathSegment"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -142,16 +142,8 @@ const saveVersion = (
 		Command.match({ onSuccess: Message.Saved, onFailure: Message.Failed }),
 	)
 
-const samePath = (a: string, b: string) =>
-	a.normalize().toUpperCase() === b.normalize().toUpperCase()
-const stagedPath = (base: typeof Base.Type, path: string) =>
-	base.files.find((file) => samePath(file.path, path))?.path ?? path
-const validPath = (path: string) =>
-	path.isWellFormed() &&
-	Array.from(path).length <= MAX_ARTIFACT_PATH_LENGTH &&
-	ARTIFACT_PATH.test(path)
 const stageEdit = (edits: ReadonlyArray<typeof Edit.Type>, edit: typeof Edit.Type) => [
-	...edits.filter(({ path }) => !samePath(path, edit.path)),
+	...edits.filter(({ path }) => path !== edit.path),
 	edit,
 ]
 const fits = (base: typeof Base.Type, edits: ReadonlyArray<typeof Edit.Type>) =>
@@ -212,9 +204,9 @@ export const ArtifactVersionEditor = Html.component({
 				if (source === undefined || source.id !== $.model.source) {
 					return $.model
 				}
-				const destination = stagedPath(base, (path ?? source.filename).trim())
+				const destination = path ?? source.filename
 				const next = stageEdit(edits, { path: destination, source })
-				return validPath(destination) && fits(base, next)
+				return isArtifactPath(destination) && fits(base, next)
 					? $.evolve({ edits: next, source: null, path: null, picking: false, problem: null })
 					: $.model
 			},
@@ -283,9 +275,8 @@ export const ArtifactVersionEditor = Html.component({
 			const next = base.version + 1
 			const source = valueOf(h.queries.source)
 			const sourceError = errorOf(h.queries.source)
-			const path = (model.path ?? source?.filename ?? "").trim()
-			const destination = stagedPath(base, path)
-			const replacing = base.files.some((file) => file.path === destination)
+			const path = model.path ?? source?.filename ?? ""
+			const replacing = base.files.some((file) => file.path === path)
 			const selected =
 				h.props.viewedVersion === base.version
 					? base.files.find((file) => file.path === h.props.path)
@@ -296,9 +287,8 @@ export const ArtifactVersionEditor = Html.component({
 			const empty = request(base, edits).files.length === 0
 			const canStage =
 				source !== undefined &&
-				path !== "" &&
-				validPath(path) &&
-				fits(base, stageEdit(edits, { path: destination, source }))
+				isArtifactPath(path) &&
+				fits(base, stageEdit(edits, { path, source }))
 			const editing = !pending && !replay && problem?.kind !== "conflict"
 			const form = h.section
 				.attrs({ "aria-labelledby": "new-artifact-version", ...sx(styles.panel) })
@@ -410,7 +400,7 @@ export const ArtifactVersionEditor = Html.component({
 														: h.p
 																.attrs(sx(ui.controlHint))
 																.children(
-																	validPath(path)
+																	isArtifactPath(path)
 																		? `A version can contain up to ${MAX_ARTIFACT_FILES} files.`
 																		: "Use a relative path such as reports/notes.txt, without . or .. segments.",
 																),

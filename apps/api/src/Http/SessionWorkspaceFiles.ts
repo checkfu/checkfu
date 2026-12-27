@@ -132,9 +132,11 @@ export const requireSavedFile = (saved: SavedWorkspace, path: string) =>
 			: reject(409, `${path} is a directory. Delete or move its files one by one.`)
 	})
 
-const savedFileBytes = (saved: SavedWorkspace, query: WorkspaceFileQuery, treePath: string) =>
-	Effect.flatMap(saved.repo.readFileAtRef(saved.refName, treePath, query.at_commit), (file) =>
-		file === null ? missingFile(query) : Effect.succeed(file.bytes),
+const savedFileBytes = (saved: SavedWorkspace, query: WorkspaceFileQuery, sha256: string) =>
+	Effect.filterOrElse(
+		saved.repo.getBlob(sha256),
+		(bytes) => bytes !== null,
+		() => missingFile(query),
 	)
 
 export const readWorkspaceFile = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
@@ -146,7 +148,7 @@ export const readWorkspaceFile = (saved: SavedWorkspace, query: WorkspaceFileQue
 				`${query.path} is ${entry.size} bytes; a file is read up to ${MAX_WORKSPACE_FILE_CONTENT_BYTES} bytes here. Download it from /v1/sessions/{session_id}/workspace/files/raw, whole or by range.`,
 			)
 		}
-		const bytes = yield* savedFileBytes(saved, query, treePath)
+		const bytes = yield* savedFileBytes(saved, query, entry.sha256)
 		return {
 			type: "session_workspace_file",
 			path: machinePath(treePath),
@@ -193,7 +195,7 @@ export const downloadWorkspaceFile = (
 			read: (range) =>
 				entry.size > MAX_CACHED_BLOB_BYTES
 					? largeFileBytes(saved, query, entry.sha256, range, blobs)
-					: Effect.map(savedFileBytes(saved, query, treePath), (bytes) =>
+					: Effect.map(savedFileBytes(saved, query, entry.sha256), (bytes) =>
 							Stream.succeed(
 								range === undefined
 									? bytes

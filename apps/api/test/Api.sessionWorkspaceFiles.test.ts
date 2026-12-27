@@ -256,6 +256,14 @@ describe("Session workspace files", () => {
 					const store = world.repoClient.storeFor(
 						world.sessionClient.storeFor(session.id).getMeta().lineageId,
 					)
+					const getBlob = store.getBlob
+					vi.spyOn(store, "getBlob").mockImplementation(async (...asked) => {
+						const blob = await getBlob(...asked)
+						if (blob !== null && blob.bytes.byteLength > MAX_CACHED_BLOB_BYTES) {
+							throw new Error("The answer is too large for one message.")
+						}
+						return blob
+					})
 					const readFileAtRef = store.readFileAtRef
 					vi.spyOn(store, "readFileAtRef").mockImplementation(async (...asked) => {
 						const file = await readFileAtRef(...asked)
@@ -264,6 +272,28 @@ describe("Session workspace files", () => {
 						}
 						return file
 					})
+
+					// Both reads saw the first entry just before the second save moved the ref.
+					const prior = store.entryAtRef(
+						world.sessionClient.storeFor(session.id).getMeta().refName,
+						"workspace/notes.txt",
+						first,
+					)
+					const entry = vi
+						.spyOn(store, "entryAtRef")
+						.mockReturnValueOnce(prior)
+						.mockReturnValueOnce(prior)
+					const sha = createHash("sha256").update("one\n").digest("hex")
+					const snapshot = yield* json(`${base}/content?path=/workspace/notes.txt`)
+					const range = yield* get(apiFetch, `${base}/raw?path=/workspace/notes.txt`, {
+						range: "bytes=0-2",
+						"if-range": `"${sha}"`,
+					})
+					entry.mockRestore()
+					expect.soft(snapshot.body).toMatchObject({ content: "one\n", sha256: sha })
+					expect(range.status).toBe(206)
+					expect(range.headers.get("etag")).toBe(`"${sha}"`)
+					expect(yield* bytesOf(range)).toEqual(text("one"))
 
 					const raw = `${base}/raw?path=/workspace/big.bin`
 					const whole = yield* get(apiFetch, raw)
