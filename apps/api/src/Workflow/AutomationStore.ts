@@ -354,14 +354,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	/** Arms what starts an active Automation, in the transaction of the change that needs it. */
 	const armAlarms = (
 		{ schedule_json, polling_json }: AutomationDetailsRecord,
-		sameSchedule = false,
+		accepted: "new" | "keep" | number | undefined,
 	) => {
 		const nowMs = now()
 		// The armed alarm of a schedule that stays may be for a due run that has not started yet.
 		const armed =
-			sameSchedule &&
+			accepted === "keep" &&
 			sqlOne(sql, "SELECT 1 FROM alarm_jobs WHERE job_id = ?", SCHEDULE_JOB_ID) !== undefined
-		const next = armed ? undefined : nextScheduledAt(schedule_json, nowMs)
+		const next = armed
+			? undefined
+			: nextScheduledAt(schedule_json, nowMs, accepted === "keep" ? undefined : accepted)
 		if (next !== undefined) {
 			saveAlarmJob(sql, scheduleJob(next, next))
 		}
@@ -404,7 +406,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			for (const [key, value] of Object.entries(input.marks)) {
 				setPollingCursor(key, value)
 			}
-			armAlarms(details)
+			armAlarms(details, "new")
 			return { config, details }
 		})
 
@@ -439,13 +441,13 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				runtimeStore.saveDraft(0, input.draft.next)
 			}
 			if (next.status === "active") {
-				armAlarms(details, sameSchedule)
+				armAlarms(details, sameSchedule ? "keep" : "new")
 			}
 			return { kind: "committed", config: next, details } as const
 		})
 
 	/** Pauses the Automation for a reason, or makes it active for `null`. Archived is final. */
-	const setPauseReason = (pause_reason: string | null) =>
+	const setPauseReason = (pause_reason: string | null, acceptedOnceAt?: number) =>
 		sql.transaction(() => {
 			const config = getConfig()
 			if (config === null || config.status === "archived") {
@@ -454,7 +456,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			const status = pause_reason === null ? "active" : "paused"
 			const details = runtimeStore.patchDetailsInTransaction({ pause_reason })
 			if (status === "active") {
-				armAlarms(details, config.status === "active")
+				armAlarms(details, config.status === "active" ? "keep" : acceptedOnceAt)
 			}
 			return { config: upsertConfig({ ...config, status }), details }
 		})
