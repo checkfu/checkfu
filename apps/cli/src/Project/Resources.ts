@@ -582,11 +582,18 @@ export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capaci
 				timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
 			},
 		)
-		return (definition: Definition) => {
+		return (
+			definition: Definition,
+			selected?: { readonly id: string; readonly version?: number },
+		) => {
 			if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
 				return Effect.succeed(definition)
 			}
-			return Cache.get(pins, definition.body.agent).pipe(
+			const resolved =
+				selected?.id === definition.body.agent && selected.version !== undefined
+					? Effect.succeed({ id: AgentId.make(selected.id), version: selected.version })
+					: Cache.get(pins, definition.body.agent)
+			return resolved.pipe(
 				Effect.map((pin): Definition => ({
 					...definition,
 					body: { ...definition.body, agent: { type: "agent", ...pin } },
