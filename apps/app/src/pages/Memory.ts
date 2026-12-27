@@ -401,7 +401,12 @@ const Memory = Html.component({
 			args: ({ props: { store, id, folder } }) =>
 				id === undefined ? listingKey(store, folder) : undefined,
 			dropPrevious: true,
-			onChange: observed,
+			onChange: (result) => {
+				const more = value(result)?.more
+				return more?._tag === "Failed" && more.error.signedOut
+					? MemoryMessage.ChangedDetails({ signedOut: true })
+					: observed(result)
+			},
 		},
 		entry: {
 			query: GetMemory,
@@ -446,7 +451,8 @@ const Memory = Html.component({
 		subscriptions: ({ model: { edit, path, content, pending }, props: { id }, queries }) => [
 			(id === undefined
 				? pending === "Add" ||
-					(!value(queries.store)?.archived_at && (Boolean(path) || content !== ""))
+					content !== "" ||
+					(!value(queries.store)?.archived_at && Boolean(path))
 				: edit !== null && (pending !== null || edit.text !== edit.base.content)) &&
 				holdDraft(draftKey, { resource: "memory", saving: pending !== null }, () =>
 					MemoryMessage.DiscardedDraft(),
@@ -545,6 +551,8 @@ const Memory = Html.component({
 					edit === null ||
 					memory === undefined ||
 					value($.queries.store)?.archived_at !== null ||
+					errorOf($.queries.entry) !== undefined ||
+					errorOf($.queries.store) !== undefined ||
 					!editorOf(memory, edit).canSave
 				) {
 					return $.model
@@ -573,7 +581,11 @@ const Memory = Html.component({
 				$.evolve({ deleting: null }).run(HtmlCommand.focus(DeleteTrigger, silent)),
 			ConfirmedDelete: ($) => {
 				const { deleting, pending } = $.model
-				return deleting === null || pending !== null || value($.queries.store)?.archived_at !== null
+				return deleting === null ||
+					pending !== null ||
+					errorOf($.queries.entry) !== undefined ||
+					errorOf($.queries.store) !== undefined ||
+					value($.queries.store)?.archived_at !== null
 					? $.model
 					: $.evolve({ pending: "Delete", deleteError: null }).run(
 							WriteMemory.make({
@@ -637,7 +649,7 @@ const Memory = Html.component({
 			const readError =
 				errorOf(h.queries.store) ?? errorOf(h.queries.entry) ?? errorOf(h.queries.rows)
 			const blocked = model.pending !== null
-			const writable = store?.archived_at === null
+			const writable = store?.archived_at === null && (id === undefined || readError === undefined)
 			const path = model.path?.trim() ?? ""
 			const pathError = invalidPathMessage(path)
 			const folder = folderOf(h.props.folder)
@@ -681,6 +693,14 @@ const Memory = Html.component({
 							}),
 				)
 			}
+			const readFailure =
+				readError === undefined
+					? null
+					: Callout(h, "error", [
+							readError.message,
+							" ",
+							retryButton(h, readError, MemoryMessage.ClickedRetryRead()),
+						])
 			if (memory === undefined) {
 				const list = listOf(h.queries.rows, ({ items }) => items)
 				const cursor = list?.pages.at(-1)?.next
@@ -835,19 +855,16 @@ const Memory = Html.component({
 					list?.more._tag === "Failed" && !list.more.error.signedOut
 						? Callout(h, "error", [list.more.error.message])
 						: null,
-					readError === undefined
-						? null
-						: Callout(h, "error", [
-								readError.message,
-								" ",
-								retryButton(h, readError, MemoryMessage.ClickedRetryRead()),
-							]),
-					writable
+					readFailure,
+					writable || model.content !== ""
 						? h.form
 								.attrs(sx(styles.form))
 								.on("submit", MemoryMessage.SubmittedNewMemory())
 								.children(
-									h.h2.attrs(sx(ui.label)).children("Add a memory"),
+									h.h2.attrs(sx(ui.label)).children(writable ? "Add a memory" : "Unsaved memory"),
+									writable
+										? null
+										: h.p.children("Copy your draft before leaving this archived store."),
 									h.fieldset
 										.attrs(sx(styles.fields))
 										.disabled(blocked)
@@ -863,23 +880,34 @@ const Memory = Html.component({
 												(attrs) => [
 													Input(h, { style: ui.code, invalid: pathError !== undefined })
 														.ref(NewMemoryPath)
-														.attrs({ ...attrs, required: "", placeholder: "/notes/reading.md" })
+														.attrs({
+															...attrs,
+															readonly: writable ? undefined : "",
+															required: "",
+															placeholder: "/notes/reading.md",
+														})
 														.value(model.path ?? folder ?? "")
 														.on("input", ({ value }) => MemoryMessage.ChangedPath({ path: value })),
 												],
 											),
 											Field(h, { id: "memory-content", label: "Content" }, (attrs) => [
 												Textarea(h)
-													.attrs(attrs)
+													.attrs({ ...attrs, readonly: writable ? undefined : "" })
 													.value(model.content)
 													.on("input", ({ value }) =>
 														MemoryMessage.ChangedContent({ text: value }),
 													),
 											]),
 											writeError,
-											Button(h, { type: "submit", variant: "outline", style: styles.leftControl })
-												.disabled(blocked || path === "" || pathError !== undefined)
-												.children("Add memory"),
+											!writable
+												? null
+												: Button(h, {
+														type: "submit",
+														variant: "outline",
+														style: styles.leftControl,
+													})
+														.disabled(blocked || path === "" || pathError !== undefined)
+														.children("Add memory"),
 										),
 								)
 						: writeError,
@@ -906,6 +934,7 @@ const Memory = Html.component({
 							}
 						: {}),
 				}),
+				readFailure,
 				!writable || model.deleting === null
 					? null
 					: Callout(h, "info", [
