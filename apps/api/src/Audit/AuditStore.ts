@@ -69,6 +69,31 @@ export interface AuditStoreService {
 	) => Effect.Effect<AuditChronologicalPage>
 }
 
+/** A chronological read stays at the head announced before its first page, even across appends. */
+export const auditSnapshotReader =
+	(store: AuditStoreService, workspaceId: WorkspaceId, through: number, filter: AuditFilter = {}) =>
+	(after?: number): Effect.Effect<AuditChronologicalPage> => {
+		const remaining = through - (after ?? 0)
+		if (remaining <= 0) {
+			return Effect.succeed({ records: [], next_after_sequence: null })
+		}
+		return Effect.map(
+			store.listChronologicalPage(workspaceId, {
+				...filter,
+				...(after === undefined ? {} : { after_sequence: after }),
+				limit: Math.min(remaining, AUDIT_CHRONOLOGICAL_PAGE_SIZE),
+			}),
+			({ records, next_after_sequence }) => ({
+				// Filtered pages can cross the head even when fewer than the requested rows match.
+				records: records.filter((row) => row.sequence <= through),
+				next_after_sequence:
+					next_after_sequence !== null && next_after_sequence < through
+						? next_after_sequence
+						: null,
+			}),
+		)
+	}
+
 export class AuditStore extends Context.Service<AuditStore, AuditStoreService>()(
 	"@checkfu/api/AuditStore",
 ) {}
@@ -369,13 +394,11 @@ export const makeWorkspaceAuditVerifier = Effect.gen(function* () {
 			let expectedPreviousHead = prunedHeadHash
 			let expectedSequence = prunedThrough + 1
 			let checkedRecords = 0
+			const readPage = auditSnapshotReader(store, workspaceId, head.sequence)
 			let afterSequence: number | undefined = undefined
 
 			while (true) {
-				const page: AuditChronologicalPage = yield* store.listChronologicalPage(workspaceId, {
-					...(afterSequence === undefined ? {} : { after_sequence: afterSequence }),
-					limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
-				})
+				const page: AuditChronologicalPage = yield* readPage(afterSequence)
 
 				for (const row of page.records) {
 					if (row.sequence !== expectedSequence) {

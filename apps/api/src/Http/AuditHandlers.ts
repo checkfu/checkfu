@@ -7,11 +7,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import {
-	AUDIT_CHRONOLOGICAL_PAGE_SIZE,
-	AuditStore,
-	makeWorkspaceAuditVerifier,
-} from "../Audit/AuditStore.ts"
+import { auditSnapshotReader, AuditStore, makeWorkspaceAuditVerifier } from "../Audit/AuditStore.ts"
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AuditFilter } from "../Tenant/TenantStore.ts"
@@ -113,10 +109,13 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
-						const firstPage = yield* store.listChronologicalPage(workspaceId, {
-							...auditFilter(query),
-							limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
-						})
+						const readPage = auditSnapshotReader(
+							store,
+							workspaceId,
+							head.sequence,
+							auditFilter(query),
+						)
+						const firstPage = yield* readPage()
 						type ExportStreamState =
 							| {
 									readonly phase: "page"
@@ -166,29 +165,23 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 												}
 									return Effect.succeed([chunk, nextState] as const)
 								}
-								return store
-									.listChronologicalPage(workspaceId, {
-										...auditFilter(query),
-										after_sequence: state.afterSequence,
-										limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
-									})
-									.pipe(
-										Effect.map((page) => {
-											const { chunk, emittedAny } = encodeAuditExportPageChunk(
-												page.records,
-												state.emittedAny,
-											)
-											const nextState: ExportStreamState =
-												page.next_after_sequence === null
-													? { phase: "close" }
-													: {
-															phase: "fetch",
-															afterSequence: page.next_after_sequence,
-															emittedAny,
-														}
-											return [chunk, nextState] as const
-										}),
-									)
+								return readPage(state.afterSequence).pipe(
+									Effect.map((page) => {
+										const { chunk, emittedAny } = encodeAuditExportPageChunk(
+											page.records,
+											state.emittedAny,
+										)
+										const nextState: ExportStreamState =
+											page.next_after_sequence === null
+												? { phase: "close" }
+												: {
+														phase: "fetch",
+														afterSequence: page.next_after_sequence,
+														emittedAny,
+													}
+										return [chunk, nextState] as const
+									}),
+								)
 							},
 						)
 

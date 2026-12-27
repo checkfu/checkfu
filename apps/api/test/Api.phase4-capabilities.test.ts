@@ -3,14 +3,25 @@ import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { commitAutomationUserState } from "../src/Workflow/AutomationRunRecords.ts"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import { AgentId, AuditExportResponse, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import {
+	AgentId,
+	AuditExportResponse,
+	DEFAULT_WORKSPACE_ID,
+	SessionId,
+	WORKSPACE_HEADER,
+} from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { AUDIT_CHRONOLOGICAL_PAGE_SIZE, appendWorkspaceAudit } from "../src/Audit/AuditStore.ts"
+import {
+	AUDIT_CHRONOLOGICAL_PAGE_SIZE,
+	AuditStore,
+	appendWorkspaceAudit,
+	makeWorkspaceAuditVerifier,
+} from "../src/Audit/AuditStore.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { workspaceBudgetAdmission } from "../src/Usage/UsageStore.ts"
 import {
@@ -40,6 +51,85 @@ const callApi =
 				body: res.status === 204 ? null : yield* Effect.promise(() => res.json()),
 			}
 		})
+
+it("keeps audit export and verification at their starting sequence while new activity arrives", async () => {
+	const harness = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "ok", 1, 1),
+	)
+	const append = appendWorkspaceAudit({
+		workspace_id: DEFAULT_WORKSPACE_ID,
+		action: "activity.exported",
+		resource_id: DEFAULT_WORKSPACE_ID,
+	})
+	const readExport = Schema.decodeUnknownEffect(Schema.toCodecJson(AuditExportResponse))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const get = (path: string) =>
+					sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
+				const path = "/v1/audit/export?action=activity.exported"
+				const empty = yield* get(path)
+				const total = AUDIT_CHRONOLOGICAL_PAGE_SIZE + 1
+				for (let i = 0; i < total; i++) {
+					yield* append
+				}
+				expect(yield* readExport(yield* Effect.promise(() => empty.json()))).toMatchObject({
+					head_sequence: 0,
+					records: [],
+				})
+
+				const pending = yield* get(path)
+				expect(pending.status).toBe(200)
+				yield* appendWorkspaceAudit({
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					action: "activity.listed",
+					resource_id: DEFAULT_WORKSPACE_ID,
+				})
+				const filtered = yield* get(path)
+				const activity = yield* get("/v1/activity/export")
+				expect(activity.status).toBe(200)
+				yield* Effect.promise(() => activity.text())
+				const exported = yield* readExport(yield* Effect.promise(() => pending.json()))
+				expect(exported.head_sequence).toBe(total)
+				expect(exported.records.map(({ sequence }) => sequence)).toEqual(
+					Array.from({ length: total }, (_, index) => index + 1),
+				)
+				expect(exported.records.at(-1)?.head_hash).toBe(exported.head_hash)
+
+				const subset = yield* readExport(yield* Effect.promise(() => filtered.json()))
+				expect(subset.head_sequence).toBe(total + 1)
+				expect(subset.records).toEqual(exported.records)
+
+				const store = yield* AuditStore
+				const verify = yield* makeWorkspaceAuditVerifier.pipe(
+					Effect.provideService(AuditStore, {
+						...store,
+						listChronologicalPage: (id, options) => {
+							const page = store.listChronologicalPage(id, options)
+							return options?.after_sequence === AUDIT_CHRONOLOGICAL_PAGE_SIZE
+								? Effect.andThen(append, page)
+								: page
+						},
+					}),
+				)
+				expect(yield* verify(DEFAULT_WORKSPACE_ID)).toMatchObject({
+					valid: true,
+					head_sequence: total + 2,
+					checked_records: total + 2,
+				})
+				const next = yield* callApi(fetch)("GET", "/v1/audit/verify")
+				expect(next.body).toMatchObject({
+					valid: true,
+					head_sequence: total + 3,
+					checked_records: total + 3,
+				})
+			}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+		)
+	} finally {
+		await harness.closeAll()
+	}
+})
 
 describe("Phase 3B + 4A-4E OSS capabilities", () => {
 	it("enforces workspace-scoped named API keys, tracks usage/budgets, verifies tamper-evident audit chains, and isolates workspace automations", async () => {
