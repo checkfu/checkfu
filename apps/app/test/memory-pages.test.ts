@@ -331,3 +331,32 @@ it("keeps the first row visible while a continuation waits and cancels it on nav
 	await page.navigate("/memory-stores")
 	await waitFor(() => expect(signal?.aborted).toBe(true))
 })
+
+it("keeps unsaved text available to copy after a store is archived", async () => {
+	const page = await open(() => ({ body: { data: [row(1, store.id)], next_page: null } }))
+	await type(page.container.querySelector<HTMLInputElement>("#memory-path"), "/notes/new.md")
+	await type(page.container.querySelector("textarea"), "Keep these words")
+	page.archive(store.id)
+	await refreshFromVisibility()
+	await page.findByText(/An archived store is read-only/)
+	expect(page.getByDisplayValue("/notes/new.md").hasAttribute("readonly")).toBe(true)
+	expect(page.getByDisplayValue("Keep these words").hasAttribute("readonly")).toBe(true)
+	expect(page.queryByRole("button", { name: "Add memory" })).toBeNull()
+	await changeStore(page, other.id)
+	await click(await page.findByRole("button", { name: "Keep editing" }))
+	expect(page.getByDisplayValue("Keep these words")).toBeDefined()
+})
+
+it("asks for sign-in when loading the next page with a draft expires", async () => {
+	const page = await open((cursor) =>
+		cursor === null
+			? { body: { data: [row(1, store.id)], next_page: "2" } }
+			: {
+					status: 401,
+					body: { type: "error", error: { type: "authentication_error", message: "Expired" } },
+				},
+	)
+	await type(page.container.querySelector("textarea"), "Unfinished")
+	await click(button(page.container, "Load more"))
+	expect(await page.findByText(/Your draft is still here/)).toBeDefined()
+})

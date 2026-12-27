@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
 import type { JsonMemory, JsonMemoryStore } from "@checkfu/sdk/client"
 import { afterEach, expect, it, vi } from "vitest"
-import { button, click, mountRoute, refreshFromVisibility, settle, stubApi } from "./native-dom.ts"
+import {
+	button,
+	click,
+	mountRoute,
+	refreshFromVisibility,
+	settle,
+	stubApi,
+	type,
+} from "./native-dom.ts"
 
 const storeUrl = "/memory-stores/mstore_1"
 const memoryUrl = `${storeUrl}/memories/mem_1`
@@ -10,7 +18,7 @@ const memoryPath = `${storePath}/memories/mem_1`
 const at = "2026-11-27T00:00:00.000Z"
 const reviewedDigest = "a".repeat(64)
 
-const openMemory = async () => {
+const openMemory = async (failure?: () => number | undefined) => {
 	const store: JsonMemoryStore = {
 		id: "mstore_1",
 		type: "memory_store",
@@ -44,6 +52,13 @@ const openMemory = async () => {
 			return { body: { data: [], next_page: null } }
 		}
 		if (path === memoryPath && method === "GET") {
+			const status = failure?.()
+			if (status !== undefined) {
+				return {
+					status,
+					body: { type: "error", error: { type: "api_error", message: "Read interrupted." } },
+				}
+			}
 			return { body: memory }
 		}
 		const [pathname, query] = path.split("?")
@@ -117,4 +132,21 @@ it("keeps the reviewed digest when the memory changes with confirmation open", a
 	expect(page.deletions()).toEqual([`${memoryPath}?expected_content_sha256=${reviewedDigest}`])
 	expect(page.location().url).toBe(memoryUrl)
 	expect(page.container.textContent).toContain("The saved memory changed.")
+})
+
+it.each([404, 503])("blocks stale writes until a failed refresh (%i) recovers", async (status) => {
+	let failed = false
+	const page = await openMemory(() => (failed ? status : undefined))
+	await type(page.container.querySelector("textarea"), "My edit")
+	failed = true
+	await refreshFromVisibility()
+	const retry = await page.findByRole("button", { name: "Try again" })
+	expect(page.getByDisplayValue("My edit").hasAttribute("readonly")).toBe(true)
+	expect(page.queryByRole("button", { name: "Save" })).toBeNull()
+	expect(page.queryByRole("button", { name: "Delete" })).toBeNull()
+	failed = false
+	await click(retry)
+	await page.findByRole("button", { name: "Save" })
+	expect(page.getByDisplayValue("My edit").hasAttribute("readonly")).toBe(false)
+	expect(await page.findByRole("button", { name: "Delete" })).toBeDefined()
 })
