@@ -12,7 +12,7 @@ import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AuditFilter } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled, reject } from "./HttpHelpers.ts"
+import { handled, reject, timeRange } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const decodeDetailJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
@@ -39,19 +39,13 @@ const toAuditRecord = (row: StoredAuditRow): AuditRecord => ({
 	occurred_at: DateTime.makeUnsafe(row.occurred_at_ms),
 })
 
-const auditFilter = ({
-	from,
-	to,
-	action,
-	actor_id,
-	resource_id,
-}: typeof AuditFilterQuery.Type): AuditFilter => ({
-	...(action === undefined ? {} : { action }),
-	...(actor_id === undefined ? {} : { actor_id }),
-	...(resource_id === undefined ? {} : { resource_id }),
-	...(from === undefined ? {} : { from_ms: DateTime.toEpochMillis(from) }),
-	...(to === undefined ? {} : { to_ms: DateTime.toEpochMillis(to) }),
-})
+const auditFilter = ({ action, actor_id, resource_id, from, to }: typeof AuditFilterQuery.Type) =>
+	Effect.map(timeRange({ from, to }), (range): AuditFilter => ({
+		...range,
+		...(action === undefined ? {} : { action }),
+		...(actor_id === undefined ? {} : { actor_id }),
+		...(resource_id === undefined ? {} : { resource_id }),
+	}))
 
 const encodeAuditExportPageChunk = (
 	records: ReadonlyArray<StoredAuditRow>,
@@ -90,7 +84,7 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 							)
 						}
 						const result = yield* store.list(workspaceId, {
-							...auditFilter(query),
+							...(yield* auditFilter(query)),
 							...(query.limit === undefined ? {} : { limit: query.limit }),
 							...(page === undefined ? {} : { page }),
 						})
@@ -108,13 +102,9 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
+						const filter = yield* auditFilter(query)
 						const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
-						const readPage = auditSnapshotReader(
-							store,
-							workspaceId,
-							head.sequence,
-							auditFilter(query),
-						)
+						const readPage = auditSnapshotReader(store, workspaceId, head.sequence, filter)
 						const firstPage = yield* readPage()
 						type ExportStreamState =
 							| {

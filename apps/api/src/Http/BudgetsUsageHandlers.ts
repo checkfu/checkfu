@@ -27,7 +27,15 @@ import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
 import type { UsageListResult, UsageStorageCount } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { callerMay } from "./ApiKeyAuth.ts"
-import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
+import {
+	handled,
+	randomId,
+	reject,
+	rejectArchived,
+	reusedKey,
+	sha256Json,
+	timeRange,
+} from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): BudgetResource => {
@@ -475,7 +483,6 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 	}),
 )
 
-// A usage range in milliseconds; a start after its end is refused rather than answered as no usage.
 const usageStorage = (count: UsageStorageCount | null): UsageStorage | null =>
 	count === null
 		? null
@@ -486,20 +493,6 @@ const usageStorage = (count: UsageStorageCount | null): UsageStorage | null =>
 				artifacts_bytes: count.artifacts_bytes,
 				memories_bytes: count.memories_bytes,
 			}
-
-const usageRange = (query: {
-	readonly from?: DateTime.Utc | undefined
-	readonly to?: DateTime.Utc | undefined
-}) => {
-	const from_ms = query.from === undefined ? undefined : DateTime.toEpochMillis(query.from)
-	const to_ms = query.to === undefined ? undefined : DateTime.toEpochMillis(query.to)
-	return from_ms !== undefined && to_ms !== undefined && from_ms > to_ms
-		? reject(400, "from must not be after to.")
-		: Effect.succeed({
-				...(from_ms === undefined ? {} : { from_ms }),
-				...(to_ms === undefined ? {} : { to_ms }),
-			})
-}
 
 const usagePage = (page: string) => {
 	const split = page.indexOf(":")
@@ -534,7 +527,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 						const result = yield* usageStore.list(
 							{
 								workspace_id: workspaceId,
-								...(yield* usageRange(query)),
+								...(yield* timeRange(query)),
 								...(query.actor === undefined ? {} : { actor: query.actor }),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
@@ -593,7 +586,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 						const result = yield* usageStore.series(
 							{
 								workspace_id: workspaceId,
-								...(yield* usageRange(query)),
+								...(yield* timeRange(query)),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
 								...(query.automation_id === undefined

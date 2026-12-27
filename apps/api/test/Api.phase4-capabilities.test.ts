@@ -619,7 +619,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(
 						(yield* call("GET", "/v1/usage?group_by=team", undefined, wsAHeaders)).status,
 					).toBe(400)
-					for (const path of ["/v1/usage", "/v1/usage/series"]) {
+					for (const path of ["/v1/usage", "/v1/usage/series", "/v1/audit", "/v1/audit/export"]) {
 						const inverted = yield* call(
 							"GET",
 							`${path}?from=2026-12-19T00:00:00Z&to=2026-12-18T00:00:00Z`,
@@ -638,6 +638,11 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 							wsAHeaders,
 						)
 						expect([path, sameInstant.status]).toEqual([path, 200])
+						if (path === "/v1/audit") {
+							expect(sameInstant.body.data).toEqual([])
+						} else if (path === "/v1/audit/export") {
+							expect(sameInstant.body.records).toEqual([])
+						}
 					}
 
 					// 4. 4C — Audit chain list, verify, export, and tamper detection
