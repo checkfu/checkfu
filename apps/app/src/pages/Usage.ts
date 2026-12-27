@@ -57,6 +57,7 @@ const modelUsage = (usage: {
 
 const Day = Schema.Struct({
 	day: Schema.String,
+	stored: Schema.NullOr(Schema.Int),
 	requests: Schema.Int,
 	tokens: Schema.Int,
 	cost: Schema.String,
@@ -122,6 +123,7 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage
 						days: series.buckets
 							.map((bucket) => ({
 								day: bucket.bucket_start,
+								stored: bucket.storage?.bytes ?? null,
 								...modelUsage(bucket),
 								machineMs: bucket.machine.duration_ms,
 								agentMs: bucket.agent.duration_ms,
@@ -306,6 +308,12 @@ export const Usage = Html.component({
 											heading: "Agent time",
 											namedWhenStacked: true,
 											cell: ({ agentMs }) => durationLabel(agentMs),
+										},
+										{
+											key: "storage",
+											heading: "Stored",
+											namedWhenStacked: true,
+											cell: ({ stored }) => (stored === null ? "—" : storedBytes(stored)),
 										},
 									],
 								}),
