@@ -155,8 +155,8 @@ it("times and shows a turn that follows a skipped turn number, when only the tur
 
 it.each([
 	{
-		context: { used_tokens: 23_456, window_tokens: 128_000, compacted: true },
-		line: "Context after this turn: 23,456 of 128,000 tokens · Earlier messages were summarized",
+		context: { used_tokens: 23_456, compacted: true },
+		line: "Context after this turn: 23,456 tokens · Earlier messages were summarized",
 	},
 	{
 		context: { used_tokens: 23_456, compacted: false },
