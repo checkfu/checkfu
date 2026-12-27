@@ -23,7 +23,7 @@ import {
 	setupInput,
 	setupNetworkingProblem,
 } from "../environment-draft.ts"
-import { EnvironmentHostFields } from "./EnvironmentHostFields.ts"
+import { EnvironmentHostFields, NetworkAccess } from "./EnvironmentHostFields.ts"
 import { EnvironmentSetupFields } from "./EnvironmentSetupFields.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 
@@ -83,6 +83,10 @@ const emptyDraft: typeof Draft.Type = {
 	execution: "cloud",
 	network: networkDraft(DEFAULT_ENVIRONMENT_CONFIG.networking),
 	setup: EMPTY_SETUP,
+}
+const limitedDraft: typeof Draft.Type = {
+	...emptyDraft,
+	network: { ...emptyDraft.network, type: "limited" },
 }
 const Submission = Schema.Struct({
 	body: Schema.String,
@@ -156,6 +160,7 @@ export const NewEnvironment = Html.component({
 	name: "NewEnvironment",
 	props: Schema.Struct({
 		signedOut: Schema.optionalKey(Schema.Boolean),
+		limitedNetworking: Schema.optionalKey(Schema.Boolean),
 	}),
 	events: Events,
 	model: Schema.Struct({
@@ -171,8 +176,8 @@ export const NewEnvironment = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({
-			draft: emptyDraft,
+		init: ({ props }) => ({
+			draft: props.limitedNetworking ? limitedDraft : emptyDraft,
 			saving: false,
 			previous: null,
 			error: null,
@@ -180,11 +185,14 @@ export const NewEnvironment = Html.component({
 			draftOpen: false,
 			leaving: false,
 		}),
-		subscriptions: ({ model }) => [
+		subscriptions: ({ model, props }) => [
 			!model.leaving &&
 				(model.saving ||
 					model.draft.execution !== emptyDraft.execution ||
-					!sameEnvironmentDraft(model.draft, emptyDraft)) &&
+					!sameEnvironmentDraft(
+						model.draft,
+						props.limitedNetworking ? limitedDraft : emptyDraft,
+					)) &&
 				holdDraft(draftKey, { resource: "environment", saving: model.saving }),
 		],
 		update: {
@@ -338,22 +346,13 @@ export const NewEnvironment = Html.component({
 												],
 											),
 											execution === "cloud"
-												? Field(h, { id: "network-access", label: "Network access" }, (attrs) => [
-														Select(h)
-															.attrs(attrs)
-															.value(network.type)
-															.on("change", ({ value }) =>
-																NewEnvironmentMessage.ChangedNetwork({
-																	type: value === "limited" ? "limited" : "unrestricted",
-																}),
-															)
-															.children(
-																h.option
-																	.attr("value", "unrestricted")
-																	.children("Unrestricted (default)"),
-																h.option.attr("value", "limited").children("Limited"),
-															),
-													])
+												? NetworkAccess(
+														h,
+														"network-access",
+														network.type,
+														h.props.limitedNetworking === true,
+														(type) => NewEnvironmentMessage.ChangedNetwork({ type }),
+													)
 												: null,
 										),
 										execution === "cloud" && network.type === "limited"

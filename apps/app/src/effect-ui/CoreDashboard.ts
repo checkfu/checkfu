@@ -245,6 +245,7 @@ export const renderCoreRoute = <M>(
 	signedOut: boolean,
 	accessDenied: boolean,
 	onChangedOperation: (operation: { readonly pending: boolean; readonly refresh?: boolean }) => M,
+	{ limitedNetworking = false }: { readonly limitedNetworking?: boolean } = {},
 ) => {
 	const editorEvents = { ChangedEdit: onChangedOperation }
 	switch (route._tag) {
@@ -322,13 +323,13 @@ export const renderCoreRoute = <M>(
 		case "Environment":
 			return EnvironmentDetail(h, {
 				key: route.params.id,
-				props: { ...route.params, ...route.search },
+				props: { ...route.params, ...route.search, limitedNetworking },
 				onEmit: editorEvents,
 				fallback,
 			})
 		case "NewEnvironment":
 			return NewEnvironment(h, {
-				props: { signedOut: accessDenied },
+				props: { signedOut: accessDenied, limitedNetworking },
 				onEmit: { ChangedCreate: onChangedOperation },
 				fallback,
 			})
