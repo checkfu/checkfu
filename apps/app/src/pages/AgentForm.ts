@@ -11,6 +11,7 @@ import { Effect, Schema, Stream } from "effect"
 import { errorMessage } from "../api.ts"
 import {
 	draftOf,
+	serverOf,
 	newServer,
 	emptyDraft,
 	hasProblems,
@@ -355,10 +356,35 @@ const draftSnapshot = ({ draft, source, showYaml, testAccounts }: FormModel): Ag
 const hasCreateDraft = ({ draft, source, testAccounts }: FormModel) =>
 	source?.touched === true || Object.keys(testAccounts).length > 0 || !same(draft, emptyDraft)
 
+// Parsing YAML gives the form new row ids. Only an unchanged server can keep its account.
+const accountsAfterYaml = (
+	{ draft, testAccounts }: FormModel,
+	next: typeof Draft.Type,
+): typeof AgentTestAccounts.Type =>
+	Object.fromEntries(
+		next.servers.flatMap((server) => {
+			const { name } = serverOf(server, true)
+			const previous = draft.servers.filter((item) => serverOf(item, true).name === name)
+			const original = previous[0]
+			if (
+				previous.length !== 1 ||
+				original === undefined ||
+				original.url !== server.url ||
+				next.servers.some((item) => item !== server && serverOf(item, true).name === name)
+			) {
+				return []
+			}
+			const account = testAccounts[original.row]
+			return account?.server_url === server.url ? [[server.row, account] as const] : []
+		}),
+	)
+
 const findTestAccounts = ({ draft, testAccounts }: FormModel): typeof SessionTestAccounts.Type =>
 	draft.repliesOnly
 		? []
-		: draft.servers.flatMap(({ row, name, url }) => {
+		: draft.servers.flatMap((server) => {
+				const { name } = serverOf(server, true)
+				const { row, url } = server
 				const account = testAccounts[row]
 				return account?.server_url === url
 					? [{ server: name, vault_id: account.vault_id, credential_id: account.credential_id }]
@@ -644,6 +670,7 @@ export const AgentForm = Html.component({
 							...(draft === null
 								? {}
 								: {
+										testAccounts: accountsAfterYaml($.model, draft),
 										draft: {
 											...draft,
 											modelFallbacks: draft.modelFallbacks ?? $.model.base?.model.fallbacks,
