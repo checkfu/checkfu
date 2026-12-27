@@ -37,10 +37,10 @@ const Message = UiSchema.TaggedEnum({
 	ClickedTest: {},
 	ClickedAgain: { run: Schema.String },
 	Tested: {},
-	ClickedApply: { issue: Schema.String, system: Schema.String },
+	ClickedApply: { version: Schema.Finite, system: Schema.String },
 	CancelApply: {},
 	ConfirmApply: {},
-	Applied: { version: Schema.Finite, previous: Schema.String },
+	Applied: { version: Schema.Finite, previous: Schema.NullOr(Schema.String) },
 	ClickedUndo: {},
 	Undone: {},
 	Failed: { message: Schema.String },
@@ -51,10 +51,10 @@ type Message = typeof Message.Type
 const Step = UiSchema.TaggedEnum({
 	Idle: {},
 	Testing: {},
-	Confirming: { issue: Schema.String, system: Schema.String },
-	Applying: { issue: Schema.String, system: Schema.String },
-	Applied: { version: Schema.Finite, previous: Schema.String },
-	Undoing: { version: Schema.Finite, previous: Schema.String },
+	Confirming: { version: Schema.Finite, system: Schema.String },
+	Applying: {},
+	Applied: { version: Schema.Finite, previous: Schema.NullOr(Schema.String) },
+	Undoing: { version: Schema.Finite, previous: Schema.NullOr(Schema.String) },
 	Failed: { message: Schema.String },
 })
 type Step = typeof Step.Type
@@ -62,7 +62,7 @@ type Step = typeof Step.Type
 const Props = Schema.Struct({
 	agent: Schema.String,
 	version: Schema.Finite,
-	system: Schema.String,
+	system: Schema.NullOr(Schema.String),
 })
 
 class TestChanges extends Command.Service<TestChanges>()("dashboard/TestInstructionChanges", {
@@ -120,8 +120,8 @@ class SaveInstructions extends Command.Service<SaveInstructions>()("dashboard/Sa
 	args: {
 		agent: Schema.String,
 		version: Schema.Finite,
-		system: Schema.String,
-		previous: Schema.String,
+		system: Schema.NullOr(Schema.String),
+		previous: Schema.NullOr(Schema.String),
 		undo: Schema.Boolean,
 	},
 	success: Message,
@@ -188,17 +188,17 @@ export const AgentInstructionSuggestions = Html.component({
 					? $.model
 					: $.evolve({ step: Step.Testing() }).run(TestAgain.make({ run })),
 			Tested: ($) => $.evolve({ step: Step.Idle() }),
-			ClickedApply: ($, { issue, system }) =>
-				busy($.model.step) ? $.model : $.evolve({ step: Step.Confirming({ issue, system }) }),
+			ClickedApply: ($, { version, system }) =>
+				busy($.model.step) ? $.model : $.evolve({ step: Step.Confirming({ version, system }) }),
 			CancelApply: ($) => $.evolve({ step: Step.Idle() }),
 			ConfirmApply: ($) => {
 				const { step } = $.model
-				return step._tag !== "Confirming"
+				return step._tag !== "Confirming" || step.version !== $.props.version
 					? $.model
-					: $.evolve({ step: Step.Applying(step) }).run(
+					: $.evolve({ step: Step.Applying() }).run(
 							SaveInstructions.make({
 								agent: $.props.agent,
-								version: $.props.version,
+								version: step.version,
 								system: step.system,
 								previous: $.props.system,
 								undo: false,
@@ -224,7 +224,9 @@ export const AgentInstructionSuggestions = Html.component({
 			Failed: ($, { message }) => $.evolve({ step: Step.Failed({ message }) }),
 		},
 		view: (h, { evalSet, step }) => {
-			const result = listOf(h.queries.suggestions, ({ data }) => data)
+			const suggestions = listOf(h.queries.suggestions, ({ data }) => data)
+			const stale = suggestions !== undefined && suggestions.agent_version !== h.props.version
+			const result = stale ? undefined : suggestions
 			const error = errorOf(h.queries.suggestions)
 			const sets = valueOf(h.queries.sets) ?? []
 			const pending = busy(step)
@@ -244,7 +246,7 @@ export const AgentInstructionSuggestions = Html.component({
 							` Runs ${run.summary.cases} ${run.summary.cases === 1 ? "case" : "cases"} again. Each case, and each question of a rubric, costs model calls.`,
 						),
 				)
-			const confirming = step._tag === "Confirming" ? step : null
+			const reviewChanged = step._tag === "Confirming" && step.version !== h.props.version
 			return h.section
 				.attrs({ "aria-label": "Suggested instructions", ...sx(styles.page) })
 				.children(
@@ -281,20 +283,28 @@ export const AgentInstructionSuggestions = Html.component({
 									.children(step._tag === "Undoing" ? "Undoing…" : "Undo"),
 							])
 						: null,
-					confirming === null
-						? null
-						: ConfirmAction(h, {
-								id: "apply-instruction-change",
-								label: "Apply as a new version",
-								description: `Save these instructions as version ${h.props.version + 1}? Sessions started after this use them.`,
-								pending: false,
-								confirm: Message.ConfirmApply(),
-								cancel: Message.CancelApply(),
-							}),
+					stale || reviewChanged
+						? Callout(h, "info", [
+								stale
+									? "The agent changed. Refresh to load suggestions for the current version."
+									: "The agent changed. Review the new suggestions before applying a change.",
+							])
+						: step._tag !== "Confirming"
+							? null
+							: ConfirmAction(h, {
+									id: "apply-instruction-change",
+									label: "Apply as a new version",
+									description: `Save these instructions as version ${step.version + 1}? Sessions started after this use them.`,
+									pending: false,
+									confirm: Message.ConfirmApply(),
+									cancel: Message.CancelApply(),
+								}),
 					result === undefined
-						? error === undefined
-							? h.p.attr("role", "status").children("Loading suggestions…")
-							: Callout(h, "error", [error.message])
+						? stale
+							? null
+							: error === undefined
+								? h.p.attr("role", "status").children("Loading suggestions…")
+								: Callout(h, "error", [error.message])
 						: result.data.length === 0
 							? h.p
 									.attrs(sx(ui.muted))
@@ -357,7 +367,7 @@ export const AgentInstructionSuggestions = Html.component({
 														.on(
 															"click",
 															Message.ClickedApply({
-																issue: change.issue_id,
+																version: result.agent_version,
 																system: change.system,
 															}),
 														)

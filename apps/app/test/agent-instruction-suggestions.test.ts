@@ -11,7 +11,7 @@ const AT = "2026-12-19T00:00:00.000Z"
 const CHANGE = "Work in small steps and reply within a few tool calls."
 const SET = "evset_0123456789abcdef01234567"
 
-const agentAt = (version: number, system: string): JsonAgent => ({
+const agentAt = (version: number, system: string | null): JsonAgent => ({
 	type: "agent",
 	metadata: {},
 	draft: null,
@@ -39,106 +39,111 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
-it("tests a suggested instruction change on an eval set, applies it after a confirm, and undoes it", async () => {
-	let agent = agentAt(1, "Help the person.")
-	let tested = false
-	const writes: Array<unknown> = []
-	const tests: Array<unknown> = []
-	stubApi(({ path, method, body }) => {
-		const url = new URL(path, "https://dashboard.test")
-		switch (url.pathname) {
-			case "/auth/session":
-				return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
-			case "/v1/agents/agent_1":
-				if (method === "POST") {
-					writes.push(body)
-					const { system } = body as { readonly system: string }
-					agent = agentAt(agent.version + 1, system)
+it.each(["Help the person.", null])(
+	"tests, confirms and undoes an instruction change from %j",
+	async (original) => {
+		let agent = agentAt(1, original)
+		let tested = false
+		const writes: Array<unknown> = []
+		const tests: Array<unknown> = []
+		stubApi(({ path, method, body }) => {
+			const url = new URL(path, "https://dashboard.test")
+			switch (url.pathname) {
+				case "/auth/session":
+					return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
+				case "/v1/agents/agent_1":
+					if (method === "POST") {
+						writes.push(body)
+						const { system } = body as { readonly system: string | null }
+						agent = agentAt(agent.version + 1, system)
+					}
+					return { body: agent }
+				case "/v1/eval_sets":
+					return {
+						body: {
+							data: [{ id: SET, name: "Questions", version: 1, case_count: 2, updated_at: AT }],
+							next_page: null,
+						},
+					}
+				case "/v1/agents/agent_1/instruction_suggestions/test":
+					tests.push(body)
+					tested = true
+					return { status: 202, body: {} }
+				case "/v1/agents/agent_1/instruction_suggestions": {
+					const evalSet = url.searchParams.get("eval_set_id")
+					const applied = agent.system?.includes(CHANGE) === true
+					return {
+						body: {
+							type: "instruction_suggestions",
+							agent_id: "agent_1",
+							agent_version: agent.version,
+							eval_set_id: evalSet,
+							baseline:
+								tested && evalSet !== null ? { eval_run_id: "evrun_base", ...totals(0) } : null,
+							data: applied
+								? []
+								: [
+										{
+											issue_id: "iss_0123456789abcdef01234567",
+											error_type: "model_request_timeout",
+											change: CHANGE,
+											system: `${agent.system ?? ""}\n\n${CHANGE}`,
+											test:
+												tested && evalSet !== null
+													? { eval_run_id: "evrun_try", ...totals(2), better: "suggestion" }
+													: null,
+										},
+									],
+						},
+					}
 				}
-				return { body: agent }
-			case "/v1/eval_sets":
-				return {
-					body: {
-						data: [{ id: SET, name: "Questions", version: 1, case_count: 2, updated_at: AT }],
-						next_page: null,
-					},
-				}
-			case "/v1/agents/agent_1/instruction_suggestions/test":
-				tests.push(body)
-				tested = true
-				return { status: 202, body: {} }
-			case "/v1/agents/agent_1/instruction_suggestions": {
-				const evalSet = url.searchParams.get("eval_set_id")
-				const applied = agent.system?.includes(CHANGE) === true
-				return {
-					body: {
-						type: "instruction_suggestions",
-						agent_id: "agent_1",
-						agent_version: agent.version,
-						eval_set_id: evalSet,
-						baseline:
-							tested && evalSet !== null ? { eval_run_id: "evrun_base", ...totals(0) } : null,
-						data: applied
-							? []
-							: [
-									{
-										issue_id: "iss_0123456789abcdef01234567",
-										error_type: "model_request_timeout",
-										change: CHANGE,
-										system: `${agent.system ?? ""}\n\n${CHANGE}`,
-										test:
-											tested && evalSet !== null
-												? { eval_run_id: "evrun_try", ...totals(2), better: "suggestion" }
-												: null,
-									},
-								],
-					},
-				}
+				default:
+					throw new Error(`Unexpected request ${method} ${path}`)
 			}
-			default:
-				throw new Error(`Unexpected request ${method} ${path}`)
-		}
-	})
-	const page = await mountRoute("/agents/agent_1?view=suggestions")
-	const table = await page.findByRole("table", { name: "Suggested instruction changes" })
-	await within(table).findByText(CHANGE)
-	expect(within(table).getByText("Choose an eval set")).toBeDefined()
+		})
+		const page = await mountRoute("/agents/agent_1?view=suggestions")
+		const table = await page.findByRole("table", { name: "Suggested instruction changes" })
+		await within(table).findByText(CHANGE)
+		expect(within(table).getByText("Choose an eval set")).toBeDefined()
 
-	const picker = page.getByRole("combobox", { name: "Eval set" })
-	await within(picker).findByRole("option", { name: "Questions" })
-	;(picker as HTMLSelectElement).value = SET
-	picker.dispatchEvent(new Event("change", { bubbles: true }))
-	await within(
-		await page.findByRole("table", { name: "Suggested instruction changes" }),
-	).findByText("Not tested")
-	await click(page.getByRole("button", { name: "Test changes" }))
-	await page.findByText("Current instructions: 0/2 passed.")
-	const after = await page.findByRole("table", { name: "Suggested instruction changes" })
-	expect(within(after).getByText("Better")).toBeDefined()
-	expect(within(after).getByText(/2\/2 passed/u)).toBeDefined()
-	expect(tests).toEqual([{ eval_set_id: SET }])
+		const picker = page.getByRole("combobox", { name: "Eval set" })
+		await within(picker).findByRole("option", { name: "Questions" })
+		;(picker as HTMLSelectElement).value = SET
+		picker.dispatchEvent(new Event("change", { bubbles: true }))
+		await within(
+			await page.findByRole("table", { name: "Suggested instruction changes" }),
+		).findByText("Not tested")
+		await click(page.getByRole("button", { name: "Test changes" }))
+		await page.findByText("Current instructions: 0/2 passed.")
+		const after = await page.findByRole("table", { name: "Suggested instruction changes" })
+		expect(within(after).getByText("Better")).toBeDefined()
+		expect(within(after).getByText(/2\/2 passed/u)).toBeDefined()
+		expect(tests).toEqual([{ eval_set_id: SET }])
 
-	await click(
-		within(after).getByRole("button", { name: "Apply the change for model_request_timeout" }),
-	)
-	expect(writes).toEqual([])
-	await click(await page.findByRole("button", { name: "Apply as a new version" }))
-	await page.findByText("Applied as version 2.")
-	expect(writes).toEqual([{ version: 1, system: `Help the person.\n\n${CHANGE}` }])
-	await page.findByText("No open failure issue of this version has a suggested instruction change.")
+		await click(
+			within(after).getByRole("button", { name: "Apply the change for model_request_timeout" }),
+		)
+		expect(writes).toEqual([])
+		await click(await page.findByRole("button", { name: "Apply as a new version" }))
+		await page.findByText("Applied as version 2.")
+		expect(writes).toEqual([{ version: 1, system: `${original ?? ""}\n\n${CHANGE}` }])
+		await page.findByText(
+			"No open failure issue of this version has a suggested instruction change.",
+		)
 
-	await click(page.getByRole("button", { name: "Undo" }))
-	await waitFor(() => {
-		expect(writes).toEqual([
-			{ version: 1, system: `Help the person.\n\n${CHANGE}` },
-			{ version: 2, system: "Help the person." },
-		])
-	})
-	await within(
-		await page.findByRole("table", { name: "Suggested instruction changes" }),
-	).findByText(CHANGE)
-	expect(page.queryByText("Applied as version 2.")).toBeNull()
-})
+		await click(page.getByRole("button", { name: "Undo" }))
+		await waitFor(() => {
+			expect(writes).toEqual([
+				{ version: 1, system: `${original ?? ""}\n\n${CHANGE}` },
+				{ version: 2, system: original },
+			])
+		})
+		await within(
+			await page.findByRole("table", { name: "Suggested instruction changes" }),
+		).findByText(CHANGE)
+		expect(page.queryByText("Applied as version 2.")).toBeNull()
+	},
+)
 
 it("runs a test again when no case finished, and says what it costs", async () => {
 	const system = `Help the person.\n\n${CHANGE}`
@@ -311,4 +316,59 @@ it("says why a running test waits, for the current instructions and for a change
 	expect(rowOf("evrun_waits")).toContain(`Waiting 2/2 done. ${reason}`)
 	expect(rowOf("evrun_runs")).toContain("Running 2/2 done")
 	expect(rowOf("evrun_runs")).not.toContain("Waiting")
+})
+
+it("requires a new review when the agent changes during confirmation", async () => {
+	let agent = agentAt(1, "First")
+	let suggested = agent
+	const writes: Array<unknown> = []
+	stubApi(({ path, method, body }) => {
+		switch (new URL(path, "https://dashboard.test").pathname) {
+			case "/auth/session":
+				return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
+			case "/v1/agents/agent_1":
+				if (method === "POST") {
+					writes.push(body)
+				}
+				return { body: agent }
+			case "/v1/eval_sets":
+				return { body: { data: [], next_page: null } }
+			case "/v1/agents/agent_1/instruction_suggestions":
+				return {
+					body: {
+						type: "instruction_suggestions",
+						agent_id: "agent_1",
+						agent_version: suggested.version,
+						eval_set_id: null,
+						baseline: null,
+						data: [
+							{
+								issue_id: "iss_0123456789abcdef01234567",
+								error_type: "model_request_timeout",
+								change: CHANGE,
+								system: `${suggested.system}\n\n${CHANGE}`,
+								test: null,
+							},
+						],
+					},
+				}
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	})
+	const page = await mountRoute("/agents/agent_1?view=suggestions")
+	const apply = { name: "Apply the change for model_request_timeout" }
+	const confirm = { name: "Apply as a new version" }
+	await click(await page.findByRole("button", apply))
+	await page.findByRole("button", confirm)
+	agent = agentAt(2, "Second")
+	await refreshFromVisibility()
+	await page.findByText(/The agent changed/)
+	expect(page.queryByRole("button", confirm)).toBeNull()
+	expect(page.queryByRole("button", apply)).toBeNull()
+	suggested = agent
+	await refreshFromVisibility()
+	await click(await page.findByRole("button", apply))
+	await click(await page.findByRole("button", confirm))
+	await waitFor(() => expect(writes).toEqual([{ version: 2, system: `Second\n\n${CHANGE}` }]))
 })

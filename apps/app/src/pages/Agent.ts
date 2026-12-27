@@ -816,7 +816,7 @@ const AgentDetail = Html.component({
 								props: {
 									agent: agent.id,
 									version: agent.version,
-									system: agent.system ?? "",
+									system: agent.system,
 								},
 								fallback: (result) => deferred(result, h, "Loading suggestions…"),
 							})
