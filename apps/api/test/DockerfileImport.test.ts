@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process"
+import { materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { expect, it } from "vitest"
 import { importDockerfile } from "../src/Workspace/DockerfileImport.ts"
-import { AGENT_PACKAGE_ENV } from "../src/Workspace/MachineSetup.ts"
+import { AGENT_PACKAGE_ENV, machineSetupOf } from "../src/Workspace/MachineSetup.ts"
 
 const configOf = (run: string) => importDockerfile(`FROM python:3.12\nRUN ${run}\n`).config
 
@@ -109,5 +111,46 @@ it("copies a file into the directory when the destination names one", () => {
 		expect(config.files, destination).toEqual([
 			{ path: "/workspace/app/package.json", content: "{}" },
 		])
+	}
+})
+
+it("runs each command with the variables in effect at that point in the Dockerfile", () => {
+	const { config, unmapped } = importDockerfile(
+		[
+			"FROM debian",
+			"ENV MODE=build SAME=always",
+			'RUN echo "$MODE"',
+			"ENV MODE=test",
+			'RUN ["bash", "-c", "echo $MODE"]',
+			"ENV MODE=run",
+			'RUN echo "$MODE"',
+		].join("\n"),
+	)
+	const plan = machineSetupOf(materializeEnvironmentConfig(config))
+	if (plan?.script === undefined) {
+		throw new Error("Expected a setup script")
+	}
+	const result = spawnSync("bash", ["-c", plan.script], {
+		encoding: "utf8",
+		env: { PATH: "/bin:/usr/bin", ...plan.env },
+	})
+	expect(result.status, result.stderr).toBe(0)
+	expect(result.stdout).toBe("build\ntest\nrun\n")
+	expect(unmapped).toEqual([])
+	expect(config.env).toEqual({ MODE: "run", SAME: "always" })
+	expect(config.setup?.steps?.map((s) => s.env)).toEqual([
+		{ MODE: "build" },
+		{ MODE: "test" },
+		undefined,
+	])
+})
+
+it("reports the whole ENV when a new variable or earlier package install prevents preserving order", () => {
+	for (const command of ["npm i -g typescript", "pip install flask", "echo ready"]) {
+		const { config, unmapped } = importDockerfile(
+			`FROM debian\nENV MODE=build\nRUN ${command}\nENV MODE=build\nENV MODE=run${command === "echo ready" ? " LATE=one" : ""}`,
+		)
+		expect(config.env).toEqual({ MODE: "build" })
+		expect(unmapped).toEqual([{ line: 5, instruction: "ENV", reason: expect.any(String) }])
 	}
 })

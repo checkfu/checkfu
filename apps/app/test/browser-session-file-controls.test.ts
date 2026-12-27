@@ -114,7 +114,7 @@ it.skipIf(!required && !chrome)(
 								).toBe(schedule.id)
 								expect((await client.sessions.resources.list(session.id)).data).toEqual([attached])
 
-								await fill("#session-attach-file-path", "handoff/evening.txt")
+								await fill("#session-attach-file-path", " handoff/notes.txt ")
 								await click("Attach file")
 								await text("Attached Evening schedule.txt.")
 								await click(`Detach ${mount}`)
@@ -128,7 +128,7 @@ it.skipIf(!required && !chrome)(
 								expect((await client.sessions.resources.list(session.id)).data).toEqual([
 									expect.objectContaining({
 										file_id: schedule.id,
-										mount_path: "/mnt/session/uploads/handoff/evening.txt",
+										mount_path: "/mnt/session/uploads/ handoff/notes.txt ",
 									}),
 								])
 								expect(await client.files.bytes(notes.id)).toEqual(bytes)

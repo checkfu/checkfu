@@ -277,7 +277,9 @@ export const desiredBody = (
 ): Definition => {
 	switch (definition.kind) {
 		case "agent":
-			return agentProjectDefinition(definition.body)
+			return agentProjectDefinition(
+				current?.type === "agent" ? withSavedPins(current, definition.body) : definition.body,
+			)
 		case "environment": {
 			const { name, description, config } = definition.body
 			const metadata = environmentMetadata(definition.body.metadata)
@@ -309,25 +311,37 @@ export const desiredBody = (
 	}
 }
 
-const matchingSkillPins = (saved: Schema.JsonArray, desired: Schema.JsonArray): Schema.JsonArray =>
-	saved.map((skill, index) => {
-		const wanted = desired[index]
-		return isJsonObject(skill) && isJsonObject(wanted) && wanted["version"] === undefined
-			? Object.fromEntries(Object.entries(skill).filter(([key]) => key !== "version"))
-			: skill
-	})
+const savedPins = (agent: Agent) => ({
+	skills: new Map(agent.skills?.map(({ artifact_id, version }) => [artifact_id, version])),
+	subagents: new Map(agent.subagents?.agents?.map(({ agent_id, version }) => [agent_id, version])),
+})
 
-const comparableSubagents = (saved: unknown, desired: Schema.Json): string =>
-	canonicalProjectJson(
-		typeof saved === "object" &&
-			saved !== null &&
-			"agents" in saved &&
-			isJsonArray(saved.agents) &&
-			isJsonObject(desired) &&
-			isJsonArray(desired["agents"])
-			? { ...saved, agents: matchingSkillPins(saved.agents, desired["agents"]) }
-			: saved,
-	)
+const withSavedPins = (agent: Agent, desired: Extract<Definition, { kind: "agent" }>["body"]) => {
+	const pins = savedPins(agent)
+	const { skills, subagents } = desired
+	return {
+		...desired,
+		...(skills === undefined
+			? {}
+			: {
+					skills: skills.map((skill) => {
+						const version = skill.version ?? pins.skills.get(skill.artifact_id)
+						return version === undefined ? skill : { ...skill, version }
+					}),
+				}),
+		...(subagents?.agents === undefined
+			? {}
+			: {
+					subagents: {
+						...subagents,
+						agents: subagents.agents.map((child) => {
+							const version = child.version ?? pins.subagents.get(child.agent_id)
+							return version === undefined ? child : { ...child, version }
+						}),
+					},
+				}),
+	}
+}
 
 export const configurationFields = (
 	kind: ResourceKind,
@@ -434,34 +448,21 @@ export const configurationChanges = (
 	desired: Definition["body"],
 ): Record<string, Schema.Json> => {
 	const before = new Map<string, unknown>(Object.entries(savedFields(current, desired)))
+	const next =
+		current.type === "agent" && "model" in desired ? withSavedPins(current, desired) : desired
 	return Object.fromEntries(
-		Object.entries<Schema.Json>(configurationFields(current.type, desired)).filter(
-			([key, value]) => {
-				const previous = before.get(key)
-				if (
-					current.type === "agent" &&
-					key === "tools" &&
-					isJsonArray(previous) &&
-					isJsonArray(value)
-				) {
-					return comparableTools(matchingToolForm(previous, value)) !== comparableTools(value)
-				}
-				if (
-					current.type === "agent" &&
-					key === "skills" &&
-					isJsonArray(previous) &&
-					isJsonArray(value)
-				) {
-					return (
-						canonicalProjectJson(matchingSkillPins(previous, value)) !== canonicalProjectJson(value)
-					)
-				}
-				if (current.type === "agent" && key === "subagents") {
-					return comparableSubagents(previous, value) !== canonicalProjectJson(value)
-				}
-				return canonicalProjectJson(previous) !== canonicalProjectJson(value)
-			},
-		),
+		Object.entries<Schema.Json>(configurationFields(current.type, next)).filter(([key, value]) => {
+			const previous = before.get(key)
+			if (
+				current.type === "agent" &&
+				key === "tools" &&
+				isJsonArray(previous) &&
+				isJsonArray(value)
+			) {
+				return comparableTools(matchingToolForm(previous, value)) !== comparableTools(value)
+			}
+			return canonicalProjectJson(previous) !== canonicalProjectJson(value)
+		}),
 	)
 }
 
@@ -581,11 +582,18 @@ export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capaci
 				timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
 			},
 		)
-		return (definition: Definition) => {
+		return (
+			definition: Definition,
+			selected?: { readonly id: string; readonly version?: number },
+		) => {
 			if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
 				return Effect.succeed(definition)
 			}
-			return Cache.get(pins, definition.body.agent).pipe(
+			const resolved =
+				selected?.id === definition.body.agent && selected.version !== undefined
+					? Effect.succeed({ id: AgentId.make(selected.id), version: selected.version })
+					: Cache.get(pins, definition.body.agent)
+			return resolved.pipe(
 				Effect.map((pin): Definition => ({
 					...definition,
 					body: { ...definition.body, agent: { type: "agent", ...pin } },

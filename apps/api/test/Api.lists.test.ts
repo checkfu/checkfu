@@ -575,6 +575,40 @@ describe("List endpoints", () => {
 			),
 	)
 
+	it("omits sessions whose current title or agent version no longer matches the search", () =>
+		run((apiFetch, recordListing) =>
+			Effect.gen(function* () {
+				const agent = yield* create(apiFetch, "/v1/agents", {
+					name: "Reporter",
+					model: "gpt-4o-mini",
+				})
+				const environment_id = yield* create(apiFetch, "/v1/environments", { name: "Cloud" })
+				const id = yield* create(apiFetch, "/v1/sessions", {
+					agent,
+					environment_id,
+					title: "Current title",
+				})
+				expect(idsOf(yield* listed(apiFetch, "/v1/sessions?title=current", 1))).toEqual([id])
+				yield* recordListing([
+					{
+						kind: "session",
+						id,
+						created_at: 1,
+						agent_id: agent,
+						status: LISTED,
+						session_title_search: "OLD TITLE",
+						session_agent_version: 2,
+					},
+				])
+				for (const query of ["title=old", `agent_id=${agent}&agent_version=2`]) {
+					const page = yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?${query}`)
+					expect(page.status).toBe(200)
+					expect.soft(idsOf(page), query).toEqual([])
+				}
+				expect(idsOf(yield* call<ListBody>(apiFetch, "GET", "/v1/sessions"))).toEqual([id])
+			}),
+		))
+
 	it("keeps navigation when a stale indexed status leaves an empty page", () =>
 		run((apiFetch, recordListing) =>
 			Effect.gen(function* () {

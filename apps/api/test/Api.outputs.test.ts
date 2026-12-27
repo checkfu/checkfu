@@ -10,6 +10,7 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
 import * as TestClock from "effect/testing/TestClock"
 import { FileStore, FileStoreError } from "../src/Files/FileStore.ts"
 import { OutputsSaveTimeout, makeOutputsSaver } from "../src/Files/OutputsSaverLive.ts"
@@ -609,6 +610,7 @@ describe("A session's outputs", () => {
 					const tenants = yield* TenantClient
 					let active = 0
 					let peak = 0
+					const started = yield* Queue.unbounded<number>()
 					let entered = 0
 					let stall = false
 					const delayed = yield* makeOutputsSaver.pipe(
@@ -619,6 +621,7 @@ describe("A session's outputs", () => {
 								Effect.acquireUseRelease(
 									Effect.sync(() => {
 										entered += 1
+										Queue.offerUnsafe(started, entered)
 										active += 1
 										peak = Math.max(peak, active)
 									}),
@@ -637,8 +640,9 @@ describe("A session's outputs", () => {
 					const waitForLookups = (count: number) =>
 						TestClock.withLive(
 							Effect.gen(function* () {
-								while (entered < count) {
-									yield* Effect.sleep("1 millis")
+								let seen = yield* Queue.take(started)
+								while (seen < count) {
+									seen = yield* Queue.take(started)
 								}
 							}).pipe(Effect.timeout("4 seconds"), Effect.orDie),
 						)

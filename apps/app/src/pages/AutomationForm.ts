@@ -598,7 +598,7 @@ export const AutomationForm = Html.component({
 					HtmlCommand.focus(ContextSection, () => Component.noop),
 				),
 			ToggleFiles: ($) => $.evolve({ choosingFile: !$.model.choosingFile }),
-			FileSelected: ($, { id }) => {
+			FileSelected: ($, { id, fromPicker }) => {
 				const workspace = workspaceOf($.model.draft)
 				const exists = workspace.resources.some((row) => row.type === "file" && row.fileId === id)
 				const resources: ReadonlyArray<ResourceRow> = exists
@@ -606,8 +606,7 @@ export const AutomationForm = Html.component({
 					: [...workspace.resources, { type: "file", key: id, fileId: id, mountPath: "" }]
 				return $.evolve({
 					choosingFile: false,
-					uploadBlocked: false,
-					attachmentRecovery: null,
+					...(fromPicker ? {} : { uploadBlocked: false, attachmentRecovery: null }),
 					draft: withWorkspace($.model.draft, { ...workspace, resources }),
 				})
 			},

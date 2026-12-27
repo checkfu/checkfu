@@ -418,7 +418,7 @@ export const SessionResources = Html.component({
 								operation: "attach",
 								id: file.id,
 								name: file.name,
-								path: $.model.path.trim(),
+								path: $.model.path,
 							})
 				}
 				case "Detach":

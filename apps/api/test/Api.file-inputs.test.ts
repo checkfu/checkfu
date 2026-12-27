@@ -269,6 +269,30 @@ describe("Files in a session", () => {
 			}),
 		))
 
+	it("reuses a full-length file path on both session creation and attachment", () =>
+		withSessions((apiFetch, { createSession, upload }) =>
+			Effect.gen(function* () {
+				const file = yield* upload("report.csv", "example")
+				const relative = "a".repeat(200) + "/" + "b".repeat(200) + "/" + "c".repeat(110)
+				const resource = { type: "file" as const, file_id: file.id }
+				const original = yield* json<SessionBody>(
+					yield* createSession([{ ...resource, mount_path: relative }]),
+				)
+				const mount_path = original.resources[0]?.mount_path
+				expect(mount_path).toBe(`${UPLOADS}/${relative}`)
+				const copy = yield* createSession([{ ...resource, mount_path }])
+				expect(copy.status).toBe(201)
+				expect((yield* json<SessionBody>(copy)).resources[0]?.mount_path).toBe(mount_path)
+				const empty = yield* json<SessionBody>(yield* createSession([]))
+				const added = yield* request(apiFetch, "POST", `/v1/sessions/${empty.id}/resources`, {
+					...resource,
+					mount_path,
+				})
+				expect(added.status).toBe(201)
+				expect((yield* json<ResourceBody>(added)).mount_path).toBe(mount_path)
+			}),
+		))
+
 	it("places a file at the same mount when sent the mount path another session read back", () =>
 		withSessions((_apiFetch, { createSession, upload }) =>
 			Effect.gen(function* () {

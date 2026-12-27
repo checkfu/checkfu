@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { pickWhileUploading } from "./saved-file-upload.ts"
 import type {
 	JsonAgent,
 	JsonArtifact,
@@ -2852,6 +2853,21 @@ it.each([404, 200])(
 		} finally {
 			stalled.resolve({ status: 404, body: error })
 			await mounted.unmount()
+		}
+	},
+)
+
+it.each([false, true])(
+	"keeps a Session upload blocking after picking a saved File (failed %s)",
+	async (failed) => {
+		const api = server()
+		const page = await open()
+		try {
+			await pickWhileUploading(page.container, START, failed, () =>
+				api.started().map(({ body }) => body),
+			)
+		} finally {
+			await page.unmount()
 		}
 	},
 )
