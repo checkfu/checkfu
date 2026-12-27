@@ -552,3 +552,27 @@ ${script}`,
 		expect(bad.isError).toBe(true)
 	})
 })
+
+it.each([
+	{ ok: false, output: "stopped" },
+	{ ok: true, output: "" },
+])("requires confirmation that a process stopped ($ok, $output)", async (result) => {
+	await expect(
+		stopProcess(async () => result, "p0123456789ab", new AbortController().signal),
+	).rejects.toThrow(/stop/i)
+})
+
+it("does not report an empty list or a successful write when the machine fails", async () => {
+	const signal = new AbortController().signal
+	await expect(listProcesses(async () => ({ ok: false, output: "" }), signal)).rejects.toThrow(
+		/list/i,
+	)
+	const write = await runProcessTool(
+		"process_write",
+		{ process_id: "p0123456789ab", input: "go" },
+		async () => ({ ok: false, output: "written" }),
+		options,
+		signal,
+	)
+	expect(write.isError).toBe(true)
+})

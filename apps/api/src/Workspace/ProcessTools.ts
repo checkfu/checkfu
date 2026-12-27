@@ -373,13 +373,20 @@ export const stopProcess = async (
 	run: MachineScript,
 	id: string,
 	signal: AbortSignal,
-): Promise<Gone | undefined> =>
-	goneOf(
-		(await run(PROCESS_STOP_SCRIPT, [id], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)).output,
-	)
+): Promise<Gone> => {
+	const result = await run(PROCESS_STOP_SCRIPT, [id], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)
+	const gone = goneOf(result.output)
+	if (!result.ok || gone === undefined) {
+		throw new Error(`Could not confirm whether ${id} stopped. Check the process list.`)
+	}
+	return gone
+}
 
 export const listProcesses = async (run: MachineScript, signal: AbortSignal) => {
-	const { output } = await run(LIST, [], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)
+	const { ok, output } = await run(LIST, [], { cwd: "/", seconds: SCRIPT_SECONDS }, signal)
+	if (!ok) {
+		throw new Error("Could not list background processes. Try again.")
+	}
 	return output
 		.split("\n")
 		.filter((line) => line !== "")
@@ -411,10 +418,13 @@ export const readProcess = async (
 		signal,
 	)
 	const [head = "", ...rest] = result.output.split("\n")
-	const parsed = /^(.+) (\d+) (\d+)$/u.exec(head)
 	const gone = goneOf(head)
-	if (!result.ok || gone !== undefined || parsed === null) {
-		return { _tag: "Gone", gone: gone ?? "missing" }
+	if (result.ok && gone !== undefined) {
+		return { _tag: "Gone", gone }
+	}
+	const parsed = /^(running|ended|exited \d+) (\d+) (\d+)$/u.exec(head)
+	if (!result.ok || parsed === null) {
+		throw new Error(`Could not read background process ${id}. Try again.`)
 	}
 	return {
 		_tag: "Read",
@@ -514,6 +524,11 @@ export const runProcessTool = async (
 				{ cwd: "/", seconds: SCRIPT_SECONDS },
 				signal,
 			)
+			if (!written.ok) {
+				return failed(
+					`Could not confirm whether ${decoded.process_id} received the input. Read its output before writing again.`,
+				)
+			}
 			const outcome = written.output.trim()
 			const gone = goneOf(outcome)
 			if (outcome === "written") {
