@@ -55,6 +55,7 @@ import {
 	BodyErrors,
 	HandlerErrors,
 	GuardedArchiveErrors,
+	BudgetUpdateErrors,
 	ErrorAccepted,
 	ErrorCodeSchema,
 	ErrorIndex,
@@ -339,6 +340,7 @@ import {
 	AuditExportResponse,
 	AuditVerifyResponse,
 	Budget,
+	BudgetEffect,
 	BudgetAction,
 	BudgetStop,
 	OutputGrade,
@@ -397,6 +399,7 @@ export type ApiError = (typeof ERRORS)[ErrorStatus]["Type"]
 export type HandlerError = (typeof ERRORS)[HandlerErrorStatus]["Type"]
 
 interface ApiErrorExtra {
+	readonly budget_effect?: BudgetEffect
 	readonly code?: ErrorCode
 	readonly resource_id?: string
 	readonly automation_id?: AutomationId
@@ -410,7 +413,7 @@ const makeError =
 	(
 		message: string,
 		request_id: RequestId,
-		{ code, resource_id, automation_id, ...extra }: ApiErrorExtra = {},
+		{ code, resource_id, automation_id, budget_effect, ...extra }: ApiErrorExtra = {},
 	) => ({
 		type: "error" as const,
 		error: {
@@ -418,6 +421,7 @@ const makeError =
 			message,
 			...(code === undefined ? {} : { code }),
 			...((status === 404 || status === 409) && resource_id !== undefined ? { resource_id } : {}),
+			...(status === 409 && budget_effect !== undefined ? { budget_effect } : {}),
 			...(status === 409 && automation_id !== undefined ? { automation_id } : {}),
 		},
 		request_id: RequestId.make(request_id),
@@ -522,6 +526,7 @@ const HandlerErrorInput = Schema.Struct({
 		code: Schema.optional(ErrorCodeSchema),
 		resource_id: Schema.optional(Schema.String),
 		automation_id: Schema.optional(AutomationId),
+		budget_effect: Schema.optional(Schema.toType(BudgetEffect)),
 	}),
 	accepted: Schema.optional(ErrorAccepted),
 	failed_index: Schema.optional(ErrorIndex),
@@ -544,6 +549,7 @@ export const parseHandlerError = (
 	return apiError(status, error.message, request_id, {
 		...(error.code === undefined ? {} : { code: error.code }),
 		...(error.resource_id === undefined ? {} : { resource_id: error.resource_id }),
+		...(error.budget_effect === undefined ? {} : { budget_effect: error.budget_effect }),
 		...(error.automation_id === undefined ? {} : { automation_id: error.automation_id }),
 		...(accepted === undefined ? {} : { accepted }),
 		...(failed_index === undefined ? {} : { failed_index }),
@@ -14729,6 +14735,12 @@ export type CreateBudgetBody = typeof CreateBudgetBody.Type
 
 /** Request body schema for updating a budget's name, thresholds, or enforcement action. */
 export const UpdateBudgetBody = Schema.Struct({
+	confirm: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Set true and give a reason to confirm a change that would immediately start blocking model requests.",
+		}),
+	),
 	name: Schema.optionalKey(
 		BudgetName.check(isNotBlank("Budget name"), hasNoControlCharacters).annotate({
 			description: "Updated budget name.",
@@ -14827,7 +14839,7 @@ const Budgets = HttpApiGroup.make("budgets")
 			params: budgetParams,
 			payload: UpdateBudgetBody,
 			success: Budget,
-			error: [...BodyErrors, ERRORS[403]],
+			error: BudgetUpdateErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a budget")
 			.annotate(

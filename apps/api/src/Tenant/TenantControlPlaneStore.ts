@@ -301,6 +301,15 @@ export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
 	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" }
 
+export type TenantBudgetUpdateResult =
+	| TenantBudgetMutationResult
+	| { readonly ok: false; readonly error: "changed" }
+	| {
+			readonly ok: false
+			readonly error: "confirmation_required"
+			readonly proposed: TenantWorkspaceBudgetRecord
+	  }
+
 /** Outcome of creating a workspace budget; `created` is false when the same key made it before. */
 export type TenantBudgetCreateResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord; readonly created: boolean }
@@ -1464,6 +1473,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		})
 
 	const updateWorkspaceBudget = (input: {
+		readonly confirmed?: boolean
 		readonly expected?: Pick<
 			TenantWorkspaceBudgetRecord,
 			"name" | "action" | "hard_limit" | "soft_limit"
@@ -1475,7 +1485,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
 		readonly now_ms?: number
-	}): TenantBudgetMutationResult | { readonly ok: false; readonly error: "changed" } =>
+	}): TenantBudgetUpdateResult =>
 		sql.transaction(() => {
 			const existing = getWorkspaceBudget(input.id)
 			if (existing === null || existing.workspace_id !== input.workspace_id) {
@@ -1495,6 +1505,28 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				return { ok: false as const, error: "changed" as const }
 			}
 			const ts = input.now_ms ?? now()
+			const proposed = {
+				...existing,
+				name: input.name,
+				soft_limit: input.soft_limit,
+				hard_limit: input.hard_limit,
+				action: input.action,
+				...(input.hard_limit > existing.hard_limit ? { unpriced_period_key: "" } : {}),
+				updated_at: ts,
+			}
+			if (!input.confirmed && proposed.status === "active" && proposed.action === "block") {
+				const period = computeBudgetPeriodKey(existing.window_kind, ts)
+				const spent =
+					existing.window_kind === "lifetime" || existing.period_key === period
+						? existing.spent_units
+						: 0
+				const blocks = (budget: TenantWorkspaceBudgetRecord) =>
+					budget.action === "block" &&
+					(spent >= budget.hard_limit || budget.unpriced_period_key === period)
+				if (!blocks(existing) && blocks(proposed)) {
+					return { ok: false as const, error: "confirmation_required" as const, proposed }
+				}
+			}
 			sql.exec(
 				`UPDATE workspace_budgets SET name = ?, soft_limit = ?, hard_limit = ?, action = ?, updated_at = ?${
 					input.hard_limit > existing.hard_limit
@@ -1509,18 +1541,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				...(input.hard_limit > existing.hard_limit ? [ts] : []),
 				input.id,
 			)
-			return {
-				ok: true as const,
-				budget: {
-					...existing,
-					name: input.name,
-					soft_limit: input.soft_limit,
-					hard_limit: input.hard_limit,
-					action: input.action,
-					...(input.hard_limit > existing.hard_limit ? { unpriced_period_key: "" } : {}),
-					updated_at: ts,
-				},
-			}
+			return { ok: true as const, budget: proposed }
 		})
 
 	const pauseWorkspaceBudget = (
