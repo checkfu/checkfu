@@ -615,6 +615,13 @@ describe("Batch runs", () => {
 					expect((yield* batch(["fifth"], schema)).body.automation_id).toBe(
 						later.body.automation_id,
 					)
+					const edit = yield* post(apiFetch, `/v1/automations/${first.body.automation_id}`, {
+						start: "published",
+						nodes: { published: { type: "end" } },
+					})
+					expect(edit.status).toBe(200)
+					expect(yield* retry(first.body, "failed-once")).toEqual(second)
+					expect((yield* retry(first.body)).status).toBe(400)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

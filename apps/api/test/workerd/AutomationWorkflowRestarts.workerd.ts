@@ -715,13 +715,19 @@ describe("automation workflow recovery through native Workers", () => {
 			)
 			const automation = `/v1/automations/${id}`
 			const queued = []
-			for (const item of ["erase this delivery", "keep this delivery"]) {
-				const accepted = await apiJson<AutomationRunQueued>(`${automation}/run_with_input`, {
+			const key = crypto.randomUUID()
+			const send = (item: string, requestKey: string) =>
+				apiJson<AutomationRunQueued>(`${automation}/run_with_input`, {
 					method: "POST",
-					headers: { "idempotency-key": crypto.randomUUID() },
+					headers: { "idempotency-key": requestKey },
 					body: { input: { item } },
 					signal,
 				})
+			for (const [item, requestKey] of [
+				["erase this delivery", key],
+				["keep this delivery", crypto.randomUUID()],
+			] as const) {
+				const accepted = await send(item, requestKey)
 				expect(accepted.status, JSON.stringify(accepted.body)).toBe(201)
 				queued.push(accepted.body)
 			}
@@ -761,6 +767,18 @@ describe("automation workflow recovery through native Workers", () => {
 				status: 200,
 				body: { body: { item: "keep this delivery" } },
 			})
+			expect(
+				(
+					await apiJson(automation, {
+						method: "POST",
+						body: { start: "worker", nodes: { worker: { type: "agent" } } },
+						signal,
+					})
+				).status,
+			).toBe(200)
+			expect(await send("erase this delivery", key)).toEqual({ status: 201, body: queued[0] })
+			expect((await send("changed input", key)).status).toBe(409)
+			expect((await apiJson(erased, { signal })).status).toBe(404)
 			expect(await history()).toEqual({
 				...originalHistory,
 				body: {
