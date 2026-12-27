@@ -63,8 +63,8 @@ const agent: JsonAgent = {
 
 const Changed = UiSchema.TaggedEnum({ Draft: { draft: Draft } })
 
-const open = async () => {
-	const held = { draft: draftOf(agent) }
+const open = async (initial = agent) => {
+	const held = { draft: draftOf(initial) }
 	const Form = Html.component({ name: "AgentToolFixture", model: Draft, message: Changed }).make({
 		init: () => held.draft,
 		update: {
@@ -103,6 +103,68 @@ const permissions = (container: HTMLElement): ReadonlyArray<string> =>
 	permissionFields(container).map((select) => select.value)
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([true, false])(
+	"retains caller tokens set to %s only for the saved URL",
+	async (send_caller_token) => {
+		const saved = {
+			type: "url",
+			name: "git",
+			url: "https://git.example.com/mcp",
+			send_caller_token,
+		} as const
+		const form = await open({ ...agent, mcp_servers: [saved] })
+		try {
+			const server = () => bodyOf(form.held.draft).mcp_servers?.[0]
+			await type(names(form.container)[0] ?? null, "issues")
+			expect(server()).toEqual({ ...saved, name: "issues" })
+			const url = within(form.container).getByLabelText<HTMLInputElement>("URL")
+			await type(url, "https://other.example.com/mcp")
+			expect(server()).not.toHaveProperty("send_caller_token")
+			await type(url, saved.url)
+			expect(server()).toEqual({ ...saved, name: "issues" })
+		} finally {
+			await form.unmount()
+		}
+	},
+)
+
+it("changes visibility without changing prefix rules, exceptions or tool retries", async () => {
+	const configs = [
+		{ name: "get", match: "prefix", permission_policy: { type: "always_ask" } },
+		{ name: "get_status", match: "exclude" },
+		{ name: "get", enabled: true, idempotent: false },
+	] as const
+	const form = await open({
+		...agent,
+		tools: [
+			{
+				type: "mcp_toolset",
+				mcp_server_name: "git",
+				default_config: { idempotent: true },
+				configs: [...configs],
+			},
+		],
+	})
+	try {
+		expect(within(form.container).getByText(/Tools starting with get/u)).toBeDefined()
+		expect(problemsOf(form.held.draft, duplicateJsonMember).servers.size).toBe(0)
+		await choose(
+			within(form.container).getByRole<HTMLSelectElement>("combobox", { name: "Available tools" }),
+			"selected",
+		)
+		expect(bodyOf(form.held.draft).tools).toEqual([
+			{
+				type: "mcp_toolset",
+				mcp_server_name: "git",
+				default_config: { enabled: false, idempotent: true },
+				configs,
+			},
+		])
+	} finally {
+		await form.unmount()
+	}
+})
 
 it("enables Session follow-ups with the reserved MCP connector and default approval", async () => {
 	const form = await open()

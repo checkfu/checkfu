@@ -155,6 +155,14 @@ function ServerFields<M>(
 				}),
 				remove(h, `Remove ${server.name || "this server"}`, removeMessage),
 			),
+			server.sendCallerToken &&
+				h.p
+					.attrs(sx(ui.controlHint))
+					.children(
+						server.url === server.savedUrl
+							? "This server receives a signed caller token with each tool call."
+							: "The new URL won’t receive caller tokens. You can enable them in YAML.",
+					),
 			selected === SESSION_AUTOMATION_MCP_SERVER.name
 				? h.p
 						.attrs(sx(ui.controlHint))
@@ -210,8 +218,18 @@ function ServerFields<M>(
 							),
 						),
 				]),
-				server.overrides.map((override, index) =>
-					h.div
+				server.overrides.map((override, index) => {
+					if (override.match !== undefined) {
+						return h.p
+							.key(String(index))
+							.attrs(sx(ui.controlHint))
+							.children(
+								override.match === "prefix"
+									? `Tools starting with ${override.name} · ${POLICY_LABELS[override.policy]}. Edit this rule in YAML.`
+									: `${override.name} uses the server default instead of the prefix rule. Edit this exception in YAML.`,
+							)
+					}
+					return h.div
 						.key(String(index))
 						.attrs(sx(styles.toolRule, styles.topAligned))
 						.children(
@@ -271,8 +289,8 @@ function ServerFields<M>(
 								`Remove the rule for ${override.name || "this tool"}`,
 								changeOverrides(without(server.overrides, index)),
 							),
-						),
-				),
+						)
+				}),
 				Button(h, { variant: "ghost", size: "sm" })
 					.on("click", () =>
 						changeOverrides([
