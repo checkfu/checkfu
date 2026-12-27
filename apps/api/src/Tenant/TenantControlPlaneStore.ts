@@ -1463,6 +1463,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		})
 
 	const updateWorkspaceBudget = (input: {
+		readonly expected?: Pick<
+			TenantWorkspaceBudgetRecord,
+			"name" | "action" | "hard_limit" | "soft_limit"
+		>
 		readonly id: string
 		readonly workspace_id: string
 		readonly name: string
@@ -1470,7 +1474,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
 		readonly now_ms?: number
-	}): TenantBudgetMutationResult =>
+	}): TenantBudgetMutationResult | { readonly ok: false; readonly error: "changed" } =>
 		sql.transaction(() => {
 			const existing = getWorkspaceBudget(input.id)
 			if (existing === null || existing.workspace_id !== input.workspace_id) {
@@ -1478,6 +1482,16 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			if (existing.status === "archived") {
 				return { ok: false as const, error: "archived" as const }
+			}
+			const { expected } = input
+			if (
+				expected !== undefined &&
+				(expected.name !== existing.name ||
+					expected.action !== existing.action ||
+					expected.hard_limit !== existing.hard_limit ||
+					expected.soft_limit !== existing.soft_limit)
+			) {
+				return { ok: false as const, error: "changed" as const }
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
