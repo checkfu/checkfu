@@ -32,6 +32,7 @@ type TenantAlarmCall =
 	| "deleteSessionImages"
 	| "createEnvironmentV2"
 	| "createAgentV2"
+	| "createAgentUnlessNamed"
 	| "createArtifactV2"
 	| "addArtifactVersionV2"
 	| "deleteArtifactV2"
@@ -358,6 +359,7 @@ export const tenantCallsWithoutAlarms = (s: () => TenantStore): TenantObjectShap
 	deleteFile: (id) => timed((nowMs) => s().deleteFile(id, nowMs)),
 	deleteSessionImages: (sessionId) => timed((nowMs) => s().deleteSessionImages(sessionId, nowMs)),
 	createEnvironmentV2: stamped((input) => s().createEnvironmentV2(input)),
+	createAgentUnlessNamed: stamped((input) => s().createAgentV2({ ...input, guard_name: true })),
 	createAgentV2: stamped((input) => s().createAgentV2(input)),
 	createArtifactV2: stamped((input) => s().createArtifactV2(input)),
 	addArtifactVersionV2: stamped((input) => s().addArtifactVersionV2(input)),

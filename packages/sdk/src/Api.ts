@@ -8673,7 +8673,15 @@ const Agents = HttpApiGroup.make("agents")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/agents", {
 			headers: IdempotencyHeaders,
-			payload: CreateAgentBody,
+			payload: Schema.Struct({
+				...CreateAgentBody.fields,
+				if_name_exists: Schema.optionalKey(
+					Schema.Literal("fail").annotate({
+						description:
+							"Reject with 409 agent_name_taken if an active agent in this workspace already has this name, ignoring case and surrounding whitespace. Omit to allow duplicate names.",
+					}),
+				),
+			}),
 			success: AgentResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})

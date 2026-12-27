@@ -428,6 +428,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "ifNameExists",
+			flagName: "if-name-exists",
+			wireName: "if_name_exists",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -561,6 +569,12 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				'Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none. (JSON, YAML, or @file). A list, for example ["<handoff_tools>"]',
+			),
+			FlagOptional,
+		),
+		ifNameExists: FlagLiterals("if-name-exists", ["fail"]).pipe(
+			FlagWithDescription(
+				"Reject with 409 agent_name_taken if an active agent in this workspace already has this name, ignoring case and surrounding whitespace. Omit to allow duplicate names.",
 			),
 			FlagOptional,
 		),

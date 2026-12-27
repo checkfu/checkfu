@@ -950,6 +950,7 @@ export type TenantObjectShape = {
 		agentId: string,
 		version: number,
 	) => Effect.Effect<TenantAgentVersionRecord | null>
+	readonly createAgentUnlessNamed: TenantObjectShape["createAgentV2"]
 	readonly createAgentV2: (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -1276,6 +1277,13 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				)
 
+			const createAgent =
+				(guard_name: boolean): TenantObjectShape["createAgentV2"] =>
+				(input) =>
+					withRetentionAlarm(
+						(nowMs) => store().createAgentV2({ ...input, guard_name, now_ms: nowMs }),
+						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
+					)
 			const withStorageCount = <A>(run: (nowMs: number) => A): Effect.Effect<A> =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.promise(async () => {
@@ -1475,11 +1483,8 @@ export const TenantDOLive = TenantDO.make(
 						(nowMs) => store().createEnvironmentV2({ ...input, now_ms: nowMs }),
 						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
 					),
-				createAgentV2: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createAgentV2({ ...input, now_ms: nowMs }),
-						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
-					),
+				createAgentV2: createAgent(false),
+				createAgentUnlessNamed: createAgent(true),
 				createArtifactV2: (input) =>
 					withStorageCount((nowMs) => store().createArtifactV2({ ...input, now_ms: nowMs })),
 				addArtifactVersionV2: (input) =>
