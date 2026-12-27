@@ -183,6 +183,28 @@ const KeepReadingPlace = Mount.make("dashboard/KeepReadingPlace", {}, (element: 
 	).pipe(Effect.as(Component.noop)),
 )
 
+const MeasureComposer = Mount.make("dashboard/MeasureComposer", {}, (element: HTMLElement) =>
+	Effect.acquireUseRelease(
+		Effect.sync(() => {
+			const conversation = element.parentElement
+			const measure = () => {
+				conversation?.style.setProperty("--reply-height", `${element.offsetHeight}px`)
+			}
+			const observer = new ResizeObserver(measure)
+			observer.observe(element, { box: "border-box" })
+			// A keyboard click can reach Jump to latest before the next resize notification.
+			element.addEventListener("click", measure, true)
+			return () => {
+				element.removeEventListener("click", measure, true)
+				observer.disconnect()
+				conversation?.style.removeProperty("--reply-height")
+			}
+		}),
+		() => Stream.runDrain(Stream.never),
+		(stop) => Effect.sync(stop),
+	).pipe(Effect.as(Component.noop)),
+)
+
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
 	sessionHeader: {
@@ -1329,9 +1351,7 @@ export const SessionDetail = Html.component({
 				model.reconnecting
 					? Callout(h, "error", ["Live updates were interrupted. Reconnecting…"])
 					: null,
-				[model.sendError, model.interruptError, model.archiveError].flatMap((error, index) =>
-					error === null ? [] : [h.div.key(String(index)).children(Callout(h, "error", [error]))],
-				),
+				model.archiveError === null ? null : Callout(h, "error", [model.archiveError]),
 				h.div.attrs(sx(styles.layout, showingEvents && styles.eventLayout)).children(
 					showingEvents ? h.div.attrs(sx(styles.eventPanel)).children(diagnostics()) : null,
 					h.div.attrs(conversationStyle).children(
@@ -1479,8 +1499,13 @@ export const SessionDetail = Html.component({
 						open
 							? h.form
 									.attrs({ "data-reply-form": "", ...sx(styles.composer) })
+									.onMount(MeasureComposer({}))
 									.on("submit", send)
 									.children(
+										model.sendError === null ? null : Callout(h, "error", [model.sendError]),
+										model.interruptError === null
+											? null
+											: Callout(h, "error", [model.interruptError]),
 										Textarea(h, { invalid: draftError !== undefined, style: styles.composerInput })
 											.ref(Composer)
 											.attrs({
