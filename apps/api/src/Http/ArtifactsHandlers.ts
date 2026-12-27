@@ -536,14 +536,17 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 		) =>
 			Effect.gen(function* () {
 				const from = source.artifact_id
-				const supplied = yield* requireActive(from, workspaceId).pipe(
-					Effect.flatMap((state) => locateVersion(from, state, source.version)),
-					Effect.flatMap((found) => loadManifest(from, found.manifest)),
-					Effect.map((manifest) => manifest.files.map(({ path }) => path)),
-					Effect.orElseSucceed((): ReadonlyArray<string> => []),
-				)
+				const state = yield* tenants.forTenant(workspaceId).getArtifactV2(from)
+				if (state?.status === "deleted") {
+					return
+				}
+				if (state === null || state.status !== "active" || state.workspace_id !== workspaceId) {
+					return yield* reject(404, `Artifact ${from} not found.`, { resource_id: from })
+				}
+				const found = yield* locateVersion(from, state, source.version)
+				const manifest = yield* loadManifest(from, found.manifest)
 				const sent = new Set(files.map(({ path }) => path))
-				const left = supplied.filter((path) => !sent.has(path))
+				const left = manifest.files.map(({ path }) => path).filter((path) => !sent.has(path))
 				if (left.length > 0) {
 					return yield* reject(
 						400,
