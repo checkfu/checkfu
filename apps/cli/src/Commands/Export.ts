@@ -291,6 +291,9 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 	const stores = names(({ type }) => type === "memory_store")
 	const vaults = names(({ type }) => type === "vault")
 	const paused = names((resource) => resource.type === "automation" && resource.status === "paused")
+	const inactiveHooks = resources.flatMap(({ file, resource }) =>
+		resource.type === "webhook" && resource.status !== "active" ? [`./${file}`] : [],
+	)
 	const variables = resources.flatMap(({ file, resource }) => {
 		if (resource.type !== "environment") {
 			return []
@@ -318,6 +321,11 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 			? []
 			: [
 					`Paused Automations are written without the pause: ${paused}. Applying to another workspace creates them active. Pause them there with: ${COMMAND} automations pause`,
+				]),
+		...(inactiveHooks.length === 0
+			? []
+			: [
+					`Paused or disabled Webhooks are written without their delivery status. Applying to another workspace creates them active. Move these files out of the project before applying to keep deliveries off: ${inactiveHooks.join(", ")}.`,
 				]),
 		...(variables.length === 0
 			? []
