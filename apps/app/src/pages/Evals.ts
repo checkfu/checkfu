@@ -320,6 +320,13 @@ export const Evals = HtmlComponent.component({
 			}
 			const set = valueOf(h.queries.set)
 			const runs = listOf(h.queries.runs, ({ items }) => items)
+			const moreRuns =
+				runs === undefined || runs.more._tag === "End"
+					? null
+					: Button(h, { variant: "outline" })
+							.disabled(runs.more._tag === "Loading")
+							.on("click", Message.MoreRuns())
+							.children(props._tag === "Run" ? "Load more runs" : "Load more")
 			const run = valueOf(h.queries.run)
 			const rows = [...(runs?.items ?? [])]
 			for (const detail of [run, valueOf(h.queries.other)]) {
@@ -447,12 +454,7 @@ export const Evals = HtmlComponent.component({
 									},
 								],
 							}),
-					runs === undefined || runs.more._tag === "End"
-						? null
-						: Button(h, { variant: "outline" })
-								.disabled(runs.more._tag === "Loading")
-								.on("click", Message.MoreRuns())
-								.children("Load more"),
+					moreRuns,
 					set === undefined
 						? null
 						: h.section.attrs({ "aria-label": "Cases", ...sx(styles.stack) }).children(
@@ -524,10 +526,10 @@ export const Evals = HtmlComponent.component({
 									),
 								summaryFacts(h, run.summary),
 							),
-				others.length === 0
+				others.length === 0 && moreRuns === null && props.with === null
 					? null
 					: h.nav.attrs({ ...sx(styles.row), "aria-label": "Compare with another run" }).children(
-							h.span.attrs(sx(ui.muted)).children("Compare with"),
+							others.length === 0 ? null : h.span.attrs(sx(ui.muted)).children("Compare with"),
 							...others.map((row) => {
 								const href = runPath(props.id, props.run, row.id)
 								return actionLink(
@@ -539,6 +541,7 @@ export const Evals = HtmlComponent.component({
 									.attr("aria-current", row.id === props.with ? "page" : undefined)
 									.children(label(row.id))
 							}),
+							moreRuns,
 							props.with === null
 								? null
 								: actionLink(

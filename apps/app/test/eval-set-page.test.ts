@@ -42,7 +42,7 @@ it("shows what a set asks and how it is graded", async () => {
 	}
 })
 
-it("keeps the run's replies and sessions beside a comparison", async () => {
+const completedRun = () => {
 	const summary = {
 		cases: 1,
 		settled: 1,
@@ -52,14 +52,16 @@ it("keeps the run's replies and sessions beside a comparison", async () => {
 		input_tokens: 0,
 		output_tokens: 0,
 		cost_micro_usd: 0,
+		unpriced_requests: 0,
 		p50_latency_ms: null,
 		p90_latency_ms: null,
 	}
-	const run = {
+	return {
 		id: "evrun_new",
 		eval_set_id: set.id,
 		agent_id: "agent_helper",
 		agent_version: 2,
+		system: null,
 		eval_set_version: 2,
 		status: "completed",
 		summary,
@@ -73,9 +75,15 @@ it("keeps the run's replies and sessions beside a comparison", async () => {
 				text: "Please wait.",
 				latency_ms: 1,
 				cost_micro_usd: 0,
+				unpriced_requests: 0,
 			},
 		],
 	}
+}
+
+it("keeps the run's replies and sessions beside a comparison", async () => {
+	const run = completedRun()
+	const { summary } = run
 	stubApi(({ path }) => ({
 		body: path.includes("/compare")
 			? {
@@ -98,6 +106,34 @@ it("keeps the run's replies and sessions beside a comparison", async () => {
 		const cases = await page.findByRole("table", { name: "Cases" })
 		expect(cases.textContent).toContain("Please wait.The word refund is missing.")
 		expect(cases.querySelector("a")?.getAttribute("href")).toBe("/sessions/sess_late")
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("offers older comparisons on a direct run link even when the first page holds just that run", async () => {
+	const run = completedRun()
+	const base = `/v1/eval_sets/${set.id}/runs`
+	stubApi(({ path }) => ({
+		body:
+			path === `/v1/eval_runs/${run.id}`
+				? run
+				: path === base
+					? { data: [run], next_page: "older" }
+					: path === `${base}?page=older`
+						? { data: [{ ...run, id: "evrun_old", agent_version: 1 }], next_page: null }
+						: path === `/v1/eval_sets/${set.id}`
+							? set
+							: { data: [], next_page: null },
+	}))
+	const href = `/evals/${set.id}/runs/${run.id}`
+	const page = await mountRoute(href)
+	try {
+		const more = await page.findByRole("button", { name: "Load more runs" })
+		more.click()
+		const link = await page.findByRole("link", { name: /v1$/u })
+		expect(link.getAttribute("href")).toBe(`${href}?with=evrun_old`)
+		expect(page.queryByRole("button", { name: "Load more runs" })).toBeNull()
 	} finally {
 		await page.unmount()
 	}
