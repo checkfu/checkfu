@@ -30,13 +30,13 @@ const CALLS: ReadonlyArray<string> = [
 	"agent.mcp_tool_use",
 	"agent.custom_tool_use",
 ]
-const CALL_EVENTS = [
-	...CALLS,
+const ANSWERS = [
 	"agent.tool_result",
 	"agent.mcp_tool_result",
 	"user.custom_tool_result",
 	"user.tool_confirmation",
 ]
+const CALL_EVENTS = [...CALLS, ...ANSWERS]
 
 // The event position resumes a read. The call count survives deletion of the session between pages.
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -78,32 +78,22 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 				let unreadable = 0
 				let taken = position
 				let more = false
-				let readPastFull = false
 				let afterSeq: number | null = Math.max(position, record.firstSeq - 1)
 				while (afterSeq !== null && afterSeq < lastSeq) {
-					if (calls.size + unreadable >= room) {
-						// One more read finds the answers and results of the last calls taken.
-						if (readPastFull) {
-							more = true
-							break
-						}
-						readPastFull = true
-					}
 					const page: SessionEventPage = yield* session.listEvents({
 						afterSeq,
+						turn: run.turn,
 						limit: EVENTS_PER_READ,
-						types: CALL_EVENTS,
+						types: more ? ANSWERS : CALL_EVENTS,
 					})
 					for (const row of page.data) {
-						if (row.turn !== run.turn) {
+						const isCall = CALLS.includes(row.type)
+						if (isCall && calls.size + unreadable >= room) {
+							more = true
 							continue
 						}
 						const event = serializeStoredEventRow(sessionId, row)
-						if (CALLS.includes(row.type)) {
-							if (calls.size + unreadable >= room) {
-								more = true
-								continue
-							}
+						if (isCall) {
 							taken = row.seq
 							if (event.type !== row.type) {
 								unreadable += 1
@@ -159,6 +149,15 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 								calls.set(id, { ...call, is_error: event.is_error === true })
 							}
 						}
+					}
+					if (
+						more &&
+						[...calls.values()].every(
+							(call) =>
+								call.is_error !== null && (call.permission !== "ask" || call.approved !== null),
+						)
+					) {
+						break
 					}
 					afterSeq = page.nextAfterSeq
 				}

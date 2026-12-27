@@ -2,12 +2,15 @@ import type { ToolCall } from "@earendil-works/pi-ai"
 import { expect, it } from "@effect/vitest"
 import type { ActivityToolCall } from "@checkfu/sdk/Api"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
+import type { Json } from "effect/Schema"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import {
 	AUTH_HEADERS,
+	createIdleSession,
 	extractLastUserText,
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -312,3 +315,63 @@ it.live(
 	},
 	60_000,
 )
+
+it.live("finds a result beyond the first two event pages even for a one-call activity page", () => {
+	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	return Effect.gen(function* () {
+		const { fetch } = yield* makeApiHandler
+		const { id } = yield* createIdleSession(fetch)
+		const store = sessionClient.storeFor(id)
+		yield* Effect.promise(async () => {
+			await store.submitUserInput({
+				runId: "run_1",
+				inputId: "in_1",
+				text: "ask",
+				images: [],
+				maxPending: 8,
+				eventPayload: { type: "user.message", content: [{ type: "text", text: "ask" }] },
+			})
+			const append = (type: string, index: number, fields: Record<string, Json>) =>
+				store.appendEvent({
+					eventId: `${type}_${index}`,
+					turn: 1,
+					type,
+					payload: { type, ...fields },
+				})
+			await append("session.status_running", 0, { turn: 1 })
+			for (let i = 0; i <= 200; i++) {
+				await append("agent.custom_tool_use", i, {
+					tool_use_id: `tu_1_${i}`,
+					name: "lookup",
+					input: { i },
+				})
+			}
+			for (let i = 200; i >= 0; i--) {
+				await append("user.custom_tool_result", i, {
+					custom_tool_use_id: `tu_1_${i}`,
+					is_error: i === 0,
+					content: [{ type: "text", text: "done" }],
+				})
+			}
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			await append("session.status_idle", 0, { turn: 1, stop_reason: { type: "end_turn" } })
+		})
+		yield* (yield* SessionClient).forSession(id).flushTenantOutbox()
+		const to = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 }))
+		const read = (path: string) =>
+			sendRequest(fetch, {
+				method: "GET",
+				path: `/v1/activity${path}?session_id=${id}&to=${to}&limit=1&include=inputs`,
+				headers: AUTH_HEADERS,
+			})
+		const response = yield* read("")
+		const page = (yield* Effect.promise(() => response.json())) as Activity
+		expect(page.data).toMatchObject([{ input: '{"i":0}', is_error: true }])
+		expect(page.next_page).toBeTruthy()
+		const exported = yield* read("/export")
+		expect(yield* Effect.promise(() => exported.text())).toBe(JSON.stringify(page.data[0]) + "\n")
+		expect(exported.headers.get("checkfu-next-page")).toBe(page.next_page)
+	}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
+})
