@@ -18,18 +18,16 @@ export function EnvironmentSetupFields<M>(
 	{
 		idPrefix,
 		setup,
-		steps = 0,
 		problem,
 		change,
 	}: {
 		readonly idPrefix: string
 		readonly setup: SetupDraft
-		/** How many setup steps the environment runs; the form edits a script only when it runs none. */
-		readonly steps?: number
 		readonly problem: string | undefined
 		readonly change: (field: SetupField, value: string) => M
 	},
 ) {
+	const steps = setup.steps?.length ?? 0
 	const stepCount = `${steps} setup step${steps === 1 ? "" : "s"}`
 	const configured = setupInput(setup)
 	const count = Object.values(configured?.packages ?? {}).reduce(

@@ -743,6 +743,52 @@ it.each(["saved", "draft"] as const)(
 	},
 )
 
+it.each(["saved", "draft"] as const)(
+	"keeps the %s choice when setup steps replace a script during editing",
+	async (choice) => {
+		const page = await editor({
+			...environment,
+			config: {
+				...environment.config,
+				...(choice === "saved" ? { setup: { script: "echo initial" } } : {}),
+			},
+		})
+		try {
+			await type(setupField(page.container, "Setup script"), "echo local")
+			await type(setupField(page.container, "npm packages"), "local-package")
+			const steps = [
+				{ command: "make build", cwd: "/workspace/app", env: { TOKEN: "hidden-value" } },
+			]
+			page.advance({ config: { ...environment.config, setup: { steps } } })
+			await submit(page.container.querySelector("form"))
+			await click(button(page.container, "Check latest version"))
+			await waitFor(() => expect(page.container.textContent).toContain("make build"))
+			expect(page.container.textContent).not.toContain("hidden-value")
+			expect(button(page.container, "Use v2 as the base").disabled).toBe(true)
+			await click(
+				button(
+					page.container,
+					choice === "draft" ? "Keep draft setup script" : "Keep saved setup steps",
+				),
+			)
+			await click(button(page.container, "Use v2 as the base"))
+			if (choice === "draft") {
+				expect(setupField(page.container, "Setup script").value).toBe("echo local")
+			}
+			await submit(page.container.querySelector("form"))
+			expect(page.writes()[1]?.body).toMatchObject({
+				version: 2,
+				config: {
+					packages: { npm: ["local-package"] },
+					setup: choice === "draft" ? { script: "echo local" } : { steps },
+				},
+			})
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
 it("discards setup review decisions when a newer owner revision arrives", async () => {
 	const config = { ...environment.config, setup: { script: "echo baseline" } }
 	const page = await editor({ ...environment, config })

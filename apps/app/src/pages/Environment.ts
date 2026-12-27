@@ -93,6 +93,15 @@ const styles = stylex.create({
 })
 
 const Packages = Schema.Array(Schema.String)
+const SetupSteps = Schema.optionalKey(
+	Schema.Array(
+		Schema.Struct({
+			command: Schema.String,
+			cwd: Schema.optionalKey(Schema.String),
+			env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+		}),
+	),
+)
 const EnvironmentConfig = Schema.Struct({
 	type: Schema.Literals(["cloud", "self_hosted"]),
 	networking: Schema.Union([
@@ -126,15 +135,7 @@ const EnvironmentConfig = Schema.Struct({
 	setup: Schema.optionalKey(
 		Schema.Struct({
 			script: Schema.optionalKey(Schema.String),
-			steps: Schema.optionalKey(
-				Schema.Array(
-					Schema.Struct({
-						command: Schema.String,
-						cwd: Schema.optionalKey(Schema.String),
-						env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-					}),
-				),
-			),
+			steps: SetupSteps,
 		}),
 	),
 })
@@ -222,6 +223,7 @@ const Draft = Schema.Struct({
 		cargo: Schema.String,
 		go: Schema.String,
 		script: Schema.String,
+		steps: SetupSteps,
 	}),
 })
 const Edit = Schema.Struct({
@@ -1015,15 +1017,7 @@ function editor(
 			h.fieldset
 				.attrs(sx(styles.fields))
 				.disabled(archived || blocked || review.setup.length > 0)
-				.children(
-					fields(
-						h,
-						edit.draft,
-						current.config.type === "self_hosted",
-						limitedNetworking,
-						current.config.setup?.steps?.length ?? 0,
-					),
-				),
+				.children(fields(h, edit.draft, current.config.type === "self_hosted", limitedNetworking)),
 			current.config.type === "self_hosted"
 				? null
 				: h.p
@@ -1080,7 +1074,7 @@ function reviewView(
 								h.div.attrs(sx(styles.actions)).children(choose("saved"), choose("draft")),
 							]
 						: null,
-					review.setup.map(({ key, label, saved, draft }) =>
+					review.setup.map(({ key, label, savedLabel, saved, draft }) =>
 						h.section
 							.key(key)
 							.attrs({ "aria-label": label, ...sx(styles.choiceSection) })
@@ -1105,7 +1099,9 @@ function reviewView(
 													.attr("aria-pressed", edit.setup[key] === choice ? "true" : "false")
 													.disabled(blocked)
 													.on("click", Message.ChooseSetup({ field: key, choice }))
-													.children(`Keep ${choice} ${label.toLowerCase()}`),
+													.children(
+														`Keep ${choice} ${(choice === "saved" ? savedLabel : label).toLowerCase()}`,
+													),
 											),
 									),
 								),
@@ -1134,7 +1130,6 @@ function fields(
 	draft: EnvironmentDraft,
 	selfHosted: boolean,
 	limitedNetworking: boolean,
-	savedSteps: number,
 ) {
 	const { network, setup } = draft
 	const change = (patch: Partial<EnvironmentDraft>) =>
@@ -1191,7 +1186,6 @@ function fields(
 		...EnvironmentSetupFields(h, {
 			idPrefix: "environment-edit",
 			setup,
-			steps: savedSteps,
 			problem: setupProblem,
 			change: (key, value) => change({ setup: { ...setup, [key]: value } }),
 		}),
