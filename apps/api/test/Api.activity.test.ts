@@ -282,6 +282,32 @@ it.live(
 			)
 			expect(paged.slice(0, 5).every(({ is_error }) => is_error === false)).toBe(true)
 			expect(paged.slice(5).map(({ id }) => id)).toEqual(all.body.data.map(({ id }) => id))
+
+			const stateless = yield* call<{ session_id: string; tool_call_count: number }>(
+				"POST",
+				"/v1/runs",
+				{ agent: agent.body.id, prompt: "search", timeout_ms: 10_000 },
+			)
+			expect(stateless.body.tool_call_count).toBe(1)
+			const missing = yield* list(`${window}&session_id=${stateless.body.session_id}`)
+			expect.soft(missing.body).toEqual({ data: [], unreadable_calls: 1, next_page: null })
+
+			const one = `session_id=${first}&limit=1`
+			const before = yield* list(`${window}&${one}`)
+			expect(before.body.data.map(({ id }) => id)).toEqual([asked[0]])
+			expect(before.body.next_page).toBeTruthy()
+			expect((yield* call("DELETE", `/v1/sessions/${first}`)).status).toBe(200)
+			const remaining = yield* list(
+				`${window}&${one}&page=${encodeURIComponent(before.body.next_page ?? "")}`,
+			)
+			expect.soft(remaining.body).toEqual({ data: [], unreadable_calls: 1, next_page: null })
+			const gone = yield* download(one)
+			expect.soft(gone.headers.get("checkfu-unreadable-calls")).toBe("1")
+			expect(yield* Effect.promise(() => gone.text())).toBe("")
+			const token = gone.headers.get("checkfu-next-page")
+			expect(token).toBeTruthy()
+			const last = yield* list(`${window}&${one}&page=${encodeURIComponent(token ?? "")}`)
+			expect(last.body).toEqual({ data: [], unreadable_calls: 1, next_page: null })
 		}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
 	},
 	60_000,
