@@ -2,10 +2,10 @@
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "effect/ui/html"
-import { waitFor } from "@testing-library/dom"
+import { fireEvent, waitFor } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionDetail } from "../src/pages/SessionDetail.ts"
-import { button, click, flush, mountView, settle } from "./native-dom.ts"
+import { button, click, flush, mountView, settle, stubApi } from "./native-dom.ts"
 import { previewEvents } from "./transcript-fixture.ts"
 
 const id = "sess_paging"
@@ -63,6 +63,17 @@ const open = () =>
 		BrowserHost.mountEffect(SessionDetail, { sessionId: id }, container),
 	)
 
+const noOutputs = {
+	type: "session_outputs",
+	session_id: id,
+	status: "none",
+	turn: 0,
+	reason: null,
+	recorded_at: null,
+	files: [],
+	skipped: [],
+}
+
 const serve = (
 	eventPage: (url: URL, init?: RequestInit) => Response | Promise<Response>,
 	snapshot: () => JsonSession = () => session,
@@ -73,16 +84,7 @@ const serve = (
 			return eventPage(url, init)
 		}
 		if (url.pathname.endsWith("/outputs")) {
-			return Response.json({
-				type: "session_outputs",
-				session_id: id,
-				status: "none",
-				turn: 0,
-				reason: null,
-				recorded_at: null,
-				files: [],
-				skipped: [],
-			})
+			return Response.json(noOutputs)
 		}
 		return Response.json(snapshot())
 	})
@@ -530,6 +532,32 @@ it.runIf(process.env.CHECKFU_MEASURE_DASHBOARD_TRANSCRIPT === "1").each([1, 100,
 	60_000,
 )
 
+const archiveHistory = (owner: string) =>
+	[
+		{
+			id: submittedSessionEventId(owner, "archived:123"),
+			seq: 3,
+			type: "session.archived",
+			created_at: at,
+			processed_at: at,
+		},
+		{
+			id: submittedSessionEventId(owner, "terminated:123"),
+			seq: 2,
+			type: "session.status_terminated",
+			created_at: at,
+			processed_at: at,
+		},
+		{
+			id: "evt_source",
+			seq: 1,
+			type: "agent.message",
+			created_at: at,
+			processed_at: at,
+			content: [{ type: "text", text: "Earlier reply" }],
+		},
+	] as const satisfies ReadonlyArray<JsonSessionEvent>
+
 it.each([true, false])(
 	"only the current Session's archive detaches its stream (inherited %s)",
 	async (inherited) => {
@@ -545,30 +573,7 @@ it.each([true, false])(
 		serve(
 			() =>
 				Response.json({
-					data: [
-						{
-							id: submittedSessionEventId(owner, "archived:123"),
-							seq: 3,
-							type: "session.archived",
-							created_at: at,
-							processed_at: at,
-						},
-						{
-							id: submittedSessionEventId(owner, "terminated:123"),
-							seq: 2,
-							type: "session.status_terminated",
-							created_at: at,
-							processed_at: at,
-						},
-						{
-							id: "evt_source",
-							seq: 1,
-							type: "agent.message",
-							created_at: at,
-							processed_at: at,
-							content: [{ type: "text", text: "Earlier reply" }],
-						},
-					],
+					data: archiveHistory(owner),
 					next_page: null,
 				}),
 			() => (inherited ? session : { ...session, status: "terminated", archived_at: at }),
@@ -586,6 +591,7 @@ it.each([true, false])(
 			if (!live) {
 				throw new Error("Expected live subscription")
 			}
+			expect(page.getByRole("textbox", { name: "Message" })).toBeDefined()
 			expect(new URL(live.url, "https://dashboard.test").searchParams.get("after")).toBe("3")
 			await flush(() =>
 				live.source.dispatchEvent(
@@ -608,3 +614,93 @@ it.each([true, false])(
 		}
 	},
 )
+
+it.each(["snapshot", "history", "live"])("archive refresh with %s first", async (first) => {
+	const sources: Array<LiveSource> = []
+	class FixtureSource extends LiveSource {
+		constructor() {
+			super()
+			sources.push(this)
+		}
+	}
+	vi.stubGlobal("EventSource", FixtureSource)
+	const later = Promise.withResolvers<void>()
+	const data = archiveHistory(id)
+	let failed = false
+	let reads = 0
+	const sent = stubApi(async ({ path }) => {
+		const { pathname } = new URL(path, "https://dashboard.test")
+		if (pathname === eventsPath) {
+			if (first === "snapshot") {
+				await later.promise
+			}
+			return { body: { data: first === "live" ? [] : data, next_page: null } }
+		}
+		if (pathname === "/v1/sessions/" + id) {
+			reads++
+			if (first === "history") {
+				await later.promise
+			}
+			if (failed) {
+				return { status: 503, body: { error: { type: "api_error", message: "Refresh failed." } } }
+			}
+			return { body: { ...session, requires_action: true } }
+		}
+		if (pathname.endsWith("/outputs")) {
+			return { body: noOutputs }
+		}
+		return { body: session }
+	})
+	const page = await open()
+	if (first === "history") {
+		await waitFor(() => expect(sent.some(({ path }) => path.startsWith(eventsPath))).toBe(true))
+		await settle()
+		later.resolve()
+	} else {
+		await page.findByText("Idle")
+		await waitFor(() => expect(document.title).toBe("Waiting on you: Triage · Checkfu"))
+		const field = page.getByRole("textbox", { name: "Message" })
+		fireEvent.input(field, { target: { value: "Still working?" } })
+		const form = field.closest("form")
+		await click(button(page.container, "Archive"))
+		await page.findByRole("button", { name: "Archive session" })
+		if (first === "live") {
+			await waitFor(() => expect(sources).toHaveLength(1))
+			failed = true
+			for (const event of data.toReversed()) {
+				await flush(() =>
+					sources[0]?.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) })),
+				)
+			}
+		} else {
+			later.resolve()
+		}
+		await page.findByText("Earlier reply")
+		await settle()
+		fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+		if (form === null) {
+			throw new Error("Missing message form.")
+		}
+		fireEvent.submit(form)
+	}
+	const readOnly = async () => {
+		await page.findByText("Earlier reply")
+		await page.findByText("Archived")
+		await waitFor(() => expect(document.title).toBe("Triage · Checkfu"))
+		expect(page.queryByRole("textbox", { name: "Message" })).toBeNull()
+		expect(
+			page.queryByRole("button", { name: /^(Rename|Archive|Archive session|Send)$/ }),
+		).toBeNull()
+		expect(sources).toHaveLength(first === "live" ? 1 : 0)
+		expect(sent.filter(({ method }) => method !== "GET")).toEqual([])
+	}
+	await readOnly()
+	if (first === "live") {
+		await page.findByText(/Refresh failed/)
+		failed = false
+		await click(button(page.container, "Try again"))
+		await waitFor(() => expect(page.queryByText(/Refresh failed/)).toBeNull())
+		expect(reads).toBe(3)
+		await readOnly()
+	}
+})

@@ -26,6 +26,7 @@ import { sessionTitle } from "../session-summary.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../text-limits.ts"
 import { sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -393,11 +394,44 @@ const Model = Schema.Struct({
 
 const draftKey = "session-reply"
 
-const acceptsReply = (session: { readonly archived_at: string | null; readonly status: string }) =>
-	session.archived_at === null && session.status !== "terminated"
+const endIn = (sessionId: string, events: (typeof Model.Type)["tail"]) => {
+	let terminated = false
+	for (const { type, id } of events) {
+		if (type !== "session.status_terminated" && type !== "session.archived") {
+			continue
+		}
+		if (isInheritedSessionEnd(sessionId, type, id)) {
+			continue
+		}
+		if (type === "session.archived") {
+			return "archived"
+		}
+		terminated = true
+	}
+	return terminated ? "terminated" : undefined
+}
 
-const endedIn = (tail: (typeof Model.Type)["tail"]) =>
-	tail.some(({ type }) => type === "session.status_terminated" || type === "session.archived")
+const sessionEnd = (
+	sessionId: string,
+	session: { readonly archived_at: string | null; readonly status: string } | undefined,
+	history: (typeof Model.Type)["tail"] | undefined,
+	tail: (typeof Model.Type)["tail"],
+) => {
+	const stored = endIn(sessionId, history ?? [])
+	const live = endIn(sessionId, tail)
+	const archived =
+		(session !== undefined && session.archived_at !== null) ||
+		stored === "archived" ||
+		live === "archived"
+	const terminated =
+		session?.status === "terminated" || stored === "terminated" || live === "terminated"
+	return {
+		end: archived ? "archived" : terminated ? "terminated" : undefined,
+		storedArchive: stored === "archived",
+	} as const
+}
+
+const closeDialogs = { archive: "idle", archiveError: null, rename: null } as const
 
 const hasReply = (model: typeof Model.Type) =>
 	model.draft.trim() !== "" ||
@@ -460,9 +494,10 @@ export const SessionDetail = Html.component({
 				return []
 			}
 			const title = `${sessionTitle(session) ?? "Untitled session"} · Checkfu`
+			const { end } = sessionEnd(session.id, session, valueOf(queries.history)?.items, model.tail)
 			return [
 				Head.title(
-					session.requires_action === true && session.archived_at === null
+					session.requires_action === true && end === undefined
 						? `Waiting on you: ${title}`
 						: title,
 				),
@@ -499,20 +534,15 @@ export const SessionDetail = Html.component({
 		subscriptions: ({ props: { sessionId }, queries, model }) => {
 			const session = valueOf(queries.session)
 			const history = valueOf(queries.history)
-			const archived =
-				history?.items.some(
-					(event) =>
-						event.type === "session.archived" &&
-						!isInheritedSessionEnd(sessionId, event.type, event.id),
-				) === true
+			const { end, storedArchive } = sessionEnd(sessionId, session, history?.items, model.tail)
 			return [
-				(session === undefined || acceptsReply(session)) &&
-					!endedIn(model.tail) &&
+				end === undefined &&
 					hasReply(model) &&
 					holdDraft(draftKey, { resource: "session", saving: model.sending }),
 				!model.signInRequired &&
 					history !== undefined &&
-					!archived &&
+					// Live endings schedule one last refresh, which unsubscribing would cancel.
+					!storedArchive &&
 					Subscription.make("session-activity", sessionId, () =>
 						followSession(sessionId, history.items[0]?.seq ?? 0).pipe(
 							Stream.map((activity) => Message.Live({ activity })),
@@ -548,7 +578,9 @@ export const SessionDetail = Html.component({
 			const stored = history?.items.toReversed() ?? []
 			const events = transcriptEvents(stored, model.tail)
 			const { fold, waiting, unseen } = sessionCallsOf(events)
-			const open = session !== undefined && acceptsReply(session) && !endedIn(model.tail)
+			const { end } = sessionEnd(sessionId, session, stored, model.tail)
+			const open = session !== undefined && end === undefined
+			const canManage = session !== undefined && end !== "archived"
 			const refresh = RefreshSession.make({ sessionId })
 			const write = (action: SessionWrite) =>
 				Command.map(WriteSession.make({ sessionId, action }), (receipt) =>
@@ -560,13 +592,18 @@ export const SessionDetail = Html.component({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
 			})
-			const hasDraft = () => model.rename !== null || hasReply(model)
+			const hasDraft = () =>
+				(canManage && model.rename !== null) || (end === undefined && hasReply(model))
 			const requestSignIn = () =>
 				model.signInRequired
 					? model
 					: hasDraft()
 						? $.evolve({ signInRequired: true, searchingEarlier: false })
 						: $.run(redirect)
+			const observed = () =>
+				end === "archived" && (model.archive !== "idle" || model.rename !== null)
+					? $.evolve(closeDialogs)
+					: $
 			const selectMatch = (search: string, selectedMatch: number | null) => {
 				const next = $.evolve({
 					search,
@@ -609,14 +646,9 @@ export const SessionDetail = Html.component({
 					if (!$.queries.session.waiting && errorOf($.queries.session)?.signedOut === true) {
 						return requestSignIn()
 					}
-					if (
-						session !== undefined &&
-						session.archived_at !== null &&
-						(model.archive !== "idle" || model.rename !== null)
-					) {
-						return $.evolve({ archive: "idle", archiveError: null, rename: null })
-					}
-					return seekEarlier && history?.more._tag === "Available" ? $.loadMore("history") : model
+					return seekEarlier && history?.more._tag === "Available"
+						? observed().loadMore("history")
+						: observed().model
 				case "HistoryObserved": {
 					if (model.signInRequired) {
 						return model
@@ -628,11 +660,12 @@ export const SessionDetail = Html.component({
 					) {
 						return requestSignIn()
 					}
+					const current = observed()
 					const more = history?.more._tag
 					if (model.searchingEarlier && more !== "Loading") {
 						const searchingEarlier = more === "Available"
 						const first = firstUnselected(events)
-						const next = $.evolve({
+						const next = current.evolve({
 							searchingEarlier,
 							selectedMatch: first?.seq ?? model.selectedMatch,
 						})
@@ -640,10 +673,12 @@ export const SessionDetail = Html.component({
 						return searchingEarlier ? selected.loadMore("history") : selected
 					}
 					if (seekEarlier && more === "Available") {
-						return $.loadMore("history")
+						return current.loadMore("history")
 					}
 					const first = firstUnselected(events)
-					return first === undefined ? model : selectMatch(model.search, first.seq)
+					return first === undefined
+						? current.model
+						: current.evolve({ selectedMatch: first.seq }).run(scrollToMatch(first.seq))
 				}
 				case "Authenticated": {
 					const restoredAnswer = draftedAnswer(model.answers) ?? null
@@ -669,12 +704,15 @@ export const SessionDetail = Html.component({
 					const tail = mergeBySeq(model.tail, incoming)
 					const loaded = transcriptEvents(stored, tail)
 					const first = firstUnselected(loaded)
-					const next =
-						first === undefined
-							? $.evolve({ tail })
-							: $.evolve({ tail, selectedMatch: first.seq }).run(scrollToMatch(first.seq))
+					const incomingEnd = endIn(sessionId, incoming)
+					const updated = $.evolve({
+						tail,
+						...(incomingEnd === "archived" ? closeDialogs : {}),
+						selectedMatch: first?.seq ?? model.selectedMatch,
+					})
+					const next = first === undefined ? updated : updated.run(scrollToMatch(first.seq))
 					return open &&
-						!endedIn(incoming) &&
+						incomingEnd === undefined &&
 						history?.more._tag === "Available" &&
 						sessionCallsOf(loaded).unseen.length > 0
 						? next.loadMore("history")
@@ -823,10 +861,7 @@ export const SessionDetail = Html.component({
 					)
 				}
 				case "OpenRename":
-					return session === undefined ||
-						session.archived_at !== null ||
-						model.archive !== "idle" ||
-						model.rename !== null
+					return !canManage || model.archive !== "idle" || model.rename !== null
 						? model
 						: $.evolve({
 								rename: { title: sessionTitle(session) ?? "", pending: false, error: null },
@@ -841,8 +876,7 @@ export const SessionDetail = Html.component({
 						: $.evolve({ rename: null }).run(HtmlCommand.focus(RenameTrigger, () => Component.noop))
 				case "SaveTitle": {
 					const title = model.rename?.title.trim() ?? ""
-					return session === undefined ||
-						session.archived_at !== null ||
+					return !canManage ||
 						model.rename === null ||
 						model.rename.pending ||
 						title === (sessionTitle(session) ?? "") ||
@@ -853,10 +887,7 @@ export const SessionDetail = Html.component({
 							)
 				}
 				case "ReviewArchive":
-					return session === undefined ||
-						session.archived_at !== null ||
-						model.archive !== "idle" ||
-						model.rename !== null
+					return !canManage || model.archive !== "idle" || model.rename !== null
 						? model
 						: $.evolve({ archive: "review", archiveError: null })
 				case "CancelArchive":
@@ -866,7 +897,7 @@ export const SessionDetail = Html.component({
 							)
 						: model
 				case "ConfirmArchive":
-					return session === undefined || session.archived_at !== null || model.archive !== "review"
+					return !canManage || model.archive !== "review"
 						? model
 						: $.evolve({ archive: "pending" }).run(write(SessionWrite.Archive()))
 				case "EditAnswer": {
@@ -1038,11 +1069,13 @@ export const SessionDetail = Html.component({
 			const history = valueOf(h.queries.history)
 			const events = transcriptEvents(history?.items.toReversed() ?? [], model.tail)
 			const { fold, waiting, unseen } = sessionCallsOf(events)
-			const archived = session.archived_at !== null
+			const { end } = sessionEnd(session.id, session, history?.items, model.tail)
+			const open = end === undefined
+			const archived = end === "archived"
 			const rename = archived ? null : model.rename
 			const title = sessionTitle(session) ?? ""
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
-			const open = acceptsReply(session) && !endedIn(model.tail)
+
 			// Only a message that no turn has taken yet can be waiting, so other sessions are not asked.
 			const unprocessed = events.flatMap((event) =>
 				event.type === "user.message" && event.processed_at === null ? [event] : [],
@@ -1099,7 +1132,7 @@ export const SessionDetail = Html.component({
 				SessionDiagnostics(h, {
 					key: session.id,
 					props: {
-						session,
+						session: open ? session : { ...session, status: "terminated" },
 						returnHref: origin.href,
 						canChange: open && session.status === "idle" && waiting.size === 0 && !model.sending,
 						eventView: showingEvents,
@@ -1119,15 +1152,12 @@ export const SessionDetail = Html.component({
 			} as const
 			const [label, tone] =
 				statuses[
-					archived
-						? "archived"
-						: model.tail.some(({ type }) => type === "session.status_terminated")
-							? "terminated"
-							: waiting.size > 0
-								? "waiting"
-								: session.status === "idle" && session.settled === false
-									? "unsettled"
-									: session.status
+					end ??
+						(waiting.size > 0
+							? "waiting"
+							: session.status === "idle" && session.settled === false
+								? "unsettled"
+								: session.status)
 				]
 			const captured = events.findLast((event) => captureTurnOf(event) !== undefined)
 			const outputTurn = captured === undefined ? 0 : (captureTurnOf(captured) ?? 0)
@@ -1207,12 +1237,7 @@ export const SessionDetail = Html.component({
 							h.span
 								.attr("role", "status")
 								.children(
-									Chip(
-										h,
-										label,
-										tone,
-										!archived && waiting.size === 0 && session.status === "running",
-									),
+									Chip(h, label, tone, open && waiting.size === 0 && session.status === "running"),
 								),
 						],
 						actions: [
@@ -1286,6 +1311,17 @@ export const SessionDetail = Html.component({
 							},
 							fallback: (result) => loadingPart(h, result, "archive confirmation"),
 						})
+					: null,
+				problem !== undefined && !problem.signedOut && !problem.unavailable
+					? h.div
+							.key("session-refresh")
+							.children(
+								Callout(h, "error", [
+									problem.message,
+									" ",
+									retryButton(h, problem, Message.RetrySession()),
+								]),
+							)
 					: null,
 				review !== undefined && history !== undefined && (!open || !waiting.has(review))
 					? Callout(h, "info", ["This tool request is no longer pending."])
@@ -1546,8 +1582,8 @@ export const SessionDetail = Html.component({
 							SessionUsage(h, {
 								props: {
 									sessionId: session.id,
-									running: !archived && session.status === "running",
-									readOnly: archived || session.status === "terminated",
+									running: open && session.status === "running",
+									readOnly: !open,
 									...(session.model_spend_limit_micro_usd === undefined
 										? {}
 										: { limit: session.model_spend_limit_micro_usd }),
