@@ -1090,7 +1090,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				yield* Fiber.interrupt(previous).pipe(Effect.ignore)
 			}
 			yield* Effect.logWarning("Turn ended without its agent runtime, which could not be reached", {
-				sessionId,
+				session_id: sessionId,
 				turn,
 			})
 			const holder: TurnFiberHolder = { fiber: undefined }
@@ -1879,7 +1879,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					.archiveTurns(keepTurns)
 					.pipe(
 						Effect.catchCause((cause) =>
-							Effect.logWarning("Old turns were not archived", { sessionId, cause }),
+							Effect.logWarning("Old turns were not archived", { session_id: sessionId, cause }),
 						),
 						Effect.asVoid,
 					)
