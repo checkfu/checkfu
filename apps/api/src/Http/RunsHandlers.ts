@@ -29,8 +29,14 @@ const decodePageCursor = Schema.decodeUnknownOption(PageCursor)
 const encodePageCursor = Schema.encodeSync(PageCursor)
 const pageToken = (at: number, id: string) => encodePageCursor([at, ":", id])
 
-const decodeCursor = (page: string) =>
-	Option.map(decodePageCursor(page), ([finished_at, , id]) => ({ finished_at, id }))
+const decodeCursor = (page: string) => {
+	const ascending = page.startsWith("asc:")
+	return Option.map(decodePageCursor(ascending ? page.slice(4) : page), ([finished_at, , id]) => ({
+		finished_at,
+		id,
+		order: ascending ? ("asc" as const) : ("desc" as const),
+	}))
+}
 const isRunStatus = Schema.is(SessionRunStatus)
 
 const runItem = (row: TenantRunIndexRow) => ({
@@ -78,6 +84,7 @@ export const makeListRunIndex = Effect.map(
 			readonly actor?: string
 			readonly handed_off?: boolean
 			readonly group_by?: RunIndexGroupBy
+			readonly order?: "asc" | "desc"
 			readonly limit?: number
 			readonly page?: string
 		}) =>
@@ -89,6 +96,10 @@ export const makeListRunIndex = Effect.map(
 				if (after === undefined) {
 					return yield* reject(400, "Use the next_page of an earlier answer as page.")
 				}
+				if (after !== null && query.order !== undefined && query.order !== after.order) {
+					return yield* reject(400, "Keep the page’s sort order or omit order.")
+				}
+				const order = after?.order ?? query.order ?? "desc"
 				if (query.agent_version !== undefined && query.agent_id === undefined) {
 					return yield* reject(400, "Specify agent_id when filtering by agent_version.")
 				}
@@ -116,13 +127,16 @@ export const makeListRunIndex = Effect.map(
 						? {}
 						: { finished_before_ms: DateTime.toEpochMillis(query.to) }),
 				}
-				const page = yield* tenant.listRunIndex(filter, after, query.limit ?? 50)
+				const page = yield* tenant.listRunIndex(filter, after, query.limit ?? 50, order)
 				const groupBy = query.group_by
 				const groups =
 					groupBy === undefined ? undefined : yield* tenant.groupRunIndex(filter, groupBy)
 				return {
 					data: page.data.map(runItem),
-					next_page: page.next === null ? null : pageToken(page.next.finished_at, page.next.id),
+					next_page:
+						page.next === null
+							? null
+							: (order === "asc" ? "asc:" : "") + pageToken(page.next.finished_at, page.next.id),
 					...(groups === undefined || groupBy === undefined
 						? {}
 						: {
