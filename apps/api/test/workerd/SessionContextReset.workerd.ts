@@ -36,10 +36,14 @@ const seenBy = (question: string) => {
 }
 
 beforeAll(async () => {
-	model = await startFakeOpenAIResponsesServer(({ lastUserText }) => ({
+	model = await startFakeOpenAIResponsesServer(({ lastUserText, body }) => ({
 		kind: "reply",
-		text: `Heard: ${lastUserText}`,
-		inputTokens: 17,
+		text: JSON.stringify(body).includes("You summarize prior conversation history")
+			? "The project is named Kingfisher."
+			: lastUserText.startsWith("Report ")
+				? "Noted."
+				: `Heard: ${lastUserText}`,
+		inputTokens: lastUserText === "End of report" ? 1_049_000 : 17,
 		outputTokens: 9,
 	}))
 	gitHub = await startFakeGitHubServer([])
@@ -188,5 +192,27 @@ it(
 			)
 		}
 		expect(outcomes.map(({ status }) => status)).toContain(200)
+	},
+)
+
+it(
+	"reports automatic compaction once and keeps the summary in the conversation",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async () => {
+		const { id } = await createSession()
+		for (let turn = 1; turn <= 7; turn++) {
+			await replyAfterTurn(id, `Report ${turn} ${"p".repeat(16_000)}`, turn)
+		}
+		await replyAfterTurn(id, "End of report", 8)
+		await replyAfterTurn(id, "What project?", 9)
+		await replyAfterTurn(id, "Continue work", 10)
+		const idle = (await listAllEvents(id)).filter((event) => event.type === "session.status_idle")
+		expect(idle.slice(-3)).toMatchObject([
+			{ turn: 8, context: { used_tokens: 1_049_009, compacted: false } },
+			{ turn: 9, context: { used_tokens: 26, compacted: true } },
+			{ turn: 10, context: { used_tokens: 26, compacted: false } },
+		])
+		expect(seenBy("What project?")).toContain("Kingfisher")
+		expect(seenBy("Continue work")).toContain("Kingfisher")
 	},
 )
