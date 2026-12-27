@@ -405,9 +405,22 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						const updated = yield* tenants.forTenant(workspaceId).updateWorkspaceBudget({
 							id: params.budget_id,
 							workspace_id: workspaceId,
+							expected: {
+								name: current.name,
+								action: current.action,
+								hard_limit: current.hard_limit,
+								soft_limit: current.soft_limit,
+							},
 							...change,
 						})
 						if (!updated.ok) {
+							if (updated.error === "changed") {
+								return yield* reject(
+									409,
+									"The budget changed. Read it again before retrying this edit.",
+									{ resource_id: params.budget_id },
+								)
+							}
 							return yield* rejectBudgetMutation(params.budget_id, updated.error)
 						}
 						yield* appendWorkspaceAudit({

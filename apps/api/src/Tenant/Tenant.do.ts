@@ -457,13 +457,19 @@ export type TenantObjectShape = {
 		readonly fingerprint?: string
 	}) => Effect.Effect<TenantBudgetCreateResult>
 	readonly updateWorkspaceBudget: (input: {
+		readonly expected?: Pick<
+			TenantWorkspaceBudgetRecord,
+			"name" | "action" | "hard_limit" | "soft_limit"
+		>
 		readonly id: string
 		readonly workspace_id: string
 		readonly name: string
 		readonly soft_limit: number
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
-	}) => Effect.Effect<TenantBudgetMutationResult>
+	}) => Effect.Effect<
+		TenantBudgetMutationResult | { readonly ok: false; readonly error: "changed" }
+	>
 	readonly pauseWorkspaceBudget: (
 		id: string,
 		workspaceId: string,
