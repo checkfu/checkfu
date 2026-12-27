@@ -256,7 +256,7 @@ const resolveDefaultModel = (client: CheckfuClient): Effect.Effect<string, CliFa
 		}),
 	)
 
-type NamedAgent = { readonly id: string; readonly modelId: string }
+type NamedAgent = { readonly id: string; readonly modelId: string; readonly version: number }
 
 /** The agents an exact name matches, or failing that the ones it matches ignoring case and edges. */
 const findAgentsByName = (client: CheckfuClient, name: string) =>
@@ -277,7 +277,7 @@ const findAgentsByName = (client: CheckfuClient, name: string) =>
 				})
 				.pipe(Effect.mapError(formatClientError))
 			for (const entry of response.data) {
-				const agent = { id: entry.id, modelId: entry.model.id }
+				const agent = { id: entry.id, modelId: entry.model.id, version: entry.version }
 				if (entry.name === name) {
 					exact.push(agent)
 				} else if (entry.name.trim().toLowerCase() === target) {
@@ -337,6 +337,7 @@ const resolveOrCreateAgent = (
 		return {
 			id: created.id,
 			modelId: created.model.id,
+			version: created.version,
 		}
 	})
 
@@ -345,37 +346,46 @@ const resolveSessionAgent = (
 	client: CheckfuClient,
 	given: string | undefined,
 	model: string | undefined,
-): Effect.Effect<CreateSessionBody["agent"], CliFailure> =>
+): Effect.Effect<{ agent: CreateSessionBody["agent"]; aliasVersion?: number }, CliFailure> =>
 	Effect.gen(function* () {
 		if (given?.startsWith("{")) {
 			const { value } = yield* parseJsonOrYamlDocument(given, "--agent")
 			const agent = yield* decodePayload(CreateSessionBody.fields.agent, value, "--agent")
-			return typeof agent === "string" || model === undefined
-				? agent
-				: { ...agent, overrides: { ...agent.overrides, model } }
-		}
-		const agent = given?.startsWith(AGENT_ID_PREFIX)
-			? { id: given, modelId: undefined }
-			: yield* resolveOrCreateAgent(client, { agentName: given, model })
-		if (model === undefined || model === agent.modelId) {
-			return agent.id
-		}
-		if (isWorkspaceModelAlias(model)) {
-			// Workspace aliases are resolved on the saved agent and cannot be session overrides.
-			if (agent.modelId === undefined) {
-				const agentId = yield* decodePayload(AgentId, agent.id, "--agent")
-				const saved = yield* client.api.agents
-					.get({ params: { agent_id: agentId }, query: {} })
-					.pipe(Effect.mapError(formatClientError))
-				if (saved.model.id === model) {
-					return agent.id
-				}
+			return {
+				agent:
+					typeof agent === "string" || model === undefined
+						? agent
+						: { ...agent, overrides: { ...agent.overrides, model } },
 			}
+		}
+		const selected = given?.startsWith(AGENT_ID_PREFIX)
+			? { id: given }
+			: yield* resolveOrCreateAgent(client, { agentName: given, model })
+		const { id } = selected
+		if (model === undefined) {
+			return { agent: id }
+		}
+		if (!isWorkspaceModelAlias(model)) {
+			return { agent: { type: "agent" as const, id, overrides: { model } } }
+		}
+		// Only the saved agent can name a workspace alias. Traffic rules can still select another version.
+		const saved =
+			"version" in selected
+				? selected
+				: yield* client.api.agents
+						.get({ params: { agent_id: yield* decodePayload(AgentId, id, "--agent") }, query: {} })
+						.pipe(
+							Effect.mapBoth({
+								onSuccess: (a) => ({ modelId: a.model.id, version: a.version }),
+								onFailure: formatClientError,
+							}),
+						)
+		if (saved.modelId !== model) {
 			return yield* usageError(
 				`This agent does not use ${model}. Set ${model} on the agent or pass a concrete model ID with --model.`,
 			)
 		}
-		return { type: "agent" as const, id: agent.id, overrides: { model } }
+		return { agent: id, aliasVersion: saved.version }
 	})
 
 /** The session the prompt goes to: the one named, or a new one. */
@@ -413,7 +423,11 @@ const openSession = ({
 			}
 			return { client, sessionId }
 		}
-		const sessionAgent = yield* resolveSessionAgent(client, agentRaw, model)
+		const { agent: sessionAgent, aliasVersion } = yield* resolveSessionAgent(
+			client,
+			agentRaw,
+			model,
+		)
 		const sessionKey = yield* client.generateIdempotencyKey
 		const session = yield* client.api.sessions
 			.create({
@@ -440,6 +454,12 @@ const openSession = ({
 					return failure
 				}),
 			)
+		if (aliasVersion !== undefined && session.agent.version !== aliasVersion) {
+			return yield* new CliFailure({
+				exitCode: CONFLICT_EXIT_CODE,
+				message: `Session ${session.id} selected agent version ${session.agent.version}. Only version ${aliasVersion} was checked for ${model}. No prompt was sent. Choose a concrete model with --model or check the agent version.`,
+			})
+		}
 		return { client, sessionId: session.id }
 	})
 
