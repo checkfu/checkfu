@@ -13,6 +13,7 @@ import {
 	cloneRepository,
 	codingArtifacts,
 	keepClone,
+	reuseTaskCommand,
 } from "../src/Workspace/Repositories.ts"
 
 const execute = promisify(execFile)
@@ -30,6 +31,11 @@ const run = (
 			GIT_CONFIG_SYSTEM: "/dev/null",
 		},
 	})
+const git = async (cwd: string, ...args: Array<string>) => {
+	const identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
+	const { stdout } = await run("git", [...identity, ...args], { cwd })
+	return stdout.trim()
+}
 const roots: Array<string> = []
 
 afterEach(async () => {
@@ -64,8 +70,6 @@ describe("repository mount paths", () => {
 it("creates a task branch once and delivers commits and binary changes applicable to clean clones", async () => {
 	const root = await mkdtemp(join(tmpdir(), "task-"))
 	roots.push(root)
-	const git = (dir: string, ...args: Array<string>) =>
-		run("git", ["-C", dir, "-c", "user.email=test@example.com", "-c", "user.name=Test", ...args])
 	const dir = join(root, "work")
 	const source = join(root, "source")
 	const branch = "checkfu/sesn_example"
@@ -77,7 +81,7 @@ it("creates a task branch once and delivers commits and binary changes applicabl
 	await git(dir, "add", "a.bin")
 	await git(dir, "commit", "-m", "add binary")
 	await cloneTask()
-	expect((await git(dir, "branch", "--show-current")).stdout.trim()).toBe(branch)
+	expect(await git(dir, "branch", "--show-current")).toBe(branch)
 	const [cmd, ...args] = codingArtifacts(dir, root, branch)
 	await run(cmd, args)
 	for (const kind of ["diff", "patch"]) {
@@ -106,11 +110,6 @@ it.each([
 	async ({ left, end }) => {
 		const root = await mkdtemp(join(tmpdir(), "task-"))
 		roots.push(root)
-		const git = async (dir: string, ...args: Array<string>) => {
-			const identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
-			const { stdout } = await run("git", ["-C", dir, ...identity, ...args])
-			return stdout.trim()
-		}
 		const [dir, source] = [join(root, "work"), join(root, "source")]
 		await git(root, "init", "-q", source)
 		for (const name of ["old name.txt", "gone.txt", "run.sh"]) {
@@ -148,14 +147,57 @@ it.each([
 	},
 )
 
+it.each([null, { type: "branch" as const, name: "checkfu" }])(
+	"creates a task branch from a branch named checkfu with checkout %j",
+	async (checkout) => {
+		const root = await mkdtemp(join(tmpdir(), "task-base-"))
+		roots.push(root)
+		const source = join(root, "source")
+		const dir = join(root, "work")
+		await run("git", ["init", "-q", "-b", "checkfu", source])
+		await git(source, "commit", "--allow-empty", "-qm", "base")
+		const branch = "checkfu/sess_next"
+		const [file = "sh", ...args] = cloneCommand({
+			id: SessionResourceId.make("sesrsc_api"),
+			url: `file://${source}`,
+			mount_path: dir,
+			access: "read_only",
+			checkout,
+			coding_task: { branch, mode: "patch" },
+		})
+		await run(file, args)
+		expect(await git(dir, "branch", "--show-current")).toBe(branch)
+		const base = await git(source, "rev-parse", "refs/heads/checkfu")
+		expect(await git(dir, "rev-parse", "HEAD", "refs/checkfu/base", "origin/checkfu")).toBe(
+			[base, base, base].join("\n"),
+		)
+	},
+)
+
+it("reports a saved checkout's gaps when a task reuses it and on later turns", async () => {
+	const cwd = await mkdtemp(join(tmpdir(), "task-copy-"))
+	roots.push(cwd)
+	await git(cwd, "init", "-q", "-b", "checkfu/sess_first")
+	await git(cwd, "commit", "--allow-empty", "-qm", "base")
+	const gaps = "submodules\nlfs\n"
+	const marker = join(cwd, ".git/checkfu-lacks")
+	await writeFile(marker, gaps)
+	const branch = "checkfu/sess_next"
+	const reuse = async (source: string) => {
+		const [file, ...args] = reuseTaskCommand(branch, source)
+		return (await run(file, args, { cwd })).stdout
+	}
+	await expect(reuse("sess_missing")).rejects.toThrow()
+	expect(await reuse("sess_first")).toBe(gaps)
+	expect(await reuse("sess_first")).toBe(gaps)
+	expect(await git(cwd, "branch", "--show-current")).toBe(branch)
+	await rm(marker)
+	expect(await reuse("sess_first")).toBe("")
+})
+
 it("checks out a pull request whose branch the repository does not have", async () => {
 	const root = await mkdtemp(join(tmpdir(), "pull-"))
 	roots.push(root)
-	const git = async (dir: string, ...args: Array<string>) => {
-		const identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
-		const { stdout } = await run("git", ["-C", dir, ...identity, ...args])
-		return stdout.trim()
-	}
 	const source = join(root, "source")
 	await git(root, "init", "-q", source)
 	await git(source, "commit", "--allow-empty", "-m", "base")
@@ -188,11 +230,6 @@ it("checks out a pull request whose branch the repository does not have", async 
 it("checks out only the folders a sparse mount names, on every kind of checkout", async () => {
 	const root = await mkdtemp(join(tmpdir(), "sparse-"))
 	roots.push(root)
-	const git = async (dir: string, ...args: Array<string>) => {
-		const identity = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
-		const { stdout } = await run("git", ["-C", dir, ...identity, ...args])
-		return stdout.trim()
-	}
 	const source = join(root, "source")
 	await git(root, "init", "-q", "-b", "main", source)
 	for (const folder of ["packages/api/src", "packages/web", "docs"]) {
@@ -238,8 +275,6 @@ it("checks out only the folders a sparse mount names, on every kind of checkout"
 it("says what a clone lacked, the same in every turn and in a copy", async () => {
 	const root = await mkdtemp(join(tmpdir(), "lacks-"))
 	roots.push(root)
-	const git = (dir: string, ...args: Array<string>) =>
-		run("git", ["-C", dir, "-c", "user.email=test@example.com", "-c", "user.name=Test", ...args])
 	const source = join(root, "source")
 	await git(root, "init", "-q", source)
 	await mkdir(join(source, "packages/api"), { recursive: true })
@@ -288,9 +323,7 @@ it("says what a clone lacked, the same in every turn and in a copy", async () =>
 	await writeFile(join(root, "work/.gitattributes"), "")
 	expect(await lacks()).toEqual(said)
 	expect(cloneNotes(repository, await keepClone(machine, repository, undefined))).toEqual(said)
-	expect((await git(repository.mount_path, "status", "--porcelain")).stdout.trim()).toBe(
-		"M .gitattributes",
-	)
+	expect(await git(repository.mount_path, "status", "--porcelain")).toBe("M .gitattributes")
 	const whole = { ...repository, mount_path: join(root, "whole") }
 	await symlink(process.execPath, join(bin, "git-lfs"))
 	expect(cloneNotes(whole, await cloneRepository(machine, whole, undefined))).toEqual([

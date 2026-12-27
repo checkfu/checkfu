@@ -399,14 +399,22 @@ const settleTimeout = Effect.gen(function* () {
 
 type TurnOutcomeError = Extract<HarnessTurnOutcome, { readonly ok: false }>["error"]
 
-const checkoutLabel = ({ checkout }: RepositoryMount): string =>
-	checkout === null
-		? "default branch"
-		: checkout.type === "branch"
-			? `branch ${checkout.name}`
-			: checkout.type === "commit"
-				? `commit ${checkout.sha}`
-				: `pull request #${checkout.number}, on the local branch pull/${checkout.number}`
+const checkoutLabel = ({ checkout, coding_task }: RepositoryMount): string => {
+	const source =
+		checkout === null
+			? "default branch"
+			: checkout.type === "branch"
+				? `branch ${checkout.name}`
+				: checkout.type === "commit"
+					? `commit ${checkout.sha}`
+					: `pull request #${checkout.number}`
+	if (coding_task !== undefined) {
+		return `based on ${source}, task branch ${coding_task.branch}`
+	}
+	return checkout?.type === "pull_request"
+		? `${source}, on the local branch pull/${checkout.number}`
+		: source
+}
 
 const sparseNote = ({ sparse_paths }: RepositoryMount): string =>
 	sparse_paths === undefined

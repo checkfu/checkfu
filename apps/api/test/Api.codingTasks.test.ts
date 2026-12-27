@@ -8,6 +8,7 @@ import {
 	AUTH_HEADERS,
 	createIdleSession,
 	extractLastUserText,
+	extractSystemText,
 	makePiDurableTestLayer,
 	makeAssistantReply,
 	sendRequest,
@@ -20,9 +21,11 @@ interface Reply<A> {
 }
 
 it("delegates one budgeted task on a stable branch and refuses conflicting retries", async () => {
-	const world = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, "Done", 1, 1),
-	)
+	let prompt = ""
+	const world = makePiDurableTestLayer(async (model, context) => {
+		prompt = extractSystemText(context)
+		return makeAssistantReply(model, null, "Done", 1, 1)
+	})
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -52,6 +55,7 @@ it("delegates one budgeted task on a stable branch and refuses conflicting retri
 				const request = {
 					agent: agent.body.id,
 					repository: "https://github.com/acme/api",
+					checkout: { type: "pull_request", number: 12 },
 					task: "Update tests",
 					mode: "patch",
 					budget_micro_usd: 50_000,
@@ -91,6 +95,11 @@ it("delegates one budgeted task on a stable branch and refuses conflicting retri
 					model_spend_limit_micro_usd: 50_000,
 					resources: [{ access: "read_only", mount_path: "/workspace/repository" }],
 				})
+				yield* waitForSession(fetch, id, ({ status }) => status === "idle")
+				expect(prompt).toContain(
+					`based on pull request #12, task branch ${created.body.branch}, read-only: pushing is refused`,
+				)
+				expect(prompt).not.toContain("local branch pull/12")
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {
