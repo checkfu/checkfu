@@ -482,12 +482,15 @@ it.each([
 	},
 )
 
-it("never goes on later to a place that was held for another draft", async () => {
+it.each([
+	["Content", "The plan"],
+	["Path", "/plan.md"],
+])("never resumes an earlier destination after archiving with unsaved %s", async (label, draft) => {
 	const { page, answer, writes } = await open({
 		path: "/memory-stores/mstore_1",
 		saved: { ...store, archived_at: at },
 	})
-	await type(await field(page, "Content"), "The plan")
+	await type(await field(page, label), draft)
 	await press(page, "Archive")
 	await press(page, "Archive store")
 	await waitFor(() => expect(writes()).toBe(1))
@@ -498,10 +501,19 @@ it("never goes on later to a place that was held for another draft", async () =>
 		reads.set("/v1/memory_stores/mstore_1", store)
 	})
 	answer("saved")
+	if (label === "Content") {
+		await page.findByText("Unsaved memory", undefined, wait)
+		page.getByText("Leave without saving?")
+		await press(page, "Keep editing")
+		expect(await field(page, "Content")).toHaveProperty("value", draft)
+	}
 	await waitFor(() => expect(page.queryByText("Leave without saving?")).toBeNull(), wait)
 	expect(page.location().url).toBe("/memory-stores/mstore_1")
 
 	await page.navigate("/automations/auto_2")
+	if (label === "Content") {
+		await press(page, "Discard and leave")
+	}
 	await press(page, "Edit workflow")
 	await press(page, "Save workflow")
 	await page.findByRole("button", { name: "Edit workflow" }, wait)
