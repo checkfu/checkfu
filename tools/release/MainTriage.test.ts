@@ -81,7 +81,10 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	)
 	expect(named("typecheck")?.command).toContain("bun run typecheck")
 	const api = named("test (api)")?.command ?? ""
-	expect(api).toContain("--filter=@checkfu/api")
+	expect(api).toContain("--filter=@checkfu/api -- --shard=1/2")
+	const second = named("test (api-2)")?.command ?? ""
+	expect(second).toContain("--filter=@checkfu/api -- --shard=2/2")
+	expect(second).not.toContain("bun run test:bun")
 	expect(api).toContain("bun run test:bun")
 	// The command-line tests run in the leg that leaves out only what has a leg of its own.
 	expect(named("test (cli)")).toBeUndefined()
