@@ -1334,9 +1334,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				const periodKey = computeBudgetPeriodKey(budget.window_kind, input.now_ms)
 				if (periodKey !== budget.period_key) {
 					sql.exec(
-						"DELETE FROM budget_alerts WHERE budget_id = ? AND period_key != ?",
+						"DELETE FROM budget_alerts WHERE budget_id = ? AND period_key != ? AND request_id != ?",
 						budget.id,
 						periodKey,
+						STORAGE_ALERT_PENDING,
 					)
 				}
 				sql.exec(
