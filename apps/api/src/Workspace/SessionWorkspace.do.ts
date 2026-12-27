@@ -80,6 +80,7 @@ import {
 	repositoryEnvironment,
 	REPOSITORY_TOKEN_MISSING,
 	repositoryTokenGate,
+	reuseTaskCommand,
 	enforceRepositoryAccess,
 	ownTokenRepository,
 	vaultCredentialAnswer,
@@ -1344,14 +1345,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						const cloned = await (
 							task?.source_task
 								? machine.command(
-										[
-											"sh",
-											"-ec",
-											'git show-ref --verify --quiet "refs/heads/$1" || git branch -m "checkfu/$2" "$1"',
-											"sh",
-											task.branch,
-											task.source_task,
-										],
+										reuseTaskCommand(task.branch, task.source_task),
 										{ cwd: repository.mount_path, seconds: 30 },
 										signal,
 									)
