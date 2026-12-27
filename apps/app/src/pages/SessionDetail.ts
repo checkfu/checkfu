@@ -1076,7 +1076,7 @@ export const SessionDetail = Html.component({
 			const title = sessionTitle(session) ?? ""
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
 
-			// Only a message that no turn has taken yet can be waiting, so other sessions are not asked.
+			// A queued message may be older than the loaded history.
 			const unprocessed = events.flatMap((event) =>
 				event.type === "user.message" && event.processed_at === null ? [event] : [],
 			)
@@ -1444,7 +1444,7 @@ export const SessionDetail = Html.component({
 										},
 									),
 								),
-						open && unprocessed.length > 0
+						open && (hasEarlier || historyError !== undefined || unprocessed.length > 0)
 							? SessionQueue(h, {
 									props: {
 										sessionId: session.id,
