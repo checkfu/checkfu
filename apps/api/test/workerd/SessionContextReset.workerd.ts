@@ -141,6 +141,12 @@ it(
 		)
 
 		expect(await reset({})).toMatchObject(changed)
+		const child = await apiJson<{ id: string }>(`${path}/fork`, { method: "POST", body: {} })
+		expect(child.status).toBe(201)
+		expect(await replyAfterTurn(child.body.id, "And in the fork?", 3)).toBe(
+			"Heard: And in the fork?",
+		)
+		expect(seenBy("And in the fork?")).not.toMatch(/teal|heron|What is known/u)
 		expect(await replyAfterTurn(session.id, "And now?", 3)).toBe("Heard: And now?")
 		expect(seenBy("And now?")).not.toMatch(/teal|heron|What is known/u)
 
