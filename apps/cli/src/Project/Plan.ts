@@ -1,11 +1,12 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
 import { agentProjectDefinition } from "@checkfu/authoring/project"
-import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import { AgentId, AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import type { AgentSubagents } from "@checkfu/sdk/Schemas"
 import * as Cache from "effect/Cache"
 import * as Effect from "effect/Effect"
 import * as Struct from "effect/Struct"
 import type { CheckfuClient } from "../Client.ts"
+import { formatClientError, isApiErrorEnvelope } from "../Errors.ts"
 import { channelDependents, detailedChannelPlan, planChannels } from "./Channels.ts"
 import {
 	automationDependencyIds,
@@ -286,6 +287,22 @@ export const planProject = (
 		const blockedFiles = new Map<string, string | undefined>()
 		const createdAgents = new Set<string>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
+		const profiles = yield* Cache.make({
+			capacity: project.resources.length,
+			lookup: (id: string) =>
+				api.agents.listProfiles({ params: { agent_id: AgentId.make(id) } }).pipe(
+					Effect.map(({ data }) => data.map(({ name }) => name)),
+					Effect.catch((error) => {
+						if (isApiErrorEnvelope(error) && error.error.type === "permission_error") {
+							return Effect.undefined
+						}
+						if (isApiErrorEnvelope(error) && error.error.type === "not_found_error") {
+							return Effect.succeed(error.error.message)
+						}
+						return Effect.fail(formatClientError(error))
+					}),
+				),
+		})
 		const credentialLabels = yield* Cache.make({
 			capacity: project.resources.length,
 			lookup: (id: string) =>
@@ -444,6 +461,34 @@ export const planProject = (
 					action: "blocked",
 					...(row.id === undefined ? {} : { id: row.id }),
 					reason: `Depends on ${blockedTarget.target}, which is blocked.`,
+				}
+			}
+			if (
+				pending === undefined &&
+				desired.kind === "automation" &&
+				(row.action === "create" || (row.action === "update" && row.fields?.includes("agent")))
+			) {
+				const { agent } = desired.body
+				if (typeof agent === "object" && agent.profile !== undefined) {
+					const target = source.references.find((ref) => ref.field === "agent")?.target
+					if (target !== undefined && createdAgents.has(target)) {
+						row = {
+							...row,
+							action: "blocked",
+							reason: `The new Agent ${target} has no profile ${agent.profile}. Apply that Agent file alone with this lock file, create the profile with checkfu agents create-profile, then apply again.`,
+						}
+					} else if (target === undefined || applied.has(target)) {
+						const names = yield* Cache.get(profiles, agent.id)
+						if (typeof names === "string") {
+							row = { ...row, action: "blocked", reason: names }
+						} else if (names !== undefined && !names.includes(agent.profile)) {
+							row = {
+								...row,
+								action: "blocked",
+								reason: `Agent ${agent.id} has no profile ${agent.profile}. Check the Agent ID and profile name or create the profile with checkfu agents create-profile.`,
+							}
+						}
+					}
 				}
 			}
 			// A pending create can already be committed, so its idempotent replay takes precedence.
