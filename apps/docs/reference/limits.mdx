@@ -101,6 +101,7 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | `bash` with `wait_seconds`                | Waits up to 600 seconds; the command then runs for up to 1 hour in all                           |
 | Commands waiting to start a turn          | 8 a Session; 20 turns in a row without a message from anyone                                     |
 | Image returned to the model               | 1,048,576 bytes                                                                                  |
+| Turn inactivity                           | 10 minutes without progress outside tools and model retries (`turn_idle_timeout`)                |
 | Turn deadline                             | 60 minutes from start or resume, or the Agent's `turn_timeout_seconds` (`model_request_timeout`) |
 | MCP response / tool list per server       | 4,194,304 / 262,144 bytes                                                                        |
 | MCP tool call / tool listing              | 5 minutes / 10 seconds                                                                           |
