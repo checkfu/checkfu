@@ -11,7 +11,7 @@ import {
 	WORKSPACE_FULL,
 } from "../src/session-errors.ts"
 import { allowEvent, customResultEvent, denyEvent } from "../src/tool-answers.ts"
-import { sessionCallsOf, toolCallsOf } from "../src/tool-calls.ts"
+import { sessionCallsOf, toolCallsOf, unresolvedAnswers } from "../src/tool-calls.ts"
 
 const at = "2026-11-24T00:00:00.000Z"
 type Of<T extends JsonSessionEvent["type"]> = Extract<JsonSessionEvent, { readonly type: T }>
@@ -385,6 +385,30 @@ describe("tool calls", () => {
 			result("tu_5", "file text"),
 		])
 		expect(late.calls.get("tu_5")?.status).toBe("done")
+	})
+
+	it("releases answered and interrupted drafts while preserving other and not yet loaded calls", () => {
+		const drafts = { tu_1: "first", tu_2: "second" }
+		const result = event<"user.custom_tool_result">({
+			type: "user.custom_tool_result",
+			custom_tool_use_id: "tu_1",
+			content: [{ type: "text", text: "first" }],
+		})
+		const interrupted = event<"session.status_idle">({
+			type: "session.status_idle",
+			stop_details: null,
+			turn: 1,
+			stop_reason: { type: "interrupted" },
+			cancelled_event_ids: ["tu_1", "tu_2"],
+		})
+		const pause = [customUse("tu_1", "a"), customUse("tu_2", "b"), waitingOn("tu_1", "tu_2")]
+		expect(unresolvedAnswers(drafts, toolCallsOf([]))).toEqual(drafts)
+		for (const history of [[], pause]) {
+			expect(unresolvedAnswers(drafts, toolCallsOf([...history, result]))).toEqual({
+				tu_2: "second",
+			})
+			expect(unresolvedAnswers(drafts, toolCallsOf([...history, interrupted]))).toEqual({})
+		}
 	})
 
 	it("tracks which calls still wait as answers arrive", () => {
