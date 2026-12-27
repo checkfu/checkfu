@@ -6,6 +6,7 @@ import {
 } from "@checkfu/sdk/Repository"
 import type { RepositoryCheckout } from "@checkfu/sdk/Schemas"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
+import { repositoryCloneOptions } from "./session-resource-input.ts"
 
 type CheckoutKind = "default" | RepositoryCheckout["type"]
 
@@ -125,9 +126,15 @@ export const resourceBody = (
 			if ("error" in checkout) {
 				throw new Error(checkout.error)
 			}
+			const url = repositoryUrlOf(draft.url)
+			const original = draft.original?.body
 			return {
 				type: draft.type,
-				url: repositoryUrlOf(draft.url),
+				url,
+				...(original?.type === "github_repository" &&
+				repositoryUrlOf(original.url).toLowerCase() === url.toLowerCase()
+					? repositoryCloneOptions(original)
+					: {}),
 				...(draft.token === "" ? {} : { authorization_token: draft.token }),
 				...checkout,
 				...(draft.access === "read_only" ? { access: draft.access } : {}),

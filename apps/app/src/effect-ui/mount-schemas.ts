@@ -14,6 +14,8 @@ export const AutomationMounts = [
 		access: Schema.optionalKey(MountAccess),
 		mount_path: Schema.optionalKey(Schema.String),
 		checkout: Schema.optionalKey(Schema.NullOr(RepositoryCheckout)),
+		depth: Schema.optionalKey(Schema.Finite),
+		sparse_paths: Schema.optionalKey(Schema.Array(Schema.String)),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("memory_store"),

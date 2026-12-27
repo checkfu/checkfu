@@ -28,6 +28,14 @@ const relativeMount = (path: string, root: string) => {
 export const reusableResources = (resources: ReadonlyArray<SessionResourceItem>) =>
 	resources.filter((resource) => resource.type !== "file" || resource.file_status !== "deleted")
 
+export const repositoryCloneOptions = ({
+	depth,
+	sparse_paths,
+}: Pick<Extract<ResourceBody, { type: "github_repository" }>, "depth" | "sparse_paths">) => ({
+	...(depth === undefined ? {} : { depth }),
+	...(sparse_paths === undefined ? {} : { sparse_paths }),
+})
+
 export const sessionResourceInput = (resource: SessionResourceItem): ResourceBody => {
 	switch (resource.type) {
 		case "github_repository":
@@ -35,6 +43,7 @@ export const sessionResourceInput = (resource: SessionResourceItem): ResourceBod
 				type: resource.type,
 				url: resource.url,
 				checkout: resource.checkout,
+				...repositoryCloneOptions(resource),
 				access: resource.access,
 				mount_path: resource.mount_path,
 			}

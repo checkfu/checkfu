@@ -467,6 +467,7 @@ const LACKS = ".git/checkfu-lacks"
 const LACKS_SUBMODULES = "submodules"
 const LACKS_LFS = "lfs"
 const LACKS_FOLDER = "folder "
+const readLacks = (dir: string) => `[ ! -f "${dir}/${LACKS}" ] || head -c 65536 "${dir}/${LACKS}"`
 
 /** Clones a repository that is not there yet, and names on stdout what its checkout lacked then. */
 export const CLONE = `set -e
@@ -477,7 +478,7 @@ hold=
 [ $# -eq 0 ] || hold=--no-checkout
 if [ -e "$dir" ] || [ -L "$dir" ]; then
 	if [ -e "$dir/.git" ] && [ ! -L "$dir" ]; then
-		[ ! -f "$dir/${LACKS}" ] || head -c 65536 "$dir/${LACKS}"
+		${readLacks("$dir")}
 		exit 0
 	fi
 	echo "The repository's mount path $dir already exists and is not a clone, so $url was not cloned there." >&2
@@ -539,6 +540,9 @@ else
 fi
 if [ -n "$task" ]; then
  git -C "$next" update-ref refs/checkfu/base HEAD
+ if git -C "$next" show-ref --verify --quiet refs/heads/checkfu; then
+  git -C "$next" branch -m checkfu checkfu-base
+ fi
  git -C "$next" checkout -qb "$task"
  git -C "$next" config user.name "Checkfu"
  git -C "$next" config user.email "agent@checkfu.invalid"
@@ -599,6 +603,18 @@ export const cloneCommand = (
 			: [repository.coding_task?.branch ?? "", ...(repository.sparse_paths ?? [])]),
 	]
 }
+
+/** A saved checkout starts on the source task's branch. A retry keeps the new branch. */
+export const reuseTaskCommand = (branch: string, sourceTask: string) =>
+	[
+		"sh",
+		"-ec",
+		`git show-ref --verify --quiet "refs/heads/$1" || git branch -m "checkfu/$2" "$1"
+${readLacks(".")}`,
+		"sh",
+		branch,
+		sourceTask,
+	] as const
 
 /** Export committed work as a binary-safe diff and a mailbox, also from a branch the agent made itself. */
 export const codingArtifacts = (directory: string, outputs: string, branch: string) =>
@@ -708,7 +724,7 @@ export const keepClone = async (
 		[
 			"sh",
 			"-c",
-			`if [ ! -e "$1/.git" ]; then echo "${NOT_CLONED}"; elif [ -f "$1/${LACKS}" ]; then head -c 65536 "$1/${LACKS}"; fi`,
+			`if [ ! -e "$1/.git" ]; then echo "${NOT_CLONED}"; else ${readLacks("$1")}; fi`,
 			"sh",
 			mount_path,
 		],
