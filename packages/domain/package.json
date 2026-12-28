@@ -10,6 +10,7 @@
 		"./Artifact": "./src/Artifact.ts",
 		"./Audit": "./src/Audit.ts",
 		"./Automation": "./src/Automation.ts",
+		"./AutomationLimits": "./src/AutomationLimits.ts",
 		"./Budgets": "./src/Budgets.ts",
 		"./Bytes": "./src/Bytes.ts",
 		"./Environment": "./src/Environment.ts",

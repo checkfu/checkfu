@@ -14,6 +14,7 @@ export {
 	automationWaitDeadline,
 	workflowRunDeadlineSeconds,
 } from "./Automation/AutomationRunDeadline.ts"
+export { MAX_LIVE_AUTOMATIONS } from "./AutomationLimits.ts"
 export { addRunUsage } from "./Automation/AutomationWorkflowUsage.ts"
 export {
 	AGENT_UNAVAILABLE,
@@ -23,7 +24,6 @@ export {
 	AutomationSessionPosition,
 	ENVIRONMENT_UNAVAILABLE,
 	ENVIRONMENT_UNAVAILABLE_MESSAGE,
-	MAX_LIVE_AUTOMATIONS,
 	MAX_PENDING_CURSOR_SESSIONS,
 	McpEventSubscriptionConfiguration,
 	NO_SESSION_INPUTS,

@@ -1,4 +1,4 @@
-import { MAX_LIVE_AUTOMATIONS } from "@checkfu/domain/Automation"
+import { MAX_LIVE_AUTOMATIONS, MAX_SESSION_AUTOMATIONS } from "@checkfu/domain/AutomationLimits"
 import { DELETED } from "@checkfu/domain/Listing"
 import * as Schema from "effect/Schema"
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
@@ -261,8 +261,7 @@ export type TenantAgentMutationResult =
 	| { readonly status: "version_conflict" }
 	| { readonly status: "in_use"; readonly automation_id: string }
 
-const MAX_SESSION_AUTOMATIONS = 3
-
+/** Result of reserving automation capacity and validating its resource references. */
 export type TenantAutomationResourceClaimResult =
 	| {
 			readonly status: "at_capacity"
