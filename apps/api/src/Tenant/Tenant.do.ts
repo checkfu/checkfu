@@ -1190,6 +1190,7 @@ export type TenantObjectShape = {
 	readonly claimAutomationResourceRefs: (input: {
 		readonly automation_id: string
 		readonly workspace_id: string
+		readonly creating?: { readonly parent_session_id: string | null }
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
 		readonly agent_versions?: ReadonlyArray<string>
