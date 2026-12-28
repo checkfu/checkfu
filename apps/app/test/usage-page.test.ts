@@ -23,6 +23,13 @@ const totals = (requests: number, tokens: number, cost: number) => ({
 
 it("shows the workspace's model, machine and agent usage for the window, by day and by agent", async () => {
 	vi.useFakeTimers({ now: Date.parse("2026-12-19T15:00:00.000Z"), toFake: ["Date"] })
+	const storage = {
+		counted_on: "2026-12-17T00:00:00.000Z",
+		bytes: 7168,
+		files_bytes: 4096,
+		artifacts_bytes: 2048,
+		memories_bytes: 1024,
+	}
 	const sent = stubApi(({ method, path }) => {
 		if (method === "GET" && path.startsWith("/v1/agents?")) {
 			const params = new URL(path, "https://example.test").searchParams
@@ -42,6 +49,13 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 					machine: { duration_ms: 125_000 },
 					agent: { duration_ms: 7_380_000 },
 					buckets: [
+						{
+							bucket_start: storage.counted_on,
+							...totals(0, 0, 0),
+							machine: { duration_ms: 0 },
+							agent: { duration_ms: 0 },
+							storage,
+						},
 						{
 							bucket_start: "2026-12-18T00:00:00.000Z",
 							...totals(1, 500, 0),
@@ -66,6 +80,7 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 					totals: { ...totals(3, 1500, 3_000_000), unpriced_requests: 1 },
 					machine: { duration_ms: 125_000 },
 					agent: { duration_ms: 7_380_000 },
+					storage,
 					groups: [
 						{ key: "agent_release", ...totals(2, 1200, 2_800_000), unpriced_requests: 1 },
 						{ key: "agent_missing", ...totals(1, 300, 200_000) },
@@ -86,6 +101,14 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	expect(shown?.textContent).toContain("1,500")
 	expect(shown?.textContent).toContain("2 min 5 s")
 	expect(shown?.textContent).toContain("2 h 3 min")
+	const stored = page.getByRole("region", { name: "Workspace storage" })
+	expect(stored.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-17T00:00:00.000Z")
+	expect([...stored.querySelectorAll("dd")].map((value) => value.textContent)).toEqual([
+		"7,168 bytes",
+		"4,096 bytes",
+		"2,048 bytes",
+		"1,024 bytes",
+	])
 	const since = "2026-12-13T00:00:00.000Z"
 	expect(
 		sent
@@ -98,6 +121,8 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	])
 	const days = page.getByRole("table", { name: "Usage by day" })
 	const rows = [...days.querySelectorAll("tbody tr")].map((row) => row.textContent)
+	expect(rows[2]).toContain("7,168 bytes")
+	expect(rows[0]).toContain("—")
 	expect(rows[0]).toContain("$3.00")
 	expect(rows[1]).toContain("5 s")
 	expect(rows[1]).toContain("1 unpriced")
