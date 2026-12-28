@@ -1,6 +1,7 @@
 import { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AgentId, isWorkspaceModelAlias, SessionId } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
@@ -302,6 +303,21 @@ const findAgentsByName = (client: CheckfuClient, name: string) =>
 		)
 	})
 
+const uniqueAgent = (client: CheckfuClient, name: string) =>
+	Effect.gen(function* () {
+		const matches = yield* findAgentsByName(client, name)
+		const [only, ...others] = matches
+		if (only !== undefined && others.length === 0) {
+			return only
+		}
+		if (only !== undefined) {
+			return yield* usageError(
+				`${matches.length} agents are named ${name}: ${matches.map((agent) => agent.id).join(", ")}. Pass --agent with one of these ids.`,
+			)
+		}
+		return undefined
+	})
+
 /** A named agent must exist and be the only one of that name; only the default agent is created when missing. */
 const resolveOrCreateAgent = (
 	client: CheckfuClient,
@@ -312,15 +328,9 @@ const resolveOrCreateAgent = (
 ) =>
 	Effect.gen(function* () {
 		const name = options.agentName ?? DEFAULT_AGENT_NAME
-		const matches = yield* findAgentsByName(client, name)
-		const [only, ...others] = matches
-		if (only !== undefined && others.length === 0) {
-			return only
-		}
-		if (only !== undefined) {
-			return yield* usageError(
-				`${matches.length} agents are named ${name}: ${matches.map((agent) => agent.id).join(", ")}. Pass --agent with one of these ids.`,
-			)
+		const found = yield* uniqueAgent(client, name)
+		if (found !== undefined) {
+			return found
 		}
 		if (options.agentName !== undefined) {
 			return yield* notFound(
@@ -335,9 +345,25 @@ const resolveOrCreateAgent = (
 				payload: {
 					name,
 					model: targetModel,
+					if_name_exists: "fail",
 				},
 			})
-			.pipe(Effect.mapError(formatClientError))
+			.pipe(
+				Effect.catchIf(
+					(error) => isApiErrorEnvelope(error) && error.error.code === ERROR_CODES.agentNameTaken,
+					() => Effect.succeed(null),
+				),
+				Effect.mapError(formatClientError),
+			)
+		if (created === null) {
+			const winner = yield* uniqueAgent(client, name)
+			if (winner === undefined) {
+				return yield* failure(
+					"Another command created the default agent, but it is no longer available. Run the command again.",
+				)
+			}
+			return winner
+		}
 		return {
 			id: created.id,
 			modelId: created.model.id,
