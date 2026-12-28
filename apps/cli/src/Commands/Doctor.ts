@@ -1,5 +1,5 @@
 import { DEPLOY_CONFIG_REQUIREMENTS } from "@checkfu/pi/config-manifest"
-import { RELEASE_VERSION } from "@checkfu/sdk/Api"
+import { version as cliVersion } from "../../package.json"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Clock from "effect/Clock"
@@ -284,7 +284,7 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		const report = {
 			base_url: baseUrl,
 			auth: "ok" as const,
-			cli_version: RELEASE_VERSION,
+			cli_version: cliVersion,
 			server_version: health.version,
 			browser: health.browser,
 			...(health.browser === "disabled"

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { VERSION } from "@checkfu/sdk"
 import { RELEASE_VERSION } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
@@ -12,18 +13,21 @@ const openApiVersionOf = Schema.decodeUnknownSync(
 )
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")
 
-it("gives the server, the CLI and both SDKs one release number", () => {
-	const release = versionOf(read("apps/cli/package.json")).version
-	expect(RELEASE_VERSION).toBe(release)
-	expect(GENERATED_API_VERSION).toBe(release)
-	expect(versionOf(read("packages/sdk/package.json")).version).toBe(release)
-	// The Python client is installed from a release's source, so it has that release's number.
-	expect(read("packages/sdk-python/pyproject.toml").split("\n")).toContain(`version = "${release}"`)
+it("reports the TypeScript SDK package version", () => {
+	expect(VERSION).toBe(versionOf(read("packages/sdk/package.json")).version)
+})
+
+it("reports the server version in the API documents and MCP tools", () => {
+	expect(GENERATED_API_VERSION).toBe(RELEASE_VERSION)
 	for (const document of [
 		"openapi.json",
 		"apps/api/public/openapi.json",
 		"apps/docs/openapi.json",
 	]) {
-		expect(openApiVersionOf(read(document)).info.version, document).toBe(release)
+		expect(openApiVersionOf(read(document)).info.version, document).toBe(RELEASE_VERSION)
 	}
+})
+
+it("gives the source-installed Python SDK a package version", () => {
+	expect(read("packages/sdk-python/pyproject.toml")).toMatch(/^version = "\d+\.\d+\.\d+"$/mu)
 })
