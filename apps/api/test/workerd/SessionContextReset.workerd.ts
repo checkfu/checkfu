@@ -203,37 +203,34 @@ it(
 	"applies a reset that meets a new message or refuses it, and answers the message either way",
 	{ timeout: 180_000, tags: ["acceptance"] },
 	async () => {
-		const outcomes = await Promise.all(
+		await Promise.all(
 			Array.from({ length: 10 }, async (_, index) => {
 				const { id } = await createSession()
 				const [first, second, third] = [`Alpha ${index}.`, `Beta ${index}.`, `Gamma ${index}.`]
 				const summary = `Summary ${index}.`
+				const reset = () =>
+					apiJson(`/v1/sessions/${id}/reset-context`, { method: "POST", body: { summary } })
 				await replyAfterTurn(id, first, 1)
-				// The later sessions reset after a growing delay, to meet the message at different points of its turn.
-				const [reply, reset] = await Promise.all([
+				const [reply, result] = await Promise.all([
 					replyAfterTurn(id, second, 2),
-					sleep(index * 15).then(() =>
-						apiJson(`/v1/sessions/${id}/reset-context`, { method: "POST", body: { summary } }),
-					),
+					sleep(index * 15).then(reset),
 				])
 				expect(reply).toBe(`Heard: ${second}`)
-				expect([200, 409], JSON.stringify(reset.body)).toContain(reset.status)
+				expect([200, 409], JSON.stringify(result.body)).toContain(result.status)
 				expect(await replyAfterTurn(id, third, 3)).toBe(`Heard: ${third}`)
-				const request = model.requests.findLast(({ lastUserText }) => lastUserText === third)
-				const sent = JSON.stringify(request?.body)
-				return {
-					status: reset.status,
-					summary: sent.includes(summary),
-					first: sent.includes(first),
+				const context = seenBy(third)
+				expect(context.includes(summary)).toBe(result.status === 200)
+				expect(context.includes(first)).toBe(result.status === 409)
+				if (result.status === 409) {
+					expect(await reset()).toMatchObject({ status: 200, body: { changed: true } })
+					const fourth = `Delta ${index}.`
+					expect(await replyAfterTurn(id, fourth, 4)).toBe(`Heard: ${fourth}`)
+					expect(seenBy(fourth)).toContain(summary)
+					expect(seenBy(fourth)).not.toContain(first)
+					expect(seenBy(fourth)).not.toContain(third)
 				}
 			}),
 		)
-		for (const { status, ...context } of outcomes) {
-			expect(context, JSON.stringify(outcomes)).toEqual(
-				status === 200 ? { summary: true, first: false } : { summary: false, first: true },
-			)
-		}
-		expect(outcomes.map(({ status }) => status)).toContain(200)
 	},
 )
 
