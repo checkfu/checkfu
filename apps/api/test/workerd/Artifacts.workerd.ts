@@ -1,10 +1,14 @@
+import { MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { MAX_REQUEST_BODY_BYTES } from "../../src/Http/HttpHelpers.ts"
 import type {
+	FileResource,
 	ArtifactResource,
 	ArtifactVersionResource,
 	ArtifactFileResource,
 	ListArtifactVersionsResponse,
 } from "@checkfu/sdk/Api"
 import {
+	WORKSPACE_HEADER,
 	MAX_ARTIFACT_FILES,
 	MAX_INLINE_FILE_BYTES,
 	MAX_INLINE_TOTAL_BYTES,
@@ -40,12 +44,16 @@ const call = (
 	headers?: Readonly<Record<string, string>>,
 ) => apiFetch(path, { method, body, ...(headers === undefined ? {} : { headers }) })
 const json = <T>(response: Response) => response.json() as Promise<T>
-const uploadFile = (filename: string, bytes: Uint8Array) =>
-	fetch(`${worker.baseUrl}/v1/files?filename=${encodeURIComponent(filename)}`, {
+const upload = (query: string, body: Uint8Array | FormData, headers?: Record<string, string>) =>
+	fetch(`${worker.baseUrl}/v1/files?${query}`, {
 		method: "POST",
-		headers: { ...AUTH_HEADERS, "content-type": "application/octet-stream" },
-		body: new Blob([new Uint8Array(bytes)]),
+		headers: { ...AUTH_HEADERS, ...headers },
+		body: ArrayBuffer.isView(body)
+			? new Blob([new Uint8Array(body)], { type: "application/octet-stream" })
+			: body,
 	})
+const uploadFile = (filename: string, bytes: Uint8Array) =>
+	upload(`filename=${encodeURIComponent(filename)}`, bytes)
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe])
 const bytesOf = (length: number) =>
 	Uint8Array.from({ length }, (_, index) => (index * 37 + 11) % 256)
@@ -959,5 +967,246 @@ it(
 
 		const beyond = await call("GET", path, undefined, { range: "bytes=1000-" })
 		expect([beyond.status, beyond.headers.get("content-range")]).toEqual([416, "bytes */1000"])
+	},
+)
+
+it(
+	"accepts escaped uploads past the default body limit on create and on new versions",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		const newlines = "\n".repeat(MAX_INLINE_FILE_BYTES)
+		const files = [0, 1, 2].map((index) => ({ path: `f${index}.txt`, content: newlines }))
+		expect(JSON.stringify({ files }).length).toBeGreaterThan(MAX_INLINE_TOTAL_BYTES)
+		const created = await call("POST", "/v1/artifacts", { name: "A", files })
+		expect(created.status).toBe(201)
+		const artifact = await json<ArtifactBody>(created)
+		const medium = [{ path: "a.txt", content: "x".repeat(MAX_REQUEST_BODY_BYTES * 2) }]
+		expect(
+			(
+				await call("POST", `/v1/artifacts/${artifact.id}/versions`, {
+					version: 1,
+					files: medium,
+				})
+			).status,
+		).toBe(201)
+	},
+)
+
+it(
+	"pins an artifact link to its version and path",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		const { id } = await json<ArtifactBody>(
+			await call("POST", "/v1/artifacts", {
+				name: "Report",
+				files: [
+					{ path: "dir/a.txt", content: "first" },
+					{ path: "b.txt", content: "other" },
+				],
+			}),
+		)
+		const path = `/v1/artifacts/${id}`
+		const create = (file: string) =>
+			call("POST", path + "/links", { version: 1, file, expires_in_seconds: 900 })
+		expect((await create("missing.txt")).status).toBe(404)
+		const link = new URL((await json<{ url: string }>(await create("dir/a.txt"))).url)
+		expect(
+			(
+				await call("POST", path + "/versions", {
+					version: 1,
+					files: [{ path: "dir/a.txt", content: "second" }],
+				})
+			).status,
+		).toBe(201)
+		const response = await fetch(
+			worker.baseUrl + link.pathname + link.search + "&file=b.txt&version=2",
+		)
+		expect(await response.text()).toBe("first")
+	},
+)
+
+type UploadBody = typeof FileResource.Encoded
+
+it(
+	"admits one multipart file through the same guarded upload path",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		const workspace = await json<{ id: string }>(
+			await call("POST", "/v1/workspaces", { name: "Multipart" }),
+		)
+		const headers = { [WORKSPACE_HEADER]: workspace.id }
+		const bytes = bytesOf(80_000)
+		const form = new FormData()
+		form.append("file", new Blob([bytes], { type: "application/pdf" }), "report.pdf")
+		const key = { ...headers, "idempotency-key": "same-file" }
+		const response = await upload("", form, key)
+		expect(response.status).toBe(201)
+		const file = await json<UploadBody>(response)
+		expect(file).toMatchObject({
+			filename: "report.pdf",
+			content_type: "application/pdf",
+			mime_type: "application/pdf",
+			size: bytes.length,
+			size_bytes: bytes.length,
+			sha256: hexOf(bytes),
+		})
+		const retried = await upload("filename=report.pdf", bytes, key)
+		expect(retried.status).toBe(201)
+		expect(await json<UploadBody>(retried)).toEqual(file)
+		const downloaded = await call("GET", `/v1/files/${file.id}/content`, undefined, headers)
+		expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes)
+
+		const extra = new FormData()
+		extra.append("file", new Blob([bytes]), "first.bin")
+		extra.append("file", new Blob([bytes]), "second.bin")
+		expect((await upload("", extra, headers)).status).toBe(400)
+		const oversized = new FormData()
+		oversized.append("file", new Blob([new Uint8Array(MAX_MULTIPART_FILE_BYTES + 1)]), "large.bin")
+		expect((await upload("", oversized, headers)).status).toBe(413)
+		const listed = await json<{ data: ReadonlyArray<UploadBody> }>(
+			await call("GET", "/v1/files", undefined, headers),
+		)
+		expect(listed.data).toEqual([file])
+	},
+)
+
+const typeOf = async (query: string, header = "application/octet-stream") =>
+	(await json<UploadBody>(await upload(query, bytesOf(4), { "content-type": header }))).content_type
+
+it(
+	"takes the content type from the query, then the header, then the filename, then a default",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		expect(await typeOf("filename=notes.md")).toBe("text/markdown")
+		expect(await typeOf("filename=notes.md&content_type=text%2Fplain")).toBe("text/plain")
+		expect(await typeOf("filename=data")).toBe("application/octet-stream")
+		expect(await typeOf("filename=data", "text/csv; charset=utf-8")).toBe("text/csv; charset=utf-8")
+		expect(await typeOf("filename=notes.md", "text/plain")).toBe("text/plain")
+		expect(await typeOf("filename=data&content_type=text%2Fplain", "text/csv")).toBe("text/plain")
+		for (const untyped of ["application/x-www-form-urlencoded", "not a type"]) {
+			expect(await typeOf("filename=notes.md", untyped), untyped).toBe("text/markdown")
+		}
+	},
+)
+
+it(
+	"names the download after the file, however the name is spelled",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		const file = await json<UploadBody>(
+			await upload(`filename=${encodeURIComponent("résumé (final)'s.pdf")}`, bytesOf(4)),
+		)
+		expect(file.filename).toBe("résumé (final)'s.pdf")
+		const download = await call("GET", `/v1/files/${file.id}/content`)
+		expect(download.headers.get("content-disposition")).toBe(
+			"attachment; filename*=UTF-8''r%C3%A9sum%C3%A9%20%28final%29%27s.pdf",
+		)
+	},
+)
+
+it("stores an empty file", { timeout: 60_000, tags: ["acceptance"] }, async () => {
+	const empty = new Uint8Array(0)
+	const file = await json<UploadBody>(await upload("filename=empty.txt", empty))
+	expect(file).toMatchObject({ size: 0, sha256: hexOf(empty) })
+	const download = await call("GET", `/v1/files/${file.id}/content`)
+	expect((await download.arrayBuffer()).byteLength).toBe(0)
+})
+
+it(
+	"keeps a workflow step that saves an artifact only for a caller who may save artifacts",
+	{ timeout: 60_000, tags: ["acceptance"] },
+	async () => {
+		const { id } = await json<ArtifactBody>(
+			await call("POST", "/v1/artifacts", {
+				name: "Notes",
+				files: [{ path: "todo.md", content: "- first" }],
+			}),
+		)
+		const keyOf = async (scopes: ReadonlyArray<string>) => {
+			const key = await json<{ secret: string }>(
+				await call("POST", "/v1/api_keys", { name: scopes.join(" "), scopes }),
+			)
+			return { authorization: `Bearer ${key.secret}` }
+		}
+		const automationsOnly = await keyOf(["automations:write"])
+		const savesToo = await keyOf(["automations:write", "artifacts:write"])
+		const send = async (
+			headers: Record<string, string>,
+			method: string,
+			path: string,
+			body: unknown,
+		) => {
+			const response = await call(method, path, body, headers)
+			return { status: response.status, text: await response.text() }
+		}
+		const save = {
+			type: "artifact",
+			action: "save",
+			artifact_id: id,
+			expected_version: 1,
+			files: [{ path: "todo.md", content: "- second" }],
+		} as const
+		const done = { type: "end" } as const
+		const then = { out: "done", conflict: null, error: null }
+		const workflows = {
+			step: { start: "save", nodes: { save: { ...save, then }, done } },
+			"each item": {
+				start: "each",
+				nodes: {
+					each: {
+						type: "each",
+						items: "{{trigger.body.items}}",
+						do: save,
+						then: { out: "done", error: null },
+					},
+					done,
+				},
+			},
+			"inline branch": {
+				start: "fork",
+				nodes: {
+					fork: {
+						type: "parallel",
+						branches: {
+							notes: { type: "inline", start: "save" },
+							nothing: { type: "inline", start: "idle" },
+						},
+						then: { out: "done", error: null },
+					},
+					save: { ...save, then: { ...then, out: "saved" } },
+					saved: done,
+					idle: done,
+					done,
+				},
+			},
+		}
+		const waits = { start: "done", nodes: { done } }
+		for (const [name, workflow] of Object.entries(workflows)) {
+			const plain = await send(automationsOnly, "POST", "/v1/automations", { name, ...waits })
+			expect(plain.status, plain.text).toBe(201)
+			const path = `/v1/automations/${(JSON.parse(plain.text) as { id: string }).id}`
+			const draft = { revision: 0, base_revision: 1, definition: { name, ...workflow } }
+			const changes = [
+				["POST", "/v1/automations", { name, ...workflow }],
+				["PUT", `${path}/draft`, draft],
+				["POST", `${path}/draft/publish`, { revision: 1 }],
+				// The save step is as it was published; only the end of the workflow changes.
+				[
+					"POST",
+					path,
+					{ ...workflow, nodes: { ...workflow.nodes, done: { ...done, result: "Kept" } } },
+				],
+			] as const
+			for (const [method, at, body] of changes) {
+				const refused = await send(automationsOnly, method, at, body)
+				expect(refused.status, `${name} ${method} ${at} ${refused.text}`).toBe(403)
+				expect(refused.text).toContain("artifacts:write")
+				const saved = await send(savesToo, method, at, body)
+				expect(saved.status, `${name} ${method} ${at} ${saved.text}`).toBeLessThan(300)
+			}
+			// The saved step stays while something else changes.
+			const renamed = await send(automationsOnly, "POST", path, { name: `${name} 2` })
+			expect(renamed.status, renamed.text).toBe(200)
+		}
 	},
 )
