@@ -558,6 +558,7 @@ class LocalToolsResult:
     With the stop reason `requires_action`, `pending_ids` are the calls that wait for someone else.
     `interrupted` is True when an interrupt ended the turn: its stop reason is `end_turn`, as after a reply.
     A server that does not say so yet leaves it False.
+    `truncated` is True when the model reached its output limit while writing the returned answer.
     """
 
     text: str
@@ -565,6 +566,7 @@ class LocalToolsResult:
     pending_ids: Sequence[str]
     tool_runs: Sequence[LocalToolRun]
     interrupted: bool = False
+    truncated: bool = False
 
 
 # The API counts a result's length in UTF-16 units.
@@ -603,6 +605,7 @@ class _LocalTurn:
         self._calls = {}
         self._answered = set()
         self._text = ""
+        self._truncated = False
         self._runs = []
         self._stopped = None
         self._interrupted = False
@@ -640,7 +643,9 @@ class _LocalTurn:
                     self._stopped = reason, ()
         elif kind == "agent.message":
             text = "".join(block["text"] for block in event["content"] if block["type"] == "text")
-            self._text = text or self._text
+            if text or event.get("truncated"):
+                self._text = text
+                self._truncated = event.get("truncated", False)
         elif kind == "agent.custom_tool_use":
             # A call with a server's name asks a person for the input that server needs.
             if event["name"] in self._tools and "mcp_server_name" not in event:
@@ -655,6 +660,7 @@ class _LocalTurn:
         reason = event["stop_reason"]
         if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
             self._turn, self._requeued, self._text = self._requeued, None, ""
+            self._truncated = False
             return {}
         waiting = tuple(reason.get("event_ids", ()))
         if reason["type"] == "requires_action":
@@ -698,7 +704,7 @@ class _LocalTurn:
         if self._stopped is None:
             return None
         reason, pending = self._stopped
-        return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted)
+        return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted, self._truncated)
 
 
 def _list_method(method):

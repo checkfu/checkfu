@@ -123,7 +123,9 @@ with Checkfu() as client:
     })
     session = client.sessions.create(body={"agent": agent["id"]})
     result = client.run_with_local_tools(session["id"], "Where is order 1042?", {"lookup_order": lookup_order})
-    if result.stop_reason == "end_turn" and not result.interrupted:
+    if result.truncated:
+        print("The model reached its output limit.", result.text)
+    elif result.stop_reason == "end_turn" and not result.interrupted:
         print(result.text)
     else:
         print("No answer:", "interrupted" if result.interrupted else result.stop_reason)
