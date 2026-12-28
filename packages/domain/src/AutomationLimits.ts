@@ -1,0 +1,2 @@
+export const MAX_LIVE_AUTOMATIONS = 100
+export const MAX_SESSION_AUTOMATIONS = 3
