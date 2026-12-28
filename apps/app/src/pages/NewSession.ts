@@ -1,3 +1,4 @@
+import { isViewer, mayWrite, ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import { GetRunningExperiment } from "../effect-ui/AgentExperimentRead.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { credentialErrorFor } from "../session-errors.ts"
@@ -1756,6 +1757,7 @@ export const NewSession = Html.component({
 	message: PageMessage,
 	restore: false,
 	queries: {
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
 		agents: { query: ListWorkspaceItems, args: () => ({ kind: "agents" as const }) },
 		environments: { query: ListWorkspaceItems, args: () => ({ kind: "environments" as const }) },
 	},
@@ -1802,15 +1804,23 @@ export const NewSession = Html.component({
 								}),
 					],
 				}),
-				source
-					? SessionDraftFromWorkspace(h, {
-							key: source,
-							props: { source, search: h.props, ...lists },
-							onEmit: (action) => action,
-							fallback: (result) => loadingPart(h, result, "source workspace"),
-						})
-					: renderSessionDraft(h, h.props, lists, (action) => action),
+				!mayWrite(h.queries.role)
+					? h.p
+							.attrs({ role: "status", ...sx(ui.body) })
+							.children(
+								isViewer(h.queries.role)
+									? "You have read-only access. To start a session, ask a workspace administrator for member access."
+									: "Checking workspace access…",
+							)
+					: source
+						? SessionDraftFromWorkspace(h, {
+								key: source,
+								props: { source, search: h.props, ...lists },
+								onEmit: (action) => action,
+								fallback: (result) => loadingPart(h, result, "source workspace"),
+							})
+						: renderSessionDraft(h, h.props, lists, (action) => action),
 			)
 		},
 	})
-	.pipe(Component.provide([ListWorkspaceItems.layer, ReloadWorkspaceItems.layer]))
+	.pipe(Component.provide([ListWorkspaceItems.layer, ReloadWorkspaceItems.layer, ReadRole.layer]))

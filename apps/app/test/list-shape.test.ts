@@ -91,6 +91,24 @@ it("keeps the filters and the header when there are no sessions, and says so und
 	expect(page.container.querySelector("table")).toBeNull()
 })
 
+it("lets a viewer browse Sessions without inviting them to create one", async () => {
+	stubApi(({ path }) =>
+		path === "/v1/auth/verify"
+			? { body: { type: "authentication_verified", role: "viewer" } }
+			: { body: { data: [], next_page: null, prev_page: null } },
+	)
+	const page = await mountRoute("/sessions")
+	await page.findByText("No sessions yet.")
+	expect(page.queryByRole("link", { name: "New session" })).toBeNull()
+	expect(page.getByRole("button", { name: "Open by ID" })).toBeTruthy()
+	await page.navigate("/sessions/new")
+	await page.findByText(/ask a workspace administrator for member access/u)
+	expect(page.queryByLabelText("Task")).toBeNull()
+	expect(
+		page.container.querySelector('main nav[aria-label="Breadcrumb"] a')?.getAttribute("href"),
+	).toBe("/sessions")
+})
+
 it("keeps the sessions drawn while a filter's answer is on the way", async () => {
 	const server = heldList(
 		(status) =>

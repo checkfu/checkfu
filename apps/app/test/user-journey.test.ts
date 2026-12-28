@@ -834,7 +834,7 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}, "/sessions/new")
 	try {
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe("New session"))
-		await click(page.getByText("Session options"))
+		await click(await waitFor(() => page.getByText("Session options")))
 		await type(await waitFor(() => field(page.container, "Title")), "Shared report")
 		const firstMessage = "  Read the mounted input and summarize it.\nKeep the original values. "
 		await type(field(page.container, "Task"), firstMessage)
@@ -1786,7 +1786,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							await waitFor(() =>
 								expect(page.container.querySelector("h1")?.textContent).toBe("New session"),
 							)
-							await type(field(page.container, "Task"), task)
+							await type(await waitFor(() => field(page.container, "Task")), task)
 							await waitFor(() => expect(button(page.container, "Create agent")).toBeDefined())
 							await type(field(page.container, "Model"), "gpt-6.2-sol")
 							await click(button(page.container, "Create agent"))
