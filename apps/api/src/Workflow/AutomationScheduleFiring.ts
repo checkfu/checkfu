@@ -38,14 +38,20 @@ export const scheduleTick = (input: {
 	}
 }
 
-/** The first time after `nowMs` a schedule fires, if any. */
-export const nextScheduledAt = (scheduleJson: string | null, nowMs: number): number | undefined => {
+/** A newly accepted one-time slot can already be due by the time its alarm is saved. */
+export const nextScheduledAt = (
+	scheduleJson: string | null,
+	nowMs: number,
+	accepted?: "new" | number,
+): number | undefined => {
 	const schedule = parseAutomationScheduleJson(scheduleJson)
 	if (schedule === null) {
 		return undefined
 	}
 	if (schedule.type === "once") {
-		return schedule.at > nowMs ? schedule.at : undefined
+		return accepted === "new" || schedule.at === accepted || schedule.at > nowMs
+			? schedule.at
+			: undefined
 	}
 	return upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
 }

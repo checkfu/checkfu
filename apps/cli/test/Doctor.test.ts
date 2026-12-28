@@ -225,7 +225,7 @@ describe("checkfu doctor", () => {
 					{
 						env,
 						interceptFetch: async (next, request) => {
-							if (request.method === "POST" && new URL(request.url).pathname === "/v1/sessions") {
+							if (request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")) {
 								prompts.push(await request.clone().text())
 							}
 							return new URL(request.url).pathname.endsWith("/workspace/commits")
@@ -363,3 +363,26 @@ describe("checkfu doctor", () => {
 		}),
 	)
 })
+
+it.live("reports a model refusal as a failed probe even with a reply", () =>
+	Effect.gen(function* () {
+		const cli = yield* makeTestServer({
+			generate: () =>
+				Effect.succeed({
+					thinking: null,
+					text: "I cannot help with that.",
+					input_tokens: 1,
+					output_tokens: 1,
+					stop_reason: { type: "refusal" as const },
+				}),
+		})
+		const result = yield* cli.run(
+			["--format", "json", "doctor", "--probe", "--model", "gpt-4o-mini"],
+			{ env: { CHECKFU_API_KEY: TEST_API_KEY } },
+		)
+		expect(JSON.parse(result.stdout)).toMatchObject({
+			models: { probe: { status: "failed", stop_reason: "refusal" } },
+		})
+		expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+	}),
+)

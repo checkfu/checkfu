@@ -57,6 +57,7 @@ const modelUsage = (usage: {
 
 const Day = Schema.Struct({
 	day: Schema.String,
+	stored: Schema.NullOr(Schema.Int),
 	requests: Schema.Int,
 	tokens: Schema.Int,
 	cost: Schema.String,
@@ -69,6 +70,8 @@ const Agent = Schema.Struct({
 	tokens: Schema.Int,
 	cost: Schema.String,
 })
+const storedBytes = (bytes: number) => (bytes === 1 ? "1 byte" : `${countLabel(bytes)} bytes`)
+
 const WorkspaceUsage = Schema.Struct({
 	from: Schema.String,
 	requests: Schema.Int,
@@ -76,6 +79,15 @@ const WorkspaceUsage = Schema.Struct({
 	cost: Schema.String,
 	machineMs: Schema.Int,
 	agentMs: Schema.Int,
+	storage: Schema.NullOr(
+		Schema.Struct({
+			counted_on: Schema.String,
+			bytes: Schema.Int,
+			files_bytes: Schema.Int,
+			artifacts_bytes: Schema.Int,
+			memories_bytes: Schema.Int,
+		}),
+	),
 	days: Schema.Array(Day),
 	agents: Schema.Array(Agent),
 	agentsTruncated: Schema.Boolean,
@@ -107,9 +119,11 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage
 						...modelUsage(listed.totals),
 						machineMs: listed.machine.duration_ms,
 						agentMs: listed.agent.duration_ms,
+						storage: listed.storage ?? null,
 						days: series.buckets
 							.map((bucket) => ({
 								day: bucket.bucket_start,
+								stored: bucket.storage?.bytes ?? null,
 								...modelUsage(bucket),
 								machineMs: bucket.machine.duration_ms,
 								agentMs: bucket.agent.duration_ms,
@@ -176,6 +190,7 @@ export const Usage = Html.component({
 		view: (h) => {
 			const days = usageWindowOf(h.props.days)
 			const usage = listOf(h.queries.usage, ({ days }) => days)
+			const storage = usage?.storage ?? null
 			const names = valueOf(h.queries.names)
 			const failure = errorOf(h.queries.usage)
 			const total = (label: string, value: string) =>
@@ -231,6 +246,30 @@ export const Usage = Html.component({
 									h.time.attr("datetime", usage.from).children(dayLabel(usage.from)),
 									" (UTC). Machine time is the time machines ran tool calls, with the start and setup each waited for. Agent time is the time turns ran, without the time they waited for an answer.",
 								),
+							storage === null
+								? null
+								: h.section
+										.attrs({ "aria-label": "Workspace storage", ...sx(styles.section) })
+										.children(
+											h.h2.attrs(sx(ui.medium)).children("Workspace storage"),
+											h.p
+												.attrs(sx(ui.caption))
+												.children(
+													"Latest count on ",
+													h.time
+														.attr("datetime", storage.counted_on)
+														.children(storage.counted_on.slice(0, 10)),
+													" (UTC). Includes current artifact versions and excludes session workspace snapshots.",
+												),
+											h.dl
+												.attrs(sx(styles.totals))
+												.children(
+													total("Stored", storedBytes(storage.bytes)),
+													total("Files", storedBytes(storage.files_bytes)),
+													total("Artifacts", storedBytes(storage.artifacts_bytes)),
+													total("Memories", storedBytes(storage.memories_bytes)),
+												),
+										),
 							h.section.attrs({ "aria-label": "By day", ...sx(styles.section) }).children(
 								h.h2.attrs(sx(ui.medium)).children("By day"),
 								DataTable(h, {
@@ -269,6 +308,12 @@ export const Usage = Html.component({
 											heading: "Agent time",
 											namedWhenStacked: true,
 											cell: ({ agentMs }) => durationLabel(agentMs),
+										},
+										{
+											key: "storage",
+											heading: "Stored",
+											namedWhenStacked: true,
+											cell: ({ stored }) => (stored === null ? "—" : storedBytes(stored)),
 										},
 									],
 								}),

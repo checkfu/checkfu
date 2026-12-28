@@ -1267,3 +1267,77 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 		}
 	},
 )
+
+it(
+	"still accepts a signed webhook after its one-time schedule fires",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "unused" }))
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startInbound(provider.baseUrl, signal)
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const { id } = await automationCreator(api)("scheduled-webhook", {
+				name: "Scheduled webhook",
+				start: "done",
+				nodes: { done: { type: "end", result: "ok" } },
+			})
+			const path = `/v1/automations/${id}`
+			const binding = await api.createResource<{
+				id: string
+				path: string
+				signing_secret: string
+			}>("/v1/inbound_bindings", { type: "webhook", automation_id: id })
+			const at = new Date(Date.now() + 5000).toISOString()
+			const edited = await api.apiJson(path, {
+				method: "POST",
+				body: { schedule: { type: "once", at } },
+				signal,
+			})
+			expect(edited.status, JSON.stringify(edited.body)).toBe(200)
+			await expect
+				.poll(() => api.apiJson(`${path}/runs/1`, { signal }), { timeout: 40_000 })
+				.toMatchObject({
+					status: 200,
+					body: { status: "succeeded", trigger: { type: "schedule", scheduled_at: at } },
+				})
+			const deliver = (key: string) =>
+				fetch(baseUrl + binding.path, {
+					method: "POST",
+					body: "{}",
+					headers: signedWebhookHeaders(
+						binding.signing_secret,
+						key,
+						Math.floor(Date.now() / 1000),
+						"{}",
+					),
+					signal,
+				})
+			const first = await deliver("after-schedule")
+			expect(first.status, await first.clone().text()).toBe(200)
+			const receipt: unknown = await first.json()
+			expect(await (await deliver("after-schedule")).json()).toEqual(receipt)
+			const second = await api.apiJson<{ id: string }>(`${path}/runs/2`, { signal })
+			expect(second.status).toBe(200)
+			expect(receipt).toEqual({ run_id: second.body.id })
+			expect((await api.apiJson(path, { signal })).body).toMatchObject({
+				status: "active",
+				upcoming_runs_at: [],
+				triggers: { incoming: [{ id: binding.id }] },
+			})
+			expect((await api.apiJson(`${path}/pause`, { method: "POST", signal })).status).toBe(200)
+			expect((await deliver("manual-pause")).status).toBe(409)
+			expect(
+				(await api.apiFetch(`/v1/inbound_bindings/${binding.id}`, { method: "DELETE" })).status,
+			).toBe(200)
+		} finally {
+			await worker?.stop()
+			await provider.close()
+		}
+	},
+)

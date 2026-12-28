@@ -160,6 +160,21 @@ it("leaves out a turn whose answer the source never published", async () => {
 	}
 })
 
+it("hands over an empty context after a reset without a summary", async () => {
+	const world = conversations()
+	try {
+		const source = await world.open()
+		await ask(source, 1, "The river is the Tay")
+		expect(await Effect.runPromise(changePiContext(source, { _tag: "Reset" }))).toBe("changed")
+		const target = await world.open()
+		expect(await fork(source, target, { turn: 1, unpublishedOperationIds: [] })).toBe(true)
+		await ask(target, 2, "Which river?")
+		expect(world.contexts.at(-1)).toEqual(["user: Which river?"])
+	} finally {
+		await world.close()
+	}
+})
+
 it("hands over a compacted context as its summary and what came after", async () => {
 	const world = conversations()
 	try {

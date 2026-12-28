@@ -1,3 +1,4 @@
+import { MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -175,6 +176,77 @@ describe(
 	"messages sent to a session on the whole stack",
 	{ timeout: 300_000, tags: ["acceptance"] },
 	() => {
+		it("lists waiting messages at capacity, refuses overflow and reuses a cancelled slot", async () => {
+			const session = await created("/v1/sessions", { agent, environment_id })
+			const headers = { [WORKSPACE_HEADER]: workspace }
+			const path = `/v1/sessions/${session}`
+			const inputs = async () => {
+				const page = await apiJson<{
+					readonly data: ReadonlyArray<{ readonly id: string }>
+					readonly next_page: string | null
+				}>(`${path}/inputs`, { headers })
+				expect(page.status).toBe(200)
+				expect(page.body.next_page).toBeNull()
+				return page.body.data
+			}
+			const cancel = (id: string) => apiJson(`${path}/inputs/${id}`, { method: "DELETE", headers })
+			const start = "Hold the queue"
+			const hold = holdOn(start)
+			try {
+				expect((await send(session, userMessage(start))).status).toBe(200)
+				await model.waitForRequest((request) => request.lastUserText === start, 120_000)
+				const waiting = Array.from({ length: MAX_PENDING_USER_MESSAGES }, (_, i) => `wait ${i + 1}`)
+				for (const text of waiting) {
+					expect((await send(session, userMessage(text))).status).toBe(200)
+				}
+				const full = await send(session, userMessage("one too many"))
+				expect(full.status).toBe(429)
+				expect(full.body).toHaveProperty("error.code", "session_queue_full")
+				expect(full.body).toHaveProperty(
+					"error.message",
+					expect.stringContaining(`${MAX_PENDING_USER_MESSAGES} messages waiting`),
+				)
+				const listed = await inputs()
+				expect(listed).toMatchObject(
+					waiting.map((text) => ({
+						type: "session_input",
+
+						turn: 2,
+						content: [{ type: "text", text }],
+					})),
+				)
+				const ids = listed.map((input) => input.id)
+				expect(new Set(ids).size).toBe(MAX_PENDING_USER_MESSAGES)
+				for (const id of ids) {
+					expect(id).toEqual(expect.any(String))
+				}
+				const first = ids[0] ?? ""
+				expect(await cancel(first)).toEqual({
+					status: 200,
+					body: { type: "session_input_cancelled", id: first },
+				})
+				expect((await cancel(first)).status).toBe(404)
+				const after = await inputs()
+				expect(after.map((input) => input.id)).toEqual(ids.slice(1))
+				const events = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+					`${path}/events?limit=100`,
+					{ headers },
+				)
+				expect(events.status).toBe(200)
+				expect(events.body.data.map((event) => event.id)).not.toContain(first)
+				expect((await send(session, userMessage("room again"))).status).toBe(200)
+				expect(await inputs()).toHaveLength(MAX_PENDING_USER_MESSAGES)
+				for (const input of after) {
+					expect((await cancel(input.id)).status).toBe(200)
+				}
+			} finally {
+				hold.resolve()
+			}
+			await expect
+				.poll(() => messages(session), { timeout: 120_000, interval: 500 })
+				.toContain("agent.message: Answer after: Hold the queue | room again")
+		})
+
 		it("answers a text message sent before a turn's next model call within that turn", async () => {
 			const session = await created("/v1/sessions", { agent, environment_id })
 			const hold = holdOn("Find the report", {

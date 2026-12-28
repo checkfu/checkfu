@@ -5,7 +5,12 @@ import type {
 	ListSessionEventsResponse,
 	TestAutomationBody,
 } from "@checkfu/sdk/Api"
-import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	MAX_AUTOMATION_DESCRIPTION_LENGTH,
+	MAX_AUTOMATION_NAME_LENGTH,
+	WORKSPACE_HEADER,
+} from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
 	automationWorkflowTestFixture,
@@ -37,11 +42,531 @@ const fillStep = (next: string) => ({
 	then: { out: next, error: null },
 })
 
+const childInputGraph = (target: string) =>
+	({
+		start: "child",
+		nodes: {
+			child: {
+				type: "run",
+				automation_id: target,
+				input: { value: "{{trigger.body.value}}" },
+				then: { out: "done", error: "refused" },
+			},
+			done: { type: "end", result: "Child result: {{nodes.child.output.result}}" },
+			refused: { type: "end", result: "Child refused" },
+		},
+	}) satisfies WorkflowGraph
+
 describe("automation workflows through native Workers", () => {
 	const { apiJson, createWorkflow, resources, setup, stop, worker, workflow } =
 		automationWorkflowTestFixture("AutomationWorkflowFixture")
 	beforeAll(setup, WORKER_SETUP_TIMEOUT)
 	afterAll(stop, 30_000)
+
+	const runHistory = async (path: string, signal: AbortSignal) => {
+		const page = await apiJson<{
+			readonly data: ReadonlyArray<typeof AutomationRunResource.Encoded>
+		}>(path, { signal })
+		expect(page.status).toBe(200)
+		return page.body.data
+	}
+	const runAt = async (path: string, signal: AbortSignal) =>
+		(await apiJson<typeof AutomationRunResource.Encoded>(path, { signal })).body
+
+	it(
+		"runs the published workflow until its saved draft is explicitly published",
+		{ timeout: 30_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const original = {
+				name: "Published workflow",
+				metadata: { project: "inventory" },
+				start: "done",
+				nodes: { done: { type: "end", result: "first revision" } },
+			} as const
+			const id = await createWorkflow(original, signal)
+			const path = `/v1/automations/${id}`
+			const empty = await apiJson(`${path}/draft`, { signal })
+			expect(empty.status).toBe(200)
+			expect(empty.body).toMatchObject({ revision: 0, draft: { status: "empty" } })
+			const definition = {
+				name: "Draft workflow",
+				description: "Use the new inventory result.",
+				start: "after",
+				nodes: { after: { type: "end", result: "second revision" } },
+			} as const
+			const saved = await apiJson(`${path}/draft`, {
+				signal,
+				method: "PUT",
+				body: {
+					revision: 0,
+					base_revision: 1,
+					definition,
+				},
+			})
+			expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+			expect(saved.body).toMatchObject({
+				revision: 1,
+				draft: { status: "saved", base_revision: 1, definition },
+			})
+			const live = await apiJson(path, { signal })
+			expect(live.body).toMatchObject({ revision: 1, ...original })
+			expect((await apiJson(`${path}/run`, { signal, method: "POST" })).status).toBe(201)
+			await expect
+				.poll(() => runHistory(`${path}/runs?order=asc`, signal), { timeout: 20_000 })
+				.toMatchObject([
+					{ run: 1, status: "succeeded", result: "first revision", session_id: null },
+				])
+			const stale = await apiJson(`${path}/draft/publish`, {
+				signal,
+				method: "POST",
+				body: { revision: 0 },
+			})
+			expect(stale.status).toBe(409)
+			const published = await apiJson(`${path}/draft/publish`, {
+				signal,
+				method: "POST",
+				body: { revision: 1 },
+			})
+			expect(published.status).toBe(200)
+			expect(published.body).toEqual({
+				automation_id: id,
+				revision: 2,
+				draft_revision: 2,
+			})
+			const revised = await apiJson(path, { signal })
+			expect(revised.body).toMatchObject({
+				...definition,
+				revision: 2,
+				metadata: original.metadata,
+			})
+			const consumed = await apiJson(`${path}/draft`, { signal })
+			expect(consumed.body).toMatchObject({ revision: 2, draft: { status: "empty" } })
+			expect((await apiJson(`${path}/run`, { signal, method: "POST" })).status).toBe(201)
+			await expect
+				.poll(() => runHistory(`${path}/runs?order=asc`, signal), { timeout: 20_000 })
+				.toMatchObject([
+					{ run: 1, status: "succeeded", result: "first revision", session_id: null },
+					{ run: 2, status: "succeeded", result: "second revision", session_id: null },
+				])
+		},
+	)
+
+	it(
+		"says why a draft request is refused and what to send instead",
+		{ timeout: 30_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const definition = {
+				name: "Workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "first" } },
+			} as const
+			const id = await createWorkflow(definition, signal)
+			const path = `/v1/automations/${id}`
+			const refusal = async (method: string, route: string, body?: unknown) => {
+				const answer = await apiJson<{ error: { message: string; code: string } }>(
+					`${path}/${route}`,
+					{ method, body, signal },
+				)
+				expect(answer.status, JSON.stringify(answer.body)).toBe(409)
+				return answer.body.error
+			}
+			const save = (revision: number, base_revision: number) => ({
+				revision,
+				base_revision,
+				definition,
+			})
+
+			expect((await refusal("POST", "draft/publish", { revision: 0 })).message).toBe(
+				`Automation ${id} has no draft to publish. Save one first.`,
+			)
+			expect(
+				(await apiJson(`${path}/draft`, { signal, method: "PUT", body: save(0, 1) })).status,
+			).toBe(200)
+			expect((await refusal("PUT", "draft", save(0, 1))).message).toBe(
+				"The draft is at revision 1, not 0. Read it and try again.",
+			)
+
+			const edited = await apiJson(path, {
+				signal,
+				method: "POST",
+				body: { name: "Edited workflow" },
+			})
+			expect(edited.status).toBe(200)
+			const moved =
+				"The published workflow is at revision 2, not 1. Compare it with the draft, then save or restore the draft with base_revision 2."
+			expect((await refusal("POST", "draft/publish", { revision: 1 })).message).toBe(moved)
+			expect((await refusal("PUT", "draft", save(1, 1))).message).toBe(moved)
+			expect(
+				(await apiJson(`${path}/draft`, { signal, method: "PUT", body: save(1, 2) })).status,
+			).toBe(200)
+
+			expect((await apiJson(`${path}/archive`, { signal, method: "POST" })).status).toBe(200)
+			for (const [method, route, body] of [
+				["GET", "draft", undefined],
+				["PUT", "draft", save(2, 2)],
+				["POST", "draft/publish", { revision: 2 }],
+				["POST", "draft/restore", { revision: 2, base_revision: 2, source_revision: 1 }],
+			] as const) {
+				expect(await refusal(method, route, body)).toMatchObject({
+					code: "resource_archived",
+					message: `Automation ${id} is archived.`,
+				})
+			}
+		},
+	)
+
+	it(
+		"restores an earlier published Automation into an empty draft",
+		{ timeout: 30_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const first = {
+				name: "First workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "original result" } },
+			} as const
+			const second = {
+				name: "Second workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "updated result" } },
+			} as const
+			const id = await createWorkflow(first, signal)
+			const path = `/v1/automations/${id}`
+			expect((await apiJson(path, { signal, method: "POST", body: second })).status).toBe(200)
+			const restore = { revision: 0, base_revision: 2, source_revision: 1 }
+			const restored = await apiJson(`${path}/draft/restore`, {
+				signal,
+				method: "POST",
+				body: restore,
+			})
+			expect(restored.status, JSON.stringify(restored.body)).toBe(200)
+			expect(restored.body).toMatchObject({
+				revision: 1,
+				draft: { status: "saved", base_revision: 2, source_revision: 1, definition: first },
+			})
+			expect((await apiJson(`${path}/draft`, { signal })).body).toEqual(restored.body)
+			expect((await apiJson(path, { signal })).body).toMatchObject({ revision: 2, ...second })
+			const occupied = await apiJson(`${path}/draft/restore`, {
+				signal,
+				method: "POST",
+				body: {
+					...restore,
+					revision: 1,
+				},
+			})
+			expect(occupied.status).toBe(409)
+			const receipt = await apiJson(`${path}/draft/publish`, {
+				signal,
+				method: "POST",
+				body: { revision: 1 },
+			})
+			expect(receipt.status, JSON.stringify(receipt.body)).toBe(200)
+			expect(receipt.body).toMatchObject({ revision: 3, draft_revision: 2 })
+			const stale = await apiJson(`${path}/draft/restore`, {
+				signal,
+				method: "POST",
+				body: {
+					...restore,
+					revision: 2,
+				},
+			})
+			expect(stale.status).toBe(409)
+			const current = await apiJson(`${path}/draft/restore`, {
+				signal,
+				method: "POST",
+				body: {
+					revision: 2,
+					base_revision: 3,
+					source_revision: 3,
+				},
+			})
+			expect(current.status).toBe(409)
+			for (const [revision, expected] of [
+				[1, first],
+				[2, second],
+				[3, first],
+			] as const) {
+				const version = await apiJson(`${path}/versions/${revision}`, { signal })
+				expect(version.status).toBe(200)
+				expect(version.body).toMatchObject({ revision, ...expected })
+			}
+			expect((await apiJson(`${path}/run`, { signal, method: "POST" })).status).toBe(201)
+			await expect
+				.poll(() => runHistory(`${path}/runs?order=asc`, signal), { timeout: 20_000 })
+				.toMatchObject([
+					{
+						automation_revision: 3,
+						status: "succeeded",
+						result: "original result",
+						session_id: null,
+					},
+				])
+		},
+	)
+
+	it(
+		"publishes a draft with both pinned default resources",
+		{ timeout: 30_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const { agentId, environmentId } = resources()
+			const original = {
+				name: "Inventory workflow",
+				start: "done",
+				nodes: { done: { type: "end", result: "Ready" } },
+			} as const
+			const id = await createWorkflow(original, signal)
+			const path = `/v1/automations/${id}`
+			const draft = {
+				revision: 0,
+				base_revision: 1,
+				definition: {
+					...original,
+					name: "📦".repeat(MAX_AUTOMATION_NAME_LENGTH),
+					description: "📦".repeat(MAX_AUTOMATION_DESCRIPTION_LENGTH),
+					agent: { type: "agent", id: agentId, version: 1 },
+					environment_id: environmentId,
+				},
+			}
+			for (const field of ["name", "description"] as const) {
+				const oversized = await apiJson(`${path}/draft`, {
+					signal,
+					method: "PUT",
+					body: {
+						...draft,
+						definition: { ...draft.definition, [field]: draft.definition[field] + "📦" },
+					},
+				})
+				expect(oversized.status).toBe(400)
+			}
+			const saved = await apiJson(`${path}/draft`, { signal, method: "PUT", body: draft })
+			expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+			const published = await apiJson(`${path}/draft/publish`, {
+				signal,
+				method: "POST",
+				body: { revision: 1 },
+			})
+			expect(published.status, JSON.stringify(published.body)).toBe(200)
+			expect((await apiJson(path, { signal })).body).toMatchObject({
+				...original,
+				revision: 2,
+				name: draft.definition.name,
+				description: draft.definition.description,
+				agent: { id: agentId, version: 1 },
+				environment_id: environmentId,
+			})
+		},
+	)
+
+	it(
+		"records one approval outcome and cancels only the named waiting step",
+		{ timeout: 30_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const graph = {
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Review item {{trigger.body.item}}",
+						then: { approved: "accepted", declined: "declined", timed_out: "declined" },
+					},
+					accepted: { type: "end", result: "accepted" },
+					declined: { type: "end", result: "declined" },
+				},
+			} satisfies WorkflowGraph
+			const id = await createWorkflow(workflow("Approval", graph), signal)
+			const automationPath = `/v1/automations/${id}`
+			const fire = () =>
+				apiJson<typeof AutomationRunResource.Encoded>(`${automationPath}/run_with_input`, {
+					signal,
+					method: "POST",
+					body: {
+						input: { item: "alpha" },
+					},
+				})
+			const queued = await fire()
+			const path = `/v1/automation_runs/${queued.body.id}`
+			await expect
+				.poll(() => runAt(path, signal), { timeout: 20_000 })
+				.toMatchObject({
+					status: "waiting",
+					wait: { node: "review", kind: "approval", message: "Review item alpha" },
+				})
+			expect(await runHistory(`${automationPath}/runs?status=waiting`, signal)).toMatchObject([
+				{ id: queued.body.id, status: "waiting" },
+			])
+			const globalHistory = `/v1/automation_runs?automation_id=${id}&status=waiting`
+			await expect
+				.poll(() => runHistory(`${globalHistory}&has_error=false`, signal), { timeout: 20_000 })
+				.toMatchObject([{ id: queued.body.id, status: "waiting", error: null }])
+			expect(await runHistory(`${globalHistory}&has_error=true`, signal)).toEqual([])
+			const answer = (runPath: string, resolution: string, node = "review") =>
+				apiJson<{ error: { message: string; code: string } }>(`${runPath}/approval`, {
+					signal,
+					method: "POST",
+					body: { node, resolution },
+				})
+			const refused = async (runPath: string, resolution: string, node?: string) => {
+				const response = await answer(runPath, resolution, node)
+				expect(response.status).toBe(409)
+				return response.body.error
+			}
+			expect((await refused(path, "approved", "wrong")).message).toContain(
+				"for an approval at step review until",
+			)
+			const workspace = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+			const setAdmission = async (new_work: "paused" | "allowed") => {
+				const result = await apiJson(workspace, {
+					method: "POST",
+					body: { admission: { new_work } },
+				})
+				expect(result.status).toBe(200)
+			}
+			try {
+				await setAdmission("paused")
+				const paused = await refused(path, "declined")
+				expect(paused.code).toBe("workspace_paused")
+				expect(paused.message).toContain("Answer again after the workspace resumes")
+			} finally {
+				await setAdmission("allowed")
+			}
+			expect((await answer(path, "declined")).status).toBe(200)
+			expect((await refused(path, "approved")).message).toContain(
+				"The approval at step review was already declined.",
+			)
+			await expect
+				.poll(() => runAt(path, signal), { timeout: 20_000 })
+				.toMatchObject({
+					status: "succeeded",
+					result: "declined",
+					steps: [{ type: "approve", exit: "declined" }, { node: "declined" }],
+				})
+			const later = await fire()
+			const laterPath = `/v1/automation_runs/${later.body.id}`
+			await expect
+				.poll(() => runAt(laterPath, signal), { timeout: 20_000 })
+				.toMatchObject({ status: "waiting" })
+			expect(
+				(await apiJson(`${laterPath}/cancel?node=review`, { signal, method: "POST" })).status,
+			).toBe(200)
+			expect(await runAt(laterPath, signal)).toMatchObject({
+				status: "cancelled",
+				steps: [{ type: "approve", exit: "cancelled" }],
+			})
+			expect((await refused(laterPath, "approved")).message).toContain("The run was cancelled.")
+		},
+	)
+
+	it(
+		"passes typed input to a child, waits for its result, and stops a cycle",
+		{ timeout: 60_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const create = (name: string, graph: WorkflowGraph) =>
+				createWorkflow(workflow(name, graph), signal)
+			const child = await create("Child approval", {
+				start: "approve",
+				nodes: {
+					approve: {
+						type: "approve",
+						message: "Approve child input",
+						then: { approved: "finish", declined: null, timed_out: null },
+					},
+					finish: { type: "end", result: "Received {{trigger.body.value}}" },
+				},
+			})
+
+			const parent = await create("Parent workflow", childInputGraph(child))
+
+			const preview = await apiJson("/v1/automations/test", {
+				signal,
+				method: "POST",
+				body: {
+					...childInputGraph(child),
+					trigger: { body: { value: 42 } },
+				},
+			})
+			expect(preview.body).toMatchObject({
+				verdict: "waiting",
+				steps: [{ type: "run", exit: null }],
+			})
+			const childPath = `/v1/automations/${child}/runs/1`
+			expect((await apiJson(childPath, { signal })).status).toBe(404)
+			const parentPath = `/v1/automations/${parent}`
+			const start = () =>
+				apiJson<typeof AutomationRunResource.Encoded>(`${parentPath}/run_with_input`, {
+					signal,
+					method: "POST",
+					body: {
+						input: { value: 42 },
+					},
+				})
+			const parentRun = await start()
+			await expect
+				.poll(() => runAt(childPath, signal), { timeout: 20_000 })
+				.toMatchObject({ status: "waiting", parent_run_id: parentRun.body.id })
+			const pending = await runAt(childPath, signal)
+			const captured = await apiJson(`/v1/automation_runs/${pending.id}/delivery`, { signal })
+			expect(captured.body).toMatchObject({ body: { value: 42 } })
+			const sibling = await apiJson<typeof AutomationRunResource.Encoded>(
+				`/v1/automations/${child}/run`,
+				{
+					signal,
+					method: "POST",
+				},
+			)
+			expect(sibling.status).toBe(201)
+			await expect
+				.poll(() => runAt(`/v1/automation_runs/${sibling.body.id}`, signal), { timeout: 20_000 })
+				.toMatchObject({ status: "waiting" })
+			const siblingApproved = await apiJson(`/v1/automation_runs/${sibling.body.id}/approval`, {
+				signal,
+				method: "POST",
+				body: { node: "approve", resolution: "approved" },
+			})
+			expect(siblingApproved.status).toBe(200)
+			const awaitingChild = await runAt(`/v1/automation_runs/${parentRun.body.id}`, signal)
+			expect({
+				status: awaitingChild.status,
+				result: awaitingChild.result,
+			}).toEqual({ status: "running", result: undefined })
+			const resolved = await apiJson(`/v1/automation_runs/${pending.id}/approval`, {
+				signal,
+				method: "POST",
+				body: { node: "approve", resolution: "approved" },
+			})
+			expect(resolved.status).toBe(200)
+			await expect
+				.poll(() => runAt(`/v1/automation_runs/${parentRun.body.id}`, signal), { timeout: 20_000 })
+				.toMatchObject({
+					status: "succeeded",
+					result: "Child result: Received 42",
+					steps: [
+						{
+							type: "run",
+							exit: "out",
+							child_run_id: pending.id,
+							output: { run_id: pending.id, status: "succeeded" },
+						},
+						{ type: "end" },
+					],
+				})
+			const updated = await apiJson(parentPath, {
+				signal,
+				method: "POST",
+				body: childInputGraph(parent),
+			})
+			expect(updated.status).toBe(200)
+			const loop = await start()
+			await expect
+				.poll(() => runAt(`/v1/automation_runs/${loop.body.id}`, signal), { timeout: 20_000 })
+				.toMatchObject({
+					result: "Child refused",
+					steps: [
+						{ exit: "error", error: { type: "workflow_child_cycle_or_depth" } },
+						{ type: "end" },
+					],
+				})
+			expect((await apiJson(`${parentPath}/runs/3`, { signal })).status).toBe(404)
+		},
+	)
 
 	it(
 		"shows an HTTP request in selected Preview and refuses invalid headers before transport",

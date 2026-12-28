@@ -91,8 +91,9 @@ export interface TenantRunIndexGroup {
 	readonly p90_first_token_ms: number | null
 }
 
-/** Newest first; `after` is the last row of the page before. */
+/** Groups span all matching runs at the time of this page, independent of the cursor. */
 export interface TenantRunIndexPage {
+	readonly groups?: ReadonlyArray<TenantRunIndexGroup>
 	readonly data: ReadonlyArray<TenantRunIndexRow>
 	readonly next: { readonly finished_at: number; readonly id: string } | null
 }
@@ -237,6 +238,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		after: { readonly finished_at: number; readonly id: string } | null,
 		limit: number,
 		order: "asc" | "desc" = "desc",
+		groupBy?: TenantRunIndexGroupBy,
 	): TenantRunIndexPage => {
 		const direction = order === "asc" ? "ASC" : "DESC"
 		const { clauses, bindings } = whereOf(filter)
@@ -254,6 +256,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		const last = data.at(-1)
 		return {
 			data,
+			...(groupBy === undefined ? {} : { groups: groupRuns(filter, groupBy) }),
 			next:
 				rows.length > limit && last !== undefined
 					? { finished_at: last.finished_at, id: last.id }

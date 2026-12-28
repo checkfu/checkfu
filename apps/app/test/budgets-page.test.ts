@@ -138,6 +138,40 @@ it("shows how much of each limit is used and what happens when it is reached", a
 	expect(page.getByRole("button", { name: "Resume Resting" })).toBeTruthy()
 })
 
+it("previews the daily rate and date without creating a budget, then clears them on edit", async () => {
+	const sent = serve([], () => ({
+		status: 201,
+		body: budget("bdg_trial", "Trial", {
+			spent_units: 0,
+			effect: {
+				daily_average_units: 2_500_000,
+				reaches_limit_at: "2026-12-21T12:00:00.000Z",
+				blocks_now: false,
+				running_session_count: 0,
+				running_automation_run_count: 0,
+			},
+		}),
+	}))
+	const page = await open()
+	await page.findByText(/No budgets/u)
+	await click(page.getByRole("button", { name: "Create budget" }))
+	await type(page.getByLabelText<HTMLInputElement>("Name"), "Trial")
+	const limit = page.getByLabelText<HTMLInputElement>("Limit in US dollars")
+	await type(limit, "50")
+	await click(page.getByRole("button", { name: "Preview" }))
+	await page.findByText(/\$2\.50 per day.*2026-12-21/u)
+	expect(writes(sent)).toEqual([
+		{
+			path: "/v1/budgets",
+			body: expect.objectContaining({ dry_run: true, hard_limit: 50_000_000 }),
+		},
+	])
+	await type(limit, "75")
+	expect(page.queryByText(/per day.*2026-12-21/u)).toBeNull()
+	await click(page.getByRole("button", { name: "Cancel" }))
+	expect(writes(sent)).toHaveLength(1)
+})
+
 it("creates a budget that stops one agent, with the limit typed in hours", async () => {
 	const sent = serve([], () => ({ status: 201, body: budget("bdg_new", "Support machines") }))
 	const page = await open()
@@ -289,10 +323,23 @@ it("says what a stricter limit stops, and saves it only when asked again", async
 	expect(page.queryByText(/2 running sessions/u)).toBeNull()
 	await type(limit, "10")
 	await submit(limit.closest("form"))
-	await page.findByRole("button", { name: "Save and stop requests" })
+	const confirm = await page.findByRole<HTMLButtonElement>("button", {
+		name: "Save and stop requests",
+	})
+	expect(confirm.disabled).toBe(true)
+	const reason = page.getByLabelText<HTMLInputElement>("Reason for stopping requests")
+	await type(reason, "   ")
+	await submit(limit.closest("form"))
+	expect(writes(sent)).toEqual([preview, preview])
+	await type(reason, "  Pilot ended  ")
+	expect(confirm.disabled).toBe(false)
 	await submit(limit.closest("form"))
 	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
-	expect(writes(sent)).toEqual([preview, preview, update])
+	expect(writes(sent)).toEqual([
+		preview,
+		preview,
+		{ ...update, body: { ...update.body, confirm: true, reason: "Pilot ended" } },
+	])
 })
 
 it("pauses a budget at once, archives it only after a confirmation, and returns the focus", async () => {

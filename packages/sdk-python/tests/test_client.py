@@ -6,6 +6,7 @@ import hmac
 import inspect
 import io
 import json
+import os
 import pickle
 import tempfile
 import threading
@@ -789,6 +790,36 @@ class Calls(BothClients):
                 self.assertIn(why, str(result))
                 self.assertEqual(sent, [])
 
+    async def test_refuses_a_file_rewritten_between_parts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "example.bin"
+            for client in (Checkfu, AsyncCheckfu):
+                path.write_bytes(b"..AAAAAAAA")
+                os.utime(path, (1_700_000_000, 1_700_000_000))
+                sent = []
+
+                def respond(request):
+                    sent.append(request.url.path)
+                    if request.url.path.endswith("/parts/1"):
+                        path.write_bytes(b"..BBBBBBBB")
+                    return httpx.Response(200, json={"id": "file_1", "part_size": 4})
+
+                transport = partial(client._transport, transport=httpx.MockTransport(respond))
+                with patch.object(client, "_transport", staticmethod(transport)), path.open("rb", buffering=0) as file:
+                    file.seek(2)
+                    api = client(base_url="https://example.test", api_key="test")
+                    if isinstance(api, AsyncCheckfu):
+                        self.addAsyncCleanup(api.aclose)
+                    else:
+                        self.addCleanup(api.close)
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        result = api.files.upload(file, filename="example.bin")
+                        if inspect.isawaitable(result):
+                            await result
+                    self.assertEqual(file.tell(), 2)
+                    self.assertEqual(len(sent), 2)
+                    self.assertTrue(sent[-1].endswith("/parts/1"))
+
     async def test_uploads_an_open_file_a_part_at_a_time(self):
         class Reads(io.BytesIO):
             asked: list[int]
@@ -821,6 +852,16 @@ class Calls(BothClients):
             self.assertEqual(result.status, 503)
         # A second try has to send the whole file, not what the first one left.
         self.assertEqual([file.tell() for file in files], [2, 2])
+
+    async def test_a_lost_completion_says_how_to_recover_the_same_file(self):
+        begun = dict(status_code=201, json={"id": "file_1", "part_size": 4})
+        lost = httpx.ReadError("receipt lost")
+        upload = lambda api: api.files.upload(b"ABC", filename="a.txt")
+        digest = hashlib.sha256(b"ABC").hexdigest()
+        for result, sent, _ in await self.both([begun, dict(status_code=200), lost], upload, max_retries=0):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual(sent[-1].url.path, "/v1/files/file_1/complete")
+            self.assertIn(f"files.complete_upload('file_1', body={{'sha256': '{digest}'}})", result.__notes__[0])
 
     async def test_starts_an_upload_again_when_the_first_answer_is_lost(self):
         begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
@@ -1259,13 +1300,23 @@ class LocalTools(BothClients):
                         "is_error": run["is_error"], "content": [{"type": "text", "text": run["output"]}],
                     } for run in calls])
 
+    async def test_keeps_the_output_cap_with_the_last_answer(self):
+        for capped in (True, False):
+            history = [running(2), {**says("Partial"), "truncated": True}]
+            if not capped:
+                history.append(says("Complete"))
+            for result, _ in await self.follow([*history, idle(2)], {}):
+                self.assertEqual(result.text, "Partial" if capped else "Complete")
+                self.assertIs(result.truncated, capped)
+
     async def test_sends_an_error_and_cuts_a_long_result(self):
         def fail(_):
             raise ValueError("No such order")
 
         history = [
             running(2), custom_call("bad", "fail"), custom_call("long", "talk"),
-            idle(2, "requires_action", "bad", "long"), running(2), idle(2),
+            idle(2, "requires_action", "bad", "long"),
+            idle(2, "requires_action", "long"), running(2), idle(2),
         ]
         long = "\N{GRINNING FACE}" * 9000
         for result, sent in await self.follow(history, {"fail": fail, "talk": lambda _: long}, 2):
@@ -1276,10 +1327,23 @@ class LocalTools(BothClients):
             self.assertTrue(cut.endswith("[Cut: the tool returned 9000 characters]"))
             self.assertEqual(result.tool_runs[1].output, long)
 
+    async def test_interrupt_during_a_function_cancels_the_rest_of_the_pause(self):
+        history = [
+            running(2), custom_call("mine"), custom_call("next"),
+            idle(2, "requires_action", "mine", "next", "approval"),
+            {**idle(2), "interrupted": True, "cancelled_event_ids": ["mine", "next", "approval"]},
+        ]
+        calls = []
+        for result, sent in await self.follow(history, {"add": calls.append}, 1, dict(status_code=409, json={})):
+            self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])
+            self.assertEqual((result.stop_reason, result.pending_ids, result.interrupted), ("end_turn", (), True))
+        self.assertEqual(len(calls), 2)
+
     async def test_leaves_what_a_person_must_answer(self):
         history = [
             running(2), custom_call("mine"), custom_call("form", mcp_server_name="docs"), custom_call("lost", "none"),
             idle(2, "requires_action", "mine", "approval", "form", "lost"),
+            idle(2, "requires_action", "approval", "form", "lost"),
         ]
         for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1):
             self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])
@@ -1411,6 +1475,18 @@ class Reconnects(BothClients):
         for result, sent, waits in await self.both([httpx.ReadError("gone")] * 6, self.follow):
             self.assertEqual((getattr(result, "__notes__", []), len(sent)), ([], 6))
             self.assertLess(sum(waits), 16)
+
+    @patch("checkfu._HEALTHY_SECONDS", 0)
+    async def test_no_progress_after_a_keepalive(self):
+        def follow(api):
+            return api.sessions.events.stream("ses_1", params={"after": 7}, max_reconnect_attempts=1)
+
+        for frame in (b"id: 8\ndata: {", b"data: {\n", b'data: {"seq":7}\n\n'):
+            stalled = dict(events(), content=b": keepalive\n\n" + frame)
+            for result, sent, waits in await self.both([stalled, stalled, self.ended], follow):
+                self.assertIsInstance(result, httpx.RemoteProtocolError)
+                self.assertEqual([r.url.params["after"] for r in sent], ["7", "7"])
+                self.assertEqual(len(waits), 1)
 
     @patch("checkfu._HEALTHY_SECONDS", 0)
     async def test_opening_keepalive_cannot_hide_repeated_read_timeouts(self):

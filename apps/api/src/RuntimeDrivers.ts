@@ -8,6 +8,8 @@ import {
 	ResourceEvents,
 	fileDeletedEvent,
 } from "./ResourceEvents.ts"
+import { Inbound } from "./Incoming/Inbound.ts"
+import { McpEventIngress } from "./Incoming/McpEventIngress.ts"
 import { McpEventRunner } from "./Incoming/McpEventRunner.ts"
 import {
 	AutomationPollDriver,
@@ -73,6 +75,29 @@ export class SessionPlatformEvents extends Context.Service<
 	(event: WebhookEventPublication) => Effect.Effect<void>
 >()("@checkfu/api/SessionPlatformEvents") {}
 
+const hasIncomingTrigger = Effect.fnUntraced(function* (workspaceId: string, automationId: string) {
+	const workspace = WorkspaceId.make(workspaceId)
+	const inbound = yield* Inbound
+	if (inbound !== null) {
+		let cursor: string | undefined
+		for (;;) {
+			const page = yield* inbound.list(cursor, workspace)
+			if (page.data.some((binding) => binding.automation_id === automationId)) {
+				return true
+			}
+			if (page.next_page === null) {
+				break
+			}
+			cursor = page.next_page
+		}
+	}
+	const events = yield* McpEventIngress
+	return (
+		events !== null &&
+		(yield* events.list(workspace, automationId)).some((entry) => entry.status !== "revoked")
+	)
+})
+
 export const automationDrivers = (
 	ready: Effect.Effect<Context.Context<AutomationRunExecutor | McpEventRunner>>,
 ) => {
@@ -92,7 +117,20 @@ export const automationDrivers = (
 			Effect.flatMap(executor, (runs) => runs.dispatchPlatformPage(page)),
 		),
 		Layer.succeed(AutomationScheduleDriver, {
-			fire: (input) => Effect.flatMap(executor, (runs) => fireScheduleTick(runs.startRun)(input)),
+			fire: (input) =>
+				Effect.gen(function* () {
+					const services = yield* ready
+					const runs = Context.get(services, AutomationRunExecutor)
+					const result = yield* fireScheduleTick(runs.startRun)(input)
+					if (result.type !== "exhausted") {
+						return result
+					}
+					const incoming = yield* Effect.provide(
+						hasIncomingTrigger(input.workspaceId, input.automationId),
+						services,
+					)
+					return incoming ? ({ type: "stop" } as const) : result
+				}),
 		}),
 		Layer.succeed(AutomationPollDriver, {
 			poll: (input) => Effect.flatMap(executor, (runs) => runs.pollAutomation(input)),

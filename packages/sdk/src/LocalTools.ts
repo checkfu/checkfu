@@ -131,6 +131,7 @@ export interface LocalToolEvent {
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
 	readonly interrupted?: boolean
+	readonly truncated?: true
 	readonly error?: { readonly type: string; readonly message?: string }
 }
 
@@ -164,6 +165,7 @@ export interface StreamedSessionEvent {
 	readonly content?: unknown
 	readonly stop_reason?: unknown
 	readonly interrupted?: unknown
+	readonly truncated?: unknown
 	readonly error?: unknown
 }
 
@@ -210,6 +212,8 @@ export interface RunWithLocalToolsResult {
 	 * otherwise, and by a server that does not send it yet.
 	 */
 	readonly interrupted?: true
+	/** True when the model reached its output limit while writing the returned answer. */
+	readonly truncated?: true
 	readonly toolRuns: ReadonlyArray<LocalToolRunRecord>
 	/** The calls the turn still waits for when `stopReason` is `requires_action`. */
 	readonly pendingIds: ReadonlyArray<string>
@@ -372,6 +376,7 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 						...(errorMessage === undefined ? {} : { message: errorMessage }),
 					},
 				}),
+		...(event.truncated === true ? { truncated: true as const } : {}),
 		...(event.interrupted === true ? { interrupted: true as const } : {}),
 		...(stopType === undefined
 			? {}
@@ -426,6 +431,7 @@ export const runWithLocalTools = async (
 	}> = []
 	let channel: SessionToolChannel | undefined
 	let assistantText = ""
+	let truncated = false
 
 	const request = { signal: options.signal }
 	const latest = await events.list(options.sessionId, { limit: 1, order: "desc" }, request)
@@ -618,6 +624,7 @@ export const runWithLocalTools = async (
 				pendingIds: ReadonlyArray<string> = [],
 			): RunWithLocalToolsResult => ({
 				text: assistantText,
+				...(truncated ? { truncated: true as const } : {}),
 				stopReason,
 				...(event.interrupted === true ? { interrupted: true as const } : {}),
 				toolRuns,
@@ -630,7 +637,8 @@ export const runWithLocalTools = async (
 						block.type === "text" && block.text !== undefined ? [block.text] : [],
 					)
 					.join("")
-				if (text.length > 0) {
+				if (text.length > 0 || event.truncated) {
+					truncated = event.truncated === true
 					assistantText = text
 				}
 			} else if (event.type === "user.custom_tool_result") {
@@ -657,11 +665,16 @@ export const runWithLocalTools = async (
 					answeringTurn = requeuedTurn
 					requeuedTurn = undefined
 					assistantText = ""
+					truncated = false
 					continue
 				}
 				const outstanding = event.stop_reason?.event_ids
 				await answer(outstanding)
-				const pendingIds = outstanding?.filter((id) => !answeredCallIds.has(id)) ?? []
+				// Submitting a result refreshes the pause, including any concurrent approvals.
+				if (outstanding?.some((id) => answeredCallIds.has(id))) {
+					continue
+				}
+				const pendingIds = outstanding ?? []
 				if (options.onRequiresAction === undefined) {
 					if (pendingIds.length > 0) {
 						return settled(stopReason, pendingIds)

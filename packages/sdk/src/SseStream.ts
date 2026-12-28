@@ -696,6 +696,7 @@ export async function* streamSse<Event>(
 				!sawDataEvent &&
 				!advancedCursor &&
 				tracker.sawCompletedKeepalive() &&
+				!tracker.hasIncompleteFrame() &&
 				elapsedMs >= healthyIdleDurationMs
 			if (streamFailure === undefined && tracker.hasIncompleteFrame()) {
 				streamFailure = { kind: "incomplete" }

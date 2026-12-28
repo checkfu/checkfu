@@ -141,7 +141,7 @@ export type AutomationObjectShape = {
 		input: Parameters<AutomationStore["archive"]>[0],
 	) => Effect.Effect<ReturnType<AutomationStore["archive"]>>
 	readonly setPauseReason: (
-		reason: string | null,
+		...args: Parameters<AutomationStore["setPauseReason"]>
 	) => Effect.Effect<ReturnType<AutomationStore["setPauseReason"]>>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
 	readonly getRecord: (
@@ -444,9 +444,9 @@ export const AutomationDOLive = AutomationDO.make(
 					}),
 				),
 			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
-			setPauseReason: (reason) =>
+			setPauseReason: (...args) =>
 				Effect.promise(async () => {
-					const changed = store().setPauseReason(reason)
+					const changed = store().setPauseReason(...args)
 					await alarms().syncPlatformAlarm()
 					return changed
 				}),

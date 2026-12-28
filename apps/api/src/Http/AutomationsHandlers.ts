@@ -2058,12 +2058,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* reject(409, "The automation changed. Reload it before trying again.")
 		})
 
-		const setPaused = Effect.fnUntraced(function* (id: AutomationId, paused: boolean) {
+		const setPaused = Effect.fnUntraced(function* (
+			id: AutomationId,
+			paused: boolean,
+			acceptedOnceAt?: number,
+		) {
 			const workspaceId = yield* CurrentWorkspace
 			const { stats } = yield* loadAutomation(id, workspaceId)
 			const changed = yield* automations
 				.forAutomation(id)
-				.setPauseReason(paused ? PAUSED_MANUALLY : null)
+				.setPauseReason(paused ? PAUSED_MANUALLY : null, acceptedOnceAt)
 			if (changed === null) {
 				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
@@ -2093,8 +2097,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					(yield* automations
 						.forAutomation(id)
 						.runOfSlot(deterministicScheduleSlotId(id, schedule.at))) !== null
-				if (problem !== null && !ran) {
-					return yield* reject(400, `${problem} Send schedule: null to unpause without one.`)
+				if (!ran) {
+					if (problem !== null) {
+						return yield* reject(400, `${problem} Send schedule: null to unpause without one.`)
+					}
+					return yield* setPaused(id, false, schedule.at)
 				}
 			}
 			return yield* setPaused(id, false)

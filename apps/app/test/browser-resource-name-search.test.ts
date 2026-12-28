@@ -238,7 +238,12 @@ it.skipIf(!required && !chrome)(
 								async () => new URL(await url()).searchParams.get("title") === "Morning",
 								"the Agent Session title filter",
 							)
-							await click(`main a[href^="/sessions/${fieldSession.id}?"]`, "Morning field notes")
+							const filtered = new URL(await url())
+							const query = new URLSearchParams({ from: filtered.pathname + filtered.search })
+							await click(
+								`main a[href="/sessions/${fieldSession.id}?${query}"]`,
+								"Morning field notes in the filtered Agent Sessions",
+							)
 							await until(
 								async () => new URL(await url()).pathname === `/sessions/${fieldSession.id}`,
 								"the exact pinned Session",

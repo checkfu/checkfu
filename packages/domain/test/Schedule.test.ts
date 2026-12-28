@@ -74,6 +74,23 @@ describe("schedule firings", () => {
 		}
 	})
 
+	it("keeps real firings before a shifted one in a half-hour gap, including one-at-a-time polling", () => {
+		const from = "2026-10-03T15:20:00Z"
+		const times = (after: number, count: number) =>
+			upcomingOccurrences("10,35 2 * * *", "Australia/Lord_Howe", after, count)
+		const expected = [
+			"2026-10-03T15:35:00.000Z",
+			"2026-10-03T15:40:00.000Z",
+			"2026-10-04T15:10:00.000Z",
+		]
+		expect(times(Date.parse(from), 3).map((at) => new Date(at).toISOString())).toEqual(expected)
+		expect(chain((at) => times(at, 1)[0], from, 3)).toEqual(expected)
+		expect(
+			upcomingOccurrences("10,40 2 * * *", "Australia/Lord_Howe", Date.parse(from), 2).map((at) =>
+				new Date(at).toISOString(),
+			),
+		).toEqual([expected[1], expected[2]])
+	})
 	it("still lists a firing that a daylight-saving gap moved past the starting point", () => {
 		const ny = DateTime.zoneMakeNamedUnsafe("America/New_York")
 		const from = Date.parse("2026-03-08T07:05:00Z")

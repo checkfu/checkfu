@@ -345,51 +345,65 @@ const resolveOrCreateAgent = (
 		}
 	})
 
-/** The agent of the new session: the object `sessions create` takes as it was given, or an ID or name. */
+const selectAgent = (
+	client: CheckfuClient,
+	given: string | undefined,
+	model: string | undefined,
+): Effect.Effect<{ agent: CreateSessionBody["agent"]; saved?: NamedAgent }, CliFailure> =>
+	Effect.gen(function* () {
+		if (given?.startsWith("{")) {
+			const { value } = yield* parseJsonOrYamlDocument(given, "--agent")
+			return { agent: yield* decodePayload(CreateSessionBody.fields.agent, value, "--agent") }
+		}
+		if (given?.startsWith(AGENT_ID_PREFIX)) {
+			return { agent: given }
+		}
+		const saved = yield* resolveOrCreateAgent(client, { agentName: given, model })
+		return { agent: saved.id, saved }
+	})
+
+const readSelection = (client: CheckfuClient, agent: Exclude<CreateSessionBody["agent"], string>) =>
+	Effect.gen(function* () {
+		const agent_id = yield* decodePayload(AgentId, agent.id, "--agent")
+		const version =
+			agent.profile === undefined
+				? agent.version
+				: (yield* client.api.agents
+						.getProfile({ params: { agent_id, name: agent.profile } })
+						.pipe(Effect.mapError(formatClientError))).version
+		const saved = yield* client.api.agents
+			.get({ params: { agent_id }, query: version === undefined ? {} : { version } })
+			.pipe(Effect.mapError(formatClientError))
+		return { modelId: saved.model.id, version: saved.version }
+	})
+
 const resolveSessionAgent = (
 	client: CheckfuClient,
 	given: string | undefined,
 	model: string | undefined,
 ): Effect.Effect<{ agent: CreateSessionBody["agent"]; aliasVersion?: number }, CliFailure> =>
 	Effect.gen(function* () {
-		if (given?.startsWith("{")) {
-			const { value } = yield* parseJsonOrYamlDocument(given, "--agent")
-			const agent = yield* decodePayload(CreateSessionBody.fields.agent, value, "--agent")
-			return {
-				agent:
-					typeof agent === "string" || model === undefined
-						? agent
-						: { ...agent, overrides: { ...agent.overrides, model } },
-			}
-		}
-		const selected = given?.startsWith(AGENT_ID_PREFIX)
-			? { id: given }
-			: yield* resolveOrCreateAgent(client, { agentName: given, model })
-		const { id } = selected
+		const selected = yield* selectAgent(client, given, model)
+		const { agent } = selected
 		if (model === undefined) {
-			return { agent: id }
+			return { agent }
 		}
+		const ref = typeof agent === "string" ? { type: "agent" as const, id: agent } : agent
 		if (!isWorkspaceModelAlias(model)) {
-			return { agent: { type: "agent" as const, id, overrides: { model } } }
+			return { agent: { ...ref, overrides: { ...ref.overrides, model } } }
 		}
-		// Only the saved agent can name a workspace alias. Traffic rules can still select another version.
-		const saved =
-			"version" in selected
-				? selected
-				: yield* client.api.agents
-						.get({ params: { agent_id: yield* decodePayload(AgentId, id, "--agent") }, query: {} })
-						.pipe(
-							Effect.mapBoth({
-								onSuccess: (a) => ({ modelId: a.model.id, version: a.version }),
-								onFailure: formatClientError,
-							}),
-						)
+		// Only the saved agent can name a workspace alias. Traffic rules and profiles can change before the session opens.
+		const saved = selected.saved ?? (yield* readSelection(client, ref))
 		if (saved.modelId !== model) {
 			return yield* usageError(
 				`This agent does not use ${model}. Set ${model} on the agent or pass a concrete model ID with --model.`,
 			)
 		}
-		return { agent: id, aliasVersion: saved.version }
+		if (typeof agent === "string" || agent.overrides?.model === undefined) {
+			return { agent, aliasVersion: saved.version }
+		}
+		const { model: _model, ...overrides } = agent.overrides
+		return { agent: { ...agent, overrides }, aliasVersion: saved.version }
 	})
 
 /** The session the prompt goes to: the one named, or a new one. */

@@ -195,16 +195,28 @@ const Write = UiSchema.TaggedEnum({
 		name: Schema.optionalKey(Schema.String),
 		limit: Schema.optionalKey(Schema.Int),
 		action: Schema.optionalKey(BudgetAction),
+		reason: Schema.optionalKey(Schema.String),
 	},
 	Pause: { id: Schema.String },
 	Resume: { id: Schema.String },
 	Archive: { id: Schema.String },
 })
 
-const updateBody = ({ name, limit, action }: typeof Write.cases.Update.Type) => ({
+const createBody = (write: typeof Write.cases.Create.Type) => ({
+	name: write.name,
+	scope_kind: write.scope,
+	...(write.target === null ? {} : { scope_resource_id: write.target }),
+	metric: write.metric,
+	window_kind: write.window,
+	hard_limit: write.limit,
+	action: write.action,
+})
+
+const updateBody = ({ name, limit, action, reason }: typeof Write.cases.Update.Type) => ({
 	...(name === undefined ? {} : { name }),
 	...(limit === undefined ? {} : { hard_limit: limit }),
 	...(action === undefined ? {} : { action }),
+	...(reason === undefined ? {} : { confirm: true, reason }),
 })
 
 /** The write a form asks for, or undefined while it cannot be saved. An edit sends only what changed. */
@@ -309,7 +321,7 @@ class ListBudgets extends Query.InfiniteService<ListBudgets>()("dashboard/ListBu
 }
 
 /** The running work a change stops at once, counted by the API up to STOPS_COUNTED of each. */
-const Stops = Schema.Struct({ sessions: Schema.Int, runs: Schema.Int })
+const Stops = Schema.Struct({ sessions: Schema.Int, runs: Schema.Int, reason: Schema.String })
 const STOPS_COUNTED = 100
 const counted = (count: number, one: string, many: string): ReadonlyArray<string> =>
 	count === 0
@@ -327,7 +339,12 @@ const stopsText = ({ sessions, runs }: typeof Stops.Type): string => {
 
 const Task = UiSchema.TaggedEnum({
 	Idle: {},
-	Form: { budget: Schema.NullOr(Budget), draft: Draft, stops: Schema.NullOr(Stops) },
+	Form: {
+		budget: Schema.NullOr(Budget),
+		draft: Draft,
+		stops: Schema.NullOr(Stops),
+		preview: Schema.optionalKey(Schema.String),
+	},
 	Archive: { id: Schema.String },
 	Resume: { id: Schema.String },
 })
@@ -342,31 +359,60 @@ const Message = UiSchema.TaggedEnum({
 	ClickedResume: { budget: Budget },
 	ChangedDraft: { change: DraftChange },
 	Closed: {},
+	ChangedReason: { value: Schema.String },
+	ClickedPreview: {},
 	Submitted: {},
 	Confirmed: {},
-	Previewed: { write: Write, stops: Schema.NullOr(Stops) },
+	Previewed: { write: Write, stops: Schema.NullOr(Stops), summary: Schema.NullOr(Schema.String) },
 	Saved: {},
 	FailedSave: { message: Schema.String },
 })
 type Message = typeof Message.Type
 
 class PreviewBudget extends Command.Service<PreviewBudget>()("dashboard/PreviewBudget", {
-	args: { write: Write.cases.Update },
+	args: {
+		write: Schema.Union([Write.cases.Update, Write.cases.Create]),
+		saveIfSafe: Schema.Boolean,
+	},
 	success: Message,
 }) {
-	static readonly layer = this.toLayer(({ write }) =>
+	static readonly layer = this.toLayer(({ write, saveIfSafe }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const { effect } = await apiRequest(budgetsUpdate, {
-					path: { budget_id: write.id },
-					body: { ...updateBody(write), dry_run: true },
-					signal,
-				})
+				const proposed =
+					write._tag === "Create"
+						? await apiRequest(budgetsCreate, {
+								body: { ...createBody(write), dry_run: true },
+								signal,
+							})
+						: await apiRequest(budgetsUpdate, {
+								path: { budget_id: write.id },
+								body: { ...updateBody(write), dry_run: true },
+								signal,
+							})
+				const { effect } = proposed
+				if (!saveIfSafe && !effect) {
+					return Message.FailedSave({ message: "Could not preview this budget." })
+				}
+				const show = BUDGET_METRICS[proposed.metric].show
+				const daily = effect?.daily_average_units
+				const date = effect?.reaches_limit_at
+				const summary = [
+					`${show(proposed.spent_units)} of ${show(proposed.hard_limit)} used.`,
+					daily === undefined || daily === null
+						? ""
+						: `Recent usage averages ${show(daily)} per day.`,
+					date ? `At this rate you’ll reach the limit on ${date.slice(0, 10)} (UTC).` : "",
+				]
+					.filter(Boolean)
+					.join(" ")
 				return Message.Previewed({
 					write,
+					summary: saveIfSafe ? null : summary,
 					stops:
 						effect?.blocks_now === true
 							? {
+									reason: "",
 									sessions: effect.running_session_count,
 									runs: effect.running_automation_run_count,
 								}
@@ -390,15 +436,7 @@ class SaveBudget extends Command.Service<SaveBudget>()("dashboard/SaveBudget", {
 				switch (write._tag) {
 					case "Create":
 						await apiRequest(budgetsCreate, {
-							body: {
-								name: write.name,
-								scope_kind: write.scope,
-								...(write.target === null ? {} : { scope_resource_id: write.target }),
-								metric: write.metric,
-								window_kind: write.window,
-								hard_limit: write.limit,
-								action: write.action,
-							},
+							body: createBody(write),
 							idempotencyKey: write.key,
 							signal,
 						})
@@ -552,28 +590,74 @@ export const Budgets = Html.component({
 					? $.model
 					: $.evolve({ task: Task.Idle(), error: null }).run(focusTrigger(task))
 			},
+			ChangedReason: ($, { value }) => {
+				const { task, saving } = $.model
+				if (task._tag !== "Form" || !task.stops || saving) {
+					return $.model
+				}
+				return $.evolve({
+					task: Task.Form({ ...task, stops: { ...task.stops, reason: value } }),
+					error: null,
+				})
+			},
+			ClickedPreview: ($) => {
+				const { task, saving } = $.model
+				if (task._tag !== "Form" || saving) {
+					return $.model
+				}
+				const write = writeOf(task.budget, task.draft)
+				if (write?._tag !== "Create" && write?._tag !== "Update") {
+					return $.model
+				}
+				return $.evolve({
+					saving: true,
+					error: null,
+					task: Task.Form({ budget: task.budget, draft: task.draft, stops: null }),
+				}).run(PreviewBudget.make({ write, saveIfSafe: false }))
+			},
 			Submitted: ($) => {
 				const { task, saving } = $.model
 				const write = task._tag === "Form" ? writeOf(task.budget, task.draft) : undefined
 				if (write === undefined || saving) {
 					return $.model
 				}
+				if (task._tag === "Form" && task.stops && write._tag === "Update") {
+					const reason = task.stops.reason.trim()
+					if (!reason) {
+						return $.model
+					}
+					return $.evolve({ saving: true, error: null }).run(
+						SaveBudget.make({ write: Write.Update({ ...write, reason }) }),
+					)
+				}
 				const started = $.evolve({ saving: true, error: null })
 				return write._tag === "Update" &&
 					(write.limit !== undefined || write.action !== undefined) &&
 					task._tag === "Form" &&
 					task.stops === null
-					? started.run(PreviewBudget.make({ write }))
+					? started.run(PreviewBudget.make({ write, saveIfSafe: true }))
 					: started.run(SaveBudget.make({ write }))
 			},
-			Previewed: ($, { write, stops }) => {
+			Previewed: ($, { write, stops, summary }) => {
 				const { task } = $.model
-				return stops === null || task._tag !== "Form"
-					? $.run(SaveBudget.make({ write }))
-					: $.evolve({
-							task: Task.Form({ budget: task.budget, draft: task.draft, stops }),
-							saving: false,
-						}).run(HtmlCommand.focus(CancelButton, ignoreFocusResult))
+				if (task._tag !== "Form") {
+					return $.model
+				}
+				if (summary === null && stops === null) {
+					return $.run(SaveBudget.make({ write }))
+				}
+				const shown = $.evolve({
+					task: Task.Form({
+						budget: task.budget,
+						draft: task.draft,
+						stops,
+						...(summary === null ? {} : { preview: summary }),
+					}),
+					saving: false,
+				})
+				return stops === null
+					? shown
+					: shown.run(HtmlCommand.focus(CancelButton, ignoreFocusResult))
 			},
 			Confirmed: ($) => {
 				const { task, saving } = $.model
@@ -620,7 +704,7 @@ export const Budgets = Html.component({
 							options.map(([id, label]) => h.option.key(id).attr("value", id).children(label)),
 						),
 				])
-			const form = ({ budget, draft, stops }: typeof Task.cases.Form.Type) => {
+			const form = ({ budget, draft, stops, preview }: typeof Task.cases.Form.Type) => {
 				const stored = draft.metric === "storage_bytes"
 				const savable = writeOf(budget, draft) !== undefined
 				const { unit } = BUDGET_METRICS[draft.metric]
@@ -762,19 +846,47 @@ export const Budgets = Html.component({
 							(value) => edited(DraftChange.Action({ value })),
 						),
 						error === null ? null : Callout(h, "error", [error]),
-						stops === null ? null : Callout(h, "error", [stopsText(stops)]),
+						preview === undefined ? null : h.p.attr("role", "status").children(preview),
+						stops === null
+							? null
+							: [
+									Callout(h, "error", [stopsText(stops)]),
+									Field(
+										h,
+										{
+											id: "budget-reason",
+											label: "Reason for stopping requests",
+											description: "This reason appears in the audit log.",
+										},
+										(attrs) => [
+											Input(h)
+												.attrs({
+													...attrs,
+													value: stops.reason,
+													maxlength: "500",
+													autocomplete: "off",
+												})
+												.disabled(saving)
+												.on("input", ({ value }) => Message.ChangedReason({ value })),
+										],
+									),
+								],
 						h.div.attrs(sx(styles.actions)).children(
 							Button(h, { type: "submit", variant: stops === null ? "default" : "destructive" })
-								.disabled(saving || !savable)
+								.disabled(saving || !savable || stops?.reason.trim() === "")
 								.children(
 									saving
-										? "Saving…"
+										? "Working…"
 										: budget === null
 											? "Create budget"
 											: stops === null
 												? "Save budget"
 												: "Save and stop requests",
 								),
+							Button(h, { type: "button", variant: "outline" })
+								.disabled(saving || !savable)
+								.on("click", Message.ClickedPreview())
+								.children("Preview"),
 							Button(h, { variant: "outline" })
 								.ref(CancelButton)
 								.disabled(saving)
