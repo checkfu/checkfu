@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs"
 import { stripVTControlCharacters } from "node:util"
 import * as Schema from "effect/Schema"
 import { parse } from "yaml"
+import { packageLegs } from "./PackageLegs.ts"
 import { DEFAULT_STEP_TIMEOUT } from "./LegDurations.ts"
 
 export const RESULT_JOB = "main result"
@@ -178,7 +179,7 @@ export const legs = (ciYaml: string): ReadonlyArray<Leg> => {
 				throw new Error(`MainTriage needs a fixed time limit on the ${key} job`)
 			}
 			const timeout = limit * COLD_FACTOR
-			const entries = job.strategy?.matrix.leg
+			const entries = key === "test-packages" ? packageLegs : job.strategy?.matrix.leg
 			if (entries === undefined) {
 				return [leg({ job: key, name: title, command: script(steps, "", {}), timeout })]
 			}

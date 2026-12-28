@@ -19,6 +19,7 @@ it("runs no lane for a change that no lane loads", () => {
 			"apps/docs/a-page.mdx",
 			"packages/sdk-python/checkfu/client.py",
 			"release-notes/a-note.md",
+			"tools/bench/a-benchmark.ts",
 		),
 	).toEqual([])
 })
