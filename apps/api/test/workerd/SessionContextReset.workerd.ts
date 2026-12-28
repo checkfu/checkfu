@@ -5,7 +5,7 @@ import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { TEST_MODEL } from "./TestModel.ts"
+import { TEST_MODEL, OTHER_TEST_MODEL } from "./TestModel.ts"
 import { TEST_API_KEY, startAlchemyDev } from "./WorkerdStack.ts"
 
 let model: FakeOpenAIResponsesServer
@@ -141,6 +141,12 @@ it(
 		)
 
 		expect(await reset({})).toMatchObject(changed)
+		const child = await apiJson<{ id: string }>(`${path}/fork`, { method: "POST", body: {} })
+		expect(child.status).toBe(201)
+		expect(await replyAfterTurn(child.body.id, "And in the fork?", 3)).toBe(
+			"Heard: And in the fork?",
+		)
+		expect(seenBy("And in the fork?")).not.toMatch(/teal|heron|What is known/u)
 		expect(await replyAfterTurn(session.id, "And now?", 3)).toBe("Heard: And now?")
 		expect(seenBy("And now?")).not.toMatch(/teal|heron|What is known/u)
 
@@ -154,6 +160,42 @@ it(
 			.toMatchObject({
 				data: [1, 2, 3].map(() => ({ usage: { input_tokens: 17, output_tokens: 9 } })),
 			})
+	},
+)
+
+it(
+	"keeps a reset across model switches without changing the event history",
+	{ timeout: 180_000, tags: ["acceptance"] },
+	async () => {
+		const { id } = await createSession()
+		const path = `/v1/sessions/${id}`
+		const switchModel = async (model: string) => {
+			const selected = await apiJson(`${path}/runtime`, { method: "POST", body: { model } })
+			expect(selected.status, JSON.stringify(selected.body)).toBe(200)
+		}
+		const reset = async (body: { summary?: string }) => {
+			expect(await apiJson(`${path}/reset-context`, { method: "POST", body })).toMatchObject({
+				status: 200,
+				body: { changed: true },
+			})
+		}
+		await replyAfterTurn(id, "old details", 1)
+		await reset({ summary: "new summary" })
+		await switchModel(OTHER_TEST_MODEL)
+		await replyAfterTurn(id, "current question", 2)
+		expect(seenBy("current question")).toContain("new summary")
+		expect(seenBy("current question")).not.toContain("old details")
+		await switchModel(TEST_MODEL)
+		await replyAfterTurn(id, "following question", 3)
+		expect(seenBy("following question")).toContain("current question")
+		expect(seenBy("following question")).not.toContain("old details")
+		await reset({})
+		await switchModel(OTHER_TEST_MODEL)
+		await replyAfterTurn(id, "starting over", 4)
+		expect(seenBy("starting over")).not.toMatch(
+			/old details|new summary|current question|following question/u,
+		)
+		expect(JSON.stringify(await listAllEvents(id))).toContain("old details")
 	},
 )
 

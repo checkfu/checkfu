@@ -21,7 +21,6 @@ export {
 	ArtifactPath,
 	ArtifactVersionFileInput,
 	MAX_ARTIFACT_BODY_BYTES,
-	MAX_ARTIFACT_FILES,
 	MAX_INLINE_FILE_BYTES,
 	MAX_INLINE_TOTAL_BYTES,
 } from "@checkfu/sdk/Schemas"

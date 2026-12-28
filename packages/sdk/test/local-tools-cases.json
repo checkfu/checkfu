@@ -1,5 +1,36 @@
 [
 	{
+		"name": "does not report an approval resolved while a local tool ran",
+		"events": [
+			{ "type": "session.status_running", "turn": 2 },
+			{
+				"type": "agent.custom_tool_use",
+				"id": "mine",
+				"tool_use_id": "mine",
+				"name": "add",
+				"input": { "a": 1, "b": 2 }
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": { "type": "requires_action", "event_ids": ["mine", "approval"] }
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": { "type": "requires_action", "event_ids": ["mine"] }
+			},
+			{ "type": "session.status_running", "turn": 2 },
+			{ "type": "session.status_idle", "turn": 2, "stop_reason": { "type": "end_turn" } }
+		],
+		"result": {
+			"text": "",
+			"stop_reason": "end_turn",
+			"pending_ids": [],
+			"tool_runs": [{ "call_id": "mine", "is_error": false, "output": "3" }]
+		}
+	},
+	{
 		"name": "answers only the calls of its own turn that still wait",
 		"events": [
 			{
@@ -204,6 +235,11 @@
 					"type": "requires_action",
 					"event_ids": ["mine", "approval", "form"]
 				}
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": { "type": "requires_action", "event_ids": ["approval", "form"] }
 			}
 		],
 		"result": {
@@ -435,6 +471,11 @@
 				"type": "session.status_idle",
 				"turn": 2,
 				"stop_reason": { "type": "requires_action", "event_ids": ["mine", "theirs"] }
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": { "type": "requires_action", "event_ids": ["theirs"] }
 			}
 		],
 		"result": {

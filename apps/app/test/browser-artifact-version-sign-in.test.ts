@@ -47,9 +47,19 @@ it.skipIf(!required && !chrome)(
 						const versions = `/v1${artifactPath}/versions`
 						const writes: Array<unknown> = []
 						let forwardWrites = 0
+						let reads = 0
 						const proxy: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const { pathname } = new URL(request.url)
+							if (request.method === "GET" && pathname === `/v1/files/${file.id}`) {
+								reads++
+								if (reads <= 2) {
+									return new Response(null, {
+										status: reads === 1 ? 401 : 503,
+										headers: { "x-should-retry": "false" },
+									})
+								}
+							}
 							if (request.method === "POST" && pathname === versions) {
 								writes.push(await request.clone().json())
 								if (writes.length === 1) {
@@ -121,6 +131,11 @@ it.skipIf(!required && !chrome)(
 									"the exact saved File",
 								)
 								await click("Use file")
+								await authenticateDraft("Your version draft is still here. Sign in to continue.")
+								await click("Retry File")
+								await contains("Selected File · appendix.txt")
+								expect(reads).toBe(3)
+								expect(writes).toHaveLength(0)
 								await until(
 									() =>
 										evaluate<boolean>(`(() => {

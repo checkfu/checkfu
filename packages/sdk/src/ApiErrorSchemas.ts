@@ -3,7 +3,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema"
 import * as Schema from "effect/Schema"
 import { ERROR_CODES, ERROR_TYPES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
-import { AutomationId, NonEmptyString } from "./Schemas.ts"
+import { AutomationId, BudgetEffect, NonEmptyString } from "./Schemas.ts"
 
 /** Schema for a branded non-empty API request identifier. */
 export const RequestId = NonEmptyString.pipe(Schema.brand("RequestId"))
@@ -80,3 +80,15 @@ export const GuardedArchiveErrors = handlerErrors(
 	}),
 )
 export const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
+
+export const BudgetUpdateErrors = [
+	...handlerErrors(
+		errorEnvelope(409, {
+			resource_id: ResourceIdField,
+			budget_effect: Schema.optionalKey(BudgetEffect),
+		}),
+	),
+	ERRORS[413],
+	ERRORS[415],
+	ERRORS[403],
+]

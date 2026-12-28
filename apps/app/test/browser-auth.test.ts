@@ -179,7 +179,7 @@ it.skipIf(!required && !chrome)(
 						["x".repeat(4200), "That entry is too long. Paste only the API key."],
 						[
 							"ck_wrong_deployment_fixture",
-							"That key was not accepted. It may have been revoked, or your access to this workspace may have ended. Use an API key of this deployment.",
+							"That key was not accepted. Use the deployment’s root key or an active key tied to a workspace member. Service keys cannot sign in.",
 						],
 					] as const) {
 						await replaceKey(entry)
@@ -224,6 +224,9 @@ it.skipIf(!required && !chrome)(
 						windowsVirtualKeyCode: 13,
 					})
 					expect(
+						await evaluate<string>(`document.querySelector("details[open]").innerText`),
+					).toContain("A service key can call the API but cannot sign in to the dashboard.")
+					expect(
 						await evaluate<ReadonlyArray<string>>(`
 							[...document.querySelectorAll("details[open] code")].map(code => code.textContent)
 						`),
@@ -245,7 +248,31 @@ it.skipIf(!required && !chrome)(
 					).toBe(destination)
 
 					await replaceKey(key)
+					await evaluate<void>(`(() => {
+						const request = window.fetch.bind(window)
+						window.fetch = async (input, init) => {
+							if (input !== "/auth/sign-in") return request(input, init)
+							window.fetch = request
+							await new Promise(resolve => { window.releaseSignIn = resolve })
+							return request(input, init)
+						}
+					})()`)
 					await submitSignIn()
+					await until(
+						() =>
+							evaluate<boolean>(
+								`typeof window.releaseSignIn === "function" && document.querySelector('button[type="submit"]').disabled`,
+							),
+						"the pending sign-in",
+					)
+					await evaluate<void>(`document.getElementById("sign-in-key").select()`)
+					await send("Input.insertText", { text: "ck_other_workspace" })
+					expect(
+						await evaluate<boolean>(
+							`document.getElementById("sign-in-key").value === ${JSON.stringify(key)}`,
+						),
+					).toBe(true)
+					await evaluate<void>("window.releaseSignIn()")
 					await until(async () => (await currentPath()) === destination, "the original deep link")
 					expect(await sessionStatus()).toBe(204)
 

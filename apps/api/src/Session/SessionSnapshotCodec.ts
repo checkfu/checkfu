@@ -43,6 +43,8 @@ export interface SessionPreviewStateRecord {
 	readonly finished_thinking_id: string | null
 }
 
+type RetainedTurn = PublishedTurn & { readonly reset?: true }
+
 /** Decoded JSON payload stored in `session_details.system_context_json`. */
 export interface SessionExtendedContext {
 	readonly created_by_member?: string
@@ -81,7 +83,7 @@ export interface SessionExtendedContext {
 	readonly model_spend_limit_micro_usd?: number
 	readonly last_reply_turn?: number
 	readonly last_context_turn?: number
-	readonly published?: ReadonlyArray<PublishedTurn>
+	readonly published?: ReadonlyArray<RetainedTurn>
 	/** A fork whose source could not hand over its context starts its conversation from `published`. */
 	readonly seed_published?: true
 	readonly turn_completed_at?: Readonly<Record<string, number>>
@@ -159,6 +161,7 @@ const StoredAutomationRunSchema = Schema.Struct({
 })
 
 const StoredPublishedTurnSchema = Schema.Struct({
+	reset: Schema.optionalKey(Schema.Literal(true)),
 	turn: Schema.Finite,
 	user: Schema.String,
 	assistant: Schema.String,
@@ -293,17 +296,21 @@ const MAX_RETAINED_CHARACTERS = 32_768
 
 /** Appends a completed turn exchange to retained history within turn and character budgets. */
 export const retainPublishedTurn = (
-	history: ReadonlyArray<PublishedTurn>,
+	history: ReadonlyArray<RetainedTurn>,
 	turn: number,
 	input: ReadonlyArray<string>,
 	reply: string,
-): ReadonlyArray<PublishedTurn> => {
+): ReadonlyArray<RetainedTurn> => {
 	const newest: PublishedTurn = {
 		turn,
 		user: truncateText(input.join("\n"), MAX_MESSAGE_TEXT_LENGTH),
 		assistant: truncateText(reply, MAX_MESSAGE_TEXT_LENGTH),
 	}
-	const kept: Array<PublishedTurn> = [newest]
+	return retainExchange(history, newest)
+}
+
+const retainExchange = (history: ReadonlyArray<RetainedTurn>, newest: RetainedTurn) => {
+	const kept: Array<RetainedTurn> = [newest]
 	let characters = newest.user.length + newest.assistant.length
 	for (const exchange of history.slice(-(MAX_RETAINED_TURNS - 1)).toReversed()) {
 		characters += exchange.user.length + exchange.assistant.length
@@ -368,6 +375,32 @@ const IMPORTED_OPENING = "(The conversation continues from before this point.)"
 const IMPORTED_NO_REPLY = "(No reply.)"
 /** The user side of the exchange that carries an import's summary. */
 const IMPORTED_SUMMARY_REQUEST = "Summarize the conversation before the messages that follow."
+
+/** Records a reset at the current turn, replacing an earlier reset at the same cut. */
+export const retainReset = (
+	history: ReadonlyArray<RetainedTurn>,
+	turn: number,
+	summary: string | undefined,
+) =>
+	retainExchange(
+		history.at(-1)?.reset && history.at(-1)?.turn === turn ? history.slice(0, -1) : history,
+		{ turn, reset: true, user: IMPORTED_SUMMARY_REQUEST, assistant: summary ?? "" },
+	)
+
+/** Selects the summary and exchanges visible after the last reset in the retained history. */
+export const publishedContext = (
+	history: ReadonlyArray<RetainedTurn>,
+): ReadonlyArray<PublishedTurn> => {
+	const index = history.findLastIndex((entry) => entry.reset)
+	const marker = history[index]
+	if (marker === undefined) {
+		return history
+	}
+	const tail = history.slice(index + 1)
+	return marker.assistant === ""
+		? tail
+		: [{ turn: marker.turn, user: marker.user, assistant: marker.assistant }, ...tail]
+}
 
 /**
  * The exchanges a session's first turn seeds its conversation with after an import: the summary, then

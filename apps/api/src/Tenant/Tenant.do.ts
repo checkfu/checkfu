@@ -61,6 +61,7 @@ import type {
 	TenantSkillUser,
 	TenantAutomationResourceClaimResult,
 	TenantBudgetCreateResult,
+	TenantBudgetUpdateResult,
 	TenantBudgetMutationResult,
 	ConnectMatch,
 	CredentialCatalogSource,
@@ -320,10 +321,7 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReturnType<TenantStore["listPeople"]>>
 	/** The runs that pass the filter, newest first by default. */
 	readonly listRunIndex: (
-		filter: TenantRunIndexFilter,
-		after: { readonly finished_at: number; readonly id: string } | null,
-		limit: number,
-		order?: "asc" | "desc",
+		...args: Parameters<TenantStore["listRunIndex"]>
 	) => Effect.Effect<TenantRunIndexPage>
 	/** The runs that pass the filter, grouped. */
 	readonly groupRunIndex: (
@@ -458,6 +456,7 @@ export type TenantObjectShape = {
 		readonly fingerprint?: string
 	}) => Effect.Effect<TenantBudgetCreateResult>
 	readonly updateWorkspaceBudget: (input: {
+		readonly confirmed?: boolean
 		readonly expected?: Pick<
 			TenantWorkspaceBudgetRecord,
 			"name" | "action" | "hard_limit" | "soft_limit"
@@ -468,9 +467,7 @@ export type TenantObjectShape = {
 		readonly soft_limit: number
 		readonly hard_limit: number
 		readonly action: TenantWorkspaceBudgetAction
-	}) => Effect.Effect<
-		TenantBudgetMutationResult | { readonly ok: false; readonly error: "changed" }
-	>
+	}) => Effect.Effect<TenantBudgetUpdateResult>
 	readonly pauseWorkspaceBudget: (
 		id: string,
 		workspaceId: string,

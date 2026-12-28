@@ -21,7 +21,7 @@ from importlib.resources import files
 from itertools import count
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -332,9 +332,27 @@ def _settle(outcome, request, repeatable, unknown):
         lost = isinstance(outcome, httpx.Response) and _BODY_LOST in outcome.extensions
         if (unknown or lost) and key is not None:
             error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
+        elif unknown and request["method"] == "POST" and (match := re.fullmatch(r"/v1/files/([^/]+)/complete", request["url"])):
+            body = request.get("json")
+            digest = body.get("sha256") if isinstance(body, Mapping) else None
+            if isinstance(digest, str) and re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+                error.add_note(
+                    "The file may already be saved. To avoid a duplicate, retry only the last step with "
+                    f"client.files.complete_upload({unquote(match[1])!r}, body={{'sha256': {digest!r}}})."
+                )
         elif unknown and (upload or not repeatable):
             error.add_note("The server may have made this change. Check before you send it again.")
         raise
+
+
+def _file_version(file):
+    """Track the open file even when its path is replaced. In-memory streams have no descriptor."""
+    try:
+        descriptor = file.fileno()
+    except (AttributeError, io.UnsupportedOperation):
+        return None
+    info = os.fstat(descriptor)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def _upload_source(data):
@@ -348,7 +366,7 @@ def _upload_source(data):
     data.seek(start)
     if size <= 0 < start:
         raise ValueError("The file has nothing left to read, it stands at its end. Call seek(0) on it to upload all of it")
-    return data, start, size
+    return data, start, size, _file_version(data)
 
 
 def _empty_upload(fields):
@@ -365,7 +383,7 @@ def _put_back(file, start, error):
             error.add_note(f"The file is no longer where it stood: {unmoved}. Open it again before the next upload.")
 
 
-def _upload_parts(upload, file, size, digest):
+def _upload_parts(upload, file, size, digest, version):
     """The request for each part. A part is in memory until it has arrived, so it can be sent again."""
     for number, at in enumerate(range(0, size, upload["part_size"]), 1):
         pieces, left = [], min(upload["part_size"], size - at)
@@ -376,6 +394,8 @@ def _upload_parts(upload, file, size, digest):
             pieces.append(piece)
             left -= len(piece)
         content = b"".join(pieces)
+        if version is not None and _file_version(file) != version:
+            raise ValueError("The file changed during upload. Open it again and retry")
         digest.update(content)
         path = f"/v1/files/{upload['id']}/parts/{number}"
         headers = {"Content-Type": "application/octet-stream"}
@@ -420,6 +440,8 @@ class _Events:
     def __init__(self):
         self.data = []
         self.first_line = True
+        self.keepalive = False
+        self.saw_field = False
         self.partial = b""
         self.after_cr = False
 
@@ -438,6 +460,11 @@ class _Events:
         if self.first_line:
             self.first_line = False
             line = line.removeprefix("\ufeff")
+        if line.startswith(":"):
+            self.keepalive = True
+            return
+        if line:
+            self.saw_field = True
         if not line and self.data:
             payload = "\n".join(self.data)
             self.data.clear()
@@ -485,12 +512,11 @@ class _Follower:
         """The request for the next connection."""
         self._events = _Events()
         self._opened = time.monotonic()
-        self._heard = self._advanced = False
+        self._advanced = False
         params = self._params if self._seq is None else self._params.set("after", self._seq)
         return {**self._request, "params": params}
 
     def feed(self, chunk):
-        self._heard = True
         for event in self._events.feed(chunk):
             seq = event.get("seq")
             if seq is not None:
@@ -506,7 +532,9 @@ class _Follower:
     def wait(self, outcome):
         """Seconds before the next connection. Raises a failure that stands or keeps repeating."""
         if self._advanced or (
-            self._heard
+            self._events.keepalive
+            and not self._events.saw_field
+            and not self._events.partial
             and not isinstance(outcome, httpx.ReadTimeout)
             and time.monotonic() - self._opened >= _HEALTHY_SECONDS
         ):
@@ -550,6 +578,7 @@ class LocalToolsResult:
     With the stop reason `requires_action`, `pending_ids` are the calls that wait for someone else.
     `interrupted` is True when an interrupt ended the turn: its stop reason is `end_turn`, as after a reply.
     A server that does not say so yet leaves it False.
+    `truncated` is True when the model reached its output limit while writing the returned answer.
     """
 
     text: str
@@ -557,6 +586,7 @@ class LocalToolsResult:
     pending_ids: Sequence[str]
     tool_runs: Sequence[LocalToolRun]
     interrupted: bool = False
+    truncated: bool = False
 
 
 # The API counts a result's length in UTF-16 units.
@@ -595,6 +625,7 @@ class _LocalTurn:
         self._calls = {}
         self._answered = set()
         self._text = ""
+        self._truncated = False
         self._runs = []
         self._stopped = None
         self._interrupted = False
@@ -632,7 +663,9 @@ class _LocalTurn:
                     self._stopped = reason, ()
         elif kind == "agent.message":
             text = "".join(block["text"] for block in event["content"] if block["type"] == "text")
-            self._text = text or self._text
+            if text or event.get("truncated"):
+                self._text = text
+                self._truncated = event.get("truncated", False)
         elif kind == "agent.custom_tool_use":
             # A call with a server's name asks a person for the input that server needs.
             if event["name"] in self._tools and "mcp_server_name" not in event:
@@ -647,15 +680,21 @@ class _LocalTurn:
         reason = event["stop_reason"]
         if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
             self._turn, self._requeued, self._text = self._requeued, None, ""
+            self._truncated = False
             return {}
-        waiting = [call for call in reason.get("event_ids", ()) if call not in self._answered]
-        mine = {call: self._calls[call] for call in waiting if call in self._calls}
-        self._answered.update(mine)
-        others = tuple(call for call in waiting if call not in mine)
-        if reason["type"] != "requires_action" or others:
-            self._stopped = reason["type"], others
-            self._interrupted = event.get("interrupted", False)
-        return {call: (self._tools[event["name"]], event["input"]) for call, event in mine.items()}
+        waiting = tuple(reason.get("event_ids", ()))
+        if reason["type"] == "requires_action":
+            # Each result refreshes the pause. An intervening answer or interrupt can cancel the rest.
+            if self._answered.intersection(waiting):
+                return {}
+            for call in waiting:
+                if call in self._calls:
+                    self._answered.add(call)
+                    use = self._calls[call]
+                    return {call: (self._tools[use["name"]], use["input"])}
+        self._stopped = reason["type"], waiting
+        self._interrupted = event.get("interrupted", False)
+        return {}
 
     def answer(self, call, outcome):
         """The body that sends what a function returned, or the exception it raised."""
@@ -685,7 +724,7 @@ class _LocalTurn:
         if self._stopped is None:
             return None
         reason, pending = self._stopped
-        return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted)
+        return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted, self._truncated)
 
 
 def _list_method(method):
@@ -904,13 +943,13 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
         time, and stands where it stood before when the upload fails.
         """
-        file, start, size = _upload_source(data)
+        file, start, size, version = _upload_source(data)
         if size == 0:
             return _decode(self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = self.files.create_upload(body={**fields, "size": size})
-            for part in _upload_parts(upload, file, size, digest):
+            for part in _upload_parts(upload, file, size, digest, version):
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 self._send(part).stream = None
             return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
@@ -1033,13 +1072,13 @@ class AsyncCheckfu(
         `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
         time, and stands where it stood before when the upload fails.
         """
-        file, start, size = _upload_source(data)
+        file, start, size, version = _upload_source(data)
         if size == 0:
             return _decode(await self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = await self.files.create_upload(body={**fields, "size": size})
-            for part in _upload_parts(upload, file, size, digest):
+            for part in _upload_parts(upload, file, size, digest, version):
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
                 (await self._send(part)).stream = None
             return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})

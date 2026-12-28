@@ -169,7 +169,7 @@ const checkDownload = (
 	runtime: PromiseSdkRuntime,
 	response: Response,
 	options: TransportRequestOptions<never> | undefined,
-	what: "file" | "workspace file",
+	what: "file" | "workspace file" | "artifact file",
 ): void => {
 	const { status } = response
 	if (status === 304) {
@@ -191,7 +191,7 @@ const checkDownload = (
 	if (received === undefined || !matchesRange(requested, received)) {
 		cancelBody(response)
 		throw permanent(
-			`${what === "file" ? "File content" : "Workspace file"} has a Content-Range that does not match the requested byte range.`,
+			`${what === "file" ? "File content" : what === "artifact file" ? "Artifact file" : "Workspace file"} has a Content-Range that does not match the requested byte range.`,
 		)
 	}
 }
@@ -427,7 +427,8 @@ class ArtifactFileVersions extends ArtifactsVersionsResource {
 			this.#runtime,
 			() => prepareArtifactContent(artifactId, version, file, options),
 			options,
-			(status) => status >= 200 && status < 300,
+			isFileContentStatus,
+			(response) => checkDownload(this.#runtime, response, options, "artifact file"),
 		)
 	}
 
@@ -449,13 +450,20 @@ class ArtifactFileVersions extends ArtifactsVersionsResource {
 				return request
 			},
 			options,
-			(response, context) =>
-				collectBinaryContent(
+			async (response, context) => {
+				checkDownload(this.#runtime, response, options, "artifact file")
+				if (response.status === 304) {
+					cancelBody(response)
+					return new Uint8Array(0)
+				}
+				return collectBinaryContent(
 					response,
 					downloadByteLimit(maxBytes, MAX_ARTIFACT_FILE_BYTES),
 					"Artifact file content",
 					context,
-				),
+				)
+			},
+			isFileContentStatus,
 		)
 	}
 }

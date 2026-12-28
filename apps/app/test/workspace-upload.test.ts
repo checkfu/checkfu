@@ -4,7 +4,7 @@ import { Schema } from "effect"
 import { BrowserHost, Html } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
 import { WorkspaceFileUpload } from "../src/pages/WorkspaceFiles.ts"
-import { button, mountView, settle } from "./native-dom.ts"
+import { button, click, mountRoute, mountView, settle, stubApi } from "./native-dom.ts"
 
 const Pair = Html.component({
 	name: "UploadPair",
@@ -86,3 +86,62 @@ it("keeps same-named upload attempts separate through cancellation, replacement 
 		await page.unmount()
 	}
 })
+
+it.each(["pending", "failed"])(
+	"keeps a %s library upload through Back to Session files",
+	async (phase) => {
+		const gate = Promise.withResolvers<{ status: number; body: unknown }>()
+		const saved = {
+			type: "file",
+			id: "file_report",
+			filename: "report.txt",
+			origin: { type: "upload" },
+			size: 5,
+			created_at: "2026-01-01T00:00:00Z",
+			content_type: "text/plain",
+			expires_at: null,
+		}
+		const sent = stubApi(({ method, path }) => {
+			if (path === "/auth/session") {
+				return { status: 204, body: null }
+			}
+			if (method === "POST") {
+				return phase === "pending" ? gate.promise : { status: 503, body: {} }
+			}
+			if (path === "/v1/files/file_report") {
+				return { body: saved }
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const page = await mountRoute("/files?session_id=sess_1")
+		try {
+			await page.findByRole("heading", { name: "Session files" })
+			const link = page.container.querySelector<HTMLAnchorElement>('main a[href="/files"]')!
+			await click(link)
+			await click(await page.findByRole("button", { name: "Upload file" }))
+			fireEvent.change(page.container.querySelector('input[type="file"]')!, {
+				target: { files: [new File(["hello"], saved.filename)] },
+			})
+			await page.findByRole("button", {
+				name: phase === "failed" ? "Retry upload" : "Cancel upload",
+			})
+			await page.back()
+			await page.findByRole("heading", { name: "Session files" })
+			expect(page.container.textContent).toContain(saved.filename)
+			await page.navigate("/files")
+			await settle()
+			if (phase === "failed") {
+				expect(button(page.container, "Retry upload").disabled).toBe(false)
+				await click(button(page.container, "Cancel upload"))
+				expect(button(page.container, "Close upload").disabled).toBe(false)
+			} else {
+				gate.resolve({ status: 201, body: saved })
+				await waitFor(() => expect(sent.some((r) => r.path === "/v1/files/file_report")).toBe(true))
+			}
+			expect(sent.filter((r) => r.method === "POST")).toHaveLength(1)
+		} finally {
+			gate.resolve({ status: 201, body: saved })
+			await page.unmount()
+		}
+	},
+)

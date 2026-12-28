@@ -6,13 +6,20 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { ApiError, apiRequest, checkfu, errorMessage, isSignedOut } from "../api.ts"
-import { Artifact, ArtifactFile, GetArtifact, RefreshArtifact } from "../effect-ui/ArtifactData.ts"
-import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
+import {
+	Artifact,
+	ArtifactFile,
+	GetArtifact,
+	RefreshArtifact,
+	ReadSource,
+	ReloadSource,
+} from "../effect-ui/ArtifactData.ts"
+import { CatalogChanged } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -50,6 +57,7 @@ const Message = UiSchema.TaggedEnum({
 	Pick: { id: Schema.String },
 	UploadBlocked: { blocked: Schema.Boolean },
 	ChooseAnother: {},
+	RetrySource: {},
 	ChangePath: { path: Schema.String },
 	Stage: {},
 	Remove: { path: Schema.String },
@@ -67,20 +75,6 @@ const Events = UiSchema.TaggedEnum({
 	Reloaded: {},
 	ReadAuthenticated: {},
 })
-
-class ReadSource extends Query.Service<ReadSource>()("dashboard/ArtifactVersionSource", {
-	args: { id: Schema.String },
-	success: Source,
-	error: CollectionError,
-	staleTime: 0,
-}) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.tryPromise({
-			try: (signal) => checkfu.files.retrieve(id, signal),
-			catch: collectionError,
-		}),
-	)
-}
 
 const request = ({ version, files }: typeof Base.Type, edits: ReadonlyArray<typeof Edit.Type>) => {
 	const changed = new Set(edits.map(({ path }) => path))
@@ -235,8 +229,14 @@ export const ArtifactVersionEditor = Html.component({
 					: $.evolve({ pending: true, focusSave: false }).run(
 							saveVersion($.props.artifact.id, $.model),
 						),
+			RetrySource: ($) =>
+				$.model.source === null ? $.model : $.run(ReloadSource.make({ id: $.model.source })),
 			Authenticated: ($) => {
-				const { problem } = $.model
+				const { problem, source } = $.model
+				if (source !== null && errorOf($.queries.source)?.signedOut) {
+					const resumed = $.run(ReloadSource.make({ id: source }))
+					return $.props.readSignIn ? resumed.emit(Events.ReadAuthenticated()) : resumed
+				}
 				if (problem?.kind !== "sign-in") {
 					return $.props.readSignIn ? $.emit(Events.ReadAuthenticated()) : $.model
 				}
@@ -256,7 +256,8 @@ export const ArtifactVersionEditor = Html.component({
 		},
 		view: (h, model) => {
 			const { base, edits, pending, replay, problem } = model
-			const { readSignIn } = h.props
+			const sourceError = errorOf(h.queries.source)
+			const readSignIn = h.props.readSignIn || sourceError?.signedOut === true
 			const savingSignIn = problem?.kind === "sign-in"
 			const signIn =
 				savingSignIn || readSignIn
@@ -272,7 +273,7 @@ export const ArtifactVersionEditor = Html.component({
 					: null
 			const next = base.version + 1
 			const source = valueOf(h.queries.source)
-			const sourceError = errorOf(h.queries.source)
+
 			const path = model.path ?? source?.filename ?? ""
 			const replacing = base.files.some((file) => file.path === path)
 			const selected =
@@ -380,7 +381,14 @@ export const ArtifactVersionEditor = Html.component({
 										source === undefined
 											? sourceError === undefined
 												? h.p.attr("role", "status").children("Loading File…")
-												: Callout(h, "error", [sourceError.message])
+												: [
+														Callout(h, "error", [sourceError.message]),
+														sourceError.unavailable || sourceError.signedOut
+															? null
+															: Button(h, { variant: "outline", size: "sm" })
+																	.on("click", Message.RetrySource())
+																	.children("Retry File"),
+													]
 											: [
 													h.p
 														.attrs(sx(ui.hint, styles.path))
@@ -472,4 +480,11 @@ export const ArtifactVersionEditor = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ReadSource.layer, SaveVersion.layer, RefreshArtifact.layer]))
+	.pipe(
+		Component.provide([
+			ReadSource.layer,
+			ReloadSource.layer,
+			SaveVersion.layer,
+			RefreshArtifact.layer,
+		]),
+	)

@@ -5824,25 +5824,30 @@ describe("@checkfu/sdk", () => {
 		)
 
 		it.live.each([
-			{ client: "Effect", stalls: true },
-			{ client: "Promise", stalls: true },
-			{ client: "Effect", stalls: false },
-			{ client: "Promise", stalls: false },
+			{ client: "Effect", end: "silence" },
+			{ client: "Promise", end: "silence" },
+			{ client: "Effect", end: "clean" },
+			{ client: "Promise", end: "clean" },
+			{ client: "Effect", end: "partial" },
+			{ client: "Promise", end: "partial" },
 		] as const)(
-			"charges silence after an opening keepalive but allows a healthy close ($client, stalls: $stalls)",
-			({ client, stalls }) =>
+			"counts only a complete idle connection as healthy ($client, $end)",
+			({ client, end }) =>
 				Effect.gen(function* () {
 					let calls = 0
 					let cancellations = 0
 					const fetch: typeof globalThis.fetch = async () => {
-						if (++calls > (stalls ? 2 : 1)) {
+						if (++calls > (end === "clean" ? 1 : 2)) {
 							return new Response(null, { status: 204 })
 						}
 						return eventStreamResponse(
 							new ReadableStream<Uint8Array>({
 								start(controller) {
 									controller.enqueue(new TextEncoder().encode(": keepalive\n\n"))
-									if (!stalls) {
+									if (end === "partial") {
+										controller.enqueue(new TextEncoder().encode("id: 8\ndata: {"))
+									}
+									if (end !== "silence") {
 										controller.close()
 									}
 								},
@@ -5854,8 +5859,8 @@ describe("@checkfu/sdk", () => {
 					}
 					const options = {
 						idleTimeoutMs: 40,
-						healthyIdleDurationMs: stalls ? 5 : 0,
-						maxReconnectAttempts: stalls ? 1 : 0,
+						healthyIdleDurationMs: end === "silence" ? 5 : 0,
+						maxReconnectAttempts: end === "clean" ? 0 : 1,
 						baseReconnectDelayMs: 1,
 					}
 					const error =
@@ -5883,12 +5888,14 @@ describe("@checkfu/sdk", () => {
 									}
 								})
 					expect(calls).toBe(2)
-					if (stalls) {
+					if (end === "silence") {
 						expect(error).toMatchObject({ _tag: "APIConnectionTimeoutError" })
 						expect(String(error)).toContain(
 							'client.sessions.events.stream("sess_wait", { after: 7 })',
 						)
 						expect(cancellations).toBe(2)
+					} else if (end === "partial") {
+						expect(error).toMatchObject({ _tag: "APIConnectionError" })
 					} else {
 						expect(error).toBeUndefined()
 					}

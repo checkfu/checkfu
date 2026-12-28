@@ -1,3 +1,4 @@
+import { environmentRuntimeProblem } from "@checkfu/domain/Environment"
 import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { ResourceKind } from "@checkfu/authoring/project"
@@ -426,7 +427,7 @@ export const environmentProblem = (
 	const config = materializeEnvironmentConfig(desired.body.config)
 	return current?.type === "environment" && current.config.type !== config.type
 		? "config.type can only be set when an environment is created. Put the new environment in another file and remove this one with --prune."
-		: setupNetworkingProblem(config)
+		: (environmentRuntimeProblem(config) ?? setupNetworkingProblem(config))
 }
 
 /** Why a resource edited outside the project is not overwritten. */

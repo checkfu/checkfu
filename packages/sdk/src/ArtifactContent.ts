@@ -1,5 +1,8 @@
 import * as Effect from "effect/Effect"
-import { collectBinaryContent, downloadByteLimit } from "./BinaryContent.ts"
+import * as HttpApiClient from "effect/http-api/HttpApiClient"
+import { CheckfuApi } from "./Api.ts"
+import { CheckfuConfigError } from "./Errors.ts"
+import { checkFileContentRange, collectBinaryContent, downloadByteLimit } from "./BinaryContent.ts"
 import type { DownloadLimits } from "./BinaryContent.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import { EffectArtifactsResource, EffectArtifactsVersionsResource } from "./generated/Resources.ts"
@@ -24,6 +27,11 @@ import type {
 type ArtifactId = PathParam<"artifacts", "getFileContent", "artifact_id">
 type ArtifactVersion = PathParam<"artifacts", "getFileContent", "version">
 type ArtifactContentQuery = EndpointQuery<"artifacts", "getFileContent">
+
+const decodeArtifactResponse = HttpApiClient.decodeResponse(CheckfuApi, {
+	group: "artifacts",
+	endpoint: "getFileContent",
+})
 
 class EffectArtifactFileVersions extends EffectArtifactsVersionsResource {
 	readonly #runtime: EffectSdkRuntime
@@ -70,11 +78,23 @@ class EffectArtifactFileVersions extends EffectArtifactsVersionsResource {
 					requestOptions,
 					() =>
 						Effect.gen(function* () {
-							const [, response] = yield* runtime.raw.artifacts.getFileContent({
+							const response = yield* runtime.raw.artifacts.getFileContent({
 								params,
 								query: { file },
-								responseMode: "decoded-and-response",
+								responseMode: "response-only",
 							})
+							if (response.status === 304) {
+								return [new Uint8Array(0), response] as const
+							}
+							if (response.status !== 200 && response.status !== 206) {
+								yield* decodeArtifactResponse(response)
+								return yield* Effect.fail(
+									new CheckfuConfigError({
+										message: "Unexpected artifact file download response.",
+									}),
+								)
+							}
+							yield* checkFileContentRange(response)
 							const bytes = yield* collectBinaryContent(response, maxBytes, "Artifact file content")
 							return [bytes, response] as const
 						}),

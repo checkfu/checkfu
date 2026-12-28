@@ -9027,6 +9027,7 @@ export type JsonCreateBudgetBodyInput = {
 	readonly dry_run?: boolean | undefined
 }
 export type JsonUpdateBudgetBodyInput = {
+	readonly confirm?: boolean | undefined
 	readonly name?: string | undefined
 	readonly soft_limit?: number | undefined
 	readonly hard_limit?: number | undefined

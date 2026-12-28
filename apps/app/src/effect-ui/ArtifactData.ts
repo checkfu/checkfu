@@ -94,3 +94,26 @@ export class RefreshArtifact extends Command.Service<RefreshArtifact>()(
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
+
+export class ReadSource extends Query.Service<ReadSource>()("dashboard/Artifact/ReadSource", {
+	args: Id.fields,
+	success: Schema.Struct({ id: Schema.String, filename: Schema.String, size: Schema.Int }),
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: (signal) => checkfu.files.retrieve(id, signal),
+			catch: collectionError,
+		}),
+	)
+}
+export class ReloadSource extends Command.Service<ReloadSource>()(
+	"dashboard/Artifact/ReloadSource",
+	{
+		args: Id.fields,
+		invalidates: (args) => [ReadSource.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}

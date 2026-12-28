@@ -429,6 +429,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							return { ...changed, effect: yield* effectOf(changed, workspaceId, nowMs) }
 						}
 						const updated = yield* tenants.forTenant(workspaceId).updateWorkspaceBudget({
+							confirmed: payload.confirm === true && payload.reason !== undefined,
 							id: params.budget_id,
 							workspace_id: workspaceId,
 							expected: {
@@ -440,6 +441,17 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							...change,
 						})
 						if (!updated.ok) {
+							if (updated.error === "confirmation_required") {
+								const proposed = budgetResource(updated.proposed, nowMs)
+								return yield* reject(
+									409,
+									"This change would start blocking model requests immediately. Review the effect and send confirm: true with a reason to continue.",
+									{
+										resource_id: params.budget_id,
+										budget_effect: yield* effectOf(proposed, workspaceId, nowMs),
+									},
+								)
+							}
 							if (updated.error === "changed") {
 								return yield* reject(
 									409,

@@ -49,7 +49,7 @@ const SignInEvent = UiSchema.TaggedEnum({ Authenticated: {} })
 const signInErrors = {
 	empty: "Enter your deployment API key.",
 	rejected:
-		"That key was not accepted. It may have been revoked, or your access to this workspace may have ended. Use an API key of this deployment.",
+		"That key was not accepted. Use the deployment’s root key or an active key tied to a workspace member. Service keys cannot sign in.",
 	oversized: "That entry is too long. Paste only the API key.",
 	limited: "Too many sign-in attempts from your network. Wait 10 seconds, then try again.",
 	failed: "Could not reach the API. Try again.",
@@ -109,6 +109,7 @@ export const SignIn = Html.component({
 		},
 		view: (h, { error }) => {
 			const embedded = h.props.embedded === true
+			const pending = h.isRunning(Authenticate)
 			const description = [h.props.description, "Use the same API key to keep what you entered."]
 				.filter(Boolean)
 				.join(" ")
@@ -139,6 +140,7 @@ export const SignIn = Html.component({
 						(attrs) => [
 							Input(h, { invalid: error !== null })
 								.ref(SignInKey)
+								.disabled(pending)
 								.onMount(FocusOnMount({ enabled: embedded }))
 								.attrs({
 									...attrs,
@@ -153,8 +155,8 @@ export const SignIn = Html.component({
 						],
 					),
 					Button(h, { type: "submit", style: ui.fullWidth })
-						.disabled(h.isRunning(Authenticate))
-						.children(h.isRunning(Authenticate) ? "Signing in…" : "Sign in"),
+						.disabled(pending)
+						.children(pending ? "Signing in…" : "Sign in"),
 					h.details
 						.attrs(sx(ui.hint))
 						.children(
@@ -162,7 +164,7 @@ export const SignIn = Html.component({
 							h.p
 								.attrs(sx(styles.helpText))
 								.children(
-									"If you were invited, use the key shown when you accepted. If you no longer have it, ask the person who invited you for another key.",
+									"A service key can call the API but cannot sign in to the dashboard. If you were invited, use the key shown when you accepted. If you no longer have it, ask the person who invited you for another key.",
 								),
 							h.p
 								.attrs(sx(styles.helpText))
