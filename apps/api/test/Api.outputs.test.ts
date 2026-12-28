@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { saved } from "./helpers/SessionFiles.ts"
 import { SessionId } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
@@ -69,25 +69,6 @@ const PNG =
 
 const ATTEMPTS = 2
 const SAVE_CUT_OFF = "400 millis"
-
-const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex")
-
-const saved = (sessionId: string, turn: number, path: string, content: string, type: string) => {
-	const size = Buffer.byteLength(content)
-	return {
-		id: expect.stringMatching(/^file_[0-9a-f]{32}$/),
-		type: "file",
-		filename: path.slice(path.lastIndexOf("/") + 1),
-		content_type: type,
-		mime_type: type,
-		size,
-		size_bytes: size,
-		sha256: sha256(content),
-		origin: { type: "session", session_id: sessionId, turn, path },
-		created_at: expect.any(String),
-		expires_at: null,
-	}
-}
 
 const request = (apiFetch: ApiFetch, method: string, path: string, body?: unknown) =>
 	sendRequest(apiFetch, {
@@ -240,43 +221,6 @@ const withSessions = async (
 }
 
 describe("A session's outputs", () => {
-	it("saves what a turn leaves in the outputs directory as files that say where they came from", () =>
-		withSessions(
-			(apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession, outputs, textOf }) =>
-				Effect.gen(function* () {
-					const session = yield* createSession
-					const report = "# Q3\n\nSales rose 12%.\n"
-					const totals = "region,total\nEMEA,4217\n"
-					onTurn(() => {
-						workspaceFiles(session.id).set(`${OUTPUTS}/report.md`, report)
-						workspaceFiles(session.id).set(`${OUTPUTS}/data/totals.csv`, totals)
-						workspaceFiles(session.id).set("/workspace/notes.md", "private")
-					})
-					yield* replyAndSave(session.id, ["Write the report."], 1)
-
-					const recorded = yield* outputs(session.id)
-					expect(recorded).toEqual({
-						type: "session_outputs",
-						session_id: session.id,
-						turn: 1,
-						status: "saved",
-						reason: null,
-						files: [
-							saved(session.id, 1, "data/totals.csv", totals, "text/csv"),
-							saved(session.id, 1, "report.md", report, "text/markdown"),
-						],
-						skipped: [],
-						recorded_at: expect.any(String),
-					})
-					const [csv, markdown] = recorded.files
-					expect(yield* textOf(csv?.id ?? "")).toBe(totals)
-					expect(yield* textOf(markdown?.id ?? "")).toBe(report)
-					expect(
-						yield* json(yield* request(apiFetch, "GET", `/v1/files/${markdown?.id ?? ""}`)),
-					).toEqual(markdown)
-				}),
-		))
-
 	it("sends one session.outputs_recorded webhook for each turn whose outputs it records", () =>
 		withSessions((apiFetch, { replyAndSave, saveOutputs, createSession }) =>
 			Effect.gen(function* () {
@@ -312,67 +256,6 @@ describe("A session's outputs", () => {
 				yield* saveOutputs({ session_id: SessionId.make(session.id), turn: 1 })
 				yield* replyAndSave(session.id, ["Again."], 2)
 				expect(yield* deliveredTo(2)).toEqual([eventFor(1), eventFor(2)])
-			}),
-		))
-
-	it("lists every file a session saved across turns, apart from uploads and other sessions", () =>
-		withSessions((apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession }) =>
-			Effect.gen(function* () {
-				const sessionA = yield* createSession
-				const sessionB = yield* createSession
-				for (const turn of [1, 2]) {
-					for (const session of [sessionA, sessionB]) {
-						onTurn(() => void workspaceFiles(session.id).set(`${OUTPUTS}/t${turn}.txt`, `${turn}`))
-						yield* replyAndSave(session.id, [`Turn ${turn}.`], turn)
-					}
-				}
-				const upload = yield* sendRequest(apiFetch, {
-					method: "POST",
-					path: "/v1/files?filename=upload.txt",
-					headers: { ...AUTH_HEADERS, "content-type": "text/plain", "content-length": "8" },
-					rawBody: "uploaded",
-				})
-				expect(upload.status).toBe(201)
-				const page = (query: string) =>
-					Effect.flatMap(
-						request(apiFetch, "GET", `/v1/files?${query}`),
-						json<{ data: ReadonlyArray<FileBody>; next_page: string | null }>,
-					)
-				const head = yield* page(`session_id=${sessionA.id}&limit=1`)
-				expect(head.data.map((file) => [file.origin.session_id, file.origin.path])).toEqual([
-					[sessionA.id, "t2.txt"],
-				])
-				expect(head.next_page).not.toBeNull()
-				const tail = yield* page(
-					`session_id=${sessionA.id}&limit=1&page=${encodeURIComponent(head.next_page ?? "")}`,
-				)
-				expect(tail.data.map((file) => [file.origin.session_id, file.origin.path])).toEqual([
-					[sessionA.id, "t1.txt"],
-				])
-				expect(tail.next_page).toBeNull()
-				const all = yield* page(`session_id=${sessionB.id}`)
-				expect(all.data.map((file) => file.origin.path)).toEqual(["t2.txt", "t1.txt"])
-				expect((yield* page("limit=10")).data.map((file) => file.origin.type)).toContain("upload")
-			}),
-		))
-
-	it("answers with no record before a turn replies, and 404 for a session that does not exist", () =>
-		withSessions((apiFetch, { createSession, outputs }) =>
-			Effect.gen(function* () {
-				const session = yield* createSession
-				expect(yield* outputs(session.id)).toEqual({
-					type: "session_outputs",
-					session_id: session.id,
-					turn: 0,
-					status: "none",
-					reason: null,
-					files: [],
-					skipped: [],
-					recorded_at: null,
-				})
-				expect((yield* request(apiFetch, "GET", "/v1/sessions/sesn_missing/outputs")).status).toBe(
-					404,
-				)
 			}),
 		))
 
@@ -1071,33 +954,6 @@ describe("A session's outputs", () => {
 						{ type: "session", session_id: session.id, turn: 1, path: "b.txt" },
 					])
 				}),
-		))
-
-	it("keeps an unchanged output's ID and first turn, gives changed bytes a new ID, and gives reverted bytes their old ID back", () =>
-		withSessions((_apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession, outputs }) =>
-			Effect.gen(function* () {
-				const session = yield* createSession
-				const files = workspaceFiles(session.id)
-				const capture = (turn: number, a: string) =>
-					Effect.gen(function* () {
-						onTurn(() => {
-							files.set(`${OUTPUTS}/a.txt`, a)
-							files.set(`${OUTPUTS}/b.txt`, "steady")
-						})
-						yield* replyAndSave(session.id, [`Turn ${turn}.`], turn)
-						const recorded = yield* outputs(session.id)
-						return recorded.files.map((file) => [file.origin.path, file.id, file.origin.turn])
-					})
-				const first = yield* capture(1, "one")
-				const second = yield* capture(2, "two")
-				const third = yield* capture(3, "one")
-				const [a1, b1] = first
-				const [a2, b2] = second
-				expect(b2).toEqual(b1)
-				expect(a2?.[1]).not.toBe(a1?.[1])
-				expect(a2?.[2]).toBe(2)
-				expect(third).toEqual(first)
-			}),
 		))
 
 	it("reads the files it lacks in calls that stay within the read budget", () =>

@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto"
 import { FileId } from "@checkfu/domain/File"
-import {
-	FILE_PART_BYTES,
-	MAX_FILE_BYTES,
-	MAX_MULTIPART_FILE_BYTES,
-	MAX_PART_UPLOAD_FILE_BYTES,
-} from "@checkfu/sdk/Limits"
+import { FILE_PART_BYTES, MAX_FILE_BYTES, MAX_PART_UPLOAD_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "vitest"
@@ -83,7 +78,7 @@ const withFiles = <A>(
 		readonly transfers: ReadonlyArray<{ readonly range: ByteRange | undefined; size: number }>
 		readonly upload: (
 			query: string,
-			body: Uint8Array | ReadableStream<Uint8Array> | FormData,
+			body: Uint8Array | ReadableStream<Uint8Array>,
 			headers?: Record<string, string>,
 		) => Effect.Effect<Response>
 	}) => Effect.Effect<A>,
@@ -178,10 +173,9 @@ const withFiles = <A>(
 							},
 						}),
 					upload: (query, body, headers) => {
-						const isFormData = Object.prototype.toString.call(body) === "[object FormData]"
 						const requestHeaders = new Headers({
 							...AUTH_HEADERS,
-							...(isFormData ? {} : { "content-type": "application/octet-stream" }),
+							"content-type": "application/octet-stream",
 							...headers,
 						})
 						const isBytes = ArrayBuffer.isView(body)
@@ -267,43 +261,6 @@ describe("Files API", () => {
 			() => now,
 		)
 	})
-	it("pins an artifact link to its version and path", () =>
-		withFiles(({ send, open }) =>
-			Effect.gen(function* () {
-				const { id } = yield* json<{ id: string }>(
-					yield* send({
-						method: "POST",
-						path: "/v1/artifacts",
-						body: {
-							name: "Report",
-							files: [
-								{ path: "dir/a.txt", content: "first" },
-								{ path: "b.txt", content: "other" },
-							],
-						},
-					}),
-				)
-				const path = `/v1/artifacts/${id}`
-				const create = (file: string) =>
-					send({
-						method: "POST",
-						path: path + "/links",
-						body: { version: 1, file, expires_in_seconds: 900 },
-					})
-				expect((yield* create("missing.txt")).status).toBe(404)
-				const link = new URL((yield* json<{ url: string }>(yield* create("dir/a.txt"))).url)
-				expect(
-					(yield* send({
-						method: "POST",
-						path: path + "/versions",
-						body: { version: 1, files: [{ path: "dir/a.txt", content: "second" }] },
-					})).status,
-				).toBe(201)
-				const response = yield* open(link.pathname + link.search + "&file=b.txt&version=2")
-				expect(yield* Effect.promise(() => response.text())).toBe("first")
-			}),
-		))
-
 	it("uploads a file in parts, resumes after a missing part, and completes it once its SHA-256 matches", () => {
 		let clock = Date.UTC(2026, 11, 19)
 		return withFiles(
@@ -423,48 +380,6 @@ describe("Files API", () => {
 			() => clock,
 		)
 	})
-
-	it("admits one multipart file through the same guarded upload path", () =>
-		withFiles(({ upload, call }) =>
-			Effect.gen(function* () {
-				const bytes = bytesOf(80_000)
-				const form = new FormData()
-				form.append("file", new Blob([bytes], { type: "application/pdf" }), "report.pdf")
-				const key = { "idempotency-key": "same-file" }
-				const response = yield* upload("", form, key)
-				expect(response.status).toBe(201)
-				const file = yield* json<FileBody>(response)
-				expect(file).toMatchObject({
-					filename: "report.pdf",
-					content_type: "application/pdf",
-					mime_type: "application/pdf",
-					size: bytes.length,
-					size_bytes: bytes.length,
-					sha256: sha256(bytes),
-				})
-				const retried = yield* upload("filename=report.pdf", bytes, key)
-				expect(retried.status).toBe(201)
-				expect(yield* json<FileBody>(retried)).toEqual(file)
-				const downloaded = yield* call("GET", `/v1/files/${file.id}/content`)
-				expect(new Uint8Array(yield* Effect.promise(() => downloaded.arrayBuffer()))).toEqual(bytes)
-
-				const extra = new FormData()
-				extra.append("file", new Blob([bytes]), "first.bin")
-				extra.append("file", new Blob([bytes]), "second.bin")
-				expect((yield* upload("", extra)).status).toBe(400)
-				const oversized = new FormData()
-				oversized.append(
-					"file",
-					new Blob([new Uint8Array(MAX_MULTIPART_FILE_BYTES + 1)]),
-					"large.bin",
-				)
-				expect((yield* upload("", oversized)).status).toBe(413)
-				const listed = yield* json<{ data: ReadonlyArray<FileBody> }>(
-					yield* call("GET", "/v1/files"),
-				)
-				expect(listed.data).toEqual([file])
-			}),
-		))
 
 	it("passes a single file range to storage and checks request conditions first", () =>
 		withFiles(({ upload, call, transfers }) =>
@@ -797,55 +712,6 @@ describe("Files API", () => {
 			() => now,
 		)
 	})
-
-	it("takes the content type from the query, then the header, then the filename, then a default", () =>
-		withFiles(({ upload }) =>
-			Effect.gen(function* () {
-				const typeOf = (query: string, header = "application/octet-stream") =>
-					Effect.map(
-						Effect.flatMap(upload(query, bytesOf(4), { "content-type": header }), json<FileBody>),
-						(file) => file.content_type,
-					)
-				expect(yield* typeOf("filename=notes.md")).toBe("text/markdown")
-				expect(yield* typeOf("filename=notes.md&content_type=text%2Fplain")).toBe("text/plain")
-				expect(yield* typeOf("filename=data")).toBe("application/octet-stream")
-				expect(yield* typeOf("filename=data", "text/csv; charset=utf-8")).toBe(
-					"text/csv; charset=utf-8",
-				)
-				expect(yield* typeOf("filename=notes.md", "text/plain")).toBe("text/plain")
-				expect(yield* typeOf("filename=data&content_type=text%2Fplain", "text/csv")).toBe(
-					"text/plain",
-				)
-				for (const untyped of ["application/x-www-form-urlencoded", "not a type"]) {
-					expect(yield* typeOf("filename=notes.md", untyped), untyped).toBe("text/markdown")
-				}
-			}),
-		))
-
-	it("names the download after the file, however the name is spelled", () =>
-		withFiles(({ call, upload }) =>
-			Effect.gen(function* () {
-				const file = yield* json<FileBody>(
-					yield* upload(`filename=${encodeURIComponent("résumé (final)'s.pdf")}`, bytesOf(4)),
-				)
-				expect(file.filename).toBe("résumé (final)'s.pdf")
-				const download = yield* call("GET", `/v1/files/${file.id}/content`)
-				expect(download.headers.get("content-disposition")).toBe(
-					"attachment; filename*=UTF-8''r%C3%A9sum%C3%A9%20%28final%29%27s.pdf",
-				)
-			}),
-		))
-
-	it("stores an empty file", () =>
-		withFiles(({ call, upload }) =>
-			Effect.gen(function* () {
-				const empty = new Uint8Array(0)
-				const file = yield* json<FileBody>(yield* upload("filename=empty.txt", empty))
-				expect(file).toMatchObject({ size: 0, sha256: sha256(empty) })
-				const download = yield* call("GET", `/v1/files/${file.id}/content`)
-				expect((yield* Effect.promise(() => download.arrayBuffer())).byteLength).toBe(0)
-			}),
-		))
 
 	it("stops reading when a streamed upload exceeds its declared length", () =>
 		withFiles(({ upload, store }) =>
