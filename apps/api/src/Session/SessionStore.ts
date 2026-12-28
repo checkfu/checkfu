@@ -355,6 +355,7 @@ const ErrorTypeOf = Schema.fromJsonString(
 const decodeErrorType = Schema.decodeUnknownOption(ErrorTypeOf)
 
 const EventMachineTime = Schema.Struct({
+	reason: Schema.optionalKey(Schema.String),
 	machine: Schema.Struct({
 		duration_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 		setup_ms: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -2447,15 +2448,29 @@ export const makeSessionStore = (
 	// A tool result's machine time, or the time since the turn last started running when a status
 	// event stops it; a stop while already stopped (parked for an answer, queued) adds none.
 	const timeUsageOf = (
-		input: { readonly type: string; readonly payload: unknown },
+		input: EventInput,
 		seq: number,
 		ts: number,
-	): { readonly meter: "machine" | "agent"; readonly durationMs: number } | undefined => {
+	):
+		| {
+				readonly meter: "machine" | "agent"
+				readonly durationMs: number
+				readonly ownerTurn: number | null
+		  }
+		| undefined => {
 		const machine = decodeEventMachineTime(input.payload)
 		if (machine._tag === "Some") {
 			const { duration_ms, setup_ms = 0 } = machine.value.machine
 			return duration_ms + setup_ms > 0
-				? { meter: "machine", durationMs: duration_ms + setup_ms }
+				? {
+						meter: "machine",
+						durationMs: duration_ms + setup_ms,
+						// An API request is recorded against the latest turn even when that turn has ended.
+						ownerTurn:
+							input.type === "session.machine_used" && machine.value.reason === "request"
+								? null
+								: input.turn,
+					}
 				: undefined
 		}
 		if (input.type !== "session.status_idle" && input.type !== "session.status_terminated") {
@@ -2470,7 +2485,7 @@ export const makeSessionStore = (
 			return undefined
 		}
 		const durationMs = Math.round(ts - rowNumber(previous, "created_at"))
-		return durationMs > 0 ? { meter: "agent", durationMs } : undefined
+		return durationMs > 0 ? { meter: "agent", durationMs, ownerTurn: input.turn } : undefined
 	}
 
 	type EventInput = {
@@ -2647,7 +2662,7 @@ export const makeSessionStore = (
 (SELECT CASE WHEN count(*)=count(automation_id) AND min(automation_id)=max(automation_id) THEN min(automation_id) END
 FROM events WHERE turn=? AND type='user.message') AS owner
 FROM session_meta WHERE id=1`,
-					input.turn,
+					time.ownerTurn,
 				)
 				if (ids !== undefined) {
 					const automationId = rowNullableString(ids, "owner")
@@ -2982,7 +2997,7 @@ FROM session_meta WHERE id=1`,
 				workspaceId: rowString(meta, "tenant_id"),
 				sessionId,
 				agentId: rowString(meta, "agent_id"),
-				agentVersion: rowNumber(meta, "agent_version"),
+				agentVersion: corrected ? agentVersionAt(settledBy.seq) : rowNumber(meta, "agent_version"),
 				turn: run.turn,
 				status: sessionRunStatus(run, stopReason ?? undefined),
 				stopReason,
@@ -3832,7 +3847,7 @@ FROM session_meta WHERE id=1`,
 	): void => {
 		sql.exec(
 			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?, 'subagentOf', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
-			request.turn,
+			isContextChangeRequest(request.request_id) ? null : request.turn,
 			request.request_id,
 			usageModelId(request.provider, request.model),
 			request.input_tokens,

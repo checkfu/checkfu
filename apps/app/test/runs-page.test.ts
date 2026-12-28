@@ -212,6 +212,13 @@ it("keeps failure rows and counts scoped to the selected Agent version", async (
 	expect(within(failures).getByRole("link", { name: "overload" }).getAttribute("href")).toContain(
 		filter,
 	)
+	await click(within(failures).getByRole("link", { name: "overload" }))
+	const scoped = "/runs?status=failed&" + filter + "&error_type=overload&within=30d"
+	await waitFor(() => expect(page.location().url).toBe(scoped))
+	const narrow = await page.findByRole("link", { name: /Filter to agent/u })
+	expect(narrow.getAttribute("href")).toBe(scoped)
+	await click(narrow)
+	expect(page.location().url).toBe(scoped)
 	await click(page.getByRole("link", { name: "Completed" }))
 	await waitFor(() => expect(page.location().url).toBe("/runs?status=completed&" + filter))
 	await page.back()

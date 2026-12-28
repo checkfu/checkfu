@@ -628,6 +628,7 @@
 		false,
 		true,
 		[
+			"order",
 			"from",
 			"to",
 			"session_id",

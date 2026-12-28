@@ -236,15 +236,17 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		filter: TenantRunIndexFilter,
 		after: { readonly finished_at: number; readonly id: string } | null,
 		limit: number,
+		order: "asc" | "desc" = "desc",
 	): TenantRunIndexPage => {
+		const direction = order === "asc" ? "ASC" : "DESC"
 		const { clauses, bindings } = whereOf(filter)
 		if (after !== null) {
-			clauses.push("(finished_at < ? OR (finished_at = ? AND id < ?))")
-			bindings.push(after.finished_at, after.finished_at, after.id)
+			clauses.push(order === "asc" ? "(finished_at, id) > (?, ?)" : "(finished_at, id) < (?, ?)")
+			bindings.push(after.finished_at, after.id)
 		}
 		const rows = sqlAll(
 			sql,
-			`SELECT * FROM runs_index WHERE ${clauses.join(" AND ")} ORDER BY finished_at DESC, id DESC LIMIT ?`,
+			`SELECT * FROM runs_index WHERE ${clauses.join(" AND ")} ORDER BY finished_at ${direction}, id ${direction} LIMIT ?`,
 			...bindings,
 			limit + 1,
 		).map(decodeRow)

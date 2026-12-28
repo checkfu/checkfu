@@ -4226,6 +4226,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									Cache.get(pinned, `${version}:${agentId}`),
 								),
 							(resource) =>
+								(title === "" || listingSearchKey(resource.title ?? "").includes(title)) &&
+								(query.agent_version === undefined ||
+									resource.agent.version === query.agent_version) &&
 								(query.statuses?.includes(resource.status) ?? true) &&
 								(query.requires_action === undefined ||
 									query.requires_action === resource.requires_action) &&

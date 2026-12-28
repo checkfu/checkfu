@@ -80,6 +80,89 @@ const refusingModels = (status: number, type: string): CliRunOptions => ({
 			: next(request),
 })
 
+it("checks an Agent's profiles once, leaving the decision to the API when the list is private", () =>
+	inProject(({ cli, rows, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/helper.yaml", agent("Helper"))
+			yield* write("environments/cloud.yaml", "name: Cloud\n")
+			const id = (yield* rows(["--yes"])).get("./agents/helper.yaml")?.id ?? ""
+			for (const name of ["first", "second"]) {
+				yield* write(
+					`automations/${name}.yaml`,
+					`name: ${name}\nagent: {path: ../agents/helper.yaml, profile: stable}\nenvironment_id: ../environments/cloud.yaml\ninitial_events: [{type: user.message, content: [{type: text, text: Write.}]}]\n`,
+				)
+			}
+			const publish = yield* cli.run([
+				"agents",
+				"create-profile",
+				"--agent-id",
+				id,
+				"--name",
+				"stable",
+				"--follow",
+				"latest",
+			])
+			expect(publish.exitCode, publish.stderr).toBe(0)
+			let reads = 0
+			const limited: CliRunOptions = {
+				interceptFetch: (next, request) => {
+					if (new URL(request.url).pathname.endsWith("/profiles")) {
+						reads++
+						return Promise.resolve(
+							Response.json(
+								{
+									type: "error",
+									error: { type: "permission_error", message: "No." },
+									request_id: "req_profiles",
+								},
+								{ status: 403 },
+							),
+						)
+					}
+					return next(request)
+				},
+			}
+			expect((yield* rows(["--yes"], limited)).get("./automations/first.yaml")?.action).toBe(
+				"create",
+			)
+			expect(reads).toBe(1)
+			expect((yield* rows(["--dry-run"], limited)).get("./automations/second.yaml")?.action).toBe(
+				"unchanged",
+			)
+			expect(reads).toBe(1)
+		}),
+	))
+
+it("blocks unsupported Environment options before writing a sibling file", () =>
+	inProject(({ agents, rows, run, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/a.yaml", agent("Valid"))
+			const cdp = { type: "cdp", url: "wss://browser.example.com/session" }
+			const networking = { type: "limited", allowed_hosts: [] }
+			const configs = [
+				{ type: "self_hosted", machine: { instance_type: "standard-2" } },
+				{ type: "cloud", browser: cdp },
+				{ type: "self_hosted", browser: cdp, networking },
+				{ type: "cloud", browser: { type: "cloud" }, networking },
+			]
+			for (const [index, config] of configs.entries()) {
+				yield* write(
+					`environments/env${index}.json`,
+					JSON.stringify({ name: `Test ${index}`, config }),
+				)
+			}
+			const plan = yield* rows(["--dry-run"])
+			expect(configs.map((_, i) => plan.get(`./environments/env${i}.json`)?.reason)).toEqual([
+				expect.stringContaining("machine applies only"),
+				expect.stringContaining("CDP browser requires"),
+				expect.stringContaining("CDP browser requires"),
+				expect.stringContaining("public hostname"),
+			])
+			expect((yield* run(["--yes"])).exitCode).toBe(USAGE_EXIT_CODE)
+			expect(yield* agents).toBe(0)
+		}),
+	))
+
 it("refuses a pinned Agent version that this apply cannot reach, before it creates anything", () =>
 	inProject(({ agents, rows, run, write }) =>
 		Effect.gen(function* () {

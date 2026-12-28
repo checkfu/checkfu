@@ -1669,6 +1669,79 @@ it("resolves each shared agent once per preview or apply", () =>
 		),
 	))
 
+it("applies a selected Agent ID at its new version in one pass", () =>
+	Effect.runPromise(
+		testProject(({ apply, write, run }) =>
+			Effect.gen(function* () {
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(reporter, agentSource("Reporter"))
+				const id = idOf(rows(yield* apply([reporter, cloud])), reporter)
+				yield* write(report, reportSource("Report", id))
+				const existing = idOf(rows(yield* apply([report])), report)
+				yield* write(reporter, agentSource("Updated reporter"))
+				expect(
+					rows(yield* apply([report], ["--dry-run"])).find((row) => row.file === `./${report}`)
+						?.action,
+				).toBe("unchanged")
+				const other = "automations/second.yaml"
+				yield* write(other, reportSource("Second", id))
+				const paths = [report, other, reporter]
+				const preview = rows(yield* apply(paths, ["--dry-run"]))
+				expect(preview.find((row) => row.file === `./${report}`)).toMatchObject({
+					action: "update",
+					changes: { agent: { to: { id, version: 2 } } },
+				})
+				expect(preview.find((row) => row.file === `./${other}`)).toMatchObject({
+					action: "create",
+					configuration: { agent: { id, version: 2 } },
+				})
+				const applied = rows(yield* apply(paths))
+				for (const automation of [existing, idOf(applied, other)]) {
+					const live = yield* run(["automations", "retrieve", "--automation-id", automation])
+					expect(JSON.parse(live.stdout)).toMatchObject({ agent: { id, version: 2 } })
+				}
+				expect(
+					rows(yield* apply(paths, ["--dry-run"])).every((row) => row.action === "unchanged"),
+				).toBe(true)
+			}),
+		),
+	))
+
+it("replays a literal Agent ID create before following a newer selected version", () =>
+	Effect.runPromise(
+		testProject(({ apply, write, run, readLock }) =>
+			Effect.gen(function* () {
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(reporter, agentSource("Reporter"))
+				const id = idOf(rows(yield* apply([reporter, cloud])), reporter)
+				yield* write(report, reportSource("Report", id))
+				const paths = [report, reporter]
+				let created: string | undefined
+				const lost = yield* apply(paths, ["--yes"], {
+					interceptFetch: async (next, request) => {
+						const response = await next(request)
+						if (request.method === "POST" && new URL(request.url).pathname === "/v1/automations") {
+							const result: Automation = await response.json()
+							created = result.id
+							throw new Error("Lost create response")
+						}
+						return response
+					},
+				})
+				expect(lost.exitCode).toBe(RETRY_EXIT_CODE)
+				expect((yield* readLock).pending_creates?.[`./${report}`]).toMatchObject({
+					dependencies: { agent: { id, version: 1 } },
+				})
+				yield* write(reporter, agentSource("Advanced"))
+				const saved = idOf(rows(yield* apply(paths)), report)
+				expect(saved).toBe(created)
+				const live = yield* run(["automations", "retrieve", "--automation-id", saved])
+				expect(JSON.parse(live.stdout)).toMatchObject({ agent: { id, version: 2 } })
+				expect(rows(yield* apply(paths)).every((row) => row.action === "unchanged")).toBe(true)
+			}),
+		),
+	))
+
 it("pins a literal agent before applying an environment referenced by path", () =>
 	Effect.runPromise(
 		testProject(({ apply, write }) =>

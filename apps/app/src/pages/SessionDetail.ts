@@ -24,7 +24,7 @@ import {
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
 import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../text-limits.ts"
-import { sessionCallsOf } from "../tool-calls.ts"
+import { sessionCallsOf, unresolvedAnswers } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
@@ -176,6 +176,28 @@ const KeepReadingPlace = Mount.make("dashboard/KeepReadingPlace", {}, (element: 
 			return () => {
 				observer.disconnect()
 				listeners.abort()
+			}
+		}),
+		() => Stream.runDrain(Stream.never),
+		(stop) => Effect.sync(stop),
+	).pipe(Effect.as(Component.noop)),
+)
+
+const MeasureComposer = Mount.make("dashboard/MeasureComposer", {}, (element: HTMLElement) =>
+	Effect.acquireUseRelease(
+		Effect.sync(() => {
+			const conversation = element.parentElement
+			const measure = () => {
+				conversation?.style.setProperty("--reply-height", `${element.offsetHeight}px`)
+			}
+			const observer = new ResizeObserver(measure)
+			observer.observe(element, { box: "border-box" })
+			// A keyboard click can reach Jump to latest before the next resize notification.
+			element.addEventListener("click", measure, true)
+			return () => {
+				element.removeEventListener("click", measure, true)
+				observer.disconnect()
+				conversation?.style.removeProperty("--reply-height")
 			}
 		}),
 		() => Stream.runDrain(Stream.never),
@@ -660,7 +682,7 @@ export const SessionDetail = Html.component({
 					) {
 						return requestSignIn()
 					}
-					const current = observed()
+					const current = observed().evolve({ answers: unresolvedAnswers(model.answers, fold) })
 					const more = history?.more._tag
 					if (model.searchingEarlier && more !== "Loading") {
 						const searchingEarlier = more === "Available"
@@ -703,9 +725,11 @@ export const SessionDetail = Html.component({
 					const incoming = message.events
 					const tail = mergeBySeq(model.tail, incoming)
 					const loaded = transcriptEvents(stored, tail)
+					const calls = sessionCallsOf(loaded)
 					const first = firstUnselected(loaded)
 					const incomingEnd = endIn(sessionId, incoming)
 					const updated = $.evolve({
+						answers: unresolvedAnswers(model.answers, calls.fold),
 						tail,
 						...(incomingEnd === "archived" ? closeDialogs : {}),
 						selectedMatch: first?.seq ?? model.selectedMatch,
@@ -714,7 +738,7 @@ export const SessionDetail = Html.component({
 					return open &&
 						incomingEnd === undefined &&
 						history?.more._tag === "Available" &&
-						sessionCallsOf(loaded).unseen.length > 0
+						calls.unseen.length > 0
 						? next.loadMore("history")
 						: next
 				}
@@ -1076,7 +1100,7 @@ export const SessionDetail = Html.component({
 			const title = sessionTitle(session) ?? ""
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
 
-			// Only a message that no turn has taken yet can be waiting, so other sessions are not asked.
+			// A queued message may be older than the loaded history.
 			const unprocessed = events.flatMap((event) =>
 				event.type === "user.message" && event.processed_at === null ? [event] : [],
 			)
@@ -1329,9 +1353,7 @@ export const SessionDetail = Html.component({
 				model.reconnecting
 					? Callout(h, "error", ["Live updates were interrupted. Reconnecting…"])
 					: null,
-				[model.sendError, model.interruptError, model.archiveError].flatMap((error, index) =>
-					error === null ? [] : [h.div.key(String(index)).children(Callout(h, "error", [error]))],
-				),
+				model.archiveError === null ? null : Callout(h, "error", [model.archiveError]),
 				h.div.attrs(sx(styles.layout, showingEvents && styles.eventLayout)).children(
 					showingEvents ? h.div.attrs(sx(styles.eventPanel)).children(diagnostics()) : null,
 					h.div.attrs(conversationStyle).children(
@@ -1444,7 +1466,7 @@ export const SessionDetail = Html.component({
 										},
 									),
 								),
-						open && unprocessed.length > 0
+						open && (hasEarlier || historyError !== undefined || unprocessed.length > 0)
 							? SessionQueue(h, {
 									props: {
 										sessionId: session.id,
@@ -1479,8 +1501,13 @@ export const SessionDetail = Html.component({
 						open
 							? h.form
 									.attrs({ "data-reply-form": "", ...sx(styles.composer) })
+									.onMount(MeasureComposer({}))
 									.on("submit", send)
 									.children(
+										model.sendError === null ? null : Callout(h, "error", [model.sendError]),
+										model.interruptError === null
+											? null
+											: Callout(h, "error", [model.interruptError]),
 										Textarea(h, { invalid: draftError !== undefined, style: styles.composerInput })
 											.ref(Composer)
 											.attrs({

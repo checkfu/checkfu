@@ -3522,6 +3522,7 @@ export const SDK_OPERATION_BINDINGS = [
 		path: "/v1/runs",
 		pathParams: [],
 		queryParams: [
+			"order",
 			"from",
 			"to",
 			"session_id",

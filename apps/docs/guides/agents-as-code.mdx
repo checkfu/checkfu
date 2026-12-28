@@ -80,6 +80,8 @@ checkfu apply project --lock-file project/checkfu-lock.second.json --yes
 
 The second workspace gets its own Agents, Environments, Vaults and workflows, and each reference between them points at the new copy, including the workflow that a `run` step starts. Commit both lockfiles. Later changes to the files are applied to each workspace with its own lockfile.
 
+An Automation can name an Agent profile such as `stable`. The export keeps that name. Apply the Agent file first with the second workspace's lockfile, then create the profile on the new Agent. For example, use `checkfu agents create-profile --agent-id <new-id> --name stable --at-version 1` to pin version 1, or replace `--at-version 1` with `--follow latest` to follow new versions. Preview and apply the full project again.
+
 Before you apply, look for a Vault credential (`vault_id` and `credential_id`) in the workflow's steps. `export` leaves its IDs as they are. They belong to the first workspace, and the second one refuses them. Create the Vault and its credential in the second workspace first, then put their IDs in the step.
 
 Look also for an Agent `version`, which `export` writes when a workflow or another Agent runs an older one. The second workspace starts its copy at version 1 and refuses a later one, so the plan blocks it. Name the Agent there without a version, as in `agent: ../agents/support.yaml`.
@@ -115,6 +117,7 @@ checkfu agent info agents/support.md
 Automations, Channels and Agents can reference sibling files by relative path instead of resource IDs:
 
 - `agent: ../agents/support.md` tracks the latest version produced by this apply. To pin a specific version, use `agent: { path: ../agents/support.md, version: 3 }`. Both forms also work inside workflow `agent` and `batch` steps.
+- If an Automation names its default Agent by ID without a version, it uses the version this apply produces for that ID. Applying only the Automation uses the current saved version.
 - An Agent lists its [subagents](/concepts/agents#subagents) the same way: `subagents.agents: [{ agent_id: ./researcher.md }]`. Without `version`, changing the subagent's file also updates the Agent that lists it.
 - A Skill, or a subagent named by its ID, without `version` stays on the version the Agent was saved with. When a newer one exists, the plan row names it in `reason`. Write that `version` to move.
 - When you apply only some files and an Agent among them changes, Automations and Agents outside the selection keep its old version. The Agent's plan row names them. `checkfu apply .` moves them too.

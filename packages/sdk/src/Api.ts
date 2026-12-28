@@ -10134,6 +10134,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.get("listRunIndex", "/v1/runs", {
 			query: {
+				order: Schema.optionalKey(sortOrder),
 				from: timeBound(
 					"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
 				),
@@ -10192,7 +10193,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List runs across sessions")
 			.annotate(
 				OpenApi.Description,
-				"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
+				"List the workspace's settled runs with what each cost, newest first by default, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. Use order=asc for the earliest runs. With page, keep its order or omit order. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
