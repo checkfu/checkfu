@@ -98,7 +98,13 @@ About an Automation's `run_budget_micro_usd`:
 
 Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and leave `soft_limit` out, a `soft_limit` at 80% of the old limit moves to 80% of the new one, even if you set it yourself. Any other `soft_limit` stays, or drops to the new `hard_limit` if it was higher. You can also pause or resume a budget with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`. Pass `reason` to keep why the budget changed in the audit log.
 
-To see what a change would do, send it with `dry_run: true` (`--dry-run` in the CLI). Nothing is saved. The answer is the budget as it would be, with `effect`:
+In the dashboard, choose **Preview** before saving a new budget or an edit. Changing the form clears the preview.
+
+In the API, send `dry_run: true` with the request. In the CLI, add `--dry-run` to `checkfu budgets create` or `checkfu budgets update`. Keep this flag out of project files.
+
+A preview saves nothing. For a new budget, the ID is temporary and the idempotency key stays available for the actual creation. Storage starts at the latest measured byte count. Other budgets start at zero and use recent usage to forecast when they will reach the limit.
+
+The response includes the proposed budget and its `effect`.
 
 | Field                                                   | Meaning                                                                                                                             | Scope the key needs |
 | :------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------- | :------------------ |

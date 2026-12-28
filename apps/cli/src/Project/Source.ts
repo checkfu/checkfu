@@ -2,7 +2,6 @@ import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	CreateAgentBody,
 	CreateAutomationBody,
-	CreateBudgetBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	CreateVaultBody,
@@ -28,6 +27,7 @@ import {
 	looksLikeProjectPath as looksLikePath,
 	projectNodeAgentReference,
 	projectSchemas,
+	ProjectBudget,
 	projectSourceExtension as sourceExtension,
 } from "@checkfu/authoring/schemas"
 import * as Effect from "effect/Effect"
@@ -64,7 +64,7 @@ export type Definition =
 	| { readonly kind: "environment"; readonly body: CreateEnvironmentBody }
 	| { readonly kind: "automation"; readonly body: CreateAutomationBody }
 	| { readonly kind: "webhook"; readonly body: CreateWebhookBody }
-	| { readonly kind: "budget"; readonly body: CreateBudgetBody }
+	| { readonly kind: "budget"; readonly body: typeof ProjectBudget.Type }
 
 export const decodeDefinition = (kind: ResourceKind, body: unknown, label: string) => {
 	switch (kind) {
@@ -97,7 +97,7 @@ export const decodeDefinition = (kind: ResourceKind, body: unknown, label: strin
 				),
 			)
 		case "budget":
-			return decode(CreateBudgetBody, body, label).pipe(
+			return decode(ProjectBudget, body, label).pipe(
 				Effect.map((body): Definition => ({ kind, body })),
 			)
 		case "automation":
