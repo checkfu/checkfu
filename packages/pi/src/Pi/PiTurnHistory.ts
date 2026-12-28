@@ -615,7 +615,10 @@ export const exportPiContext = (
 				const messages = view.contributions.flatMap((contribution) =>
 					contribution.filter((message) => message.role !== "system"),
 				)
-				return messages.length === 0 ? null : newestTurnsWithin(messages, limit)
+				// An empty reset is context. Returning null would restore the published turns.
+				return messages.length === 0 && view.head === undefined
+					? null
+					: newestTurnsWithin(messages, limit)
 			}),
 		)
 	})
