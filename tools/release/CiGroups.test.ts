@@ -228,7 +228,7 @@ it("asks for the machine images in the candidate groups that use them", () => {
 })
 
 /** Runs the candidate workflow's own choice of groups. */
-const selectGroups = (group: string, more = "") => {
+const selectGroups = (group: string, more = "", tag = "", predecessor = "") => {
 	const directory = mkdtempSync(join(tmpdir(), "checkfu-candidate-groups-"))
 	try {
 		const select = workflow("verify-candidate.yml", Candidate).jobs.packages.steps.find(
@@ -238,7 +238,14 @@ const selectGroups = (group: string, more = "") => {
 		const { status, stderr } = spawnSync("bash", ["-e", "-c", select?.run ?? "exit 1"], {
 			cwd: root,
 			encoding: "utf8",
-			env: { ...process.env, VERIFY_GROUP: group, MORE_GROUPS: more, GITHUB_OUTPUT: output },
+			env: {
+				PATH: process.env.PATH,
+				VERIFY_GROUP: group,
+				MORE_GROUPS: more,
+				DEPLOYMENT_TAG: tag,
+				UPGRADE_FROM_TAG: predecessor,
+				GITHUB_OUTPUT: output,
+			},
 		})
 		return {
 			status,
@@ -263,6 +270,13 @@ it("gives every candidate Workerd group more time than it gets on main", () => {
 		expect(candidate?.journeyTimeout, name).toBeGreaterThan(timeout)
 		expect(candidate?.jobTimeout, name).toBeGreaterThan(jobTimeout)
 	}
+})
+
+it("requires all groups for a tagged upgrade", () => {
+	const run = selectGroups("all", "", "v1.2.3", "v1.2.2")
+	expect(run.status, run.stderr).toBe(0)
+	expect(run.selected.map(({ group }) => group)).toEqual(groupNames)
+	expect(selectGroups("machines", "", "v1.2.3", "v1.2.2").stderr).toContain("requires group all")
 })
 
 it("verifies the chosen candidate groups, each once", () => {
