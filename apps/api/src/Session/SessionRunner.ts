@@ -142,6 +142,7 @@ import {
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
 	retainPublishedTurn,
+	importedPublished,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
@@ -589,6 +590,15 @@ const decodeCachedActionReceipt = Schema.decodeUnknownOption(
 		Schema.Struct({
 			event: StoredEventRowSchema,
 			resumed: Schema.Boolean,
+		}),
+	),
+)
+
+const decodeImportedMessage = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			imported: Schema.Literal(true),
+			content: Schema.Array(Schema.Struct({ text: Schema.String })),
 		}),
 	),
 )
@@ -2049,6 +2059,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: {
 							last_context_turn: input.inherited.turn,
 							published: input.inherited.published,
+							...(input.inherited.import_summary === undefined
+								? {}
+								: { import_summary: input.inherited.import_summary }),
 							...(input.inherited.seed_published ? { seed_published: true as const } : {}),
 							...(input.inherited.system_messages.length === 0
 								? {}
@@ -3684,7 +3697,12 @@ const executeForkSession = (
 				? sourceExt.model_spend_limit_micro_usd
 				: (input.model_spend_limit_micro_usd ?? undefined)
 		const keptTurn = firstPage.endedTurnAtSeq
-		const published = (sourceExt.published ?? []).filter((exchange) => exchange.turn <= keptTurn)
+		const importSummary = firstPage.importSummary ?? sourceExt.import_summary
+		let published: ReadonlyArray<PublishedTurn> =
+			keptTurn === 0
+				? []
+				: (sourceExt.published ?? []).filter((exchange) => exchange.turn <= keptTurn)
+		let openUser = false
 		let initializedByThisCall = false
 		// A fork that fails before it is published is undone by its own object, which retries what fails.
 		const rollbackUnpublishedFork = () =>
@@ -3735,6 +3753,36 @@ const executeForkSession = (
 			let systemMessages = 0
 			let systemLength = 0
 			for (;;) {
+				if (keptTurn === 0) {
+					const messages = page.events.flatMap(
+						(event): Array<{ role: "user" | "assistant"; text: string }> => {
+							if (
+								event.turn !== 0 ||
+								(event.type !== "user.message" && event.type !== "agent.message")
+							) {
+								return []
+							}
+							const message = Option.getOrUndefined(decodeImportedMessage(event.payloadJson))
+							return message === undefined
+								? []
+								: [
+										{
+											role: event.type === "user.message" ? "user" : "assistant",
+											text: message.content.map((block) => block.text).join("\n"),
+										},
+									]
+						},
+					)
+					if (messages.length > 0) {
+						published = importedPublished({
+							summary: importSummary ?? null,
+							kept: published,
+							openUser,
+							messages,
+						})
+						openUser = messages.at(-1)?.role === "user"
+					}
+				}
 				for (const event of page.events) {
 					if (event.type === "system.message") {
 						systemLength += systemContextLength(
@@ -3814,6 +3862,9 @@ const executeForkSession = (
 					turn: keptTurn,
 					published,
 					seed_published: !inherited && published.length > 0,
+					...(importSummary === undefined || firstPage.cutoffSeq === 0
+						? {}
+						: { import_summary: importSummary }),
 					system_messages: (sourceExt.system_messages ?? []).slice(0, systemMessages),
 					system_context_length: systemLength,
 				},

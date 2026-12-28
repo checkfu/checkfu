@@ -957,6 +957,7 @@ export interface ImportForkEventsOptions {
 
 /** Paginated point-in-time event log and repo commit snapshot exported when forking a session. */
 export interface SessionForkSnapshot {
+	readonly importSummary?: string
 	readonly events: ReadonlyArray<SessionEventRow>
 	readonly commitIdAtSeq: string | null
 	readonly turnAtSeq: number
@@ -2052,7 +2053,7 @@ export const makeSessionStore = (
 			}
 			const previous = sqlOne(
 				sql,
-				"SELECT COALESCE(MAX(created_at), 0) AS at FROM events WHERE turn = 0 AND type IN ('user.message', 'agent.message') AND json_extract(payload_json, '$.imported') = 1",
+				"SELECT created_at AS at, type FROM events WHERE turn = 0 AND type IN ('user.message', 'agent.message') AND json_extract(payload_json, '$.imported') = 1 ORDER BY seq DESC LIMIT 1",
 			)
 			const firstAt = input.messages[0]?.atMs
 			if (
@@ -2084,6 +2085,10 @@ export const makeSessionStore = (
 					published: importedPublished({
 						summary,
 						kept: input.append ? (ext.published ?? []) : [],
+						openUser:
+							input.append &&
+							previous !== undefined &&
+							rowString(previous, "type") === "user.message",
 						messages: input.messages,
 					}),
 					seed_published: true,
@@ -3494,7 +3499,13 @@ FROM session_meta WHERE id=1`,
 			)
 			commitIdAtSeq = stepCommit === undefined ? null : rowNullableString(stepCommit, "commit_id")
 		}
+		const imported =
+			afterSeq === 0 && cutoffSeq > 0
+				? sqlOne(sql, "SELECT summary FROM history_imports WHERE cursor = 0")
+				: undefined
+		const summary = imported === undefined ? null : rowNullableString(imported, "summary")
 		return {
+			...(summary === null ? {} : { importSummary: summary }),
 			events: page,
 			commitIdAtSeq,
 			turnAtSeq,

@@ -65,6 +65,105 @@ const messageEvents = (apiFetch: ApiFetch, sessionId: string) =>
 	)
 
 describe("Importing a conversation into a session", () => {
+	it("matches the model context to the imported fork cutoff", async () => {
+		const seen: Array<ReadonlyArray<string>> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			seen.push(textsOf(context))
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const { id } = yield* createIdleSession(fetch)
+					const texts = ["first question", "first reply", "second question", "second reply"]
+					const messages = texts.map((text, i) => say(i % 2 === 0 ? "user" : "assistant", text))
+					expect(
+						(yield* importHistory(fetch, id, {
+							append: false,
+							summary: "prior notes",
+							messages: messages.slice(0, 3),
+						})).status,
+					).toBe(200)
+					expect(
+						(yield* importHistory(fetch, id, {
+							append: true,
+							cursor: "3",
+							messages: messages.slice(3),
+						})).status,
+					).toBe(200)
+					const fork = (source: string, at_seq?: number) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${source}/fork`,
+								headers: AUTH_HEADERS,
+								body: { at_seq },
+							})
+							expect(response.status).toBe(201)
+							const child = (yield* Effect.promise(() => response.json())) as { id: string }
+							return child.id
+						})
+					const run = (child: string) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${child}/runs`,
+								headers: AUTH_HEADERS,
+								body: { prompt: "What was said?", wait: true, timeout_ms: 10_000 },
+							})
+							expect(response.ok).toBe(true)
+							return seen.at(-1)
+						})
+					const full = yield* fork(id, 4)
+					const label = "Summarize the conversation before the messages that follow."
+					const other = yield* createIdleSession(fetch)
+					const first = [
+						say("user", label),
+						say("assistant", "(No reply.)"),
+						say("user", "A".repeat(16_384)),
+					]
+					expect(
+						(yield* importHistory(fetch, other.id, { append: false, messages: first })).status,
+					).toBe(200)
+					const rest = [
+						say("user", "latest request"),
+						say("assistant", "B".repeat(16_384)),
+						say("assistant", "latest answer"),
+					]
+					expect(
+						(yield* importHistory(fetch, other.id, { append: true, cursor: "3", messages: rest }))
+							.status,
+					).toBe(200)
+					const restored = yield* run(other.id)
+					expect(restored).toContain(label)
+					expect(restored).toContain("latest request")
+					expect(restored).toContain("latest answer")
+					yield* run(id)
+					const later = yield* fork(id)
+
+					for (const [source, end] of [
+						[id, 4],
+						[id, 2],
+						[full, 1],
+						[later, 2],
+						[id, 0],
+					] as const) {
+						const child = source === id && end === 4 ? full : yield* fork(source, end)
+						const events = yield* messageEvents(fetch, child)
+						expect(events.map((event) => event.content?.[0]?.text)).toEqual(texts.slice(0, end))
+						const sent = yield* run(child)
+						expect(sent).toContain("What was said?")
+						expect(sent?.filter((text) => texts.includes(text))).toEqual(texts.slice(0, end))
+						expect(sent?.includes("prior notes")).toBe(end > 0)
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("writes the messages as imported events, continues from them on the first turn, and takes each call once", async () => {
 		const seen: Array<ReadonlyArray<string>> = []
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
