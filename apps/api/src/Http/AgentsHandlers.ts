@@ -1066,7 +1066,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return result.profile
 		})
 		const createAgent = Effect.fnUntraced(function* (
-			payload: CreateAgentBody,
+			payload: CreateAgentBody & { readonly if_name_exists?: "fail" },
 			idempotencyKey: string | undefined,
 			keyedId?: AgentId,
 		) {
@@ -1102,6 +1102,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				scope: workspaceScope,
 				body: {
 					name,
+					...(payload.if_name_exists === "fail" ? { if_name_exists: "fail" } : {}),
 					// Keys already claimed hash the body with this value.
 					harness: DEFAULT_AGENT_HARNESS,
 					...(repliesOnly === true ? { replies_only: repliesOnly } : {}),
@@ -1192,7 +1193,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				// this method, so asking it for no files ends the request with a retry before the agent is saved.
 				yield* tenant.getFiles([])
 			}
-			const created = yield* tenant.createAgentV2({
+			const create =
+				payload.if_name_exists === "fail" ? tenant.createAgentUnlessNamed : tenant.createAgentV2
+			const created = yield* create({
 				id,
 				workspace_id: workspaceId,
 				version_id: versionId,
@@ -1231,6 +1234,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			})
 			if (created.status === "erasing") {
 				return yield* rejectWorkspaceErasing(workspaceId)
+			}
+			if (created.status === "name_taken") {
+				return yield* reject(409, "An active agent already has this name.", {
+					code: ERROR_CODES.agentNameTaken,
+				})
 			}
 			if (created.status === "conflict" || created.status === "already_exists") {
 				return yield* reusedKey

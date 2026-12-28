@@ -570,3 +570,28 @@ it(
 		)
 	},
 )
+
+it("lets concurrent callers guard agent creation without reserving names after archive", async () => {
+	const name = "Shared first agent"
+	const create = (key: string, guard = true, headers: Record<string, string> = {}) =>
+		apiJson<{ id: string }>("/v1/agents", {
+			method: "POST",
+			headers: { "idempotency-key": key, ...headers },
+			body: { name, model: TEST_MODEL, ...(guard ? { if_name_exists: "fail" } : {}) },
+		})
+	const attempts = await Promise.all([create("one"), create("two")])
+	expect(attempts.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 409])
+	const winner = attempts.findIndex((r) => r.status === 201)
+	const id = attempts[winner]?.body.id
+	expect(id).toBeTypeOf("string")
+	expect(attempts[1 - winner]?.body).toMatchObject({ error: { code: "agent_name_taken" } })
+	expect(await create(winner === 0 ? "one" : "two")).toMatchObject({ status: 201, body: { id } })
+	const workspace = await apiJson<{ id: string }>("/v1/workspaces", {
+		method: "POST",
+		body: { name: "Other first run" },
+	})
+	expect((await create("three", true, { [WORKSPACE_HEADER]: workspace.body.id })).status).toBe(201)
+	expect((await apiJson(`/v1/agents/${id}/archive`, { method: "POST" })).status).toBe(200)
+	expect((await create("four")).status).toBe(201)
+	expect((await create("five", false)).status).toBe(201)
+}, 60_000)

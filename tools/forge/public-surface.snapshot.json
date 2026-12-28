@@ -10974,6 +10974,7 @@
 						"description",
 						"git_identity",
 						"handoff_tools",
+						"if_name_exists",
 						"max_identical_tool_calls",
 						"max_tool_calls_per_turn",
 						"mcp_servers",
@@ -10991,7 +10992,7 @@
 						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "342cb8f3fa577989b1e4cd335c63648bdb3761587d659091ed073c8e596180cb"
+					"schemaHash": "8e0ea33a179603d6a6ebdc65c5ea1c6dcaa306a31437147ee6afdeb1a975e351"
 				},
 				"responses": {
 					"201": {
@@ -30185,6 +30186,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "KEY"
+				},
+				{
+					"name": "if-name-exists",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "max-identical-tool-calls",

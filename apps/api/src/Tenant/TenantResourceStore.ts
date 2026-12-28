@@ -245,6 +245,7 @@ export interface TenantAgentVersionRecord {
 
 /** Outcome of creating a tenant agent with idempotency support. */
 export type TenantAgentCreateResult =
+	| { readonly status: "name_taken" }
 	| { readonly status: "created"; readonly agent: TenantAgentRecord }
 	| { readonly status: "reused"; readonly agent: TenantAgentRecord }
 	| { readonly status: "conflict" }
@@ -1471,6 +1472,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	}
 
 	const createAgentV2 = (input: {
+		readonly guard_name?: boolean
 		readonly id: string
 		readonly workspace_id: string
 		readonly version_id: string
@@ -1527,6 +1529,17 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			const existing = getAgentV2(input.id)
 			if (existing !== null) {
 				return { status: "already_exists" as const }
+			}
+			if (
+				input.guard_name &&
+				sqlOne(
+					sql,
+					"SELECT 1 FROM agents_v2 WHERE workspace_id = ? AND status = 'active' AND name_search = ? LIMIT 1",
+					input.workspace_id,
+					normalizeSearch(input.name),
+				) !== undefined
+			) {
+				return { status: "name_taken" as const }
 			}
 			sql.exec(
 				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, max_tool_calls_per_turn, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",

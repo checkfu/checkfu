@@ -6987,41 +6987,6 @@ export type JsonAgentMemoryStoreInput =
 			readonly instructions?: string | null | undefined
 	  }
 	| { readonly type: "default"; readonly access?: "read_write" | "read_only" | undefined }
-export type JsonCreateAgentBodyInput = {
-	readonly name: string
-	readonly replies_only?: boolean | undefined
-	readonly model:
-		| string
-		| {
-				readonly id: string
-				readonly fallbacks?: ReadonlyArray<JsonAgentModelInput> | undefined
-				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
-				readonly provider_credential_id?: string | null | undefined
-		  }
-	readonly system?: string | null | undefined
-	readonly description?: string | null | undefined
-	readonly metadata?: { readonly [key: string]: string } | undefined
-	readonly mcp_servers?:
-		| ReadonlyArray<{
-				readonly type: "url"
-				readonly name: string
-				readonly url: string
-				readonly send_caller_token?: boolean | undefined
-		  }>
-		| undefined
-	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
-	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
-	readonly subagents?: JsonRequestedAgentSubagentsInput | null | undefined
-	readonly requires_action_timeout_seconds?: number | undefined
-	readonly git_identity?: { readonly name: string; readonly email: string } | undefined
-	readonly default_model_spend_limit_micro_usd?: number | undefined
-	readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStoreInput> | undefined
-	readonly turn_timeout_seconds?: number | undefined
-	readonly stream_idle_timeout_seconds?: number | undefined
-	readonly max_identical_tool_calls?: number | undefined
-	readonly max_tool_calls_per_turn?: number | undefined
-	readonly handoff_tools?: ReadonlyArray<string> | undefined
-}
 export type JsonMessageAgentBodyInput = {
 	readonly input: string
 	readonly key?: string | undefined
@@ -7075,6 +7040,41 @@ export type JsonAgentMessageResource = {
 	} | null
 }
 export type JsonPublishAgentBodyInput = { readonly version?: number | undefined }
+export type JsonCreateAgentBodyInput = {
+	readonly name: string
+	readonly replies_only?: boolean | undefined
+	readonly model:
+		| string
+		| {
+				readonly id: string
+				readonly fallbacks?: ReadonlyArray<JsonAgentModelInput> | undefined
+				readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
+				readonly provider_credential_id?: string | null | undefined
+		  }
+	readonly system?: string | null | undefined
+	readonly description?: string | null | undefined
+	readonly metadata?: { readonly [key: string]: string } | undefined
+	readonly mcp_servers?:
+		| ReadonlyArray<{
+				readonly type: "url"
+				readonly name: string
+				readonly url: string
+				readonly send_caller_token?: boolean | undefined
+		  }>
+		| undefined
+	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
+	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
+	readonly subagents?: JsonRequestedAgentSubagentsInput | null | undefined
+	readonly requires_action_timeout_seconds?: number | undefined
+	readonly git_identity?: { readonly name: string; readonly email: string } | undefined
+	readonly default_model_spend_limit_micro_usd?: number | undefined
+	readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStoreInput> | undefined
+	readonly turn_timeout_seconds?: number | undefined
+	readonly stream_idle_timeout_seconds?: number | undefined
+	readonly max_identical_tool_calls?: number | undefined
+	readonly max_tool_calls_per_turn?: number | undefined
+	readonly handoff_tools?: ReadonlyArray<string> | undefined
+}
 export type JsonRollbackAgentBodyInput = { readonly version: number; readonly to_version: number }
 export type JsonEvalCase = {
 	readonly id: string
@@ -11107,7 +11107,42 @@ export interface PromiseOperationTypes {
 	"agents.create": {
 		readonly path: never
 		readonly query: never
-		readonly body: JsonCreateAgentBodyInput
+		readonly body: {
+			readonly name: string
+			readonly replies_only?: boolean | undefined
+			readonly model:
+				| string
+				| {
+						readonly id: string
+						readonly fallbacks?: ReadonlyArray<JsonAgentModelInput> | undefined
+						readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
+						readonly provider_credential_id?: string | null | undefined
+				  }
+			readonly system?: string | null | undefined
+			readonly description?: string | null | undefined
+			readonly metadata?: { readonly [key: string]: string } | undefined
+			readonly mcp_servers?:
+				| ReadonlyArray<{
+						readonly type: "url"
+						readonly name: string
+						readonly url: string
+						readonly send_caller_token?: boolean | undefined
+				  }>
+				| undefined
+			readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
+			readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
+			readonly subagents?: JsonRequestedAgentSubagentsInput | null | undefined
+			readonly requires_action_timeout_seconds?: number | undefined
+			readonly git_identity?: { readonly name: string; readonly email: string } | undefined
+			readonly default_model_spend_limit_micro_usd?: number | undefined
+			readonly memory_stores?: ReadonlyArray<JsonAgentMemoryStoreInput> | undefined
+			readonly turn_timeout_seconds?: number | undefined
+			readonly stream_idle_timeout_seconds?: number | undefined
+			readonly max_identical_tool_calls?: number | undefined
+			readonly max_tool_calls_per_turn?: number | undefined
+			readonly handoff_tools?: ReadonlyArray<string> | undefined
+			readonly if_name_exists?: "fail" | undefined
+		}
 		readonly result: {
 			readonly id: string
 			readonly type: "agent"
