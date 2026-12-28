@@ -28,6 +28,8 @@ export const benchmarkRepoGc = async (
 	const dead = Math.ceil(history / 4)
 	let db = makeTestDoSql(path)
 	try {
+		// Commit the fixture before fault injection, reopening the connection or timing collection.
+		db.db.exec("BEGIN")
 		const seed = makeRepoStore(db.sql, r2, options)
 		seed.ensureLineage("bench", "lineage")
 		const shared = bytes("shared")
@@ -63,6 +65,7 @@ export const benchmarkRepoGc = async (
 			await write(i)
 		}
 		assert(seed.deleteRef(main))
+		db.db.exec("COMMIT")
 		const pending = () =>
 			sqlAll(db.sql, "SELECT sha256 FROM r2_outbox")
 				.map((row) => rowString(row, "sha256"))
