@@ -661,7 +661,11 @@ export const runWithLocalTools = async (
 				}
 				const outstanding = event.stop_reason?.event_ids
 				await answer(outstanding)
-				const pendingIds = outstanding?.filter((id) => !answeredCallIds.has(id)) ?? []
+				// Submitting a result refreshes the pause, including any concurrent approvals.
+				if (outstanding?.some((id) => answeredCallIds.has(id))) {
+					continue
+				}
+				const pendingIds = outstanding ?? []
 				if (options.onRequiresAction === undefined) {
 					if (pendingIds.length > 0) {
 						return settled(stopReason, pendingIds)
