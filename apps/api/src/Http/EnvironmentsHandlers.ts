@@ -1,8 +1,7 @@
-import { EnvironmentId } from "@checkfu/domain/Environment"
+import { EnvironmentId, environmentRuntimeProblem } from "@checkfu/domain/Environment"
 import { canonicalJson } from "@checkfu/sdk/Security"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
-import { browserNetworkingProblem } from "@checkfu/pi/session-protocol"
 import {
 	StoredResourceMetadata,
 	encodeResourceMetadata,
@@ -52,24 +51,8 @@ import { CurrentWorkspace } from "./WorkspaceContext.ts"
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
 const decodeImportedConfig = Schema.decodeUnknownEffect(EnvironmentConfigInput)
 
-const SELF_HOSTED_MACHINE =
-	"A self_hosted environment's runner chooses its machines: machine applies only to a cloud environment."
-
 const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
-	if (
-		config.browser?.type === "cdp" &&
-		(config.type !== "self_hosted" || config.networking.type !== "unrestricted")
-	) {
-		return reject(
-			400,
-			"A CDP browser requires a self_hosted environment with unrestricted networking. The remote browser controls its own network.",
-		)
-	}
-	const problem =
-		config.type === "self_hosted" && config.machine !== undefined
-			? SELF_HOSTED_MACHINE
-			: (browserNetworkingProblem(config.browser, config.networking) ??
-				setupNetworkingProblem(config))
+	const problem = environmentRuntimeProblem(config) ?? setupNetworkingProblem(config)
 	return problem === undefined ? Effect.void : reject(400, problem)
 }
 
