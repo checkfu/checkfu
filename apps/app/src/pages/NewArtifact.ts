@@ -1,3 +1,4 @@
+import { ReadSource, ReloadSource } from "../effect-ui/ArtifactData.ts"
 import { artifactsCreate } from "@checkfu/sdk/fetch"
 import { MAX_ARTIFACT_NAME_LENGTH, MAX_ARTIFACT_PATH_LENGTH } from "@checkfu/sdk/Limits"
 import { ARTIFACT_PATH } from "@checkfu/sdk/PathSegment"
@@ -6,17 +7,12 @@ import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { apiRequest, checkfu, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
-import {
-	CatalogChanged,
-	CollectionError,
-	collectionError,
-	routeLink,
-} from "../effect-ui/Collection.ts"
+import { apiRequest, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
+import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { byteSize } from "../artifact-view.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath, Navigate } from "../effect-ui/Navigation.ts"
@@ -65,27 +61,6 @@ const Message = UiSchema.TaggedEnum({
 	Created: { href: Schema.String },
 	Failed: { problem: Problem },
 })
-
-const FileKey = { id: Schema.String }
-class ReadSource extends Query.Service<ReadSource>()("dashboard/NewArtifact/ReadSource", {
-	args: FileKey,
-	success: Schema.Struct({ id: Schema.String, filename: Schema.String, size: Schema.Int }),
-	error: CollectionError,
-	staleTime: 0,
-}) {
-	static readonly layer = this.toLayer(({ id }) =>
-		Effect.tryPromise({
-			try: (signal) => checkfu.files.retrieve(id, signal),
-			catch: collectionError,
-		}),
-	)
-}
-class ReloadSource extends Command.Service<ReloadSource>()("dashboard/NewArtifact/ReloadSource", {
-	args: FileKey,
-	invalidates: (args) => [ReadSource.entry(args)],
-}) {
-	static readonly layer = this.toLayer(() => Effect.void)
-}
 
 class CreateArtifact extends Command.Service<CreateArtifact>()("dashboard/NewArtifact/Create", {
 	args: Attempt.fields,
