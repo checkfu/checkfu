@@ -1526,8 +1526,7 @@ interface InFlight {
 	readonly body: object
 	/** the tenant write this request waits at; a session waits as it opens */
 	readonly at?: (tenant: Tenant, hold: Hold) => Partial<Tenant>
-	/** the request waits before the object writes and lists the Automation */
-	readonly atCreate?: boolean
+	readonly automationStep?: "getConfig" | "create"
 }
 const automationBody = {
 	name: "private",
@@ -1563,14 +1562,15 @@ const inFlight = [
 		kind: "automation",
 		path: "/v1/automations",
 		body: automationBody,
-		at: (tenant, hold) => ({ pageListingRows: hold(tenant.pageListingRows) }),
+		at: () => ({}),
+		automationStep: "getConfig",
 	},
 	{
 		kind: "written automation",
 		path: "/v1/automations",
 		body: automationBody,
 		at: () => ({}),
-		atCreate: true,
+		automationStep: "create",
 	},
 	{ kind: "session", path: "/v1/sessions", body: { title: "private" } },
 ] satisfies ReadonlyArray<InFlight>
@@ -1578,7 +1578,7 @@ const inFlight = [
 it.each(inFlight.flatMap((request) => ["during", "after"].map((when) => ({ ...request, when }))))(
 	"refuses to create a workspace $kind that arrives $when its deletion",
 	{ timeout: 60_000 },
-	async ({ path, body, at, atCreate, when }) => {
+	async ({ path, body, at, automationStep, when }) => {
 		await inWorld((call, world) =>
 			Effect.gen(function* () {
 				const gone = yield* populate(call, "Flight")
@@ -1616,7 +1616,10 @@ it.each(inFlight.flatMap((request) => ["during", "after"].map((when) => ({ ...re
 						forAutomation: (id) => {
 							opened.add(id)
 							const automation = automations.forAutomation(id)
-							return atCreate === true
+							if (automationStep === "getConfig") {
+								return { ...automation, getConfig: hold(automation.getConfig) }
+							}
+							return automationStep === "create"
 								? { ...automation, create: hold(automation.create) }
 								: automation
 						},
