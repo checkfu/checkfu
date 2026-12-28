@@ -127,10 +127,13 @@ export const makeListRunIndex = Effect.map(
 						? {}
 						: { finished_before_ms: DateTime.toEpochMillis(query.to) }),
 				}
-				const page = yield* tenant.listRunIndex(filter, after, query.limit ?? 50, order)
 				const groupBy = query.group_by
-				const groups =
-					groupBy === undefined ? undefined : yield* tenant.groupRunIndex(filter, groupBy)
+				const page = yield* tenant.listRunIndex(filter, after, query.limit ?? 50, order, groupBy)
+				const { groups } = page
+				// A tenant still on the previous release ignores the group key and returns only the page.
+				if (groupBy !== undefined && groups === undefined) {
+					return yield* reject(503, "The service is updating to a new release. Retry shortly.")
+				}
 				return {
 					data: page.data.map(runItem),
 					next_page:
