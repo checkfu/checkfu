@@ -376,6 +376,7 @@ const IMPORTED_NO_REPLY = "(No reply.)"
 /** The user side of the exchange that carries an import's summary. */
 const IMPORTED_SUMMARY_REQUEST = "Summarize the conversation before the messages that follow."
 
+/** Records a reset at the current turn, replacing an earlier reset at the same cut. */
 export const retainReset = (
 	history: ReadonlyArray<RetainedTurn>,
 	turn: number,
@@ -386,6 +387,7 @@ export const retainReset = (
 		{ turn, reset: true, user: IMPORTED_SUMMARY_REQUEST, assistant: summary ?? "" },
 	)
 
+/** Selects the summary and exchanges visible after the last reset in the retained history. */
 export const publishedContext = (
 	history: ReadonlyArray<RetainedTurn>,
 ): ReadonlyArray<PublishedTurn> => {
