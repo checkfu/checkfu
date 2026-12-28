@@ -3084,7 +3084,7 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("refuses a harness on agent creation", async () => {
+	it("tells users of an older CLI how to recover when agent creation sends a harness", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
 				const result = yield* call("POST", "/v1/agents", {
@@ -3093,6 +3093,11 @@ describe("custom tools", () => {
 					model: "gpt-4o-mini",
 				})
 				expect(result.status).toBe(400)
+				expect(result.body).toMatchObject({
+					error: {
+						message: expect.stringContaining("bun run checkfu"),
+					},
+				})
 			}),
 		)
 	})
