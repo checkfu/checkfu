@@ -179,7 +179,7 @@ it.skipIf(!required && !chrome)(
 						["x".repeat(4200), "That entry is too long. Paste only the API key."],
 						[
 							"ck_wrong_deployment_fixture",
-							"That key was not accepted. It may have been revoked, or your access to this workspace may have ended. Use an API key of this deployment.",
+							"That key was not accepted. Use the deployment’s root key or an active key tied to a workspace member. Service keys cannot sign in.",
 						],
 					] as const) {
 						await replaceKey(entry)
@@ -223,6 +223,9 @@ it.skipIf(!required && !chrome)(
 						code: "Enter",
 						windowsVirtualKeyCode: 13,
 					})
+					expect(
+						await evaluate<string>(`document.querySelector("details[open]").innerText`),
+					).toContain("A service key can call the API but cannot sign in to the dashboard.")
 					expect(
 						await evaluate<ReadonlyArray<string>>(`
 							[...document.querySelectorAll("details[open] code")].map(code => code.textContent)
