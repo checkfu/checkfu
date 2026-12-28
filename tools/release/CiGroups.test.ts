@@ -146,6 +146,22 @@ it("fails both required summaries of a pull request when static or typecheck is 
 	}
 })
 
+it("rejects a failed static check even when parallel tests pass", () => {
+	const gate = { EVENT: "pull_request", STATIC: "failure", TYPECHECK: "success" }
+	expect(
+		summary("test", {
+			...gate,
+			PACKAGES: "success",
+			METRICS: "success",
+			DASHBOARD: "false",
+			JOURNEYS: "skipped",
+		}).passes,
+	).toBe(false)
+	expect(
+		summary("workerd", { ...gate, LANES: "[{}]", MAIN: "skipped", PR: "success" }).passes,
+	).toBe(false)
+})
+
 it("fails the required test check when the codebase metrics check did not pass", () => {
 	const green = {
 		STATIC: "success",
