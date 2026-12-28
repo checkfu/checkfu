@@ -1412,13 +1412,6 @@ describe("Agent and environment versions", () => {
 					expect(created.description).toBe(body.description)
 					expect(created.system).toBe(body.system)
 
-					const tooLargeRes = yield* sendRequest({
-						method: "POST",
-						path: `/v1/agents/${created.id}`,
-						body: { version: 1, system: "x".repeat(MAX_AGENT_BODY_BYTES + 1) },
-					})
-					expect(tooLargeRes.status).toBe(413)
-
 					const spec = openApiDocument<{
 						paths: Record<
 							string,

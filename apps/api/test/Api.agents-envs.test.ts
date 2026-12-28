@@ -1,3 +1,4 @@
+import { MAX_AGENT_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
 import { WORKSPACE_PROMPT } from "../src/Workspace/WorkspacePolicy.ts"
 import { Harness, SessionId } from "@checkfu/domain/Session"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi/providers"
@@ -2079,6 +2080,36 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 })
 
 describe("Agent and environment field length limits", () => {
+	it("rejects an agent update over the request byte limit", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const response = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Byte limit", model: "gpt-4o-mini", system: "Hello" },
+					})
+					expect(response.status).toBe(201)
+					const created = (yield* Effect.promise(() => response.json())) as { id: string }
+					const tooLargeRes = yield* sendRequest(apiFetch, {
+						headers: AUTH_HEADERS,
+						method: "POST",
+						path: `/v1/agents/${created.id}`,
+						body: { version: 1, system: "x".repeat(MAX_AGENT_BODY_BYTES + 1) },
+					})
+					expect(tooLargeRes.status).toBe(413)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	const cases = [
 		{
 			label: "agent name",
