@@ -620,6 +620,7 @@ export interface OpenSessionInput {
 	readonly runtime?: SessionRuntime
 	/** What a fork keeps of its source's conversation: its turns through `turn`. */
 	readonly inherited?: {
+		readonly import_summary?: string
 		readonly turn: number
 		readonly published: ReadonlyArray<PublishedTurn>
 		/** The source could not hand over its context, so the first turn starts from `published`. */

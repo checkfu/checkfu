@@ -86,6 +86,7 @@ export interface SessionExtendedContext {
 	readonly published?: ReadonlyArray<RetainedTurn>
 	/** A fork whose source could not hand over its context starts its conversation from `published`. */
 	readonly seed_published?: true
+	readonly import_summary?: string
 	readonly turn_completed_at?: Readonly<Record<string, number>>
 	/** The output schema each turn that asked for one must match, by turn number. */
 	readonly output_contracts?: Readonly<Record<string, TurnOutputContract>>
@@ -197,6 +198,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	last_context_turn: Schema.optionalKey(Schema.Finite),
 	published: Schema.optionalKey(Schema.Array(StoredPublishedTurnSchema)),
 	seed_published: Schema.optionalKey(Schema.Literal(true)),
+	import_summary: Schema.optionalKey(Schema.String),
 	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	output_contracts: Schema.optionalKey(Schema.Record(Schema.String, TurnOutputContract)),
 	verify_steps: Schema.optionalKey(Schema.Record(Schema.String, RunVerifyStep)),
@@ -278,6 +280,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 			? {}
 			: { last_context_turn: record.last_context_turn }),
 		...(record.published === undefined ? {} : { published: record.published }),
+		...(record.import_summary === undefined ? {} : { import_summary: record.import_summary }),
 		...(record.seed_published === undefined ? {} : { seed_published: record.seed_published }),
 		...(record.turn_completed_at === undefined
 			? {}
@@ -409,41 +412,39 @@ export const publishedContext = (
 export const importedPublished = (input: {
 	readonly summary: string | null
 	readonly kept: ReadonlyArray<PublishedTurn>
+	readonly openUser: boolean
 	readonly messages: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly text: string }>
 }): ReadonlyArray<PublishedTurn> => {
-	const exchanges = input.kept.filter(({ user }) => user !== IMPORTED_SUMMARY_REQUEST).slice()
+	const exchanges = input.kept.slice(input.summary === null ? 0 : 1)
 	const open = exchanges.at(-1)
-	let user: Array<string> = []
-	let assistant: Array<string> = []
-	if (open !== undefined && open.assistant === IMPORTED_NO_REPLY) {
+	let user = ""
+	let assistant = ""
+	if (open !== undefined && input.openUser) {
 		exchanges.pop()
-		user = [open.user]
+		user = open.user
 	}
 	const close = () => {
-		if (user.length > 0 || assistant.length > 0) {
+		if (user || assistant) {
 			exchanges.push({
 				turn: 0,
-				user: truncateText(
-					user.length === 0 ? IMPORTED_OPENING : user.join("\n"),
-					MAX_MESSAGE_TEXT_LENGTH,
-				),
-				assistant: truncateText(
-					assistant.length === 0 ? IMPORTED_NO_REPLY : assistant.join("\n"),
-					MAX_MESSAGE_TEXT_LENGTH,
-				),
+				user: user || IMPORTED_OPENING,
+				assistant: assistant || IMPORTED_NO_REPLY,
 			})
 		}
-		user = []
-		assistant = []
+		user = ""
+		assistant = ""
 	}
-	for (const message of input.messages) {
-		if (message.role === "assistant") {
-			assistant.push(message.text)
-		} else {
-			if (assistant.length > 0) {
+	for (const { role, text } of input.messages) {
+		if (role === "assistant") {
+			if (assistant && assistant.length + 1 + text.length > MAX_MESSAGE_TEXT_LENGTH) {
 				close()
 			}
-			user.push(message.text)
+			assistant = assistant ? assistant + "\n" + text : text
+		} else {
+			if (assistant || (user && user.length + 1 + text.length > MAX_MESSAGE_TEXT_LENGTH)) {
+				close()
+			}
+			user = user ? user + "\n" + text : text
 		}
 	}
 	close()
