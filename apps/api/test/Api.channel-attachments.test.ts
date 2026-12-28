@@ -246,7 +246,8 @@ it(
 							passed += 2000
 						}),
 					),
-					Effect.repeat({ times: 120, schedule: Schedule.spaced("50 millis") }),
+					Effect.andThen(Effect.yieldNow),
+					Effect.repeat({ times: 120 }),
 				)
 				expect(yield* heard).toEqual([
 					...pictures.map(

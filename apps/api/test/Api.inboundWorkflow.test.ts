@@ -4077,6 +4077,28 @@ const enrollmentHost = Effect.gen(function* () {
 	return { ...base, layer, during, directory: directory.storage }
 })
 
+const channelPoll = (fire: Effect.Effect<void>, times: number) =>
+	Effect.gen(function* () {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		yield* Effect.addFinalizer(() =>
+			Effect.sync(() => {
+				vi.useRealTimers()
+			}),
+		)
+		return (done: () => boolean) =>
+			Effect.gen(function* () {
+				yield* fire
+				for (let step = 0; !done(); step++) {
+					if (step === times) {
+						return yield* Effect.die(new Error("Channel did not reach the expected state"))
+					}
+					vi.advanceTimersByTime(150)
+					yield* Effect.yieldNow
+					yield* fire
+				}
+			})
+	})
+
 const installationFixture =
 	(
 		run: (fixture: {
@@ -4240,12 +4262,7 @@ const installationFixture =
 						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
 						...body,
 					})
-					const until = (done: () => boolean) =>
-						Effect.asVoid(
-							host.fire.pipe(
-								Effect.repeat({ times: 45, schedule: Schedule.spaced("150 millis"), until: done }),
-							),
-						)
+					const until = yield* channelPoll(host.fire, 45)
 					yield* run({
 						inputs,
 						replies,
@@ -6311,16 +6328,7 @@ const approvalFixture =
 							),
 						)
 					// The channel's jobs run only here, so everything that waits for one waits through this.
-					const until = (done: () => boolean) =>
-						Effect.asVoid(
-							host.fire.pipe(
-								Effect.repeat({
-									times: 60,
-									schedule: Schedule.spaced("150 millis"),
-									until: done,
-								}),
-							),
-						)
+					const until = yield* channelPoll(host.fire, 60)
 					yield* run({
 						prompts,
 						updates,
