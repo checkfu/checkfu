@@ -290,3 +290,73 @@ it("lists artifact versions as summaries through client.artifacts.versions.list"
 		await client.close()
 	}
 })
+
+it.each([206, 304])(
+	"preserves Artifact download status %s and reads the body once",
+	async (status) => {
+		const data = status === 206 ? bytes.slice(2) : new Uint8Array(0)
+		const headers = status === 206 ? { range: "bytes=2-3" } : { "if-none-match": '"current"' }
+		const fetch: typeof globalThis.fetch = async () =>
+			status === 206
+				? new Response(data, {
+						status,
+						headers: { "content-range": "bytes 2-3/4", "content-length": "2" },
+					})
+				: new Response(null, { status })
+		const client = new Checkfu({ ...config, fetch })
+		try {
+			const versions = client.artifacts.versions
+			const raw = await versions.content(artifact, version, { file }, { headers })
+			expect(raw.status).toBe(status)
+			expect(new Uint8Array(await raw.arrayBuffer())).toEqual(data)
+			const buffered = await versions.bytes(artifact, version, { file }, { headers }).withResponse()
+			expect(buffered.data).toEqual(data)
+			expect(buffered.response.status).toBe(status)
+		} finally {
+			await client.close()
+		}
+		const result = await Effect.runPromise(
+			Effect.flatMap(CheckfuClient, (sdk) =>
+				sdk.artifacts.versions.content(
+					artifact,
+					version,
+					{ file },
+					{ headers, withResponse: true, maxRetries: 0 },
+				),
+			).pipe(Effect.provide(CheckfuClient.layerFetch({ ...config, fetch }))),
+		)
+		expect(result.status).toBe(status)
+		expect(result.data).toEqual(data)
+	},
+)
+
+it("refuses bytes from a different Artifact range", async () => {
+	const fetch: typeof globalThis.fetch = async () =>
+		new Response(bytes.slice(0, 2), {
+			status: 206,
+			headers: { "content-range": "bytes 0-1/4", "content-length": "2" },
+		})
+	const options = { headers: { range: "bytes=2-3" }, maxRetries: 0 }
+	const error = {
+		_tag: "APIConnectionError",
+		transient: false,
+		message: expect.stringContaining("Content-Range"),
+	}
+	const client = new Checkfu({ ...config, fetch })
+	try {
+		const versions = client.artifacts.versions
+		await expect(versions.content(artifact, version, { file }, options)).rejects.toMatchObject(
+			error,
+		)
+		await expect(versions.bytes(artifact, version, { file }, options)).rejects.toMatchObject(error)
+	} finally {
+		await client.close()
+	}
+	await expect(
+		Effect.runPromise(
+			Effect.flatMap(CheckfuClient, (sdk) =>
+				sdk.artifacts.versions.content(artifact, version, { file }, options),
+			).pipe(Effect.provide(CheckfuClient.layerFetch({ ...config, fetch }))),
+		),
+	).rejects.toMatchObject(error)
+})

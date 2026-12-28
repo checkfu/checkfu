@@ -136,7 +136,7 @@ export const AutomationClientLive = Layer.effect(
 					call("releaseUnsavedClaim", (s) => s.releaseUnsavedClaim(input)),
 				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
-				setPauseReason: (reason) => call("setPauseReason", (s) => s.setPauseReason(reason)),
+				setPauseReason: (...args) => call("setPauseReason", (s) => s.setPauseReason(...args)),
 				getConfig: () => call("getConfig", (s) => s.getConfig()),
 				getRecord: (cursorKeys) => call("getRecord", (s) => s.getRecord(cursorKeys)),
 				armMcpEventRecovery: (input) =>
@@ -368,7 +368,7 @@ export const makeAutomationClientFromStores = (
 					}),
 				),
 			upsertConfig: (input) => runSync(() => s().upsertConfig(input)),
-			setPauseReason: (reason) => runSync(() => s().setPauseReason(reason)),
+			setPauseReason: (...args) => runSync(() => s().setPauseReason(...args)),
 			getConfig: () => runSync(() => s().getConfig()),
 			getRecord: (cursorKeys) => runSync(() => s().getRecord(cursorKeys)),
 			armMcpEventRecovery: () => Effect.void,

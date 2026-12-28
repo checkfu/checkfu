@@ -1349,8 +1349,17 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					body: {},
 				})
 
-			// A budget refuses the summary by name, before the provider is asked.
-			expect((await post(budgetPath, { hard_limit: 2 })).status).toBe(200)
+			expect(await post(budgetPath, { hard_limit: 2 })).toMatchObject({
+				status: 409,
+				body: { error: { resource_id: budget.body.id, budget_effect: { blocks_now: true } } },
+			})
+			expect(await get(budgetPath)).toMatchObject({ hard_limit: 10_000_000 })
+			const lowered = await post(budgetPath, {
+				hard_limit: 2,
+				confirm: true,
+				reason: "Stop model requests before summarizing",
+			})
+			expect(lowered.status).toBe(200)
 			const capped = await compact()
 			expect(capped.status).toBe(429)
 			expect(capped.body.error?.message).toContain('Budget "Summary cap"')

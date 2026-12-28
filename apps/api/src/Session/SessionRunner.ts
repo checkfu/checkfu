@@ -142,6 +142,8 @@ import {
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
 	retainPublishedTurn,
+	retainReset,
+	publishedContext,
 	importedPublished,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
@@ -1460,7 +1462,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(runtime === undefined ? {} : { runtime }),
 				...(runtime === undefined && ext.seed_published !== true
 					? {}
-					: { published: yield* withUserText(sessionId, ext.published ?? []) }),
+					: { published: yield* withUserText(sessionId, publishedContext(ext.published ?? [])) }),
 				...(isFreshDispatch ? { fresh_dispatch: true as const } : {}),
 				...(ext.output_contracts?.[String(turn)] === undefined
 					? {}
@@ -2769,7 +2771,21 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const changeContext: SessionRunnerService["changeContext"] = (input) => {
 		const { idempotency } = input
-		const change = executeChangeContext({ sessions, tenants, turns: turnExecutor }, input)
+		const change = executeChangeContext({ sessions, tenants, turns: turnExecutor }, input).pipe(
+			Effect.tap((result) =>
+				Effect.gen(function* () {
+					if (result.status !== "changed" || input.change._tag !== "Reset") {
+						return
+					}
+					const { summary } = input.change
+					const { turn } = yield* sessions.forSession(input.session_id).getState()
+					yield* updateExtendedContext(input.session_id, (current) => ({
+						...current,
+						published: retainReset(current.published ?? [], turn, summary),
+					}))
+				}),
+			),
+		)
 		if (idempotency === undefined) {
 			return withSessionLock(input.session_id, change)
 		}
@@ -3929,9 +3945,9 @@ export const makeSessionRunnerRemote = (
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
 		forkSession: (input) =>
 			executeForkSession({ sessions, tenants, repos, turns, openSession }, input),
-		// With a key it runs in the session, which finishes it and keeps the result if the caller is gone.
+		// Resets also update the retained history under the Session lock.
 		changeContext: (input) =>
-			input.idempotency === undefined
+			input.idempotency === undefined && input.change._tag !== "Reset"
 				? executeChangeContext({ sessions, tenants, turns }, input)
 				: sessions.forSession(input.session_id).runnerChangeContext(input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {

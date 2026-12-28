@@ -743,7 +743,7 @@ export const FileLibrary = Html.component({
 							breadcrumb: [link(origin?.href ?? "/files", origin?.label ?? "Files")],
 							actions: [link(sessionPath(session, {}), "Open session")],
 						}),
-				session === undefined
+				session === undefined || uploadBlocked
 					? h.section
 							.attrs({
 								id: uploadPanelId,

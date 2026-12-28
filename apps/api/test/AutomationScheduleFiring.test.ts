@@ -279,3 +279,60 @@ it("keeps a due run that waits to start through an edit and an unpause that leav
 		close()
 	}
 })
+
+it("arms a one-time slot at its original instant if creation or publication crosses the deadline", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		let now = DUE + 1
+		const store = makeAutomationStore(sql, () => now)
+		const alarms = makeAlarmJobs(sql, { setAlarm: () => {} })
+		const definition = (at: number) => ({
+			name: "Once",
+			description: null,
+			agent_id: "",
+			agent_version: 0,
+			environment_id: "",
+			text: "",
+			schedule_json: encodeAutomationScheduleJson({ type: "once", at }),
+			graph_json: "",
+			polling_json: null,
+			platform_config_json: null,
+			session_inputs_json: "{}",
+		})
+		const assertSlot = (at: number) =>
+			expect(alarms.list().map(({ dueAt, payloadJson }) => [dueAt, payloadJson])).toEqual([
+				[at, JSON.stringify({ scheduledAt: at })],
+			])
+		store.create({
+			automationId: "auto_boundary",
+			workspace: "ws_acme",
+			parentSessionId: null,
+			scheduleCron: null,
+			metadata: "{}",
+			definition: definition(DUE),
+			marks: {},
+		})
+		assertSlot(DUE)
+		now += HOUR
+		expect(
+			store.publishRevision({
+				workspace: "ws_acme",
+				revision: 1,
+				scheduleCron: null,
+				allowArchived: true,
+				definition: definition(DUE + HOUR),
+			}).kind,
+		).toBe("committed")
+		assertSlot(DUE + HOUR)
+		await alarms.cancel("automation:schedule-tick")
+		store.setPauseReason("manual")
+		store.setPauseReason(null, DUE + HOUR)
+		assertSlot(DUE + HOUR)
+		await alarms.cancel("automation:schedule-tick")
+		store.setPauseReason("schedule_exhausted")
+		store.setPauseReason(null)
+		expect(alarms.list()).toEqual([])
+	} finally {
+		close()
+	}
+})

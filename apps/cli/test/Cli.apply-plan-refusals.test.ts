@@ -133,6 +133,36 @@ it("checks an Agent's profiles once, leaving the decision to the API when the li
 		}),
 	))
 
+it("blocks unsupported Environment options before writing a sibling file", () =>
+	inProject(({ agents, rows, run, write }) =>
+		Effect.gen(function* () {
+			yield* write("agents/a.yaml", agent("Valid"))
+			const cdp = { type: "cdp", url: "wss://browser.example.com/session" }
+			const networking = { type: "limited", allowed_hosts: [] }
+			const configs = [
+				{ type: "self_hosted", machine: { instance_type: "standard-2" } },
+				{ type: "cloud", browser: cdp },
+				{ type: "self_hosted", browser: cdp, networking },
+				{ type: "cloud", browser: { type: "cloud" }, networking },
+			]
+			for (const [index, config] of configs.entries()) {
+				yield* write(
+					`environments/env${index}.json`,
+					JSON.stringify({ name: `Test ${index}`, config }),
+				)
+			}
+			const plan = yield* rows(["--dry-run"])
+			expect(configs.map((_, i) => plan.get(`./environments/env${i}.json`)?.reason)).toEqual([
+				expect.stringContaining("machine applies only"),
+				expect.stringContaining("CDP browser requires"),
+				expect.stringContaining("CDP browser requires"),
+				expect.stringContaining("public hostname"),
+			])
+			expect((yield* run(["--yes"])).exitCode).toBe(USAGE_EXIT_CODE)
+			expect(yield* agents).toBe(0)
+		}),
+	))
+
 it("refuses a pinned Agent version that this apply cannot reach, before it creates anything", () =>
 	inProject(({ agents, rows, run, write }) =>
 		Effect.gen(function* () {

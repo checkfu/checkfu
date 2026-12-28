@@ -196,7 +196,27 @@ it("previews a budget change without saving it, and keeps the reason of a saved 
 				})
 				expect((yield* call("GET", path)).hard_limit).toBe(1_000_000)
 
-				const saved = yield* call("POST", path, { ...lower, reason: "Over plan" })
+				const refused = yield* call("POST", path, { ...lower, reason: "Not approved" })
+				expect(refused).toMatchObject({
+					status: 409,
+					error: {
+						resource_id: created.id,
+						budget_effect: {
+							blocks_now: true,
+							running_sessions: [id],
+							running_automation_runs: ["arun_1"],
+						},
+					},
+				})
+				const masked = yield* call("POST", path, lower, {
+					authorization: `Bearer ${key.secret ?? ""}`,
+				})
+				expect(masked).toMatchObject({ status: 409, error: { budget_effect: limited.effect } })
+				expect(JSON.stringify(masked)).not.toContain(id)
+				expect(JSON.stringify(masked)).not.toContain("arun_1")
+				expect((yield* call("POST", path, { ...lower, confirm: true })).status).toBe(409)
+				expect((yield* call("GET", path)).hard_limit).toBe(1_000_000)
+				const saved = yield* call("POST", path, { ...lower, confirm: true, reason: "Over plan" })
 				expect([saved.status, saved.hard_limit, saved.effect]).toEqual([200, 500, undefined])
 				const admitted = yield* (yield* SessionRunner).beginModelUsage({
 					session_id: SessionId.make(id),
@@ -209,6 +229,7 @@ it("previews a budget change without saving it, and keeps the reason of a saved 
 				expect(admitted).toEqual({ allowed: false, reason: "budget_reached" })
 				const audit = yield* call("GET", "/v1/audit?limit=20")
 				expect(JSON.stringify(audit)).toContain("Over plan")
+				expect(JSON.stringify(audit)).not.toContain("Not approved")
 				expect(JSON.stringify(audit)).not.toContain(planned.id)
 				const savedProposal = yield* call(
 					"POST",

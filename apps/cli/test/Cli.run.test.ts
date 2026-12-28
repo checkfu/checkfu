@@ -644,7 +644,7 @@ describe("checkfu run", () => {
 				])
 				expect(created.exitCode, created.stderr).toBe(0)
 				const { id } = JSON.parse(created.stdout) as { id: string }
-				for (const agent of ["Demo", id]) {
+				for (const agent of ["Demo", id, JSON.stringify({ type: "agent", id })]) {
 					const result = yield* cli.run([
 						"run",
 						"--agent",
@@ -656,6 +656,56 @@ describe("checkfu run", () => {
 					expect(result.exitCode, result.stderr).toBe(0)
 					const output = JSON.parse(result.stdout) as RunOutput
 					expect(output.status).toBe("completed")
+				}
+				const pin = yield* cli.run([
+					"agents",
+					"create-profile",
+					"--agent-id",
+					id,
+					"--name",
+					"stable",
+					"--at-version",
+					"1",
+				])
+				expect(pin.exitCode, pin.stderr).toBe(0)
+				const changed = yield* cli.run([
+					"agents",
+					"update",
+					"--agent-id",
+					id,
+					"--current-version",
+					"1",
+					"--model",
+					"gpt-6.2-sol",
+				])
+				expect(changed.exitCode, changed.stderr).toBe(0)
+				for (const reference of [{ version: 1 }, { profile: "stable" }]) {
+					const agent = JSON.stringify({
+						type: "agent",
+						id,
+						...reference,
+						overrides: { model: "gpt-6.2-sol", system: "Answer briefly." },
+					})
+					const result = yield* cli.run([
+						"run",
+						"--agent",
+						agent,
+						"--model",
+						"workspace-default",
+						"hello",
+					])
+					expect(result.exitCode, result.stderr).toBe(0)
+					const output = JSON.parse(result.stdout) as RunOutput
+					const session = yield* cli.run([
+						"sessions",
+						"retrieve",
+						"--session-id",
+						output.session_id,
+					])
+					expect(JSON.parse(session.stdout)).toMatchObject({
+						agent: { version: 1 },
+						overrides: { system: "Answer briefly." },
+					})
 				}
 				const mismatch = yield* cli.run([
 					"run",

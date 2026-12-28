@@ -103,6 +103,30 @@ const declare = Effect.gen(function* () {
 	return files
 })
 
+it("previews a new budget on the command line but rejects a preview flag in saved settings", () =>
+	provided(
+		Effect.gen(function* () {
+			const server = onServer(yield* testServer)
+			const preview = yield* server.read<{ effect: { blocks_now: boolean } }>([
+				"budgets",
+				"create",
+				"--name",
+				"Trial",
+				"--hard-limit",
+				"1000",
+				"--dry-run",
+			])
+			expect(preview.effect.blocks_now).toBe(false)
+			expect(yield* server.budgets).toEqual([])
+			const { write, lock, root } = yield* project
+			yield* write("budgets/preview.yaml", { name: "Trial", hard_limit: 1000, dry_run: true })
+			const applied = yield* server.run("apply", "--lock-file", lock, "--yes", root)
+			expect(applied.exitCode).not.toBe(0)
+			expect(applied.stderr).toContain("dry_run")
+			expect(yield* server.budgets).toEqual([])
+		}),
+	))
+
 it("creates, updates and removes the webhooks and budgets a project declares", () =>
 	provided(
 		Effect.gen(function* () {

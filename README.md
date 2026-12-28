@@ -16,7 +16,9 @@ Built on Cloudflare Workers, SQLite Durable Objects, [Pi Durable](https://github
 
 ## Quickstart
 
-You need Node.js 22 or later, a Cloudflare Workers Paid account with R2 enabled, and a model provider API key. Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in your shell before deploying.
+Use macOS or Linux (arm64 or x64) with Node.js 22 or later. [Prepare your Cloudflare account](apps/docs/self-hosting/deploy.mdx#prepare-the-cloudflare-account) with Workers Paid, R2 and a `workers.dev` subdomain. Export your provider key as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` in the same shell.
+
+The npm CLI deploys the latest qualified release. To run the code in this repository, follow [Deploy from source](#deploy-from-source).
 
 ```sh
 npm install -g checkfu
@@ -24,7 +26,9 @@ checkfu deploy
 checkfu run "Reply with just the word hello."
 ```
 
-`checkfu deploy` signs you in to Cloudflare, prints the API, MCP, and Dashboard URLs, and saves the API URL and generated key in your local `config.json`.
+On first sign-in, choose **OAuth**, keep **All Scopes**, and enable **Account API Token Provisioning** in the browser before approving. Review the deployment plan and enter `y` to deploy.
+
+Open the Dashboard URL printed by `checkfu deploy`. Find the `config.json` path next to **API key** in the same output. Paste only its `api_key` value into the Dashboard’s **API key** field and choose **Sign in**. Keep this root key private. The CLI reads it and the API URL from that file automatically.
 
 Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` selects a model and creates an Agent named `default`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
 
@@ -152,6 +156,18 @@ flowchart TB
   Session --> Ext["MCP & OpenAPI -> Connection DO (Vault credentials + approvals)"]
   Session --> Custom["Custom tools -> URL sync/async callback OR requires_action ($0 pause)"]
 ```
+
+## Deploy from source
+
+Use the CLI in the checkout you deploy. This also works when the latest npm CLI still sends a retired field such as `harness`. Follow the [Quickstart](#quickstart) account and provider setup, then use Bun 1.4.2 and Node.js 24 from the repository root. Choose an unused stage name to keep this deployment separate from an existing one.
+
+```sh
+bun install --frozen-lockfile
+bun run checkfu deploy --stage source
+bun run checkfu run "Reply with just the word hello."
+```
+
+The source CLI deploys the checked-out revision. If a published sandbox image is unavailable, it needs Docker to build one locally. Keep using `bun run checkfu` for this deployment. See [Deploy from source](apps/docs/self-hosting/deploy.mdx#deploy-from-source) for details.
 
 ## Development
 

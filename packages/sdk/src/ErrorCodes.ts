@@ -5,6 +5,7 @@ export const ERROR_CODES = {
 	admissionTimeout: "admission_timeout",
 	messageCancelled: "message_cancelled",
 	idempotencyKeyReused: "idempotency_key_reused",
+	agentNameTaken: "agent_name_taken",
 	agentModelUnavailable: "agent_model_unavailable",
 	automationReferenceUnavailable: "automation_reference_unavailable",
 	automationMemoryStoreArchived: "automation_memory_store_archived",

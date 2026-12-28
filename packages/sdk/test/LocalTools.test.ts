@@ -171,6 +171,23 @@ describe("runWithLocalTools", () => {
 		input: { a: 1, b: 2 },
 	})
 	const options = { sessionId: "ses_1", prompt: "next", tools: [addTool] }
+	it.each([true, false])(
+		"keeps the output cap with the last answer (capped: %s)",
+		async (capped) => {
+			const session = fakeSession((_event, push) => {
+				push({ ...reply("Partial"), truncated: true })
+				if (!capped) {
+					push(reply("Complete"))
+				}
+				push(idle("end_turn"))
+			})
+			const result = await runWithLocalTools(session.client, options)
+			expect(result.text).toBe(capped ? "Partial" : "Complete")
+			expect(result.truncated).toBe(capped ? true : undefined)
+			expect(result.events[0]?.truncated).toBe(true)
+		},
+	)
+
 	it.each(sharedCases)("$name", async ({ events, error, result: expected }) => {
 		const session = fakeSession(
 			(event, push) => {
