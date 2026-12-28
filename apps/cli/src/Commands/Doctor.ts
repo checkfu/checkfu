@@ -127,19 +127,6 @@ const runProbe = (
 								agent: agent.id,
 								environment_id: env.id,
 								title: "Doctor probe",
-								initial_events: [
-									{
-										type: "user.message",
-										content: [
-											{
-												type: "text",
-												text: workspace
-													? `Run \`echo ok > ${PROBE_FILE}\` in the workspace, then reply with OK.`
-													: "Reply with OK.",
-											},
-										],
-									},
-								],
 							},
 						})
 						.pipe(Effect.mapError(formatClientError)),
@@ -147,18 +134,32 @@ const runProbe = (
 						cleanup("session " + id, client.api.sessions.delete({ params: { session_id: id } })),
 				)
 
-				const settled = yield* client.api.sessions.get({ params: { session_id: session.id } }).pipe(
-					Effect.mapError(formatClientError),
-					Effect.filterOrFail(
-						(current) => current.status === "idle" || current.status === "terminated",
-						() => "still_running" as const,
-					),
-					Effect.retry({
-						while: (err) => err === "still_running",
-						schedule: Schedule.spaced("1 second"),
-					}),
-					Effect.timeoutOption(Duration.seconds(timeoutSeconds)),
-				)
+				const run = yield* client.api.sessions
+					.createRun({
+						params: { session_id: session.id },
+						headers: { "idempotency-key": yield* client.generateIdempotencyKey },
+						payload: {
+							wait: false,
+							prompt: workspace
+								? `Run \`echo ok > ${PROBE_FILE}\` in the workspace, then reply with OK.`
+								: "Reply with OK.",
+						},
+					})
+					.pipe(Effect.mapError(formatClientError))
+				const settled = yield* client.api.sessions
+					.getRun({ params: { session_id: session.id, run_id: run.id } })
+					.pipe(
+						Effect.mapError(formatClientError),
+						Effect.filterOrFail(
+							(current) => current.status !== "queued" && current.status !== "running",
+							() => "still_running" as const,
+						),
+						Effect.retry({
+							while: (err) => err === "still_running",
+							schedule: Schedule.spaced("1 second"),
+						}),
+						Effect.timeoutOption(Duration.seconds(timeoutSeconds)),
+					)
 
 				const duration_ms = Math.max(0, (yield* Clock.currentTimeMillis) - startedAt)
 				if (Option.isNone(settled)) {
@@ -171,47 +172,25 @@ const runProbe = (
 					return timedOut
 				}
 
-				const events = yield* client.api.sessions
-					.listEvents({
-						params: { session_id: session.id },
-						query: { limit: 100 },
-					})
-					.pipe(Effect.mapError(formatClientError))
-
-				let lastError: { readonly type: string; readonly message: string } | undefined
-				let lastStopReason: string | undefined
-				let sawReply = false
-				for (const event of events.data) {
-					if (event.type === "session.error") {
-						lastError = { type: event.error.type, message: event.error.message }
-					} else if (event.type === "session.status_idle") {
-						lastStopReason = event.stop_reason.type
-					} else if (event.type === "agent.message") {
-						sawReply = true
-					}
-				}
-
+				const { error, status, stop_reason } = settled.value
+				const replied = status === "completed" && stop_reason?.type === "end_turn" && error === null
 				const workspaceCommits = workspace
 					? (yield* client.api.sessions
 							.listWorkspaceCommits({ params: { session_id: session.id }, query: { limit: 1 } })
 							.pipe(Effect.mapError(formatClientError))).data.length
 					: undefined
-				const replied =
-					settled.value.status === "idle" &&
-					lastError === undefined &&
-					(lastStopReason === "end_turn" || sawReply)
-				const ok = replied && workspaceCommits !== 0
-
 				const outcome: ProbeReport = {
-					status: ok ? "ok" : "failed",
+					status: replied && workspaceCommits !== 0 ? "ok" : "failed",
 					model,
 					duration_ms,
-					...(lastStopReason === undefined ? {} : { stop_reason: lastStopReason }),
-					...(lastError === undefined
-						? replied && workspaceCommits === 0
-							? { error_message: NOT_SAVED }
-							: {}
-						: { error_type: lastError.type, error_message: lastError.message }),
+					...(stop_reason === null ? {} : { stop_reason: stop_reason.type }),
+					...(error !== null
+						? { error_type: error.type, error_message: error.message }
+						: !replied
+							? { error_message: `Probe ended with ${stop_reason?.type ?? status}.` }
+							: workspaceCommits === 0
+								? { error_message: NOT_SAVED }
+								: {}),
 					...(workspaceCommits === undefined ? {} : { workspace_commits: workspaceCommits }),
 				}
 				return outcome
