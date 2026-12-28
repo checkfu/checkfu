@@ -4085,14 +4085,15 @@ const channelPoll = (fire: Effect.Effect<void>, times: number) =>
 				vi.useRealTimers()
 			}),
 		)
-		return (done: () => boolean) =>
+		const tick = 150
+		return (done: (elapsedMs: number) => boolean) =>
 			Effect.gen(function* () {
 				yield* fire
-				for (let step = 0; !done(); step++) {
+				for (let step = 0; !done(step * tick); step++) {
 					if (step === times) {
 						return yield* Effect.die(new Error("Channel did not reach the expected state"))
 					}
-					vi.advanceTimersByTime(150)
+					vi.advanceTimersByTime(tick)
 					yield* Effect.yieldNow
 					yield* fire
 				}
@@ -4642,7 +4643,7 @@ it(
 it(
 	"says once that an admitted sender's message was over the text limit, and takes one at the limit",
 	{ timeout: 90_000 },
-	installationFixture(({ api, create, post, until, settle, events, inputs, replies, sessions }) =>
+	installationFixture(({ api, create, post, until, events, inputs, replies, sessions }) =>
 		Effect.gen(function* () {
 			const binding = yield* create({
 				...signedNumberInput,
@@ -4673,7 +4674,7 @@ it(
 			expect([...inputs, ...replies, ...(yield* sessions(binding.id))]).toEqual([])
 
 			expect(yield* send("wamid.bGltaXQ=", long.slice(1))).toEqual({ status: "accepted" })
-			yield* settle(1)
+			yield* until(() => replies.length > 0)
 			expect(inputs).toEqual([long.slice(1)])
 			expect(events).toHaveLength(1)
 		}),
@@ -6102,7 +6103,7 @@ const approvalFixture =
 				id: string,
 				action: string,
 			) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
-			readonly until: (done: () => boolean) => Effect.Effect<void>
+			readonly until: (done: (elapsedMs: number) => boolean) => Effect.Effect<void>
 			readonly session: (sender: number) => Effect.Effect<string>
 			readonly events: (session: string) => Effect.Effect<ReadonlyArray<SessionEventView>>
 			readonly confirm: (
@@ -6439,7 +6440,7 @@ it(
 				status: 200,
 				body: acknowledged("cbq-outsider"),
 			})
-			yield* until(() => updates.length > 0)
+			yield* until((elapsedMs) => updates.length > 0 || elapsedMs >= 9000)
 			expect(updates).toEqual([])
 			expect(confirmations(yield* events(id))).toEqual([])
 
