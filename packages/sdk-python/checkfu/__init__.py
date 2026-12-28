@@ -420,6 +420,8 @@ class _Events:
     def __init__(self):
         self.data = []
         self.first_line = True
+        self.keepalive = False
+        self.saw_field = False
         self.partial = b""
         self.after_cr = False
 
@@ -438,6 +440,11 @@ class _Events:
         if self.first_line:
             self.first_line = False
             line = line.removeprefix("\ufeff")
+        if line.startswith(":"):
+            self.keepalive = True
+            return
+        if line:
+            self.saw_field = True
         if not line and self.data:
             payload = "\n".join(self.data)
             self.data.clear()
@@ -485,12 +492,11 @@ class _Follower:
         """The request for the next connection."""
         self._events = _Events()
         self._opened = time.monotonic()
-        self._heard = self._advanced = False
+        self._advanced = False
         params = self._params if self._seq is None else self._params.set("after", self._seq)
         return {**self._request, "params": params}
 
     def feed(self, chunk):
-        self._heard = True
         for event in self._events.feed(chunk):
             seq = event.get("seq")
             if seq is not None:
@@ -506,7 +512,9 @@ class _Follower:
     def wait(self, outcome):
         """Seconds before the next connection. Raises a failure that stands or keeps repeating."""
         if self._advanced or (
-            self._heard
+            self._events.keepalive
+            and not self._events.saw_field
+            and not self._events.partial
             and not isinstance(outcome, httpx.ReadTimeout)
             and time.monotonic() - self._opened >= _HEALTHY_SECONDS
         ):

@@ -552,6 +552,7 @@ const followSse = <Event, E extends ApiSseError = ApiSseError>(
 							!sawDataEvent &&
 							!advancedCursor &&
 							healthTracker.sawCompletedKeepalive() &&
+							!healthTracker.hasIncompleteFrame() &&
 							elapsedMs >= healthyIdleDurationMs
 
 						if (!hasStreamError && healthTracker.hasIncompleteFrame()) {
