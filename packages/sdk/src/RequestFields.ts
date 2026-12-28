@@ -41,7 +41,7 @@ const hintFor = (ast: SchemaAST.AST, key: string) => {
 	}
 	const names = ast.propertySignatures.flatMap(({ name }) => (typeof name === "string" ? name : []))
 	if (key === "harness" && names.includes("model")) {
-		return " Remove harness from the request. If you use the CLI, run `npm install -g checkfu@latest` and retry."
+		return " Remove harness from the request. Use the CLI that matches your server. If the latest npm CLI still sends harness, run `bun run checkfu` in the server source checkout."
 	}
 	const [match, ...others] = names.filter((name) => closeSpelling(key, name))
 	if (match !== undefined && others.length === 0) {

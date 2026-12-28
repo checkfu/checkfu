@@ -3095,7 +3095,7 @@ describe("custom tools", () => {
 				expect(result.status).toBe(400)
 				expect(result.body).toMatchObject({
 					error: {
-						message: expect.stringContaining("npm install -g checkfu@latest"),
+						message: expect.stringContaining("bun run checkfu"),
 					},
 				})
 			}),

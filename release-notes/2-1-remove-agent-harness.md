@@ -10,7 +10,7 @@ Breaking: a request that still sends `harness` in its body is refused with 400. 
 
 Breaking: agents, a session's `agent` and a session's `runtime` have no `harness` in API responses and SDK types. Its value was always `pi`; remove the code that reads it.
 
-Breaking: the `checkfu` command and the TypeScript Effect client of release 0.0.9 or older cannot read an agent or a session from a server of this release, because they require `harness` in the answer. Upgrade them right after the server. If `checkfu run` reports an unknown `harness` field, run `npm install -g checkfu@latest` and retry. For a server deployed from source, use `bun run checkfu` in the same checkout. The Promise client and the Python client do not check answers and read them as before.
+Breaking: the `checkfu` command and the TypeScript Effect client of release 0.0.9 or older cannot read an agent or a session from a server of this release, because they require `harness` in the answer. Upgrade them right after the server. If `checkfu run` reports an unknown `harness` field, use the CLI that matches the server. If the latest npm release still sends it, use `bun run checkfu` in the checkout you deployed. The Promise client and the Python client do not check answers and read them as before.
 
 Breaking: `checkfu run` and `checkfu doctor` refuse `--harness` as an unknown flag. Remove it from scripts. A script that read `.harnesses[0].status` from the report of `checkfu doctor` reads `.models.status`.
 
