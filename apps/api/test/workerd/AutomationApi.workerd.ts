@@ -9,7 +9,7 @@ import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
-import { AutomationId } from "@checkfu/domain/Automation"
+import { AutomationId, MAX_LIVE_AUTOMATIONS } from "@checkfu/domain/Automation"
 import type * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -25,7 +25,7 @@ interface ErrorBody {
 
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 let model: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
-const { apiJson } = apiAt(() => worker.baseUrl)
+const { apiJson, apiFetch } = apiAt(() => worker.baseUrl)
 beforeAll(async () => {
 	model = await startFakeOpenAIResponsesServer(({ lastUserText }) => ({
 		kind: "reply",
@@ -3510,5 +3510,58 @@ it(
 			expect(unblocked.status).toBe(200)
 			expect(unblocked.body.archived_at).not.toBeNull()
 		}
+	},
+)
+
+it(
+	"enforces the last workspace slot across competing Automation objects and retries",
+	{ tags: ["acceptance"], timeout: 60_000 },
+	async ({ signal }) => {
+		const { call, prerequisites, workspace } = await inWorkspace(signal)
+		const { agentId, environmentId } = await prerequisites()
+		const body = {
+			name: "Morning report",
+			agent: agentId,
+			environment_id: environmentId,
+			initial_events: message("Write the morning report."),
+			schedule: weekdayMornings,
+		}
+		const create = () => call<AutomationBody>("POST", "/v1/automations", body)
+		const filled = []
+		for (let left = MAX_LIVE_AUTOMATIONS - 1; left > 0; left -= 10) {
+			filled.push(...(await Promise.all(Array.from({ length: Math.min(10, left) }, create))))
+		}
+		expect(filled.map((entry) => entry.status)).toEqual(
+			Array.from({ length: MAX_LIVE_AUTOMATIONS - 1 }, () => 201),
+		)
+		const keys = [crypto.randomUUID(), crypto.randomUUID()]
+		const compete = (key: string) =>
+			call<AutomationBody>("POST", "/v1/automations", body, { "idempotency-key": key })
+		const competing = await Promise.all(keys.map(compete))
+		const page = await call<ListBody>("GET", "/v1/automations?limit=100")
+		expect(page.status).toBe(200)
+		expect(new Set(page.body.data.map((row) => row.id)).size).toBe(MAX_LIVE_AUTOMATIONS)
+		expect(page.body.next_page).toBeNull()
+		expect(competing.map((entry) => entry.status).toSorted((a, b) => a - b)).toEqual([201, 429])
+		const winner = competing.findIndex((entry) => entry.status === 201)
+		const winnerKey = keys[winner]
+		const admittedId = competing[winner]?.body.id
+		assert.ok(winnerKey && admittedId)
+		expect((await compete(winnerKey)).body.id).toBe(admittedId)
+		const refused = await apiFetch("/v1/automations", {
+			method: "POST",
+			signal,
+			body,
+			headers: { [WORKSPACE_HEADER]: workspace, "idempotency-key": crypto.randomUUID() },
+		})
+		expect(refused.status).toBe(429)
+		expect(await refused.json()).toMatchObject({ error: { type: "rate_limit_error" } })
+		expect(refused.headers.get("retry-after")).toBe("30")
+		const first = filled[0]
+		assert.ok(first)
+		await call("POST", `/v1/automations/${first.body.id}/archive`)
+		const admitted = await until(create, (response) => response.status === 201)
+		expect(admitted.status).toBe(201)
+		expect((await create()).status).toBe(429)
 	},
 )

@@ -43,7 +43,6 @@ import {
 	AWAITING_RECEIPT_KEY,
 	CREATE_CMD_KEY,
 	encodeAutomationScheduleJson,
-	isAutomationLimitReached,
 	parseAutomationScheduleJson,
 } from "./AutomationRunRecords.ts"
 import { isSessionAutomationConnector } from "./SessionAutomationConnector.ts"
@@ -51,8 +50,6 @@ import {
 	sessionAutomationScriptTool,
 	sessionAutomationToolProblems,
 } from "./SessionAutomationPermissions.ts"
-
-const MAX_SESSION_AUTOMATIONS = 3
 
 const FollowUpId = Schema.Struct({ automation_id: AutomationId })
 const FollowUpKey = Schema.String.check(
@@ -422,29 +419,6 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					}
 				}
 
-				// Enforce per-session live follow-up limit
-				const ownedRows = yield* tenant.pageListingRows(
-					{
-						kind: "automation",
-						workspace_id: workspaceId,
-						include_archived: false,
-						agent_id: null,
-						session_id: sessionId,
-						order: "asc",
-					},
-					undefined,
-					MAX_SESSION_AUTOMATIONS + 1,
-				)
-				if (ownedRows.length >= MAX_SESSION_AUTOMATIONS) {
-					return yield* refused(
-						`A Session can own up to ${MAX_SESSION_AUTOMATIONS} live follow-ups.`,
-					)
-				}
-
-				if (yield* isAutomationLimitReached(tenant, workspaceId)) {
-					return yield* refused("The workspace Automation limit is reached.")
-				}
-
 				const created = yield* autoStub.create({
 					automationId: automation_id,
 					workspace: workspaceId,
@@ -478,6 +452,14 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					return yield* refused("The follow-up workspace is no longer available.")
 				}
 				if (created.kind === "unavailable") {
+					if (created.claimed.status === "at_capacity") {
+						return yield* refused(
+							created.claimed.scope === "session"
+								? `A Session can own up to ${created.claimed.limit} live follow-ups.`
+								: "The workspace Automation limit is reached.",
+						)
+					}
+
 					return yield* refused(
 						"An Agent or Environment that the follow-up names is no longer available.",
 					)
