@@ -6279,6 +6279,14 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "confirm",
+			flagName: "confirm",
+			wireName: "confirm",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
 			propName: "name",
 			flagName: "name",
 			wireName: "name",
@@ -6335,6 +6343,12 @@ const budgetsUpdateCommand = CommandMake(
 		budgetId: FlagString("budget-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Budget ID"),
+		),
+		confirm: FlagBoolean("confirm").pipe(
+			FlagWithDescription(
+				"Set true and give a reason to confirm a change that would immediately start blocking model requests.",
+			),
+			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated budget name."), FlagOptional),
 		softLimit: FlagInt("soft-limit").pipe(

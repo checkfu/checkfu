@@ -418,7 +418,15 @@ it.each([
 						blocked_by_unpriced_request: true,
 						effect: { blocks_now: true },
 					})
-					expect((yield* changeAction("block", false)).status).toBe(200)
+					expect((yield* changeAction("block", false)).status).toBe(409)
+					expect(yield* blocked(wide.body.id)).toBe(false)
+					expect(
+						(yield* call("POST", `/v1/budgets/${wide.body.id}`, {
+							action: "block",
+							confirm: true,
+							reason: "Stop while pricing is unknown",
+						})).status,
+					).toBe(200)
 					expect(yield* blocked(wide.body.id)).toBe(true)
 					expect((yield* call("POST", `/v1/budgets/${wide.body.id}/pause`)).status).toBe(200)
 					expect(yield* blocked(wide.body.id)).toBe(false)

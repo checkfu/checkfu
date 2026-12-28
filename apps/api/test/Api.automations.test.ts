@@ -7818,12 +7818,18 @@ it(
 					expect(requests).toHaveLength(4)
 
 					yield* askInstead("Is this worth keeping?")
-					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1 })
+					const capped = yield* call(apiFetch, "POST", budgetPath, {
+						hard_limit: 1,
+						confirm: true,
+						reason: "Stop new calibration requests",
+					})
+					expect(capped.status).toBe(200)
 					const refused = yield* call<ErrorBody>(apiFetch, "GET", route)
 					expect(refused.status).toBe(429)
 					expect(refused.body.error.message).toContain("budget")
 					expect(requests).toHaveLength(4)
-					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1_000_000 })
+					const raised = yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1_000_000 })
+					expect(raised.status).toBe(200)
 
 					const send = Effect.runPromiseWith(yield* Effect.context<never>())
 					const sdk = new Checkfu({
