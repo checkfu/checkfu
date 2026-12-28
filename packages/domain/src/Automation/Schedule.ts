@@ -28,11 +28,26 @@ const firings = Option.liftThrowable(
 		}
 		const wallClockAfter =
 			after + DateTime.zonedOffset(DateTime.makeZonedUnsafe(after, { timeZone: zone }))
+		const shifted: Array<number> = []
 		for (const wallClock of Cron.sequence(cron, wallClockAfter - LOOKBACK_MILLIS)) {
-			const at = DateTime.toEpochMillis(
-				DateTime.makeZonedUnsafe(wallClock, { timeZone: zone, adjustForTimeZone: true }),
-			)
-			if (at > Math.max(after, found.at(-1) ?? after)) {
+			const local = DateTime.makeZonedUnsafe(wallClock, { timeZone: zone, adjustForTimeZone: true })
+			const at = DateTime.toEpochMillis(local)
+			if (at <= after) {
+				continue
+			}
+			// A missing wall time moves forward by the gap, past real times that can still fire first.
+			if (at + DateTime.zonedOffset(local) > wallClock.getTime()) {
+				shifted.push(at)
+				continue
+			}
+			while (shifted[0] !== undefined && shifted[0] <= at) {
+				found.push(shifted[0])
+				shifted.shift()
+				if (found.length === count) {
+					return found
+				}
+			}
+			if (at !== found.at(-1)) {
 				found.push(at)
 			}
 			if (found.length === count) {
