@@ -116,6 +116,8 @@ The response includes the proposed budget and its `effect`.
 
 A field the key may not read is left out.
 
+If an edit would immediately start blocking model requests, the dashboard asks for a reason before you can save it. The API checks current usage at save time. If the edit needs confirmation, it returns HTTP 409 with the impact in `error.budget_effect` and leaves the budget unchanged. Review the affected work, then send the same edit with `confirm: true` and a nonblank `reason` of up to 500 characters. The CLI accepts `--confirm` and `--reason`. The audit log keeps the reason.
+
 ## Read usage
 
 `GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, `automation_id`, and `actor`, and pass `group_by` (`agent`, `model`, `session`, or `actor`) for grouped subtotals. `actor` groups by the person named on the message that opened the turn. A session's request names its model with the provider in front, such as `openrouter/anthropic/claude-sonnet-5.5`, so one model reached through two providers gives two subtotals.

@@ -195,6 +195,7 @@ const Write = UiSchema.TaggedEnum({
 		name: Schema.optionalKey(Schema.String),
 		limit: Schema.optionalKey(Schema.Int),
 		action: Schema.optionalKey(BudgetAction),
+		reason: Schema.optionalKey(Schema.String),
 	},
 	Pause: { id: Schema.String },
 	Resume: { id: Schema.String },
@@ -211,10 +212,11 @@ const createBody = (write: typeof Write.cases.Create.Type) => ({
 	action: write.action,
 })
 
-const updateBody = ({ name, limit, action }: typeof Write.cases.Update.Type) => ({
+const updateBody = ({ name, limit, action, reason }: typeof Write.cases.Update.Type) => ({
 	...(name === undefined ? {} : { name }),
 	...(limit === undefined ? {} : { hard_limit: limit }),
 	...(action === undefined ? {} : { action }),
+	...(reason === undefined ? {} : { confirm: true, reason }),
 })
 
 /** The write a form asks for, or undefined while it cannot be saved. An edit sends only what changed. */
@@ -319,7 +321,7 @@ class ListBudgets extends Query.InfiniteService<ListBudgets>()("dashboard/ListBu
 }
 
 /** The running work a change stops at once, counted by the API up to STOPS_COUNTED of each. */
-const Stops = Schema.Struct({ sessions: Schema.Int, runs: Schema.Int })
+const Stops = Schema.Struct({ sessions: Schema.Int, runs: Schema.Int, reason: Schema.String })
 const STOPS_COUNTED = 100
 const counted = (count: number, one: string, many: string): ReadonlyArray<string> =>
 	count === 0
@@ -357,6 +359,7 @@ const Message = UiSchema.TaggedEnum({
 	ClickedResume: { budget: Budget },
 	ChangedDraft: { change: DraftChange },
 	Closed: {},
+	ChangedReason: { value: Schema.String },
 	ClickedPreview: {},
 	Submitted: {},
 	Confirmed: {},
@@ -409,6 +412,7 @@ class PreviewBudget extends Command.Service<PreviewBudget>()("dashboard/PreviewB
 					stops:
 						effect?.blocks_now === true
 							? {
+									reason: "",
 									sessions: effect.running_session_count,
 									runs: effect.running_automation_run_count,
 								}
@@ -586,6 +590,16 @@ export const Budgets = Html.component({
 					? $.model
 					: $.evolve({ task: Task.Idle(), error: null }).run(focusTrigger(task))
 			},
+			ChangedReason: ($, { value }) => {
+				const { task, saving } = $.model
+				if (task._tag !== "Form" || !task.stops || saving) {
+					return $.model
+				}
+				return $.evolve({
+					task: Task.Form({ ...task, stops: { ...task.stops, reason: value } }),
+					error: null,
+				})
+			},
 			ClickedPreview: ($) => {
 				const { task, saving } = $.model
 				if (task._tag !== "Form" || saving) {
@@ -606,6 +620,15 @@ export const Budgets = Html.component({
 				const write = task._tag === "Form" ? writeOf(task.budget, task.draft) : undefined
 				if (write === undefined || saving) {
 					return $.model
+				}
+				if (task._tag === "Form" && task.stops && write._tag === "Update") {
+					const reason = task.stops.reason.trim()
+					if (!reason) {
+						return $.model
+					}
+					return $.evolve({ saving: true, error: null }).run(
+						SaveBudget.make({ write: Write.Update({ ...write, reason }) }),
+					)
 				}
 				const started = $.evolve({ saving: true, error: null })
 				return write._tag === "Update" &&
@@ -824,10 +847,33 @@ export const Budgets = Html.component({
 						),
 						error === null ? null : Callout(h, "error", [error]),
 						preview === undefined ? null : h.p.attr("role", "status").children(preview),
-						stops === null ? null : Callout(h, "error", [stopsText(stops)]),
+						stops === null
+							? null
+							: [
+									Callout(h, "error", [stopsText(stops)]),
+									Field(
+										h,
+										{
+											id: "budget-reason",
+											label: "Reason for stopping requests",
+											description: "This reason appears in the audit log.",
+										},
+										(attrs) => [
+											Input(h)
+												.attrs({
+													...attrs,
+													value: stops.reason,
+													maxlength: "500",
+													autocomplete: "off",
+												})
+												.disabled(saving)
+												.on("input", ({ value }) => Message.ChangedReason({ value })),
+										],
+									),
+								],
 						h.div.attrs(sx(styles.actions)).children(
 							Button(h, { type: "submit", variant: stops === null ? "default" : "destructive" })
-								.disabled(saving || !savable)
+								.disabled(saving || !savable || stops?.reason.trim() === "")
 								.children(
 									saving
 										? "Working…"

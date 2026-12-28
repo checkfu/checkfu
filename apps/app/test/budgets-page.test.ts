@@ -323,10 +323,23 @@ it("says what a stricter limit stops, and saves it only when asked again", async
 	expect(page.queryByText(/2 running sessions/u)).toBeNull()
 	await type(limit, "10")
 	await submit(limit.closest("form"))
-	await page.findByRole("button", { name: "Save and stop requests" })
+	const confirm = await page.findByRole<HTMLButtonElement>("button", {
+		name: "Save and stop requests",
+	})
+	expect(confirm.disabled).toBe(true)
+	const reason = page.getByLabelText<HTMLInputElement>("Reason for stopping requests")
+	await type(reason, "   ")
+	await submit(limit.closest("form"))
+	expect(writes(sent)).toEqual([preview, preview])
+	await type(reason, "  Pilot ended  ")
+	expect(confirm.disabled).toBe(false)
 	await submit(limit.closest("form"))
 	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
-	expect(writes(sent)).toEqual([preview, preview, update])
+	expect(writes(sent)).toEqual([
+		preview,
+		preview,
+		{ ...update, body: { ...update.body, confirm: true, reason: "Pilot ended" } },
+	])
 })
 
 it("pauses a budget at once, archives it only after a confirmation, and returns the focus", async () => {
