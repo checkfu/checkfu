@@ -108,6 +108,56 @@ describe("Session context", () => {
 		}
 	})
 
+	it("retains the reset at an earlier cut of a fork", async () => {
+		const contexts: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			contexts.push(transcriptText(context))
+			return makeAssistantReply(model, null, "Recorded answer", 4, 2)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const { id } = yield* createIdleSession(apiFetch)
+					const path = `/v1/sessions/${id}`
+					const fork = (source: string, body: { at_seq?: number }) =>
+						Effect.gen(function* () {
+							const result = yield* post(apiFetch, `/v1/sessions/${source}/fork`, body)
+							expect(result.status).toBe(201)
+							return (result.body as { id: string }).id
+						})
+					yield* ask(apiFetch, id, "old details")
+					expect(
+						(yield* post(apiFetch, `${path}/reset-context`, { summary: "new summary" })).status,
+					).toBe(200)
+					yield* ask(apiFetch, id, "current question")
+					const events = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `${path}/events`,
+						headers: AUTH_HEADERS,
+					})
+					const page = (yield* Effect.promise(() => events.json())) as {
+						data: Array<{ seq: number }>
+					}
+					const at_seq = page.data.at(-1)?.seq
+					if (at_seq === undefined) {
+						throw new Error("Missing events")
+					}
+					yield* ask(apiFetch, id, "later question")
+					const child = yield* fork(id, {})
+					const earlier = yield* fork(child, { at_seq })
+					expect((yield* ask(apiFetch, earlier, "which details?")).status).toBe("completed")
+					const sent = contexts.at(-1)
+					expect(sent).toContain("new summary")
+					expect(sent).toContain("current question")
+					expect(sent).not.toMatch(/old details|later question/u)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("starts the context over from a summary, compacts it, and keeps every event", async () => {
 		const contexts: Array<string> = []
 		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
