@@ -36,6 +36,7 @@ const PARTS: ReadonlyArray<ReadonlyArray<string>> = [
 	["apps/docs/"],
 	["packages/sdk-python/"],
 	["release-notes/"],
+	["tools/bench/"],
 ]
 
 /** A test file. A lane runs for a change in one only when it loads that very file. */
