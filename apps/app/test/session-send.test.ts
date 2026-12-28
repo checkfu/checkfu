@@ -851,6 +851,7 @@ describe("sending a message from a session's page", () => {
 				submit.click()
 				await waitFor(() => expect(page.messages()).toHaveLength(1))
 				expect(page.messages()[0]?.headers.get("idempotency-key")).toBeTruthy()
+				await waitFor(() => expect(field.disabled).toBe(true))
 				expect(page.messages()[0]?.body).toEqual({
 					events: [
 						{
@@ -1103,6 +1104,48 @@ describe("sending a message from a session's page", () => {
 			await page.unmount()
 		}
 	})
+	it("shows a queued message outside the loaded history without paging backwards", async () => {
+		const page = await open(
+			[{ ...envelope(103), type: "session.status_running", turn: 1 }],
+			undefined,
+			{
+				previousEvents: [
+					{
+						...envelope(2),
+						type: "user.message",
+						processed_at: null,
+						content: [{ type: "text", text: "Check the logs." }],
+					},
+				],
+				reply: ({ path }) =>
+					path.includes("/inputs")
+						? {
+								body: {
+									data: [
+										{
+											type: "session_input",
+											id: "evt_2",
+											turn: 2,
+											queued_at: AT,
+											content: [{ type: "text", text: "Check the logs." }],
+											scheduled_for: null,
+										},
+									],
+									next_page: null,
+								},
+							}
+						: undefined,
+			},
+		)
+		try {
+			const region = await within(page.container).findByRole("region", { name: "Waiting messages" })
+			expect(region.textContent).toContain("Check the logs.")
+			expect(region.textContent).toContain("Take back")
+			expect(page.requests.some(({ path }) => path.includes("page=older"))).toBe(false)
+		} finally {
+			await page.unmount()
+		}
+	})
 	it("asks for no waiting messages when a turn has taken every message", async () => {
 		const page = await open(settled)
 		try {
@@ -1241,6 +1284,10 @@ describe("sending a message from a session's page", () => {
 			await waitFor(() => expect(page.sessionReads()).toBeGreaterThan(previousReads))
 			await drain()
 			expect(button(page.container, "Send result").disabled).toBe(true)
+			expect(result.disabled).toBe(true)
+			expect(
+				within(form).getByRole<HTMLInputElement>("checkbox", { name: "The tool failed" }).disabled,
+			).toBe(true)
 			fireEvent.submit(form)
 			await drain()
 			expect(page.messages()).toHaveLength(1)
@@ -1377,6 +1424,7 @@ describe("sending a message from a session's page", () => {
 			await waitFor(() => expect(button(page.container, "Send answer").disabled).toBe(false))
 			button(page.container, "Send answer").click()
 			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			await waitFor(() => expect(words.disabled).toBe(true))
 			expect(page.messages()[0]?.body).toEqual({
 				events: [
 					{

@@ -38,7 +38,10 @@ import {
 } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): BudgetResource => {
+const budgetResource = (
+	state: Omit<TenantWorkspaceBudgetRecord, "period_order">,
+	nowMs: number,
+): BudgetResource => {
 	const currentPeriod = budgetPeriodKey(state.window_kind, nowMs)
 	const spent =
 		state.window_kind === "lifetime" || state.period_key === currentPeriod ? state.spent_units : 0
@@ -294,6 +297,29 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							hard_limit: hardLimit,
 							action: payload.action ?? "alert",
 						} as const
+						const period_key = budgetPeriodKey(windowKind, nowMs)
+						if (payload.dry_run === true) {
+							const storage =
+								definition.metric === "storage_bytes"
+									? (yield* usage.list({ workspace_id: workspaceId }, { limit: 1 })).storage
+									: null
+							const proposed = budgetResource(
+								{
+									...definition,
+									id: yield* randomId(random, "bdg"),
+									workspace_id: workspaceId,
+									status: "active",
+									period_key,
+									spent_units: usageStorage(storage)?.bytes ?? 0,
+									unpriced_period_key: "",
+									created_at: nowMs,
+									updated_at: nowMs,
+									archived_at: 0,
+								},
+								nowMs,
+							)
+							return { ...proposed, effect: yield* effectOf(proposed, workspaceId, nowMs) }
+						}
 						const key = headers["idempotency-key"]
 						const claim =
 							key === undefined
@@ -315,7 +341,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							id,
 							workspace_id: workspaceId,
 							...definition,
-							period_key: budgetPeriodKey(windowKind, nowMs),
+							period_key,
 							...claim,
 						})
 						if (!result.ok) {

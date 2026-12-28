@@ -13819,6 +13819,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"action",
+						"dry_run",
 						"hard_limit",
 						"metric",
 						"name",
@@ -13828,7 +13829,7 @@
 						"window_kind"
 					],
 					"requiredFields": ["hard_limit", "name"],
-					"schemaHash": "c249506eabbedabfcd8ddbd1002bd2b1fac839931d277317f8e68f3f0aefc607"
+					"schemaHash": "dad67797b38eecc298fe2595b873c664ac811fdd74e74b2443f222b30167ac38"
 				},
 				"responses": {
 					"201": {
@@ -32599,6 +32600,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "choice"
+				},
+				{
+					"name": "dry-run",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
 				},
 				{
 					"name": "hard-limit",

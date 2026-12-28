@@ -468,7 +468,10 @@ it.skipIf(!required && !chrome)(
 								await evaluate(`document.querySelector('[aria-label="Turn 2 activity"]') === null`),
 							).toBe(true)
 
-							const draft = "Keep my follow-up while I read the latest reply."
+							const draft =
+								"Keep my follow-up while I read the latest reply.\n" +
+								"Another line.\n".repeat(7) +
+								"Last line."
 							await focus('textarea[aria-label="Message"]')
 							await send("Input.insertText", { text: draft })
 							await evaluate(

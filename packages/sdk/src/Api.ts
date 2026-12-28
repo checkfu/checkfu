@@ -14726,6 +14726,12 @@ export const CreateBudgetBody = Schema.Struct({
 			description: 'Action when hard_limit is reached: "alert" (default) or "block".',
 		}),
 	),
+	dry_run: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Preview the new budget and its effect without saving it or reserving the idempotency key. The returned ID is temporary.",
+		}),
+	),
 })
 /** Decoded request body type for creating a usage budget. */
 export type CreateBudgetBody = typeof CreateBudgetBody.Type

@@ -98,6 +98,25 @@ it("previews a budget change without saving it, and keeps the reason of a saved 
 				yield* recordAt("usage_1", 0)
 				expect((yield* call("GET", path)).spent_units).toBe(700)
 
+				const proposal = {
+					name: "Proposed",
+					metric: "total_tokens",
+					window_kind: "lifetime",
+					hard_limit: 1400,
+					action: "block",
+				}
+				const planned = yield* call(
+					"POST",
+					"/v1/budgets",
+					{ ...proposal, dry_run: true },
+					{ ...AUTH_HEADERS, "idempotency-key": "trial" },
+				)
+				expect(planned.status).toBe(201)
+				expect((yield* call("GET", "/v1/budgets/" + planned.id)).status).toBe(404)
+				expect(planned).toMatchObject({
+					spent_units: 0,
+					effect: { blocks_now: false, daily_average_units: 700 },
+				})
 				const raise = call("POST", path, { hard_limit: 1400, dry_run: true })
 				const higher = yield* raise
 				expect(higher.effect).toMatchObject({
@@ -190,6 +209,15 @@ it("previews a budget change without saving it, and keeps the reason of a saved 
 				expect(admitted).toEqual({ allowed: false, reason: "budget_reached" })
 				const audit = yield* call("GET", "/v1/audit?limit=20")
 				expect(JSON.stringify(audit)).toContain("Over plan")
+				expect(JSON.stringify(audit)).not.toContain(planned.id)
+				const savedProposal = yield* call(
+					"POST",
+					"/v1/budgets",
+					{ ...proposal, hard_limit: 2000 },
+					{ ...AUTH_HEADERS, "idempotency-key": "trial" },
+				)
+				expect(savedProposal.status).toBe(201)
+				expect(savedProposal.id).not.toBe(planned.id)
 			}).pipe(
 				Effect.ensuring(Effect.sync(() => resume.resolve())),
 				Effect.scoped,

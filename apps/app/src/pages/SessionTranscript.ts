@@ -31,7 +31,7 @@ const CopyReply = Component.lazy("CopyReply", () =>
 const styles = stylex.create({
 	sender: { textTransform: "none" },
 	list: { display: "flex", flexDirection: "column", rowGap: space.page, overflowWrap: "anywhere" },
-	latest: { scrollMarginBlockEnd: "12rem" },
+	latest: { scrollMarginBlockEnd: "calc(var(--reply-height, 12rem) + 1rem)" },
 	turnFooter: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
 	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
 	body: { fontSize: font.sm, lineHeight: 1.625, whiteSpace: "pre-wrap" },
