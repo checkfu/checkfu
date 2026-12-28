@@ -372,6 +372,7 @@ export const createAutomation = (
 			const claimed = yield* tenants.forTenant(workspace).claimAutomationResourceRefs({
 				automation_id: automationId,
 				workspace_id: workspace,
+				creating: { parent_session_id: input.parentSessionId },
 				...claimOf(collectAutomationResourceRefs(definition, graphFrom(definition.graph_json))),
 			})
 			if (claimed.status !== "ok") {

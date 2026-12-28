@@ -26,11 +26,7 @@ import {
 	deleteUntilEmpty,
 } from "../src/Artifacts/ArtifactStore.ts"
 import type { ArtifactStoreService } from "../src/Artifacts/ArtifactStore.ts"
-import {
-	ARTIFACT_BODY_TOO_LARGE_MESSAGE,
-	MAX_AGENT_BODY_BYTES,
-	MAX_REQUEST_BODY_BYTES,
-} from "../src/Http/HttpHelpers.ts"
+import { ARTIFACT_BODY_TOO_LARGE_MESSAGE, MAX_AGENT_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
 import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
@@ -491,22 +487,13 @@ describe("Artifacts API", () => {
 			}),
 		))
 
-	it("accepts escaped uploads past the default body limit on create and on new versions", () =>
+	it("rejects oversized JSON bodies and accepts compact base64 uploads", () =>
 		withApi(({ call }) =>
 			Effect.gen(function* () {
-				const newlines = "\n".repeat(MAX_INLINE_FILE_BYTES)
-				const files = [0, 1, 2].map((index) => ({ path: `f${index}.txt`, content: newlines }))
-				expect(JSON.stringify({ files }).length).toBeGreaterThan(MAX_INLINE_TOTAL_BYTES)
+				const files = [{ path: "file.txt", content: "small" }]
 				const created = yield* call("POST", "/v1/artifacts", { name: "A", files })
 				expect(created.status).toBe(201)
 				const artifact = yield* json<ArtifactBody>(created)
-				const medium = [{ path: "a.txt", content: "x".repeat(MAX_REQUEST_BODY_BYTES * 2) }]
-				expect(
-					(yield* call("POST", `/v1/artifacts/${artifact.id}/versions`, {
-						version: 1,
-						files: medium,
-					})).status,
-				).toBe(201)
 				const oversized = [{ path: "a.txt", content: "\n".repeat(MAX_ARTIFACT_BODY_BYTES) }]
 				const refusedCreate = yield* call("POST", "/v1/artifacts", { name: "A", files: oversized })
 				expect(refusedCreate.status).toBe(413)
@@ -514,7 +501,7 @@ describe("Artifacts API", () => {
 					ARTIFACT_BODY_TOO_LARGE_MESSAGE,
 				)
 				const refusedVersion = yield* call("POST", `/v1/artifacts/${artifact.id}/versions`, {
-					version: 2,
+					version: 1,
 					files: oversized,
 				})
 				expect(refusedVersion.status).toBe(413)

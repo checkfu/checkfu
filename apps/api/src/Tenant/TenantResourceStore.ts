@@ -1,3 +1,4 @@
+import { MAX_LIVE_AUTOMATIONS, MAX_SESSION_AUTOMATIONS } from "@checkfu/domain/AutomationLimits"
 import { DELETED } from "@checkfu/domain/Listing"
 import * as Schema from "effect/Schema"
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
@@ -260,8 +261,13 @@ export type TenantAgentMutationResult =
 	| { readonly status: "version_conflict" }
 	| { readonly status: "in_use"; readonly automation_id: string }
 
-/** Validation result when claiming agent and environment references for an automation. */
+/** Result of reserving automation capacity and validating its resource references. */
 export type TenantAutomationResourceClaimResult =
+	| {
+			readonly status: "at_capacity"
+			readonly scope: "workspace" | "session"
+			readonly limit: number
+	  }
 	| { readonly status: "stale" }
 	| { readonly status: "ok" }
 	| { readonly status: "agent_not_found"; readonly id: string }
@@ -2668,6 +2674,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	const claimAutomationResourceRefs = (input: {
 		readonly automation_id: string
 		readonly workspace_id: string
+		readonly creating?: { readonly parent_session_id: string | null }
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
 		readonly agent_versions?: ReadonlyArray<string>
@@ -2691,6 +2698,44 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				)
 			) {
 				return { status: "stale" } as const
+			}
+			const slots: Array<readonly ["workspace_slot" | "session_slot", string]> = []
+			if (input.creating) {
+				// UNION counts a create once while its listing and pending claim overlap.
+				const full = (session: string | null, limit: number) =>
+					sqlOne(
+						sql,
+						`SELECT id FROM listing
+             WHERE kind = 'automation' AND workspace_id = ? AND status = 0
+               AND id <> ? AND (? IS NULL OR file_session_id = ?)
+             UNION
+             SELECT automation_id FROM automation_resource_refs
+             WHERE resource_kind = ? AND resource_id = ? AND automation_id <> ?
+             LIMIT 1 OFFSET ?`,
+						input.workspace_id,
+						input.automation_id,
+						session,
+						session,
+						session === null ? "workspace_slot" : "session_slot",
+						session ?? input.workspace_id,
+						input.automation_id,
+						limit - 1,
+					)
+				const session = input.creating.parent_session_id
+				if (session !== null) {
+					if (full(session, MAX_SESSION_AUTOMATIONS)) {
+						return {
+							status: "at_capacity",
+							scope: "session",
+							limit: MAX_SESSION_AUTOMATIONS,
+						} as const
+					}
+					slots.push(["session_slot", session])
+				}
+				if (full(null, MAX_LIVE_AUTOMATIONS)) {
+					return { status: "at_capacity", scope: "workspace", limit: MAX_LIVE_AUTOMATIONS } as const
+				}
+				slots.push(["workspace_slot", input.workspace_id])
 			}
 			const agentIds = Array.from(new Set(input.agent_ids.filter((id) => id !== "")))
 			const envIds = Array.from(new Set(input.environment_ids.filter((id) => id !== "")))
@@ -2751,6 +2796,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				)
 			}
 			for (const [kind, id] of [
+				...slots,
 				...agentIds.map((id) => ["agent", id] as const),
 				...envIds.map((id) => ["environment", id] as const),
 				...(input.agent_versions ?? []).map((id) => ["agent_version", id] as const),

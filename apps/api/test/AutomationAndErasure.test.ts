@@ -1040,11 +1040,29 @@ it("gives the references of a create back when it was cut before the automation 
 				registerAutomationDirectory: () => Effect.die(new Error("Directory offline")),
 			},
 		}
-		const create = createAutomation(store, cut, creation("auto_never_written", workspace, ""), jobs)
+		const parentSessionId = "sess_cut"
+		const reserve = (automation_id: string) =>
+			owner.claimAutomationResourceRefs({
+				workspace_id: workspace,
+				automation_id,
+				agent_ids: [],
+				environment_ids: [],
+				creating: { parent_session_id: parentSessionId },
+			})
+		expect(reserve("auto_a").status).toBe("ok")
+		expect(reserve("auto_b").status).toBe("ok")
+		const create = createAutomation(
+			store,
+			cut,
+			{ ...creation("auto_never_written", workspace, ""), parentSessionId },
+			jobs,
+		)
 		expect(Exit.isFailure(await Effect.runPromiseExit(create))).toBe(true)
 		expect(store.getConfig()).toBeNull()
 		const archive = () => owner.archiveAgentV2({ id: CLAIMED_AGENT, expected_version: 1 }).status
 		expect(archive()).toBe("in_use")
+		expect(reserve("auto_a").status).toBe("ok")
+		expect(reserve("auto_c")).toEqual({ status: "at_capacity", scope: "session", limit: 3 })
 		const pending = jobs.list()[0]
 		if (pending === undefined) {
 			throw new Error("missing repair job")
@@ -1053,6 +1071,7 @@ it("gives the references of a create back when it was cut before the automation 
 			[REVISION_JOB]: (job) => Effect.runPromise(repairRevision(store, tenants.service, job)),
 		})
 		expect(jobs.list()).toEqual([])
+		expect(reserve("auto_c").status).toBe("ok")
 		expect(archive()).toBe("ok")
 	} finally {
 		tenants.close()

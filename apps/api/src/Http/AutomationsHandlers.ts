@@ -82,7 +82,6 @@ import type { DecisionLabel } from "../Workflow/DecisionAnswers.ts"
 import {
 	CREATE_CMD_KEY,
 	RUN_IDEM_KEY,
-	isAutomationLimitReached,
 	RUN_WITH_INPUT_SCOPE,
 	runInputFingerprint,
 	encodeAutomationScheduleJson,
@@ -454,6 +453,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			claimed: Exclude<TenantAutomationResourceClaimResult, { status: "ok" }>,
 		) {
 			switch (claimed.status) {
+				case "at_capacity":
+					return yield* reject(429, AUTOMATION_LIMIT_MESSAGE, {
+						code: ERROR_CODES.automationCapacityReached,
+					})
 				case "stale":
 					return yield* reject(409, "The automation changed.")
 				case "agent_not_found":
@@ -1770,12 +1773,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				workspaceId,
 				"automation-create",
 			)
-
-			if (yield* isAutomationLimitReached(tenants.forTenant(workspaceId), workspaceId)) {
-				return yield* reject(429, AUTOMATION_LIMIT_MESSAGE, {
-					code: ERROR_CODES.automationCapacityReached,
-				})
-			}
 
 			const scheduleJson = encodeAutomationScheduleJson(schedule)
 			const graphJson = storedGraphFields.graph ?? ""

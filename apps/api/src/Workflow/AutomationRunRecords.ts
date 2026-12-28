@@ -1,7 +1,6 @@
 import {
 	AutomationDelivery,
 	AutomationId,
-	MAX_LIVE_AUTOMATIONS,
 	PlatformAutomationOrigin,
 	WorkflowStateWrites,
 	addRunUsage,
@@ -37,7 +36,6 @@ import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
-import type { TenantStub } from "../Tenant/TenantClient.ts"
 import type {
 	AutomationRunMeta,
 	AutomationRunSettlement,
@@ -640,23 +638,6 @@ export const readAutomationRecord = (stub: AutomationStub) =>
 			stats: parseAutomationStats(raw, rawPoll, rawLastRun),
 			awaitingReceipt: awaitingReceipt === "1",
 		}),
-	)
-
-/** Whether the workspace holds as many live Automations as it may, its Sessions' follow-ups included. */
-export const isAutomationLimitReached = (tenant: TenantStub, workspaceId: WorkspaceId) =>
-	Effect.map(
-		tenant.pageListingRows(
-			{
-				kind: "automation",
-				workspace_id: workspaceId,
-				include_archived: false,
-				agent_id: null,
-				order: "asc",
-			},
-			undefined,
-			MAX_LIVE_AUTOMATIONS,
-		),
-		(live) => live.length >= MAX_LIVE_AUTOMATIONS,
 	)
 
 export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
