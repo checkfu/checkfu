@@ -1,3 +1,4 @@
+import { version as cliVersion } from "../package.json"
 import { describe, expect, it } from "@effect/vitest"
 import { RELEASE_VERSION } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
@@ -29,10 +30,7 @@ describe("checkfu doctor", () => {
 				models: { status: string; sample_models: ReadonlyArray<string> }
 			}
 			expect(report.auth).toBe("ok")
-			expect([report.cli_version, report.server_version]).toEqual([
-				RELEASE_VERSION,
-				RELEASE_VERSION,
-			])
+			expect([report.cli_version, report.server_version]).toEqual([cliVersion, RELEASE_VERSION])
 			expect([report.browser, report.browser_note]).toEqual([
 				"disabled",
 				"Sessions on this deployment get no browser, so browser tools refuse. Deploy with CHECKFU_BROWSER_ENABLED=true to turn it on.",
