@@ -21,7 +21,7 @@ from importlib.resources import files
 from itertools import count
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -332,6 +332,14 @@ def _settle(outcome, request, repeatable, unknown):
         lost = isinstance(outcome, httpx.Response) and _BODY_LOST in outcome.extensions
         if (unknown or lost) and key is not None:
             error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
+        elif unknown and request["method"] == "POST" and (match := re.fullmatch(r"/v1/files/([^/]+)/complete", request["url"])):
+            body = request.get("json")
+            digest = body.get("sha256") if isinstance(body, Mapping) else None
+            if isinstance(digest, str) and re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+                error.add_note(
+                    "The file may already be saved. To avoid a duplicate, retry only the last step with "
+                    f"client.files.complete_upload({unquote(match[1])!r}, body={{'sha256': {digest!r}}})."
+                )
         elif unknown and (upload or not repeatable):
             error.add_note("The server may have made this change. Check before you send it again.")
         raise
