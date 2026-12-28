@@ -40,19 +40,12 @@ jobs:
   static:
     runs-on: ubuntu-26.04
     timeout-minutes: 6
-    outputs:
-      lanes: ${{ steps.lanes.outputs.lanes }}
-      dashboard: ${{ steps.lanes.outputs.dashboard }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name != 'push' && '0' || '1' }}
       - uses: ./.github/actions/setup
-      - if: ${{ !cancelled() && github.event_name != 'push' }}
-        id: lanes
-        name: Choose the workerd lanes and browser journeys that this change can affect
-        run: bun tools/forge/src/PrWorkerdLanes.ts >> "$GITHUB_OUTPUT"
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         name: Check kernel separation and limitation fixes
         run: bun tools/forge/src/CheckPrPolicy.ts
@@ -125,12 +118,6 @@ jobs:
 
   test-packages:
     name: test (${{ matrix.leg.name }})
-    # Behind the checks that decide most merges, so that those reach a runner first.
-    # A pull request with a red one is pushed again anyway; main tests every commit it runs.
-    needs: [static, typecheck]
-    if: >-
-      ${{ !cancelled() && (github.event_name == 'push' ||
-      (needs.static.result == 'success' && needs.typecheck.result == 'success')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
@@ -203,17 +190,21 @@ jobs:
   # from running. The required test check fails with it.
   codebase-metrics:
     name: codebase metrics
-    needs: [static, typecheck]
-    if: >-
-      ${{ !cancelled() && (github.event_name == 'push' ||
-      (needs.static.result == 'success' && needs.typecheck.result == 'success')) }}
+    outputs:
+      lanes: ${{ steps.lanes.outputs.lanes }}
+      dashboard: ${{ steps.lanes.outputs.dashboard }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name != 'push' && '0' || '1' }}
       - uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && github.event_name != 'push' }}
+        id: lanes
+        name: Choose the workerd lanes and browser journeys that this change can affect
+        run: bun tools/forge/src/PrWorkerdLanes.ts >> "$GITHUB_OUTPUT"
       - run: bun run bench:metrics:check
 
   test:
@@ -223,10 +214,10 @@ jobs:
     timeout-minutes: 2
     steps:
       - run: |
-          if [ "$PACKAGES" = skipped ]; then
-            echo "::error::No test ran, because static ended in $STATIC and typecheck in $TYPECHECK. Fix that check first."
+          if [ "$STATIC" != success ] || [ "$TYPECHECK" != success ]; then
+            echo "::error::static ended in $STATIC and typecheck in $TYPECHECK."
+            exit 1
           fi
-          test "$TYPECHECK" = success
           test "$PACKAGES" = success
           if [ "$METRICS" != success ]; then
             echo "::error::The codebase metrics check ended in $METRICS."
@@ -240,7 +231,7 @@ jobs:
           TYPECHECK: ${{ needs.typecheck.result }}
           PACKAGES: ${{ needs.test-packages.result }}
           METRICS: ${{ needs.codebase-metrics.result }}
-          DASHBOARD: ${{ needs.static.outputs.dashboard }}
+          DASHBOARD: ${{ needs.codebase-metrics.outputs.dashboard }}
           JOURNEYS: ${{ needs.journeys.result }}
 
   domain:
@@ -379,14 +370,14 @@ jobs:
   # those that load nothing the pull request changes.
   workerd-pr:
     name: workerd pr (${{ matrix.lane.name }})
-    needs: [static, typecheck]
-    if: github.event_name != 'push' && needs.static.outputs.lanes != '[]'
+    needs: [codebase-metrics]
+    if: github.event_name != 'push' && needs.codebase-metrics.outputs.lanes != '[]'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(needs.static.outputs.lanes) }}
+        lane: ${{ fromJSON(needs.codebase-metrics.outputs.lanes) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -435,7 +426,7 @@ jobs:
         run: git diff --exit-code
 
   workerd:
-    needs: [static, typecheck, workerd-tests, workerd-pr]
+    needs: [static, typecheck, codebase-metrics, workerd-tests, workerd-pr]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
@@ -444,7 +435,7 @@ jobs:
           if [ "$EVENT" = push ]; then
             test "$MAIN" = success
           elif [ "$STATIC" != success ] || [ "$TYPECHECK" != success ]; then
-            echo "::error::No workerd test ran, because static ended in $STATIC and typecheck in $TYPECHECK. Fix that check first."
+            echo "::error::static ended in $STATIC and typecheck in $TYPECHECK."
             exit 1
           elif [ "$LANES" = "[]" ]; then
             echo "Nothing that the workerd lanes load has changed, so none of them ran."
@@ -456,14 +447,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           STATIC: ${{ needs.static.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
-          LANES: ${{ needs.static.outputs.lanes }}
+          LANES: ${{ needs.codebase-metrics.outputs.lanes }}
           MAIN: ${{ needs.workerd-tests.result }}
           PR: ${{ needs.workerd-pr.result }}
 
   journeys:
     name: journeys (${{ matrix.group }})
-    needs: [static, typecheck]
-    if: github.event_name == 'push' || needs.static.outputs.dashboard == 'true'
+    needs: [codebase-metrics]
+    if: github.event_name == 'push' || needs.codebase-metrics.outputs.dashboard == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ startsWith(matrix.group, 'browser') && 40 || 32 }}
     strategy:
