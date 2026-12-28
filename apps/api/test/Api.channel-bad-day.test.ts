@@ -250,7 +250,8 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 							passed += 2000
 						}),
 					),
-					Effect.repeat({ times: minutes * 30, schedule: Schedule.spaced("30 millis") }),
+					Effect.andThen(Effect.yieldNow),
+					Effect.repeat({ times: minutes * 30 }),
 				),
 			log: Effect.map(read(`${path}/events`, Events), ({ data }) =>
 				data.map(({ type, outcome, reason }) =>

@@ -4077,6 +4077,29 @@ const enrollmentHost = Effect.gen(function* () {
 	return { ...base, layer, during, directory: directory.storage }
 })
 
+const channelPoll = (fire: Effect.Effect<void>, times: number) =>
+	Effect.gen(function* () {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		yield* Effect.addFinalizer(() =>
+			Effect.sync(() => {
+				vi.useRealTimers()
+			}),
+		)
+		const tick = 150
+		return (done: (elapsedMs: number) => boolean) =>
+			Effect.gen(function* () {
+				yield* fire
+				for (let step = 0; !done(step * tick); step++) {
+					if (step === times) {
+						return yield* Effect.die(new Error("Channel did not reach the expected state"))
+					}
+					vi.advanceTimersByTime(tick)
+					yield* Effect.yieldNow
+					yield* fire
+				}
+			})
+	})
+
 const installationFixture =
 	(
 		run: (fixture: {
@@ -4240,12 +4263,7 @@ const installationFixture =
 						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
 						...body,
 					})
-					const until = (done: () => boolean) =>
-						Effect.asVoid(
-							host.fire.pipe(
-								Effect.repeat({ times: 45, schedule: Schedule.spaced("150 millis"), until: done }),
-							),
-						)
+					const until = yield* channelPoll(host.fire, 45)
 					yield* run({
 						inputs,
 						replies,
@@ -4625,7 +4643,7 @@ it(
 it(
 	"says once that an admitted sender's message was over the text limit, and takes one at the limit",
 	{ timeout: 90_000 },
-	installationFixture(({ api, create, post, until, settle, events, inputs, replies, sessions }) =>
+	installationFixture(({ api, create, post, until, events, inputs, replies, sessions }) =>
 		Effect.gen(function* () {
 			const binding = yield* create({
 				...signedNumberInput,
@@ -4656,7 +4674,7 @@ it(
 			expect([...inputs, ...replies, ...(yield* sessions(binding.id))]).toEqual([])
 
 			expect(yield* send("wamid.bGltaXQ=", long.slice(1))).toEqual({ status: "accepted" })
-			yield* settle(1)
+			yield* until(() => replies.length > 0)
 			expect(inputs).toEqual([long.slice(1)])
 			expect(events).toHaveLength(1)
 		}),
@@ -6085,7 +6103,7 @@ const approvalFixture =
 				id: string,
 				action: string,
 			) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
-			readonly until: (done: () => boolean) => Effect.Effect<void>
+			readonly until: (done: (elapsedMs: number) => boolean) => Effect.Effect<void>
 			readonly session: (sender: number) => Effect.Effect<string>
 			readonly events: (session: string) => Effect.Effect<ReadonlyArray<SessionEventView>>
 			readonly confirm: (
@@ -6311,16 +6329,7 @@ const approvalFixture =
 							),
 						)
 					// The channel's jobs run only here, so everything that waits for one waits through this.
-					const until = (done: () => boolean) =>
-						Effect.asVoid(
-							host.fire.pipe(
-								Effect.repeat({
-									times: 60,
-									schedule: Schedule.spaced("150 millis"),
-									until: done,
-								}),
-							),
-						)
+					const until = yield* channelPoll(host.fire, 60)
 					yield* run({
 						prompts,
 						updates,
@@ -6431,7 +6440,7 @@ it(
 				status: 200,
 				body: acknowledged("cbq-outsider"),
 			})
-			yield* until(() => updates.length > 0)
+			yield* until((elapsedMs) => updates.length > 0 || elapsedMs >= 9000)
 			expect(updates).toEqual([])
 			expect(confirmations(yield* events(id))).toEqual([])
 
