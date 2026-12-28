@@ -109,6 +109,7 @@ export const SignIn = Html.component({
 		},
 		view: (h, { error }) => {
 			const embedded = h.props.embedded === true
+			const pending = h.isRunning(Authenticate)
 			const description = [h.props.description, "Use the same API key to keep what you entered."]
 				.filter(Boolean)
 				.join(" ")
@@ -139,6 +140,7 @@ export const SignIn = Html.component({
 						(attrs) => [
 							Input(h, { invalid: error !== null })
 								.ref(SignInKey)
+								.disabled(pending)
 								.onMount(FocusOnMount({ enabled: embedded }))
 								.attrs({
 									...attrs,
@@ -153,8 +155,8 @@ export const SignIn = Html.component({
 						],
 					),
 					Button(h, { type: "submit", style: ui.fullWidth })
-						.disabled(h.isRunning(Authenticate))
-						.children(h.isRunning(Authenticate) ? "Signing in…" : "Sign in"),
+						.disabled(pending)
+						.children(pending ? "Signing in…" : "Sign in"),
 					h.details
 						.attrs(sx(ui.hint))
 						.children(

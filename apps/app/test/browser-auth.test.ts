@@ -245,7 +245,31 @@ it.skipIf(!required && !chrome)(
 					).toBe(destination)
 
 					await replaceKey(key)
+					await evaluate<void>(`(() => {
+						const request = window.fetch.bind(window)
+						window.fetch = async (input, init) => {
+							if (input !== "/auth/sign-in") return request(input, init)
+							window.fetch = request
+							await new Promise(resolve => { window.releaseSignIn = resolve })
+							return request(input, init)
+						}
+					})()`)
 					await submitSignIn()
+					await until(
+						() =>
+							evaluate<boolean>(
+								`typeof window.releaseSignIn === "function" && document.querySelector('button[type="submit"]').disabled`,
+							),
+						"the pending sign-in",
+					)
+					await evaluate<void>(`document.getElementById("sign-in-key").select()`)
+					await send("Input.insertText", { text: "ck_other_workspace" })
+					expect(
+						await evaluate<boolean>(
+							`document.getElementById("sign-in-key").value === ${JSON.stringify(key)}`,
+						),
+					).toBe(true)
+					await evaluate<void>("window.releaseSignIn()")
 					await until(async () => (await currentPath()) === destination, "the original deep link")
 					expect(await sessionStatus()).toBe(204)
 
