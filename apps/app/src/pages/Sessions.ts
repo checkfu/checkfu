@@ -1,4 +1,5 @@
 import { sessionsList } from "@checkfu/sdk/fetch"
+import { mayWrite, ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -221,6 +222,11 @@ const Sessions = Html.component({
 	message: SessionsMessage,
 	restore: false,
 	queries: {
+		role: {
+			query: ReadRole,
+			args: ({ props }) => (props.embedded === true ? undefined : { visit: 0 }),
+			restore: false,
+		},
 		agent: {
 			query: GetAgentScope,
 			args: ({ props: { search: props, embedded } }) =>
@@ -331,7 +337,9 @@ const Sessions = Html.component({
 		const previous = result?.prev_page ?? null
 		const error = Option.getOrUndefined(AsyncResult.error(page))
 		const link = (href: string) => SessionsMessage.ClickedLink({ href })
+		const canStart = mayWrite(h.queries.role)
 		const firstSession =
+			canStart &&
 			error === undefined &&
 			result?.data.length === 0 &&
 			result.next_page === null &&
@@ -472,7 +480,9 @@ const Sessions = Html.component({
 								})
 								.on("click", SessionsMessage.ToggleIdLookup())
 								.children("Open by ID"),
-							props.agent !== undefined && agent?.archived !== false ? null : start(),
+							!canStart || (props.agent !== undefined && agent?.archived !== false)
+								? null
+								: start(),
 						],
 					}),
 			model.idLookupOpen && embedded !== true
@@ -617,7 +627,12 @@ const Sessions = Html.component({
 })
 
 export const SessionList = Sessions.pipe(
-	Component.provide([ListSessions.layer, ReloadSessions.layer, GetAgentScope.layer]),
+	Component.provide([
+		ListSessions.layer,
+		ReloadSessions.layer,
+		GetAgentScope.layer,
+		ReadRole.layer,
+	]),
 )
 
 export const SessionsPage = Html.component({
