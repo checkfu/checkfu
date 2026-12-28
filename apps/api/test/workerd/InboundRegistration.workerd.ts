@@ -785,6 +785,30 @@ it(
 					],
 				},
 			})
+			const automationPath = `/v1/automations/${automation.id}`
+			const fireOnce = async (run: number) => {
+				const at = new Date(Date.now() + 5000).toISOString()
+				expect(
+					(
+						await api.apiJson(automationPath, {
+							method: "POST",
+							body: { schedule: { type: "once", at } },
+							signal,
+						})
+					).status,
+				).toBe(200)
+				await expect
+					.poll(() => api.apiJson(`${automationPath}/runs/${run}`, { signal }), { timeout: 40_000 })
+					.toMatchObject({ status: 200, body: { trigger: { type: "schedule", scheduled_at: at } } })
+			}
+			await fireOnce(2)
+			expect((await api.apiJson(automationPath, { signal })).body).toMatchObject({
+				status: "active",
+				upcoming_runs_at: [],
+			})
+			expect((await signed("after-schedule", { ...event, eventId: "after-schedule" })).status).toBe(
+				200,
+			)
 			expect(
 				(
 					await api.apiJson(path, {
@@ -800,6 +824,10 @@ it(
 				body: { status: "revoked", cleanup: "removed" },
 			})
 			expect((await signed("after-revoke", { ...event, eventId: "after-revoke" })).status).toBe(404)
+			await fireOnce(4)
+			await expect
+				.poll(() => api.apiJson(automationPath, { signal }), { timeout: 20_000 })
+				.toMatchObject({ body: { status: "paused", pause_reason: "schedule_exhausted" } })
 			expect(methods().slice(7)).toEqual(["events/unsubscribe"])
 			expect(calls.every(({ authorized, url }) => authorized && url === serverUrl)).toBe(true)
 
