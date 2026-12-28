@@ -577,6 +577,44 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		expect(shouldInterruptOnCtrlC(turn2Running, turn2Running.liveTurn)).toBe(false)
 	})
 
+	it("checks a halted queue even when another client is ahead of our message", () => {
+		const { state, wokeAtEvents } = runSequence(pipedIdleInitial(), [
+			{ _tag: "event", event: { seq: 1, type: "session.status_running", turn: 1 } },
+			{ _tag: "begin_send", label: "mine" },
+			{ _tag: "receipt", label: "mine", receipt: { turn: 3, queued: true } },
+			{
+				_tag: "event",
+				event: {
+					seq: 2,
+					type: "session.status_idle",
+					usage: { input_tokens: 0, output_tokens: 0 },
+					turn: 1,
+					stop_reason: { type: "refusal" },
+				},
+			},
+		])
+		expect(wokeAtEvents).toEqual([2])
+		expect(evaluatePipedSettlement(state)).toBe("check_halted_queue")
+		expect(evaluateHaltedQueueSnapshot(state, state, { status: "idle", turn: 1 }, false)).toEqual({
+			action: "fail",
+			message: "Queued turn 3 did not start because turn 1 stopped with refusal.",
+		})
+		for (const status of ["idle", "running"] as const) {
+			expect(evaluateHaltedQueueSnapshot(state, state, { status, turn: 2 }, true)).toEqual({
+				action: "continue_waiting",
+			})
+		}
+		const resumed = applySessionEvent(state, {
+			seq: 3,
+			type: "session.status_running",
+			turn: 2,
+		}).state
+		expect(evaluatePipedSettlement(resumed)).toBe("wait")
+		expect(evaluateHaltedQueueSnapshot(state, resumed, { status: "idle", turn: 1 }, false)).toEqual(
+			{ action: "continue_waiting" },
+		)
+	})
+
 	it("evaluates halted queued turns and lagging GET snapshots without false failures or hangs", () => {
 		const { state: afterRefusal, wokeAtEvents } = runSequence(pipedIdleInitial(), [
 			{ _tag: "begin_send", label: "m1" },

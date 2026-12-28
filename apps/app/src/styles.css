@@ -30,7 +30,7 @@
 	/* The reply form stays in view at the bottom; a control that takes the focus stops above it. */
 	main:has([data-reply-form])
 		:is(a, button, input, select, textarea, summary):not([data-reply-form] *) {
-		scroll-margin-block-end: 10rem;
+		scroll-margin-block-end: calc(var(--reply-height, 10rem) + 1rem);
 	}
 
 	/* A form's buttons stay in view at the bottom; a control that takes the focus stops above them. */
@@ -332,4 +332,9 @@ label[for="agent-replies-only"] {
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+/* The modal stops interaction even when the compact menu is closed. */
+[data-workspace-slot]:has(dialog:modal) {
+	display: block;
 }

@@ -21,3 +21,12 @@ export const sessionCallsOf = (events: ReadonlyArray<JsonSessionEvent>): Session
 	const waiting = outstandingCalls(fold)
 	return { fold, waiting, unseen: [...waiting].filter((id) => !fold.calls.has(id)) }
 }
+
+// A missing call may still be on an older page. Only discard drafts with a recorded resolution.
+export const unresolvedAnswers = <A>(answers: Readonly<Record<string, A>>, fold: ToolCalls) =>
+	Object.fromEntries(
+		Object.entries(answers).filter(([id]) => {
+			const call = fold.calls.get(id) ?? fold.early.get(id)
+			return !call?.cancelled && call?.answer === undefined && call?.outcome === undefined
+		}),
+	)

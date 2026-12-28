@@ -454,6 +454,7 @@ export const Dashboard = Html.component({
 								.children("Menu"),
 						),
 						h.div
+							.attr("data-workspace-slot", "")
 							.attrs(
 								sx(
 									shellStyles.workspace,
