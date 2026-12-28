@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process"
-import { createHash, createHmac } from "node:crypto"
+import { createHash, createHmac, randomBytes } from "node:crypto"
 import type { ChildProcess } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -9,6 +9,8 @@ import { stackOutputs } from "./FailureTail.ts"
 import type { WorkerOutput } from "./FailureTail.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
+
+export const newWorkerStage = () => `wd-${randomBytes(6).toString("hex")}`
 
 // workerd keeps one metadata.sqlite per Durable Object namespace directory, and every local D1
 // database lives in the same namespace. Stacks that shared `.alchemy/local` opened that file
@@ -469,7 +471,7 @@ interface WorkerdDevOptions {
 const startAlchemyDevOnce = async (
 	openAIBaseUrl: string,
 	gitHubBaseUrl: string,
-	stage = `wd-${process.pid.toString(36)}-${Date.now().toString(36).slice(-4)}`,
+	stage = newWorkerStage(),
 	options?: WorkerdDevOptions,
 ) => {
 	options?.signal?.throwIfAborted()
@@ -729,6 +731,10 @@ const startAlchemyDevOnce = async (
 				new Error(
 					`alchemy dev exited before ready (code=${String(code)}, signal=${String(signal)})\n${logs.join("")}`,
 				),
+			)
+		} else if (output.running) {
+			logs.push(
+				`\nalchemy dev exited unexpectedly (code=${String(code)}, signal=${String(signal)})\n`,
 			)
 		}
 	})
