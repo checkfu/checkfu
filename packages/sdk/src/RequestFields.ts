@@ -40,6 +40,9 @@ const hintFor = (ast: SchemaAST.AST, key: string) => {
 		return ""
 	}
 	const names = ast.propertySignatures.flatMap(({ name }) => (typeof name === "string" ? name : []))
+	if (key === "harness" && names.includes("model")) {
+		return " Remove harness from the request. If you use the CLI, run `npm install -g checkfu@latest` and retry."
+	}
 	const [match, ...others] = names.filter((name) => closeSpelling(key, name))
 	if (match !== undefined && others.length === 0) {
 		return ` Did you mean ${JSON.stringify(match)}?`
