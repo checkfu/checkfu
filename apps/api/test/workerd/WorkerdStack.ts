@@ -168,21 +168,21 @@ const waitForClose = async (closed: Promise<void>, timeoutMs: number): Promise<b
 	}
 }
 
-const killWorkerProcess = (child: ChildProcess): void => {
+const signalWorkerGroup = (child: ChildProcess, signal: "SIGTERM" | "SIGKILL"): void => {
 	const pid = child.pid
 	if (pid === undefined) {
 		return
 	}
 	if (process.platform !== "win32") {
 		try {
-			process.kill(-pid, "SIGKILL")
+			process.kill(-pid, signal)
 			return
 		} catch {
 			// A missing process group can still leave a live supervisor to stop.
 		}
 	}
 	if (child.exitCode === null && child.signalCode === null) {
-		child.kill("SIGKILL")
+		child.kill(signal)
 	}
 }
 
@@ -195,17 +195,17 @@ export const stopWorkerProcess = async (
 		return
 	}
 	if (child.exitCode === null && child.signalCode === null) {
-		child.kill("SIGTERM")
+		// Alchemy waits for its exec child to receive the same terminal signal and flush its logs.
+		signalWorkerGroup(child, "SIGTERM")
 	}
 	if (!(await waitForClose(closed, 10_000))) {
-		killWorkerProcess(child)
+		signalWorkerGroup(child, "SIGKILL")
 		if (!(await waitForClose(closed, 5000))) {
 			throw new Error("The owned Worker process did not close after SIGKILL.")
 		}
 		return
 	}
-	// SIGTERM reaches only alchemy dev. Workers it started without our pipes can outlive it in its
-	// process group and keep their memory for the rest of the job.
+	// Workers without inherited pipes can outlive the supervisor and its close event.
 	if (process.platform !== "win32") {
 		try {
 			process.kill(-pid, "SIGKILL")
@@ -758,7 +758,7 @@ const startAlchemyDevOnce = async (
 					process.platform === "win32" || child.pid === undefined
 						? []
 						: [...processTree(child.pid), ...stageProcesses(stage, alchemyDirectory)]
-				killWorkerProcess(child)
+				signalWorkerGroup(child, "SIGKILL")
 				reapStage(stage, alchemyDirectory, pids)
 				if (!(await waitForClose(closed, 5000))) {
 					throw new Error("The owned Worker process did not close after SIGKILL.")
