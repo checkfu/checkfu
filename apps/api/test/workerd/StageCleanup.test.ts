@@ -93,6 +93,40 @@ const stage = (
 }
 
 describe("removing a local stage", () => {
+	it.skipIf(process.platform === "win32")(
+		"lets the exec child flush before its supervisor exits",
+		async () => {
+			const root = mkdtempSync(join(tmpdir(), "checkfu-alchemy-"))
+			dirs.push(root)
+			const flushed = join(root, "flushed")
+			const worker = `
+			process.once("SIGTERM", () => {
+				require("node:fs").writeFileSync(process.argv[1], "flushed")
+				process.exit(0)
+			})
+			process.stdout.write("ready")
+			setInterval(() => {}, 1000)
+		`
+			const supervisor = spawn(
+				process.execPath,
+				[
+					"-e",
+					`const child = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(worker)}, process.argv[1]], {
+				stdio: "inherit",
+			})
+			process.once("SIGTERM", () => setTimeout(() => child.kill("SIGKILL"), 1000))
+			child.once("exit", () => process.exit(0))`,
+					flushed,
+				],
+				{ stdio: ["ignore", "pipe", "pipe"], detached: true },
+			)
+			const closed = once(supervisor, "close").then(() => undefined)
+			await once(supervisor.stdout, "data")
+			await stopWorkerProcess(supervisor, closed)
+			expect(existsSync(flushed)).toBe(true)
+		},
+	)
+
 	it("waits for the worker inherited from an already exited supervisor to flush its state", async () => {
 		const root = mkdtempSync(join(tmpdir(), "checkfu-alchemy-"))
 		dirs.push(root)
@@ -122,6 +156,9 @@ describe("removing a local stage", () => {
 			supervisor.once("close", () => resolve())
 		})
 		await once(supervisor.stdout, "data")
+		const exited = once(supervisor, "exit")
+		supervisor.kill("SIGTERM")
+		await exited
 		try {
 			await stopWorkerProcess(supervisor, closed)
 			expect(existsSync(flushed)).toBe(true)
