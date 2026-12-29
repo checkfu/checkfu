@@ -42,7 +42,7 @@ const CiJob = Schema.Struct({
 					Schema.Array(
 						Schema.Struct({
 							name: Schema.String,
-							filter: Schema.optional(Schema.String),
+							args: Schema.optional(Schema.String),
 							group: Schema.optional(Schema.String),
 							mode: Schema.optional(Schema.String),
 							timeout: Schema.optional(Schema.Finite),
@@ -97,9 +97,9 @@ const holds = (condition: string | undefined, leg: string): boolean =>
 			) {
 				return false
 			}
-			const own = "matrix.leg.name == '"
-			if (term.startsWith(own) && term.endsWith("'")) {
-				return term.slice(own.length, -1) === leg
+			const match = /^matrix\.leg\.name (==|!=) '([^']+)'$/u.exec(term)
+			if (match) {
+				return match[1] === "==" ? leg === match[2] : leg !== match[2]
 			}
 			throw new Error(`MainTriage cannot read the step condition: ${term}`)
 		})
@@ -187,7 +187,7 @@ export const legs = (ciYaml: string): ReadonlyArray<Leg> => {
 				leg({
 					job: key,
 					name: title.replace("${{ matrix.leg.name }}", entry.name),
-					command: script(steps, entry.name, { "matrix.leg.filter": entry.filter ?? "" }),
+					command: script(steps, entry.name, { "matrix.leg.args": entry.args ?? "" }),
 					timeout,
 				}),
 			)

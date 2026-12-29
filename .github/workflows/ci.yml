@@ -134,20 +134,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           turbo-cache: test-${{ matrix.leg.name }}
-      - name: Test the installed Python SDK and both quickstarts
-        if: matrix.leg.name == 'release'
-        shell: bash
-        run: |
-          tmpdir=$(mktemp -d)
-          mkdir "$tmpdir/sdk"
-          cp -R packages/sdk-python/{pyproject.toml,checkfu} "$tmpdir/sdk"
-          python3 -m venv "$tmpdir/venv"
-          py="$tmpdir/venv/bin/python"
-          test -x "$py"
-          "$py" -m pip install "$tmpdir/sdk" mypy==2.5.0
-          "$py" -I -m unittest discover -s packages/sdk-python/tests
-          "$py" -m mypy --strict packages/sdk-python/tests/typed_usage.py
-          CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts
       # New image tags are published only after merge. Exercise the same build context locally.
       - name: Build unpublished runner image for the installed package test
         if: github.event_name != 'push' && matrix.leg.name == 'release'
@@ -164,11 +150,29 @@ jobs:
             dockerfile=$(jq -er '.dockerfile' <<< "$spec")
             docker build --platform linux/amd64 --tag "$image" --file "$context/$dockerfile" "$context"
           fi
-      - run: bun x turbo run test $TURBO_AFFECTED --continue ${{ matrix.leg.filter }}
-      # On main, journeys (clients) runs this file.
-      - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'release' }}
-        name: Test the installed packages
-        run: bun x turbo run test:package $TURBO_AFFECTED --filter=@checkfu/release
+      - name: Test release tooling and installed clients
+        if: matrix.leg.name == 'release'
+        shell: bash
+        run: |
+          (
+            tmpdir=$(mktemp -d)
+            mkdir "$tmpdir/sdk"
+            cp -R packages/sdk-python/{pyproject.toml,checkfu} "$tmpdir/sdk"
+            python3 -m venv "$tmpdir/venv"
+            py="$tmpdir/venv/bin/python"
+            test -x "$py"
+            "$py" -m pip install "$tmpdir/sdk" mypy==2.5.0
+            "$py" -I -m unittest discover -s packages/sdk-python/tests
+            "$py" -m mypy --strict packages/sdk-python/tests/typed_usage.py
+            CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts
+          ) &
+          python_pid=$!
+          status=0
+          bun x turbo run test $TURBO_AFFECTED --continue=always ${{ matrix.leg.args }} || status=$?
+          wait "$python_pid" || status=$?
+          exit "$status"
+      - if: matrix.leg.name != 'release'
+        run: bun x turbo run test $TURBO_AFFECTED --continue=always ${{ matrix.leg.args }}
       - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'rest' }}
         name: Check executable documentation
         run: bun x turbo run test:docs --affected --filter=@checkfu/release

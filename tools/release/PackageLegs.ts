@@ -2,14 +2,13 @@ import { execFileSync } from "node:child_process"
 import * as Schema from "effect/Schema"
 
 export const packageLegs = [
-	{ name: "api", filter: "--filter=@checkfu/api -- --shard=1/2" },
-	{ name: "api-2", filter: "--filter=@checkfu/api -- --shard=2/2" },
-	{ name: "release", filter: "--filter=@checkfu/release" },
-	{ name: "app", filter: "--filter=@checkfu/app" },
+	{ name: "api", args: "--filter=@checkfu/api -- --shard=1/2" },
+	{ name: "api-2", args: "--filter=@checkfu/api -- --shard=2/2" },
+	{ name: "release", args: "--filter=@checkfu/release" },
+	{ name: "app", args: "--filter=@checkfu/app" },
 	{
 		name: "rest",
-		filter:
-			"--concurrency=1 --filter=!@checkfu/api --filter=!@checkfu/app --filter=!@checkfu/release",
+		args: "--concurrency=1 --filter=!@checkfu/api --filter=!@checkfu/app --filter=!@checkfu/release",
 	},
 ] as const
 
@@ -24,14 +23,15 @@ const plan = Schema.decodeUnknownSync(
 export const affectedPackageLegs = (json: string) => {
 	const tasks = new Set(plan(json).tasks.map(({ taskId }) => taskId))
 	// The first API job also runs Bun. Release and rest run Python and executable docs.
-	return packageLegs.filter(({ name }) => {
-		if (name === "api-2") {
-			return tasks.has("@checkfu/api#test")
+	return packageLegs.flatMap((leg) => {
+		if (leg.name === "api-2" && !tasks.has("@checkfu/api#test")) {
+			return []
 		}
-		if (name === "app") {
-			return tasks.has("@checkfu/app#test")
+		if (leg.name === "app" && !tasks.has("@checkfu/app#test")) {
+			return []
 		}
-		return true
+		// On main the clients journey already runs Package.test.ts.
+		return [leg.name === "release" ? { ...leg, args: "test:package " + leg.args } : leg]
 	})
 }
 

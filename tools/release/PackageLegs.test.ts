@@ -22,3 +22,13 @@ it("selects both API shards and the dashboard for their respective affected task
 it("rejects an unreadable Turbo plan", () => {
 	expect(() => affectedPackageLegs("{}")).toThrow()
 })
+
+it("runs the installed package suite alongside release tests only on pull requests and merge groups", () => {
+	const release = affectedPackageLegs(JSON.stringify({ tasks: [] })).find(
+		({ name }) => name === "release",
+	)
+	expect(release).toMatchObject({ args: "test:package --filter=@checkfu/release" })
+	expect(packageLegs.find(({ name }) => name === "release")).toMatchObject({
+		args: "--filter=@checkfu/release",
+	})
+})
