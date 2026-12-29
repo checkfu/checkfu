@@ -4093,8 +4093,9 @@ const channelPoll = (fire: Effect.Effect<void>, times: number) =>
 					if (step === times) {
 						return yield* Effect.die(new Error("Channel did not reach the expected state"))
 					}
+					// Only Date is simulated. Give pending model I/O a timer turn before moving it forward.
+					yield* Effect.sleep("1 milli")
 					vi.advanceTimersByTime(tick)
-					yield* Effect.yieldNow
 					yield* fire
 				}
 			})
