@@ -4370,6 +4370,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	}, 420_000)
 
 	it("spreads a batch over Sessions a few at a time, and across a Worker restart sends each item's message once", async () => {
+		const resume = Promise.withResolvers<void>()
 		let running = 0
 		let most = 0
 		fakeOpenAI.setHandler(async ({ lastUserText }) => {
@@ -4378,7 +4379,10 @@ describe("PiSession real Durable Object under workerd", () => {
 			}
 			running += 1
 			most = Math.max(most, running)
-			await sleep(4000)
+			// Keep three healthy requests in flight while ticket 4 records its failure.
+			if (/^File ticket (3|5|6) as /u.test(lastUserText)) {
+				await resume.promise
+			}
 			running -= 1
 			return lastUserText.includes("broken")
 				? { kind: "http_error", status: 400, message: "The ticket is malformed." }
@@ -4421,7 +4425,8 @@ describe("PiSession real Durable Object under workerd", () => {
 			const itemsPath = `/v1/automation_runs/${queued.body.id}/steps/file/batch_items`
 			const partial = await pollResourceReady<BatchItemPage>(
 				itemsPath,
-				({ summary }) => summary.started >= 5,
+				({ data }) =>
+					data.some((item) => item.index === 4 && item.status === "failed") && running === 3,
 				120_000,
 			)
 			expect((await apiJson(`/v1/sessions/${prefix}_11`)).status).toBe(404)
@@ -4431,6 +4436,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				Array.from({ length: partial.summary.started }, (_, index) => index),
 			)
 			await haltWorker?.()
+			resume.resolve()
 			const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
 				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
 			})
@@ -4506,6 +4512,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				body: { model_spend_limit_micro_usd: 100_000 },
 			})
 		} finally {
+			resume.resolve()
 			fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
 		}
 	}, 600_000)
