@@ -130,6 +130,18 @@ export const openRouterReplyCost = (usage: unknown): ModelRequestCost => {
 	return upstream === undefined ? UNKNOWN_COST : providerReportedCost(accounting.cost + upstream)
 }
 
+const ratesFor = (pricing: Extract<ModelPricingSnapshot, { type: "catalog" }>, input: number) => {
+	let rates = pricing.per_million_tokens
+	let threshold = -1
+	for (const tier of pricing.tiers) {
+		if (input > tier.input_tokens_above && tier.input_tokens_above > threshold) {
+			rates = tier
+			threshold = tier.input_tokens_above
+		}
+	}
+	return rates
+}
+
 /** Calculates a request's settled cost in micro-USD from provider totals or a catalog pricing snapshot. */
 export const requestCost = (
 	pricing: ModelPricingSnapshot,
@@ -161,14 +173,7 @@ export const requestCost = (
 		return unknown
 	}
 	const input = usage.input + usage.cacheRead + usage.cacheWrite
-	let rates = pricing.per_million_tokens
-	let threshold = -1
-	for (const tier of pricing.tiers) {
-		if (input > tier.input_tokens_above && tier.input_tokens_above > threshold) {
-			rates = tier
-			threshold = tier.input_tokens_above
-		}
-	}
+	const rates = ratesFor(pricing, input)
 	const longWrite = usage.cacheWrite1h ?? 0
 	const imageTokens =
 		pricing.image_output_per_million_tokens === null ? 0 : (usage.imageOutput ?? usage.output)
@@ -193,11 +198,7 @@ export const requestCost = (
 
 const wholeTokens = (value: number) => Math.max(0, Math.ceil(value))
 
-/**
- * The most a request can cost at its saved price: its whole input at the dearest rate the provider can charge for
- * it, which is a cache write's where those cost extra, plus `maxOutputTokens` of output. Unknown when the price is
- * unknown.
- */
+/** Prices all estimated input at its dearest applicable rate plus the maximum output. */
 export const possibleRequestCost = (
 	pricing: ModelPricingSnapshot,
 	inputTokens: number,
@@ -208,25 +209,26 @@ export const possibleRequestCost = (
 	}
 	const input = wholeTokens(inputTokens)
 	const output = wholeTokens(maxOutputTokens)
-	const uncached = {
-		input,
+	const rates = ratesFor(pricing, input)
+	const read = rates.cache_read > rates.input
+	const request: Usage = {
+		input: read ? 0 : input,
 		output,
-		cacheRead: 0,
+		cacheRead: read ? input : 0,
 		cacheWrite: 0,
+		imageOutput: (pricing.image_output_per_million_tokens ?? 0) > rates.output ? output : 0,
 		totalTokens: input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	}
-	const { input: inputRate, cache_write } = pricing.per_million_tokens
 	// A list without a write price has the input price there, which an operator may also mean.
 	const pricesWrites =
-		cache_write !== 0 && (cache_write !== inputRate || pricing.source === OPERATOR_PRICE_SOURCE)
-	const shapes: ReadonlyArray<Usage> = !pricesWrites
-		? [uncached]
-		: [
-				uncached,
-				{ ...uncached, input: 0, cacheWrite: input },
-				{ ...uncached, input: 0, cacheWrite: input, cacheWrite1h: input },
-			]
+		rates.cache_write !== 0 &&
+		(rates.cache_write !== rates.input || pricing.source === OPERATOR_PRICE_SOURCE)
+	const shapes: Array<Usage> = [request]
+	if (pricesWrites) {
+		const write = { ...request, input: 0, cacheRead: 0, cacheWrite: input }
+		shapes.push(write, { ...write, cacheWrite1h: input })
+	}
 	const costs = shapes.map((usage) => requestCost(pricing, usage).micro_usd)
 	return costs.every((cost) => cost !== null) ? Math.max(...costs) : undefined
 }

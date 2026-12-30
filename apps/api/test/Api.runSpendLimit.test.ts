@@ -259,6 +259,65 @@ const delegating = async (
 const admitted = { allowed: true, capped: true }
 const refused = { allowed: false, reason: "budget_reached" }
 
+it("refuses a request whose cache reads could exceed the run cap before dispatch", () =>
+	delegating(
+		({ parent, holder }) =>
+			Effect.gen(function* () {
+				let sends = 0
+				const run = Effect.runPromiseWith(yield* Effect.context<SessionRunner>())
+				const session_id = SessionId.make(parent)
+				const runner = yield* SessionRunner
+				const reservations: Array<number | undefined> = []
+				const models = recordModelRequests(
+					makeScriptedPiModels(async (model) => {
+						sends++
+						return makeAssistantReply(model, null, "Done", 1, 1)
+					}),
+					parent,
+					() => 1,
+					() => ({ type: "catalog", source: "operator", explicitlyFree: false }),
+					makeModelUsageRecorder({
+						begin: (input) => {
+							reservations.push(input.max_cost_micro_usd)
+							return run(
+								Effect.map(
+									runner.beginModelUsage({
+										...input,
+										session_id,
+										workspace_id: DEFAULT_WORKSPACE_ID,
+									}),
+									(outcome) =>
+										outcome.allowed
+											? { ok: true as const }
+											: outcome.reason === "budget_reached"
+												? { ok: false as const, stop_reason: outcome.reason }
+												: { ok: false as const },
+								),
+							)
+						},
+						settle: () => Promise.resolve({ ok: true as const }),
+					}),
+				)
+				const model = models.getModel("openai", "gpt-4.1")
+				if (model === undefined) {
+					throw new Error("Expected test model")
+				}
+				yield* Effect.promise(() =>
+					models
+						.streamSimple(
+							{ ...model, cost: { input: 1, output: 3, cacheRead: 5, cacheWrite: 0 } },
+							// The estimator counts 999 tokens here and one for the empty tool list.
+							{ messages: [{ role: "user", content: "x".repeat(3496), timestamp: 1 }] },
+							{ maxTokens: 100 },
+						)
+						.result(),
+				)
+				expect({ reservations, sends }).toEqual({ reservations: [5300], sends: 0 })
+				expect((yield* holder.getState())?.spend.turnSpendStop).toBe("budget_reached")
+			}),
+		{ run: 2000 },
+	))
+
 it.each<{ readonly session?: number; readonly run?: number }>([{ session: 1000 }, { run: 1000 }])(
 	"holds a turn and its subagents together to one limit: %o",
 	(limits) =>

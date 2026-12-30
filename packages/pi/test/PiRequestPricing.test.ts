@@ -82,6 +82,52 @@ describe("PiRequestPricing usage accounting", () => {
 		).toBeUndefined()
 	})
 
+	it("reserves the cost of expensive cache reads at the active tier", () => {
+		const pricing = snapshotRequestPricing(
+			makeModel({
+				input: 1,
+				output: 3,
+				cacheRead: 5,
+				cacheWrite: 0,
+				tiers: [
+					{ inputTokensAbove: 2000, input: 2, output: 1, cacheRead: 0.5, cacheWrite: 9 },
+					{ inputTokensAbove: 1000, input: 2, output: 1, cacheRead: 8, cacheWrite: 3 },
+				],
+			}),
+			{ type: "catalog", source: "operator", explicitlyFree: false },
+		)
+		for (const [input, expected] of [
+			[1000, 5300],
+			[2000, 16_100],
+			[3000, 27_100],
+		] as const) {
+			const bound = possibleRequestCost(pricing, input, 100)
+			expect(bound).toBe(expected)
+			for (const usage of [
+				{ input },
+				{ cacheRead: input },
+				{ cacheWrite: input },
+				{ input: input / 2, cacheRead: input / 2 },
+			]) {
+				expect(
+					requestCost(pricing, makeUsage({ ...usage, output: 100 })).micro_usd,
+				).toBeLessThanOrEqual(expected)
+			}
+		}
+	})
+
+	it("allows for either text or image output at the selected tier", () => {
+		const pricing = snapshotRequestPricing(
+			makeModel({
+				imageOutput: 20,
+				tiers: [{ inputTokensAbove: 1000, input: 1, output: 30, cacheRead: 0.5, cacheWrite: 0 }],
+			}),
+			{ type: "catalog", source: "builtin_catalog", explicitlyFree: false },
+		)
+		expect(possibleRequestCost(pricing, 1000, 100)).toBe(8000)
+		expect(possibleRequestCost(pricing, 2000, 100)).toBe(5000)
+	})
+
 	it("prices cached tokens as input where a list has no cache price, and keeps an operator's zero", () => {
 		const cost = {
 			input: 3,
