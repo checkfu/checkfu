@@ -453,11 +453,17 @@ export const runWithLocalTools = async (
 	let requeuedTurn: number | undefined
 	let messageLogged = false
 
-	const answer = async (outstanding: ReadonlyArray<string> | undefined) => {
+	const answerUntilRefresh = async (outstanding: ReadonlyArray<string> | undefined) => {
 		if (receipt !== undefined && outstanding === undefined) {
 			throw new Error("Missing outstanding tool IDs for the submitted turn.")
 		}
-		for (const call of pendingCalls.splice(0)) {
+		// Each accepted result replaces the pause. An intermediate refresh from another
+		// client may still list our last answer, so wait for a pause that excludes it.
+		while (!outstanding?.some((id) => answeredCallIds.has(id))) {
+			const call = pendingCalls.shift()
+			if (call === undefined) {
+				return false
+			}
 			if (
 				outstanding !== undefined &&
 				!outstanding.includes(call.callId) &&
@@ -520,6 +526,7 @@ export const runWithLocalTools = async (
 			}
 			await events.send(options.sessionId, { events: [identified] }, request)
 		}
+		return true
 	}
 
 	for (;;) {
@@ -669,9 +676,7 @@ export const runWithLocalTools = async (
 					continue
 				}
 				const outstanding = event.stop_reason?.event_ids
-				await answer(outstanding)
-				// Submitting a result refreshes the pause, including any concurrent approvals.
-				if (outstanding?.some((id) => answeredCallIds.has(id))) {
+				if (await answerUntilRefresh(outstanding)) {
 					continue
 				}
 				const pendingIds = outstanding ?? []
