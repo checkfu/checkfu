@@ -43,28 +43,20 @@ const InstructionArgs = Schema.Struct({
 	evalSet: Schema.NullOr(Schema.String),
 })
 
-const withCases = <T extends Omit<RunTotals, "answered" | "waiting">>(run: T | null) =>
-	run === null
-		? Effect.succeed(null)
-		: run.status === "completed" && run.summary.passed > 0
-			? Effect.succeed({ ...run, answered: true, waiting: null })
-			: Effect.tryPromise({
-					try: (signal) =>
-						apiRequest(evalRunsRetrieve, { path: { eval_run_id: run.eval_run_id }, signal }),
-					catch: collectionError,
-				}).pipe(
-					Effect.map(({ results }) => ({
-						answered:
-							run.status === "running" ||
-							results.some(({ run_status }) => run_status === "completed"),
-						waiting:
-							results.find(({ waiting_reason }) => waiting_reason !== undefined)?.waiting_reason ??
-							null,
-					})),
-					// A run that cannot be read is shown by its totals.
-					Effect.orElseSucceed(() => ({ answered: true, waiting: null })),
-					Effect.map((cases) => ({ ...run, ...cases })),
-				)
+const readCases = (id: string) =>
+	Effect.tryPromise({
+		try: (signal) => apiRequest(evalRunsRetrieve, { path: { eval_run_id: id }, signal }),
+		catch: collectionError,
+	}).pipe(
+		Effect.map(({ results }) => ({
+			answered: results.some(({ run_status }) => run_status === "completed"),
+			waiting:
+				results.find(({ waiting_reason }) => waiting_reason !== undefined)?.waiting_reason ?? null,
+		})),
+		// A run that cannot be read is shown by its totals.
+		Effect.orElseSucceed(() => ({ answered: true, waiting: null })),
+		Effect.map((cases) => [id, cases] as const),
+	)
 
 export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
 	"dashboard/SuggestInstructions",
@@ -74,6 +66,12 @@ export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
 		error: CollectionError,
 		staleTime: 0,
 		tags: [SuggestionsChanged],
+		refetchInterval: (result) =>
+			result._tag === "Success" &&
+			(result.value.baseline?.status === "running" ||
+				result.value.data.some(({ test }) => test?.status === "running"))
+				? "5 seconds"
+				: undefined,
 	},
 ) {
 	static readonly layer = this.toLayer(({ agent, evalSet }) =>
@@ -87,14 +85,28 @@ export class SuggestInstructions extends Query.Service<SuggestInstructions>()(
 					}),
 				catch: collectionError,
 			})
+			const ids = new Set<string>()
+			for (const run of [baseline, ...data.map(({ test }) => test)]) {
+				if (run !== null && (run.status === "running" || run.summary.passed === 0)) {
+					ids.add(run.eval_run_id)
+				}
+			}
+			const cases = new Map(yield* Effect.forEach(ids, readCases, { concurrency: 4 }))
+			const withCases = <T extends Omit<RunTotals, "answered" | "waiting">>(run: T | null) => {
+				if (run === null) {
+					return null
+				}
+				const detail = cases.get(run.eval_run_id)
+				return {
+					...run,
+					answered: run.status === "running" || detail?.answered !== false,
+					waiting: detail?.waiting ?? null,
+				}
+			}
 			return {
 				agent_version,
-				baseline: yield* withCases(baseline),
-				data: yield* Effect.forEach(
-					data,
-					(change) => Effect.map(withCases(change.test), (test) => ({ ...change, test })),
-					{ concurrency: 4 },
-				),
+				baseline: withCases(baseline),
+				data: data.map((change) => ({ ...change, test: withCases(change.test) })),
 			}
 		}),
 	)
