@@ -661,6 +661,9 @@ interface RunSettings {
 	readonly run_spend_limit_micro_usd?: number
 }
 
+const hasRunSettings = ({ output, verify, replay, run_spend_limit_micro_usd }: RunSettings) =>
+	(output ?? verify ?? replay ?? run_spend_limit_micro_usd) !== undefined
+
 /** The archive of a session, as its one write stored it. */
 export interface SessionArchiving {
 	readonly turn: number
@@ -1575,16 +1578,22 @@ export const makeSessionStore = (
 		)
 	}
 
-	// A turn takes messages of one sender. One that has to wait joins the last waiting turn when that turn is its
-	// sender's, and gets the turn after it when not, so messages keep the order they came in.
-	const turnForInput = (actor: string | null, currentTurn: number): number => {
+	// Settings belong to a turn, so a configured run must never join an earlier message and replace its settings.
+	const turnForInput = (
+		actor: string | null,
+		currentTurn: number,
+		settings?: RunSettings,
+	): number => {
 		const last = sqlOne(
 			sql,
 			`SELECT h.left_turn, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM (SELECT ${LEFT_TURN_COLUMN}) h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
 			currentTurn,
 		)
 		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
-		return last !== undefined && lastTurn !== null && rowNullableString(last, "actor") === actor
+		return (settings === undefined || !hasRunSettings(settings)) &&
+			last !== undefined &&
+			lastTurn !== null &&
+			rowNullableString(last, "actor") === actor
 			? lastTurn
 			: nextTurn(lastTurn ?? currentTurn, last)
 	}
@@ -2170,7 +2179,7 @@ export const makeSessionStore = (
 
 	const storeRunSettings = (settings: RunSettings, turn: number, currentTurn: number): void => {
 		const { output, verify, replay, run_spend_limit_micro_usd: limit } = settings
-		if ((output ?? verify ?? replay ?? limit) === undefined) {
+		if (!hasRunSettings(settings)) {
 			return
 		}
 		const context = decodeSessionExtendedContext(runtimeStore.getDetails().system_context_json)
@@ -4851,7 +4860,7 @@ FROM session_meta WHERE id=1`,
 					const turn =
 						priorRows.length === 0
 							? nextTurn(before.turn, rows[0])
-							: turnForInput(actor, before.turn)
+							: turnForInput(actor, before.turn, input)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins
 						? reduceSession(before, { type: "start_turn", runId: input.runId, turn })
@@ -4919,7 +4928,7 @@ FROM session_meta WHERE id=1`,
 				if (currentDepth >= input.maxPending && !startsWaiting) {
 					return { status: "queue_full" as const, queue_length: currentDepth }
 				}
-				const targetTurn = turnForInput(actor, before.turn)
+				const targetTurn = turnForInput(actor, before.turn, input)
 				// As for a message that comes due: what held the waiting messages back is over.
 				const state = startsWaiting ? { ...before, lastStopReason: null } : before
 				if (startsWaiting) {
