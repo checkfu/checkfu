@@ -793,9 +793,7 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		)
 	})
 
-	it("keeps an inline Sessions read as a timed-out child rearms the parallel wait", async () => {
-		let now = 1_700_003_000_000
-		const cluster = makeSharedAutomationCluster(() => now)
+	const mixedFork = (cluster: ReturnType<typeof makeSharedAutomationCluster>) => {
 		const parent = AutomationId.make("auto_partial_timeout")
 		const child = AutomationId.make("auto_slow_child")
 		registerAutomation(cluster.getAutomationStore(child), child, "Slow child", {
@@ -829,6 +827,142 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		registerAutomation(store, parent, "Partial timeout", graph)
 		const key = JSON.stringify(["recent", "agent_a", null])
 		const cursor = { after: "session_a", pending: [] }
+		return { parent, store, key, cursor }
+	}
+
+	it.each([
+		"before cancellation",
+		"after cancellation",
+		"before opening",
+		"after opening",
+		"after sibling completion",
+	])("recovers a replacement parallel wait cut %s", async (where) => {
+		let now = 1_700_003_000_000
+		const cluster = makeSharedAutomationCluster(() => now, { pieces: true })
+		const { parent, store, key, cursor } = mixedFork(cluster)
+		let cut = false
+		let finishSibling = Effect.void
+		let earlyAnswer = false
+		const interrupt = (point: string) =>
+			Effect.suspend(() => {
+				if (where !== point || cut) {
+					return Effect.void
+				}
+				cut = true
+				return Effect.die(new Error("Drive interrupted"))
+			})
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const run = cluster.client.forRun(id)
+				return {
+					...run,
+					patchDetails: (patch) =>
+						patch.cancel_requested
+							? Effect.andThen(interrupt("before cancellation"), run.patchDetails(patch))
+							: run.patchDetails(patch),
+					endRun: (finish) =>
+						run
+							.endRun(finish)
+							.pipe(
+								Effect.tap(() =>
+									finish.status === "cancelled" ? interrupt("after cancellation") : Effect.void,
+								),
+							),
+					openWait: (args) =>
+						Effect.gen(function* () {
+							if (args.waitId !== "fork:t1") {
+								return yield* run.openWait(args)
+							}
+							yield* interrupt("before opening")
+							if (where === "after sibling completion" && !cut) {
+								yield* finishSibling
+							}
+							const opened = yield* run.openWait(args)
+							yield* interrupt("after opening")
+							yield* interrupt("after sibling completion")
+							return opened
+						}),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => now,
+			({ executor }) =>
+				Effect.gen(function* () {
+					cluster.setDriver({
+						...executor,
+						resumeAfterWait: (input) =>
+							executor.resumeAfterWait(input).pipe(Effect.provideService(LocalAutomationRun, null)),
+					})
+					const { run_id } = yield* startByHand(executor, parent)
+					const root = cluster.getRunEntry(run_id).controller
+					yield* Effect.promise(() => root.fireAlarm(now))
+					const start = parseRunPosition(root.store.getDetails().position_json)
+					const join = start.pending_join
+					if (join?.kind !== "parallel") {
+						throw new Error("Expected parallel wait")
+					}
+					const child = cluster.getRunEntry(
+						join.branches.find((b) => b.kind === "child")?.run_id ?? "",
+					).controller
+					const read = cluster.getRunEntry(start.branch_ids?.[0] ?? "")
+					finishSibling = Effect.gen(function* () {
+						now += 30_000
+						yield* Effect.promise(() => read.controller.fireAlarm(now))
+						yield* waitUntil(
+							() => root.store.listForkBranches("fork").every((r) => r.status !== "running"),
+							"the sibling to settle before opening",
+						)
+						earlyAnswer = true
+					})
+					yield* waitUntil(
+						() => read.controller.store.getRun()?.status === "waiting",
+						"the reader to wait",
+					)
+					now += 1000
+					yield* Effect.promise(() => root.fireAlarm(now))
+					expect(cut).toBe(true)
+					expect(earlyAnswer).toBe(where === "after sibling completion")
+					expect(root.store.getWait("fork")?.status).toBe("timed_out")
+					if (where === "before opening") {
+						expect(root.store.getWait("fork:t1")).toBeNull()
+						expect(
+							parseRunPosition(root.store.getDetails().position_json).pending_join?.wait_id,
+						).toBe("fork:t1")
+					}
+					now += RECOVERY_TICK_INTERVAL_MS + 10
+					yield* Effect.promise(() => root.fireAlarm(now))
+					expect(child.store.getRun()?.status).toBe("cancelled")
+					if (where !== "after sibling completion") {
+						expect(root.store.getWait("fork:t1")).toMatchObject({
+							status: "open",
+							deadlineAt: start.execution_deadline,
+						})
+						yield* Effect.promise(() => read.controller.fireAlarm(now))
+					}
+					yield* waitUntil(() => root.store.getRun()?.status === "completed", "the recovered fork")
+					expect(root.store.getWait("fork:t1")?.status).toBe("resolved")
+					expect(parseRunProgress(root.store.getDetails().progress_json).steps).toMatchObject([
+						{ node: "fork", error: { type: "workflow_child_timeout" } },
+						{ node: "handled" },
+					])
+					expect(store.getSessionCursor(key)).toBe(JSON.stringify(cursor))
+				}),
+			{
+				client,
+				resources: {
+					execute: () => Effect.succeed({ exit: "out", output: { count: 1 }, position: cursor }),
+				},
+			},
+		)
+	})
+
+	it("keeps an inline Sessions read as a timed-out child rearms the parallel wait", async () => {
+		let now = 1_700_003_000_000
+		const cluster = makeSharedAutomationCluster(() => now)
+		const { parent, store, key, cursor } = mixedFork(cluster)
 		let reading = false
 		let rearming = false
 		const client: AutomationClientService = {

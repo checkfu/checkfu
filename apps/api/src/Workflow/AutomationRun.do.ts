@@ -90,6 +90,7 @@ const RecoveryPositionWaitSchema = Schema.Struct({
 	pending_join: Schema.optionalKey(
 		Schema.NullOr(
 			Schema.Struct({
+				fork_node_id: Schema.optionalKey(Schema.String),
 				wait_id: Schema.String,
 			}),
 		),
@@ -562,6 +563,33 @@ export const makeAutomationRunObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					const wait = store().openWait(input)
+					if (input.kind === "parallel") {
+						const join = Option.getOrUndefined(
+							decodeRecoveryPositionWait(store().getDetails().position_json),
+						)?.pending_join
+						// A sibling may have finished before this replacement opened. The caller may never get our answer.
+						if (
+							join?.fork_node_id !== undefined &&
+							join.wait_id === input.waitId &&
+							join.fork_node_id !== input.waitId &&
+							store()
+								.listForkBranches(join.fork_node_id)
+								.every((row) => row.status !== "running") &&
+							store().resolveWait(input.waitId, JSON.stringify({ resolution: "settled" }))
+						) {
+							const meta = store().getRun()
+							await syncRecoveryAlarm(nowMs, meta)
+							if (meta !== null) {
+								await invokeDriver({
+									runId: meta.runId,
+									waitId: input.waitId,
+									resolution: "settled",
+									timedOut: false,
+								})
+							}
+							return wait
+						}
+					}
 					await alarms().cancel(RUN_RECOVERY_JOB_ID)
 					if (announce === true) {
 						await schedule({

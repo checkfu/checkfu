@@ -109,6 +109,34 @@ const failedStepOf = (steps: ReadonlyArray<AutomationRunStep>): string | undefin
 	return last?.error === undefined ? undefined : last.node
 }
 
+const openParallelWait = (
+	run: ReturnType<AutomationClientService["forRun"]>,
+	join: Extract<StoredPendingJoin, { readonly kind: "parallel" }>,
+	rows: ReadonlyMap<string, RunForkBranchRecord>,
+	deadline: number,
+) =>
+	Effect.gen(function* () {
+		let deadlineAt = deadline
+		for (const branch of join.branches) {
+			if (
+				branch.kind !== "reused" &&
+				branch.run_id !== undefined &&
+				branch.deadline_at !== undefined &&
+				rows.get(branch.run_id)?.status === "running"
+			) {
+				deadlineAt = Math.min(deadlineAt, branch.deadline_at)
+			}
+		}
+		yield* run.openWait({ waitId: join.wait_id, nodeId: join.node, kind: "parallel", deadlineAt })
+		// Earlier run objects rely on the caller to notice a settlement before the wait opened.
+		const rechecked = yield* run.listForkBranches(join.fork_node_id)
+		if (rechecked.some((row) => row.status === "running")) {
+			return undefined
+		}
+		const won = yield* run.resolveWait(join.wait_id, JSON.stringify({ resolution: "settled" }))
+		return won ? new Map(rechecked.map((row) => [row.branchId, row])) : undefined
+	})
+
 /** Takes a run up again: after what it waited for, or where a drive of it was cut. */
 export const makeRunResume = ({
 	automations,
@@ -334,23 +362,21 @@ export const makeRunResume = ({
 						continue
 					}
 					const row = rowByBranchId.get(branch.run_id)
-					if (row === undefined || row.status !== "running") {
+					if (row === undefined || row.status === "completed") {
 						continue
 					}
 					const runExpired = executionDeadline !== undefined && nowMs >= executionDeadline
 					const branchExpired = branch.deadline_at !== undefined && nowMs >= branch.deadline_at
 					if (runExpired || branchExpired) {
-						yield* requestCancel(branch.run_id).pipe(Effect.ignore)
-						yield* runStub
-							.settleForkBranch(
+						const error_type =
+							branch.kind === "child" ? "workflow_child_timeout" : "workflow_branch_incomplete"
+						if (row.status === "running") {
+							yield* runStub.settleForkBranch(
 								branch.run_id,
 								"failed",
 								JSON.stringify({
 									status: "failed",
-									error_type:
-										branch.kind === "child"
-											? "workflow_child_timeout"
-											: "workflow_branch_incomplete",
+									error_type,
 									error:
 										branch.kind === "child"
 											? `Child run ${branch.run_id} did not finish before the deadline.`
@@ -358,24 +384,22 @@ export const makeRunResume = ({
 									unrecoverable: false,
 								} satisfies ChildRunOutcome),
 							)
-							.pipe(Effect.ignore)
+						} else if (
+							row.outputJson === null ||
+							Option.getOrUndefined(decodeChildRunOutcomeJson(row.outputJson))?.error_type !==
+								error_type
+						) {
+							continue
+						}
+						// A cancelled child reports its own result. Record the timeout first, and retry stopping it after a cut.
+						yield* requestCancel(branch.run_id).pipe(Effect.ignore)
 					}
 				}
 				forkRows = yield* runStub.listForkBranches(pendingJoin.fork_node_id)
 				rowByBranchId = new Map(forkRows.map((r) => [r.branchId, r] as const))
-				const stillRunning = pendingJoin.branches.filter((b) => {
-					if (b.kind === "reused" || b.run_id === undefined) {
-						return false
-					}
-					return rowByBranchId.get(b.run_id)?.status === "running"
-				})
-				if (stillRunning.length > 0) {
+				if (forkRows.some((row) => row.status === "running")) {
 					const nextRound = pendingJoin.timeout_round + 1
 					const nextWaitId = `${pendingJoin.fork_node_id}:t${nextRound}`
-					const nextDeadline = stillRunning.reduce(
-						(min, b) => (b.deadline_at !== undefined ? Math.min(min, b.deadline_at) : min),
-						executionDeadline ?? nowMs + 60_000,
-					)
 					const rearmed = yield* changeSharedPosition(
 						runStub,
 						(latest) => {
@@ -393,26 +417,17 @@ export const makeRunResume = ({
 					if (!rearmed) {
 						return
 					}
-					yield* runStub.openWait({
-						waitId: nextWaitId,
-						nodeId: pendingJoin.node,
-						kind: "parallel",
-						deadlineAt: nextDeadline,
-					})
-					const rechecked = yield* runStub.listForkBranches(pendingJoin.fork_node_id)
-					if (rechecked.some((r) => r.status === "running")) {
-						return
-					}
-					const won = yield* runStub.resolveWait(
-						nextWaitId,
-						JSON.stringify({ resolution: "settled" }),
+					const joined = yield* openParallelWait(
+						runStub,
+						{ ...pendingJoin, wait_id: nextWaitId, timeout_round: nextRound },
+						rowByBranchId,
+						executionDeadline ?? nowMs + 60_000,
 					)
-					if (!won) {
+					if (joined === undefined) {
 						return
 					}
 					waitId = nextWaitId
-					forkRows = rechecked
-					rowByBranchId = new Map(forkRows.map((r) => [r.branchId, r] as const))
+					rowByBranchId = joined
 				}
 			}
 
@@ -503,6 +518,25 @@ export const makeRunResume = ({
 				return undefined
 			}
 			const join = position.pending_join
+			if (join?.kind === "parallel" && join.timeout_round > 0) {
+				// Only the replacement wait is missing. Its branches already started on the original fork.
+				const rows = yield* runStub.listForkBranches(join.fork_node_id)
+				const joined = yield* openParallelWait(
+					runStub,
+					join,
+					new Map(rows.map((row) => [row.branchId, row])),
+					position.execution_deadline ?? (yield* Clock.currentTimeMillis) + 60_000,
+				)
+				if (joined !== undefined) {
+					yield* resumeAfterWait({
+						runId,
+						waitId: join.wait_id,
+						resolution: "settled",
+						timedOut: false,
+					})
+				}
+				return undefined
+			}
 			const run = storedRun(runId, meta, trigger)
 			const forkSourceRunId = run.isInlineBranch
 				? trigger.fork_source_run_id
