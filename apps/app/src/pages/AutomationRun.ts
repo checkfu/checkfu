@@ -748,6 +748,7 @@ export const AutomationRun = Html.component({
 														key: run.id,
 														props: {
 															runId: run.id,
+															run: run.run,
 															node: run.recoverable_step.branch?.node ?? run.recoverable_step.node,
 															available: !h.queries.run.waiting && problem === undefined,
 														},

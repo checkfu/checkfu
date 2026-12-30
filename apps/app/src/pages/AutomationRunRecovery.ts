@@ -16,16 +16,16 @@ const Message = UiSchema.TaggedEnum({
 const Events = UiSchema.TaggedEnum({ Queued })
 
 class RecoverRun extends Command.Service<RecoverRun>()("dashboard/RecoverFailedAutomationRun", {
-	args: { runId: Schema.String },
+	args: { runId: Schema.String, run: Schema.Finite },
 	success: Message,
 	invalidates: () => [AutomationRunsChanged],
 }) {
-	static readonly layer = this.toLayer(({ runId }) =>
+	static readonly layer = this.toLayer(({ runId, run }) =>
 		Effect.promise(async () => {
 			try {
 				const queued = await apiRequest(automationRunsRecover, {
 					path: { automation_run_id: runId },
-					idempotencyKey: "dashboard-recovery",
+					idempotencyKey: `dashboard-recovery-${run}`,
 				})
 				return Message.Queued({ run: queued.run })
 			} catch (error) {
@@ -37,7 +37,12 @@ class RecoverRun extends Command.Service<RecoverRun>()("dashboard/RecoverFailedA
 
 export const AutomationRunRecovery = Html.component({
 	name: "AutomationRunRecovery",
-	props: Schema.Struct({ runId: Schema.String, node: Schema.String, available: Schema.Boolean }),
+	props: Schema.Struct({
+		runId: Schema.String,
+		run: Schema.Finite,
+		node: Schema.String,
+		available: Schema.Boolean,
+	}),
 	model: Schema.Struct({ submitting: Schema.Boolean, error: Schema.NullOr(CollectionError) }),
 	message: Message,
 	events: Events,
@@ -50,7 +55,7 @@ export const AutomationRunRecovery = Html.component({
 				$.model.submitting || !$.props.available
 					? $.model
 					: $.evolve({ submitting: true, error: null }).run(
-							RecoverRun.make({ runId: $.props.runId }),
+							RecoverRun.make({ runId: $.props.runId, run: $.props.run }),
 						),
 			Queued: ($, { run }) => $.emit(Events.Queued({ run })),
 			Failed: ($, { error }) => $.evolve({ submitting: false, error }),

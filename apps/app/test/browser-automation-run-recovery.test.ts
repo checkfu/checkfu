@@ -28,7 +28,7 @@ it.skipIf(!required && !chrome).each([
 		assert.ok(chrome)
 		let calls = 0
 		const network = (async () =>
-			++calls === 1
+			++calls <= 2
 				? new Response(null, { status: 503 })
 				: Response.json({ ready: true })) as typeof fetch
 		const { layer, closeAll } = makePiDurableTestLayer(
@@ -90,21 +90,27 @@ it.skipIf(!required && !chrome).each([
 										: {}),
 								},
 							})
-							const first = await checkfu.automations.run(automation.id)
-							await expect
-								.poll(() => checkfu.automationRuns.retrieve(first.id), { timeout: 15_000 })
-								.toMatchObject({
-									status: "failed",
-									recoverable_step: inline
-										? { node: "checks", position: 1, branch: { node: "check", position: 1 } }
-										: { node: "check", position: 1 },
-								})
+							const failedRun = async () => {
+								const source = await checkfu.automations.run(automation.id)
+								await expect
+									.poll(() => checkfu.automationRuns.retrieve(source.id), { timeout: 15_000 })
+									.toMatchObject({
+										status: "failed",
+										recoverable_step: inline
+											? { node: "checks", position: 1, branch: { node: "check", position: 1 } }
+											: { node: "check", position: 1 },
+									})
+								return source
+							}
+							const first = await failedRun()
+							const second = await failedRun()
 							await checkfu.automations.update(automation.id, {
 								revision: automation.revision,
 								start: "new",
 								nodes: { new: { type: "end", result: "New workflow" } },
 							})
 							const sourcePath = `/automations/${automation.id}/runs/${first.run}`
+							let replay: Request | undefined
 							let sourceRequested = false
 							let recoveryAccepted = false
 							const dashboardFetch: typeof fetch = async (input, init) => {
@@ -117,6 +123,12 @@ it.skipIf(!required && !chrome).each([
 								) {
 									sourceRequested = true
 									await releaseSource.promise
+								}
+								if (
+									request.method === "POST" &&
+									pathname === `/v1/automation_runs/${second.id}/recover`
+								) {
+									replay = request.clone()
 								}
 								const response = await apiFetch(request)
 								if (
@@ -164,13 +176,29 @@ it.skipIf(!required && !chrome).each([
 												),
 											"the refreshed original run no longer offers recovery",
 										)
+										await browser.send("Page.navigate", {
+											url: `${origin}/automations/${automation.id}/runs/${second.run}`,
+										})
+										await page.text(`Run #${second.run}`)
+										await page.click("Resume from check")
+										await page.text("Publication ready")
+										await page.link(`Run ${second.run}`)
 									}),
 								WORKFLOW_API_KEY,
 							)
 							expect(
 								(await checkfu.automationRuns.retrieve(first.id)).recoverable_step,
 							).toBeUndefined()
-							expect(calls).toBe(2)
+							assert.ok(replay)
+							const repeated = await apiFetch(replay)
+							expect(repeated.status).toBe(201)
+							const { data } = await checkfu.automations.runs.list(automation.id)
+							expect(data).toHaveLength(4)
+							const recovery = data.find((run) => run.recovered_from?.run_id === second.id)
+							assert.ok(recovery)
+							expect(await repeated.json()).toMatchObject({ id: recovery.id, run: recovery.run })
+							expect(data.some((run) => run.recovered_from?.run_id === first.id)).toBe(true)
+							expect(calls).toBe(4)
 						} finally {
 							releaseSource.resolve()
 							await checkfu.close()
