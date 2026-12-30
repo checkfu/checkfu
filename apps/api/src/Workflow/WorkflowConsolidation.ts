@@ -63,9 +63,7 @@ const MIN_TRANSCRIPT_BYTES = 4096
 const MESSAGE_TYPES = ["user.message", "agent.message"]
 
 const utf8 = new TextEncoder()
-const decoder = new TextDecoder()
 const bytesOf = (text: string) => utf8.encode(text).byteLength
-const cut = (text: string, bytes: number) => decoder.decode(utf8.encode(text).slice(0, bytes))
 
 const refuse = (error_type: string, message: string) =>
 	WorkflowResourceRefused.make({ error_type, message, unrecoverable: false })
@@ -232,6 +230,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				return reply.text
 			})
 
+		let afterSession: string | undefined
 		const readChunk = Effect.fnUntraced(function* (room: number) {
 			const sources = yield* tenant.consolidationSources({
 				workspace_id,
@@ -239,6 +238,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				memory_store_id: storeId,
 				path: node.path,
 				limit: SOURCES_PER_CHUNK,
+				...(afterSession === undefined ? {} : { after_session_id: afterSession }),
 			})
 			const parts: Array<string> = []
 			const marks: Array<TenantConsolidationMark> = []
@@ -313,20 +313,25 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 			marks: ReadonlyArray<TenantConsolidationMark>,
 		) =>
 			Effect.gen(function* () {
-				const text = cut(content, MAX_MEMORY_CONTENT_BYTES)
-				const measured = yield* measureContent(digest, text)
+				const measured = yield* measureContent(digest, content)
+				if (measured.content_size_bytes > MAX_MEMORY_CONTENT_BYTES) {
+					return "oversized" as const
+				}
 				const precondition: TenantMemoryWritePrecondition =
 					current === null
 						? { type: "if_not_exists" }
 						: { type: "content_sha256", content_sha256: current.content_sha256 }
-				const live = yield* tenant.getMemoryByPathV2(storeId, node.path)
-				if (live?.content_sha256 !== current?.content_sha256) {
+				// Deletion clears the text but still advances the version at this path.
+				const live = yield* tenant.getMemoryByPathV2(storeId, node.path, true)
+				if (
+					(live?.status === "present" ? live.content_sha256 : undefined) !== current?.content_sha256
+				) {
 					return "changed" as const
 				}
 				const version = yield* (
 					versionsOf(store)?.writeMemory({
 						path: node.path,
-						content: text,
+						content,
 						author: automationRunAuthor(run_id),
 					}) ?? Effect.succeed(null)
 				)
@@ -337,7 +342,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 					pending: {
 						commit_id: version?.commitId ?? null,
 						content_sha256: measured.content_sha256,
-						version: (current?.version ?? 0) + 1,
+						version: (live?.version ?? 0) + 1,
 					},
 				})
 				const committed = yield* tenant.commitConsolidation({
@@ -348,7 +353,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 						workspace_id,
 						memory_store_id: storeId,
 						path: node.path,
-						content: text,
+						content,
 						content_sha256: measured.content_sha256,
 						content_size_bytes: measured.content_size_bytes,
 						precondition,
@@ -389,8 +394,15 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 			}
 			const chunk = yield* readChunk(room)
 			if (chunk.marks.length === 0) {
+				// An earlier Session can finish another turn while a later chunk is being written.
+				if (afterSession !== undefined) {
+					afterSession = undefined
+					continue
+				}
 				return chunks === 0 ? result("none", "caught_up") : result("out", "caught_up")
 			}
+			// A partially read Session must remain eligible on the next page.
+			afterSession = chunk.marks.findLast((mark) => mark.status_seq > 0)?.session_id ?? afterSession
 			if (chunk.transcripts === "") {
 				yield* tenant.commitConsolidation({
 					memory_store_id: storeId,
@@ -401,7 +413,16 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				continue
 			}
 			const ours = yield* ask(foldPrompt(base, chunk.transcripts))
-			if ((yield* write(ours, current, chunk.marks)) === "changed") {
+			const written = yield* write(ours, current, chunk.marks)
+			if (written === "oversized") {
+				return yield* Effect.fail(
+					refuse(
+						"workflow_consolidation_result_too_large",
+						`The updated notes exceed ${MAX_MEMORY_CONTENT_BYTES} UTF-8 bytes. Shorten the notes or try another model, then rerun. This chunk was not saved.`,
+					),
+				)
+			}
+			if (written === "changed") {
 				const latest = yield* tenant.getMemoryByPathV2(storeId, node.path)
 				const theirs = latest?.content ?? ""
 				const merged = mergeThreeWay(base, ours, theirs)
@@ -412,7 +433,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 						: unknown() || capped() || bytesOf(prompt) > MAX_AUTOMATION_DECISION_INPUT_BYTES
 							? null
 							: yield* ask(prompt)
-				if (text === null || (yield* write(text, latest, chunk.marks)) === "changed") {
+				if (text === null || (yield* write(text, latest, chunk.marks)) !== "written") {
 					if (unknown()) {
 						return yield* Effect.fail(unavailablePrice)
 					}

@@ -2499,12 +2499,17 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return row === undefined ? null : decodeMemoryRow(row)
 	}
 
-	const getMemoryByPathV2 = (storeId: string, path: string): TenantMemoryRecord | null => {
+	const getMemoryByPathV2 = (
+		storeId: string,
+		path: string,
+		includeDeleted?: true,
+	): TenantMemoryRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ? AND status = 'present'",
+			"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ? AND (status = 'present' OR ? = 1)",
 			storeId,
 			path,
+			includeDeleted === true ? 1 : 0,
 		)
 		return row === undefined ? null : decodeMemoryRow(row)
 	}
@@ -2607,21 +2612,34 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly agent_id: string
 		readonly memory_store_id: string
 		readonly path: string
+		readonly after_session_id?: string
 		readonly limit: number
-	}): ReadonlyArray<TenantConsolidationSource> =>
-		sqlAll(
+	}): ReadonlyArray<TenantConsolidationSource> => {
+		const cursor =
+			input.after_session_id === undefined
+				? undefined
+				: sqlOne(
+						sql,
+						"SELECT created_at,id FROM listing WHERE kind = 'session' AND id = ? AND workspace_id = ? AND agent_id = ?",
+						input.after_session_id,
+						input.workspace_id,
+						input.agent_id,
+					)
+		return sqlAll(
 			sql,
-			"SELECT l.id AS session_id, l.session_status_seq AS status_seq, COALESCE(m.event_seq, 0) AS after_seq FROM listing l LEFT JOIN memory_consolidation_marks m ON m.memory_store_id = ? AND m.path = ? AND m.session_id = l.id WHERE l.kind = 'session' AND l.status <= 1 AND l.agent_id = ? AND l.workspace_id = ? AND l.session_status IN ('idle', 'terminated') AND l.session_status_seq > COALESCE(m.status_seq, 0) ORDER BY l.created_at, l.id LIMIT ?",
+			`SELECT l.id AS session_id, l.session_status_seq AS status_seq, COALESCE(m.event_seq, 0) AS after_seq FROM listing l LEFT JOIN memory_consolidation_marks m ON m.memory_store_id = ? AND m.path = ? AND m.session_id = l.id WHERE l.kind = 'session' AND l.status <= 1 AND l.agent_id = ? AND l.workspace_id = ? AND l.session_status IN ('idle', 'terminated') AND l.session_status_seq > COALESCE(m.status_seq, 0) ${cursor === undefined ? "" : "AND (l.created_at,l.id) > (?,?)"} ORDER BY l.created_at, l.id LIMIT ?`,
 			input.memory_store_id,
 			input.path,
 			input.agent_id,
 			input.workspace_id,
+			...(cursor === undefined ? [] : [rowNumber(cursor, "created_at"), rowString(cursor, "id")]),
 			input.limit,
 		).map((row) => ({
 			session_id: rowString(row, "session_id"),
 			status_seq: rowNumber(row, "status_seq"),
 			after_seq: rowNumber(row, "after_seq"),
 		}))
+	}
 
 	const commitConsolidation = (input: {
 		readonly memory_store_id: string

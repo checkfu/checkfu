@@ -122,3 +122,36 @@ describe("memory consolidation marks", () => {
 		}
 	})
 })
+
+it("continues after a marked Session even with tied times and returns to a changed earlier Session", () => {
+	const testSql = makeTestDoSql()
+	try {
+		const store = makeTenantStore(testSql.sql, () => 1000)
+		store.recordListingRows(
+			[session("sesn_a", 1000), session("sesn_c", 1000), session("sesn_b", 1000)],
+			[],
+		)
+		const input = { workspace_id: "ws_1", agent_id: "agnt_notes", ...notes, limit: 2 }
+		const first = store.consolidationSources(input)
+		expect(first.map((row) => row.session_id)).toEqual(["sesn_a", "sesn_b"])
+		store.commitConsolidation({
+			...notes,
+			write: null,
+			marks: first.map((row) => ({ ...row, event_seq: 5 })),
+		})
+		store.recordListingRows([session("sesn_a", 1000, { session_status_seq: 11 })], [])
+		expect(store.consolidationSources({ ...input, after_session_id: "sesn_b" })).toEqual([
+			{ session_id: "sesn_c", status_seq: 10, after_seq: 0 },
+		])
+		expect(store.consolidationSources({ ...input, after_session_id: "sesn_missing" })).toEqual(
+			store.consolidationSources(input),
+		)
+		expect(store.consolidationSources(input)[0]).toEqual({
+			session_id: "sesn_a",
+			status_seq: 11,
+			after_seq: 5,
+		})
+	} finally {
+		testSql.close()
+	}
+})

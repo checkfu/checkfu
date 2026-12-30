@@ -573,7 +573,8 @@ it(
 	{ tags: ["acceptance"], timeout: 120_000 },
 	async ({ signal }) => {
 		const text = "first fact " + "🚀".repeat(4000) + " last fact"
-		let reportPrice = true
+		let price: number | undefined = 0.001
+		let replacement = "Both facts"
 		const prompts: Array<string> = []
 		const provider = await startJudgmentProvider((body) => {
 			if (body === "") {
@@ -585,16 +586,21 @@ it(
 				prompts.push(prompt)
 			}
 			return {
-				choices: [{ finish_reason: "stop", message: { content: "Both facts" } }],
+				choices: [{ finish_reason: "stop", message: { content: replacement } }],
 				usage: {
 					prompt_tokens: 101,
 					completion_tokens: 12,
-					...(reportPrice ? { cost: 0.001 } : {}),
+					...(price === undefined ? {} : { cost: price }),
 					is_byok: false,
 				},
 			}
 		})
-		const model = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Noted." }))
+		const model = await startFakeOpenAIResponsesServer(({ lastUserText }) => ({
+			kind: "reply",
+			text: lastUserText.startsWith("Start of a partial read")
+				? "End of a partial read " + "y".repeat(8000)
+				: "Noted.",
+		}))
 		let worker: Awaited<ReturnType<typeof startJudgmentWorker>> | undefined
 		const stages = new Set<string>()
 		const start = (stage?: string) =>
@@ -614,12 +620,37 @@ it(
 			})
 			const agent = await createResource("/v1/agents", { name: "Review", model: TEST_MODEL })
 			const environment = await createResource("/v1/environments", { name: "Review" })
-			const session = await createResource("/v1/sessions", {
-				agent: agent.id,
-				environment_id: environment.id,
-				initial_events: [userMessage(text)],
-			})
-			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
+			const publish = async (...messages: ReadonlyArray<string>) => {
+				const newSessions: Array<string> = []
+				for (const message of messages) {
+					const current = await createResource("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [userMessage(message)],
+					})
+					await waitForSession(
+						current.id,
+						(s) => s.status === "idle" && s.turn === 1,
+						30_000,
+						signal,
+					)
+					newSessions.push(current.id)
+				}
+				// The workspace listing receives idle status asynchronously.
+				await expect
+					.poll(
+						async () => {
+							const listed = await apiJson<{
+								readonly data: ReadonlyArray<{ readonly id: string }>
+							}>("/v1/sessions?statuses[]=idle", { signal })
+							expect(listed.status).toBe(200)
+							return listed.body.data.map((row) => row.id)
+						},
+						{ timeout: 20_000 },
+					)
+					.toEqual(expect.arrayContaining(newSessions))
+			}
+			await publish(text)
 			const store = await createResource("/v1/memory_stores", { name: "Team notes" })
 			const memories = `/v1/memory_stores/${store.id}/memories`
 			const notes = await createResource(memories, {
@@ -684,13 +715,8 @@ it(
 			expect(prompts[0]).toContain(text)
 			expect((await run()).result).toBe("idle")
 			expect(prompts).toHaveLength(1)
-			reportPrice = false
-			const next = await createResource("/v1/sessions", {
-				agent: agent.id,
-				environment_id: environment.id,
-				initial_events: [userMessage("One more completed Session")],
-			})
-			await waitForSession(next.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
+			price = undefined
+			await publish("One more completed Session")
 			const unpriced = await run()
 			expect(unpriced.status).toBe("failed")
 			expect(unpriced.steps?.[0]).toMatchObject({
@@ -700,6 +726,56 @@ it(
 			expect(prompts[1]).toContain("One more completed Session")
 			expect((await run()).result).toBe("idle")
 			expect(prompts).toHaveLength(2)
+			// Only the first message of the second Session fits alongside the notes.
+			price = 0
+			await publish("Earlier Session is ready", "Start of a partial read " + "x".repeat(8000))
+			expect(
+				(await apiJson(entry, { method: "POST", body: { content: "a".repeat(52_000) }, signal }))
+					.status,
+			).toBe(200)
+			const partial = await run()
+			expect(partial.steps?.[0]).toMatchObject({
+				exit: "out",
+				output: { sessions: 2, chunks: 2, stopped: "caught_up" },
+			})
+			expect(prompts[2]).toContain("Earlier Session is ready")
+			expect(prompts[2]).toContain("Start of a partial read")
+			expect(prompts[2]).not.toContain("End of a partial read")
+			expect(prompts[3]).toContain("End of a partial read")
+			expect(prompts[3]).not.toContain("Start of a partial read")
+			expect((await run()).result).toBe("idle")
+			expect(prompts).toHaveLength(4)
+			const current = await apiJson<{ version: number }>(entry, { signal })
+			expect(current.status).toBe(200)
+			expect((await apiJson(entry, { method: "DELETE", signal })).status).toBe(200)
+			expect((await apiJson(entry, { signal })).status).toBe(404)
+			await publish("Recreate notes after deletion")
+			expect((await run()).result).toBe("folded")
+			expect(prompts[4]).toContain("Recreate notes after deletion")
+			expect(prompts[4]).not.toContain("Both facts")
+			expect((await apiJson(entry, { signal })).body).toMatchObject({
+				version: current.body.version + 2,
+				content: "Both facts",
+			})
+			price = 0.001
+			await publish("Keep the complete tail")
+			replacement = "a".repeat(99_998) + "🚀"
+			expect((await run()).steps?.[0]).toMatchObject({
+				exit: "error",
+				error: { type: "workflow_consolidation_result_too_large" },
+			})
+			expect((await apiJson(entry, { signal })).body).toMatchObject({
+				version: current.body.version + 2,
+				content: "Both facts",
+			})
+			replacement = "a".repeat(99_996) + "🚀"
+			expect((await run()).result).toBe("folded")
+			expect(prompts[5]).toContain("Keep the complete tail")
+			expect(prompts[6]).toBe(prompts[5])
+			expect((await apiJson(entry, { signal })).body).toMatchObject({
+				version: current.body.version + 3,
+				content: replacement,
+			})
 		} finally {
 			try {
 				await worker?.stop()

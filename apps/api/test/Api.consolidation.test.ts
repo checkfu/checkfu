@@ -46,6 +46,8 @@ it(
 		let omitPricingFlag = false
 		let unrelatedCharge = false
 		let mergeUnpriced = false
+		let responseText: string | undefined
+		let duringRead: (() => Effect.Effect<void>) | undefined
 		let cutAt: "usage stored" | "committed" | "ack" | "refusal" | undefined
 		const { layer, closeAll, tenantClient, automationClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "Noted.", 1, 1),
@@ -102,6 +104,9 @@ it(
 						const prompt = (JSON.parse(body) as { messages: [{ content: string }] }).messages[0]
 							.content
 						prompts.push(prompt)
+						if (duringRead) {
+							yield* duringRead()
+						}
 						if (hang) {
 							hang = false
 							return yield* Effect.never
@@ -134,7 +139,7 @@ it(
 						return {
 							status: 200,
 							text: JSON.stringify({
-								choices: [{ finish_reason: "stop", message: { content: reply } }],
+								choices: [{ finish_reason: "stop", message: { content: responseText ?? reply } }],
 								usage: {
 									prompt_tokens: 100,
 									completion_tokens: 20,
@@ -334,7 +339,11 @@ it(
 							}),
 						)
 					const executor = yield* AutomationRunExecutor
-					const cutAndTakeUp = (automationId: string, at: NonNullable<typeof cutAt>) =>
+					const cutAndTakeUp = (
+						automationId: string,
+						at: NonNullable<typeof cutAt>,
+						beforeRecovery?: () => void,
+					) =>
 						Effect.gen(function* () {
 							cutAt = at
 							const { id } = (yield* call<RunBody>("POST", `/v1/automations/${automationId}/run`))
@@ -345,6 +354,7 @@ it(
 							if (cutAt !== undefined || run === null) {
 								throw new Error("Expected the run to be cut")
 							}
+							beforeRecovery?.()
 							yield* executor.drivePiece({ runId: id, meta: run, recovering: true })
 							yield* until(() => runStore.getRun()?.status !== "running")
 							return { id, status: runStore.getRun()?.status, spend: runStore.getModelSpend() }
@@ -668,6 +678,112 @@ it(
 						spend: { spent_micro_usd: 0, unpriced_requests: 1 },
 					})
 					expect(notesNow.read()).toContain("fact distinct")
+					// While the second page is being folded, the first page gains a new message.
+					const scan = yield* other("/scan.md", 1000)
+					const start = prompts.length
+					duringRead = () =>
+						prompts.length === start + 2
+							? laterTurn(sessions[9] ?? "", "fact concurrent")
+							: Effect.void
+					const caughtUp = yield* runOnce(scan.body.id)
+					duringRead = undefined
+					expect(foldStep(caughtUp)).toMatchObject({
+						exit: "out",
+						output: { sessions: 28, chunks: 3, stopped: "caught_up" },
+					})
+					expect(factsIn(between(prompts[start + 2] ?? "", "<sessions>", "</sessions>"))).toEqual([
+						"fact concurrent",
+					])
+					expect(foldStep(yield* runOnce(scan.body.id))).toMatchObject({ exit: "none" })
+					expect(prompts).toHaveLength(start + 3)
+					free = false
+					unrelatedCharge = false
+					const path = "/recreated.md"
+					const prior = yield* call<{ id: string }>("POST", memories, {
+						path,
+						content: "A private note before deletion",
+					})
+					expect(prior.status).toBe(201)
+					expect((yield* call("DELETE", `${memories}/${prior.body.id}`)).status).toBe(200)
+					expect((yield* call("GET", `${memories}/${prior.body.id}`)).status).toBe(404)
+					const recreated = yield* other(path, 1000)
+					const before = prompts.length
+					const recoveredWrite = yield* cutAndTakeUp(recreated.body.id, "ack")
+					expect(tenant.getMemoryByPathV2(store.body.id, path)?.version).toBe(3)
+					expect(recoveredWrite.status).toBe("completed")
+					expect(prompts).toHaveLength(before + 1)
+					expect(prompts.at(-1)).not.toContain("A private note before deletion")
+					expect(
+						foldStep(
+							(yield* call<RunBody>("GET", `/v1/automation_runs/${recoveredWrite.id}`)).body,
+						),
+					).toMatchObject({
+						exit: "out",
+						output: { chunks: 1, sessions: 20, cost_micro_usd: 1000 },
+					})
+					const overwritten = yield* cutAndTakeUp(recreated.body.id, "ack", () => {
+						const live = tenant.getMemoryByPathV2(store.body.id, path)
+						if (live === null) {
+							throw new Error("Expected the saved notes")
+						}
+						expect(
+							tenant.writeMemoryV2({
+								...live,
+								precondition: { type: "none" },
+								max_memories: MAX_MEMORIES_PER_STORE,
+							}),
+						).toMatchObject({ status: "written", memory: { version: 5 } })
+					})
+					expect(
+						foldStep((yield* call<RunBody>("GET", `/v1/automation_runs/${overwritten.id}`)).body),
+					).toMatchObject({ exit: "error", error: { type: "workflow_consolidation_unconfirmed" } })
+					expect(prompts).toHaveLength(before + 2)
+					yield* laterTurn(sessions[10] ?? "", "fact tail")
+					const base = "Header\nFooter"
+					writeByHand(base)
+					const note = () => tenant.getMemoryByPathV2(store.body.id, "/notes.md")
+					const previousVersion = note()?.version
+					for (const excess of ["x".repeat(100_001), "x".repeat(99_998) + "🚀"]) {
+						responseText = excess
+						expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({
+							exit: "error",
+							error: { type: "workflow_consolidation_result_too_large" },
+						})
+						expect(note()).toMatchObject({ version: previousVersion, content: base })
+						expect(prompts.at(-1)).toContain("fact tail")
+					}
+					const prefix = "prefixed\n"
+					responseText = prefix + base
+					const tail = "🚀1234567"
+					const edited = (size: number) =>
+						base + "\n" + "x".repeat(size - Buffer.byteLength(base + "\n" + tail)) + tail
+					const manual = edited(100_000)
+					handEdits.push(() => manual)
+					expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({
+						exit: "conflict",
+						output: { chunks: 0, stopped: "conflict" },
+					})
+					expect(note()).toMatchObject({ content: manual, content_size_bytes: 100_000 })
+					writeByHand(base)
+					const room = edited(100_000 - Buffer.byteLength(prefix))
+					handEdits.push(() => room)
+					expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({
+						exit: "out",
+						output: { chunks: 1, sessions: 2 },
+					})
+					expect(prompts.at(-1)).toContain("fact concurrent")
+					expect(prompts.at(-1)).toContain("fact tail")
+					expect(note()).toMatchObject({ content: prefix + room, content_size_bytes: 100_000 })
+					writeByHand(base)
+					expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({ exit: "none" })
+					yield* laterTurn(sessions[11] ?? "", "fact exact")
+					responseText = "x".repeat(100_000)
+					expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({
+						exit: "out",
+						output: { chunks: 1, sessions: 1 },
+					})
+					expect(note()).toMatchObject({ content: responseText, content_size_bytes: 100_000 })
+					responseText = undefined
 					const askedBefore = prompts.length
 					const reserved = yield* call<{ readonly id: string }>(
 						"POST",
@@ -685,6 +801,8 @@ it(
 						unpriced.body,
 						freeRun.body,
 						withoutLimit.body,
+						scan.body,
+						recreated.body,
 					]) {
 						expect((yield* call("POST", `/v1/automations/${id}/archive`)).status).toBe(200)
 					}
