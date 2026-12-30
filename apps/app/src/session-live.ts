@@ -27,7 +27,7 @@ interface SessionActivity {
 	readonly batch: EventBatch
 	readonly open: (after: number) => Source
 	readonly storedCursor: () => number
-	readonly mayRetry: (signal: AbortSignal) => Promise<RetryDecision>
+	readonly mayRetry: (signal: AbortSignal, after: number) => Promise<RetryDecision>
 	readonly onPreview: (preview: SessionMessagePreview | undefined) => void
 	readonly onConnection: (connection: Connection) => void
 	readonly onSnapshotChange: () => void

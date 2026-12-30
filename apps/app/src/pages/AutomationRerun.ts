@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { newIdempotencyKey } from "../api.ts"
-import { mayWrite, ReadRole } from "../effect-ui/WorkspaceRole.ts"
+import { mayWrite, ReadRole, RetryRole, accessFailure } from "../effect-ui/WorkspaceRole.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 import {
 	afterRunFailure,
@@ -18,6 +18,7 @@ const RunRecovery = Component.lazy("AutomationRerunRecovery", () =>
 	import("./AutomationRunFeedback.ts").then(({ AutomationRunRecovery }) => AutomationRunRecovery),
 )
 const Message = UiSchema.TaggedEnum({
+	RetryAccess: {},
 	Rerun: {},
 	...runAttemptMessages,
 	Authenticated: {},
@@ -47,6 +48,7 @@ export const AutomationRerun = Html.component({
 	.make({
 		init: () => ({ pending: false, runAttempt: null, runRecovery: null, error: null }),
 		update: {
+			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			Rerun: ($) => {
 				const { pending, runAttempt, runRecovery } = $.model
 				if (pending || runRecovery !== null) {
@@ -74,7 +76,7 @@ export const AutomationRerun = Html.component({
 		},
 		view: (h, { pending, runAttempt, runRecovery, error }) => {
 			if (!mayWrite(h.queries.role)) {
-				return h.div.children()
+				return h.div.children(accessFailure(h, h.queries.role, Message.RetryAccess()))
 			}
 			const kept = typeof runAttempt?.scope === "string"
 			return h.div.children(
@@ -104,4 +106,4 @@ export const AutomationRerun = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([RunAutomation.layer, ReadRole.layer]))
+	.pipe(Component.provide([RunAutomation.layer, ReadRole.layer, RetryRole.layer]))

@@ -4,8 +4,17 @@ import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "effect/ui/html"
 import { fireEvent, waitFor } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { holds } from "../src/effect-ui/DraftGuard.ts"
 import { SessionDetail } from "../src/pages/SessionDetail.ts"
-import { button, click, flush, mountView, settle, stubApi } from "./native-dom.ts"
+import {
+	button,
+	click,
+	flush,
+	mountView,
+	settle,
+	stubApi,
+	refreshFromVisibility,
+} from "./native-dom.ts"
 import { previewEvents } from "./transcript-fixture.ts"
 
 const id = "sess_paging"
@@ -148,7 +157,7 @@ it.each(returnPaths)("keeps the Session return path %s through reauthentication"
 		if (url.pathname === eventsPath) {
 			return Response.json({ data: [], next_page: null })
 		}
-		if (checking && url.pathname === `/v1/sessions/${id}`) {
+		if (checking && url.pathname === eventsPath + "/stream" && init?.method === "HEAD") {
 			probes.push(init?.signal)
 			expect(init?.mode).toBe("same-origin")
 			return new Response(
@@ -305,6 +314,9 @@ it.each(["live answer", "termination", "navigation"] as const)(
 				await waitFor(() => expect(source).toBeDefined())
 				await flush(async () => {
 					if (stop === "termination") {
+						fireEvent.input(page.getByRole("textbox", { name: "Message" }), {
+							target: { value: "Keep this reply" },
+						})
 						const type = "session.status_terminated"
 						source?.dispatchEvent(
 							new MessageEvent(type, {
@@ -334,6 +346,13 @@ it.each(["live answer", "termination", "navigation"] as const)(
 			}
 			pending.resolve(Response.json({ data: [], next_page: "much-older" }))
 			await settle()
+			if (stop === "termination") {
+				expect(page.getByRole("textbox", { name: "Unsent message" })).toHaveProperty(
+					"value",
+					"Keep this reply",
+				)
+				expect(holds.has("session-reply")).toBe(true)
+			}
 			expect(requests).toHaveLength(1)
 		} finally {
 			if (stop !== "navigation") {
@@ -702,5 +721,110 @@ it.each(["snapshot", "history", "live"])("archive refresh with %s first", async 
 		await waitFor(() => expect(page.queryByText(/Refresh failed/)).toBeNull())
 		expect(reads).toBe(3)
 		await readOnly()
+	}
+	if (first !== "history") {
+		const draft = page.getByRole("textbox", { name: "Unsent message" })
+		expect(draft).toHaveProperty("readOnly", true)
+		expect(draft).toHaveProperty("value", "Still working?")
+		expect(holds.has("session-reply")).toBe(true)
+		await click(button(page.container, "Discard draft"))
+		await waitFor(() => expect(holds.has("session-reply")).toBe(false))
+		expect(page.queryByRole("textbox", { name: "Unsent message" })).toBeNull()
+		await readOnly()
+	}
+})
+
+it.each(["viewer", "failed", "member", "root"])(
+	"keeps transcript navigation for %s while checking write access",
+	async (role) => {
+		vi.stubGlobal("EventSource", LiveSource)
+		const sent = stubApi(({ path }) => {
+			if (path === "/v1/auth/verify") {
+				return role === "failed"
+					? { status: 503, body: { error: { message: "Unavailable" } } }
+					: { body: { type: "authentication_verified", ...(role === "root" ? {} : { role }) } }
+			}
+			if (path.startsWith(eventsPath)) {
+				return {
+					body: {
+						data: [
+							{
+								id: "evt_reply",
+								seq: 1,
+								type: "agent.message",
+								created_at: at,
+								processed_at: at,
+								content: [{ type: "text", text: "Read this message" }],
+							},
+						],
+						next_page: null,
+					},
+				}
+			}
+			return { body: path.endsWith("/outputs") ? noOutputs : { ...session, status: "running" } }
+		})
+		const page = await open()
+		try {
+			await page.findByText("Read this message")
+			await settle()
+			const writable = role === "member" || role === "root"
+			expect(Boolean(page.queryByRole("textbox", { name: "Message" }))).toBe(writable)
+			for (const name of ["Rename", "Archive", "Send", "Interrupt"]) {
+				expect(Boolean(page.queryByRole("button", { name })), name).toBe(writable)
+			}
+			for (const name of ["Copy setup", "Schedule this session"]) {
+				expect(Boolean(page.queryByRole("link", { name })), name).toBe(writable)
+			}
+			expect(button(page.container, "Jump to latest")).toBeDefined()
+			expect(sent.filter(({ method }) => method !== "GET")).toEqual([])
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it("keeps a reply guarded and readable when a member becomes a viewer", async () => {
+	vi.stubGlobal("EventSource", LiveSource)
+	let role = "member"
+	stubApi(({ path }) =>
+		path === "/v1/auth/verify" && role === "failed"
+			? { status: 503, body: { error: { message: "Unavailable" } } }
+			: {
+					body:
+						path === "/v1/auth/verify"
+							? { type: "authentication_verified", role }
+							: path.startsWith(eventsPath)
+								? { data: [], next_page: null }
+								: path.endsWith("/outputs")
+									? noOutputs
+									: session,
+				},
+	)
+	const page = await open()
+	try {
+		const field = await page.findByRole("textbox", { name: "Message" })
+		fireEvent.input(field, { target: { value: "My unsent reply" } })
+		await waitFor(() => expect(holds.has("session-reply")).toBe(true))
+		role = "viewer"
+		await refreshFromVisibility()
+		expect(await page.findByRole("textbox", { name: "Unsent message" })).toHaveProperty(
+			"value",
+			"My unsent reply",
+		)
+		expect(page.queryByRole("button", { name: "Send" })).toBeNull()
+		expect(holds.has("session-reply")).toBe(true)
+		expect(page.queryByRole("button", { name: "Retry access check" })).toBeNull()
+		role = "failed"
+		await refreshFromVisibility()
+		const retry = await page.findByRole("button", { name: "Retry access check" })
+		expect(page.queryByRole("button", { name: "Send" })).toBeNull()
+		role = "member"
+		await click(retry)
+		expect(await page.findByRole("textbox", { name: "Message" })).toHaveProperty(
+			"value",
+			"My unsent reply",
+		)
+	} finally {
+		await page.unmount()
 	}
 })

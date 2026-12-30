@@ -29,6 +29,7 @@ const FilesFixture = Html.component({
 				props: {
 					sessionId,
 					turn: h.props,
+					writable: true,
 					recovery: 0,
 					waiting: result.waiting,
 					output: valueOf(result),
@@ -47,6 +48,7 @@ const openFiles = (turn: number) =>
 const withOutput = async (
 	output: JsonSessionOutputs,
 	check: (container: HTMLElement) => Promise<void>,
+	writable = true,
 ) => {
 	const container = document.createElement("div")
 	document.body.append(container)
@@ -56,7 +58,7 @@ const withOutput = async (
 				Effect.gen(function* () {
 					yield* BrowserHost.mountEffect(
 						SessionOutput,
-						{ sessionId, turn: 0, recovery: 0, output, waiting: false },
+						{ sessionId, turn: 0, recovery: 0, output, waiting: false, writable },
 						container,
 					)
 					yield* Effect.promise(() => check(container))
@@ -484,5 +486,21 @@ it(
 				{ order: "desc", limit: "10", page: "2" },
 			])
 		})
+	},
+)
+
+it.each([true, false])(
+	"keeps downloads and checks permission to reuse saved files (write access %s)",
+	async (writable) => {
+		await withOutput(
+			saved,
+			async (container) => {
+				await waitFor(() => expect(container.textContent).toContain("Download"))
+				for (const action of ["Use in new session", "Use in new automation"]) {
+					expect(container.textContent?.includes(action)).toBe(writable)
+				}
+			},
+			writable,
+		)
 	},
 )

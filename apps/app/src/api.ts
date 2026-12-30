@@ -1,3 +1,4 @@
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	agentsList,
 	agentsRetrieve,
@@ -30,6 +31,11 @@ import type {
 import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export { CheckfuFetchError as ApiError }
+
+export const isWriteConflict = (error: unknown): error is CheckfuFetchError =>
+	error instanceof CheckfuFetchError &&
+	error.status === 409 &&
+	error.code !== ERROR_CODES.resourceArchived
 
 const request = createFetchClient({ fetch: dashboardFetch })
 export { request as apiRequest }

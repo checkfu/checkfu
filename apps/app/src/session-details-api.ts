@@ -3,7 +3,6 @@ import {
 	sessionsEventsList,
 	sessionsEventsStream,
 	sessionsOutputsRetrieve,
-	sessionsRetrieve,
 } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import { apiRequest as request, withSignal } from "./api.ts"
@@ -38,13 +37,14 @@ const isSkippedFile = (file: unknown): boolean =>
 	"reason" in file &&
 	typeof file.reason === "string"
 
-const probeSession = async (session_id: string, signal: AbortSignal) => {
-	const response = await dashboardFetch(operationUrl(sessionsRetrieve, { path: { session_id } }), {
+const probeSession = async (session_id: string, signal: AbortSignal, after: number) => {
+	const response = await dashboardFetch(sessionDetails.streamUrl(session_id, after, false), {
+		method: "HEAD",
 		mode: "same-origin",
 		signal,
 	})
 	void response.body?.cancel().catch(() => undefined)
-	return response.status === 401 ? "signed-out" : "retry"
+	return response.status === 204 ? "complete" : response.status === 401 ? "signed-out" : "retry"
 }
 
 export const sessionDetails = {

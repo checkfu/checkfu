@@ -5,10 +5,38 @@ import { choose, click, mountRoute, stubApi } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
+it.each(["member", "viewer"])(
+	"retries access without losing the session search for a %s",
+	async (role) => {
+		let failed = true
+		stubApi(({ path }) => {
+			if (path === "/v1/auth/verify") {
+				return failed
+					? { status: 503, body: { error: { message: "Unavailable" } } }
+					: { body: { role } }
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const page = await mountRoute("/sessions?title=river")
+		const retry = await page.findByRole("button", { name: "Retry access check" })
+		expect(page.queryByRole("link", { name: "New session" })).toBeNull()
+		failed = false
+		await click(retry)
+		await waitFor(() =>
+			expect(page.queryByRole("button", { name: "Retry access check" })).toBeNull(),
+		)
+		expect(page.container.textContent).toContain("No sessions match this title")
+		expect(Boolean(page.queryByRole("link", { name: "New session" }))).toBe(role === "member")
+	},
+)
+
 it("preserves a shareable status across empty pages, navigation and refresh", async () => {
 	const calls: Array<{ status: string | null; page: string | null }> = []
 	stubApi(({ path, method }) => {
 		const url = new URL(path, "https://checkfu.example.test")
+		if (url.pathname === "/v1/auth/verify") {
+			return { body: { type: "authentication_verified" } }
+		}
 		if (url.pathname === "/auth/session") {
 			return { body: {} }
 		}

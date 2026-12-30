@@ -14,6 +14,7 @@ const open = (data: ReadonlyArray<JsonSessionEvent> = []) =>
 			s
 				.given((model) => model, {
 					session,
+					role: { role: "member" },
 					environment: "Workspace",
 					history: [{ cursor: null, page: { data, next_page: null } }],
 				})

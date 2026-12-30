@@ -62,6 +62,7 @@ it.skipIf(!required && !chrome)(
 						}
 						const skill = await upload("SKILL.md", replacement)
 						const appendix = await upload("appendix.txt", "Read the appendix as well.")
+						let archived = true
 						const attempts: Array<{ body: unknown; status: number }> = []
 						const proxy: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -72,6 +73,19 @@ it.skipIf(!required && !chrome)(
 								return apiFetch(request)
 							}
 							const body: unknown = await request.clone().json()
+							if (archived && attempts.length === 1) {
+								archived = false
+								return Response.json(
+									{
+										error: {
+											type: "conflict_error",
+											code: "resource_archived",
+											message: "Restore the archived workspace.",
+										},
+									},
+									{ status: 409 },
+								)
+							}
 							const result = await apiFetch(request)
 							attempts.push({ body, status: result.status })
 							if (attempts.length !== 2 || !result.ok) {
@@ -165,6 +179,10 @@ it.skipIf(!required && !chrome)(
 								await click("Use file")
 								await click("Add to draft")
 								await click("Save v3")
+								await shows("Restore the archived workspace.")
+								await shows("Replacement")
+								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(2)
+								await click("Save v3")
 								await shows("Check the save by retrying the same version.")
 								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(3)
 								await click("Retry save")
@@ -232,14 +250,24 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(
 							async (input, init) => {
 								const request = new Request(input, init)
-								const path = new URL(request.url).pathname
-								const response = await apiFetch(request)
+								const { pathname, search } = new URL(request.url)
 								if (
-									request.method === "DELETE" &&
-									path.startsWith(`/v1/artifacts/${artifact.id}`)
+									request.method !== "DELETE" ||
+									!pathname.startsWith(`/v1/artifacts/${artifact.id}`)
 								) {
-									writes.push({ path, status: response.status })
+									return apiFetch(request)
 								}
+								const oldServer = writes.length === 0 && pathname.endsWith("/delete_if_version")
+								const response = oldServer
+									? Response.json(
+											{
+												type: "error",
+												error: { type: "not_found_error", message: "Unknown route." },
+											},
+											{ status: 404 },
+										)
+									: await apiFetch(request)
+								writes.push({ path: pathname + search, status: response.status })
 								return response
 							},
 							(origin) =>
@@ -318,12 +346,49 @@ it.skipIf(!required && !chrome)(
 									await until(
 										() =>
 											evaluate<boolean>(
+												`document.querySelector("main").innerText.includes("Unknown route.")`,
+											),
+										"surface a missing guarded route without retrying unconditionally",
+									)
+									expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(2)
+									await owner.artifacts.versions.create(artifact.id, {
+										version: 2,
+										files: [{ path: "notes.txt", content: "A third revision." }],
+									})
+									await click("Delete artifact")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector("main").innerText.includes("version 3") && ![...document.querySelectorAll("main button")].some(button=>button.textContent.trim()==="Delete artifact")`,
+											),
+										"refresh and require confirmation of the new version",
+									)
+									expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(3)
+									await click("Delete")
+									await review("The latest version is v3.")
+									await click("Delete artifact")
+									await until(
+										() =>
+											evaluate<boolean>(
 												`location.pathname === '/artifacts' && document.querySelector('main h1')?.textContent === 'Artifacts'`,
 											),
 										"return to Artifacts",
 									)
-									expect(writes).toEqual([{ path: `/v1/artifacts/${artifact.id}`, status: 200 }])
-									for (const version of [1, 2]) {
+									expect(writes).toEqual([
+										{
+											path: `/v1/artifacts/${artifact.id}/delete_if_version?expected_version=2`,
+											status: 404,
+										},
+										{
+											path: `/v1/artifacts/${artifact.id}/delete_if_version?expected_version=2`,
+											status: 409,
+										},
+										{
+											path: `/v1/artifacts/${artifact.id}/delete_if_version?expected_version=3`,
+											status: 200,
+										},
+									])
+									for (const version of [1, 2, 3]) {
 										await expect(
 											owner.artifacts.versions.file(artifact.id, version, { file: "notes.txt" }),
 										).rejects.toMatchObject({ status: 404 })

@@ -8,7 +8,7 @@ export const connectionControls = ({ send, evaluate }: Tab) => {
 		until(
 			() =>
 				evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(tag)})].some(node => {
-			if (node.disabled || !node.getClientRects().length || (node.getAttribute('aria-label') ?? node.textContent.trim()) !== ${JSON.stringify(name)}) return false;
+			if (node.matches(':disabled') || node.closest('[inert]') || !node.getClientRects().length || (node.getAttribute('aria-label') ?? node.textContent.trim()) !== ${JSON.stringify(name)}) return false;
 			node.click(); return true;
 		})`),
 			name,
@@ -18,7 +18,7 @@ export const connectionControls = ({ send, evaluate }: Tab) => {
 			() =>
 				evaluate<boolean>(`(() => {
 			const field = document.querySelector(${JSON.stringify(selector)});
-			if (!field || field.disabled) return false;
+			if (!field || field.matches(':disabled') || field.closest('[inert]')) return false;
 			field.focus(); field.select(); return true;
 		})()`),
 			selector,
@@ -31,7 +31,7 @@ export const connectionControls = ({ send, evaluate }: Tab) => {
 				evaluate<boolean>(`(() => {
 		const select = document.querySelector(${JSON.stringify(`select[id$="${suffix}"]`)});
 		const value = ${JSON.stringify(value)};
-		if (!select || select.disabled || ![...select.options].some(option => option.value === value && !option.disabled)) return false;
+		if (!select || select.matches(':disabled') || select.closest('[inert]') || ![...select.options].some(option => option.value === value && !option.disabled)) return false;
 		select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); return true;
 	})()`),
 			"choose " + suffix,

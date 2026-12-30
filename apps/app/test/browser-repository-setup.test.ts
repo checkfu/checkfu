@@ -41,7 +41,18 @@ it.skipIf(!required && !chrome)(
 								(request) =>
 									request.method === "POST" && new URL(request.url).pathname === `/v1/${resource}`,
 							)
-						await withDashboard(apiFetch, (origin) =>
+						const pending = Promise.withResolvers<void>()
+						let refreshing = false
+						const delayed: typeof fetch = async (input, init) => {
+							if (
+								refreshing &&
+								new URL(new Request(input, init).url).pathname === "/v1/auth/verify"
+							) {
+								await pending.promise
+							}
+							return apiFetch(input, init)
+						}
+						await withDashboard(delayed, (origin) =>
 							withChrome(chrome, async (browser) => {
 								const { send, evaluate } = browser
 								const control = (label: string, selector = "button") =>
@@ -57,7 +68,7 @@ it.skipIf(!required && !chrome)(
 										() =>
 											evaluate<boolean>(`(() => {
 												const element = ${control(label, selector)};
-												if (!element || element.disabled) return false;
+												if (!element || element.matches(":disabled") || element.closest("[inert]")) return false;
 												element.click();
 												return true;
 											})()`),
@@ -68,10 +79,10 @@ it.skipIf(!required && !chrome)(
 										() =>
 											evaluate<boolean>(`(() => {
 												const control = ${field(label)};
-												if (!control) return false;
+												if (!control || control.matches(":disabled") || control.closest("[inert]")) return false;
 												control.focus();
 												control.select();
-												return true;
+												return document.activeElement === control;
 											})()`),
 										label,
 									)
@@ -82,7 +93,7 @@ it.skipIf(!required && !chrome)(
 										() =>
 											evaluate<boolean>(`(() => {
 												const checkout = ${field("Checkout")};
-												if (!checkout) return false;
+												if (!checkout || checkout.matches(":disabled") || checkout.closest("[inert]")) return false;
 												checkout.value = "branch";
 												checkout.dispatchEvent(new Event("change", { bubbles: true }));
 												return true;
@@ -155,7 +166,34 @@ it.skipIf(!required && !chrome)(
 								await click("Sessions", "#dashboard-navigation a")
 								await click("New session", "main a")
 								await openSessionContext(evaluate)
-								await click("Repository")
+								refreshing = true
+								await evaluate<void>(`(() => {
+									for (const value of ["hidden", "visible"]) {
+										Object.defineProperty(document, "visibilityState", { configurable: true, value })
+										document.dispatchEvent(new Event("visibilitychange"))
+									}
+									Reflect.deleteProperty(document, "visibilityState")
+								})()`)
+								try {
+									await until(
+										() =>
+											evaluate<boolean>(
+												'document.body.innerText.includes("Checking workspace access")',
+											),
+										"the workspace access refresh",
+									)
+									expect(
+										await evaluate<boolean>(`(${control("Start session")}).matches(":disabled")`),
+									).toBe(true)
+									await click("Repository")
+									await until(
+										() => evaluate<boolean>(`Boolean(${field("Repository URL")})`),
+										"Repository URL during refresh",
+									)
+								} finally {
+									refreshing = false
+									pending.resolve()
+								}
 								const originalRepo = "https://github.com/example/private-notes"
 								const originalToken = "local-fixture-private-repository-token"
 								const firstCommit = "f".repeat(40)

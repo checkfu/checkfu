@@ -6,7 +6,7 @@ import { hrefWith } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { NewSessionSearch } from "../effect-ui/routes.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
-import { ListState, renderSessionDraft, SessionDraftAction } from "./NewSession.ts"
+import { DraftAccess, ListState, renderSessionDraft, SessionDraftAction } from "./NewSession.ts"
 import { SessionWorkspaceNotice } from "./SessionWorkspaceSetup.ts"
 
 const ReusedWorkspace = Schema.Struct({
@@ -62,6 +62,7 @@ export const SessionDraftFromWorkspace = Html.component({
 	props: Schema.Struct({
 		source: Schema.String,
 		search: NewSessionSearch,
+		access: DraftAccess,
 		agents: ListState,
 		environments: ListState,
 	}),
@@ -85,7 +86,7 @@ export const SessionDraftFromWorkspace = Html.component({
 			RetrySource: ($, { id }) => $.run(RetrySessionWorkspace.make({ id })),
 		},
 		view: (h) => {
-			const { source, search, agents, environments } = h.props
+			const { source, search, access, agents, environments } = h.props
 			const error = errorOf(h.queries.source)
 			const reused = error === undefined ? valueOf(h.queries.source) : undefined
 			const action = (value: typeof SessionDraftAction.Type) => Message.Action({ action: value })
@@ -112,7 +113,7 @@ export const SessionDraftFromWorkspace = Html.component({
 								agent_version: String(reused.agent.version),
 								environment: reused.environment,
 							},
-							{ agents, environments },
+							{ access, agents, environments },
 							action,
 							{ spendLimit: reused.spendLimit, workspace: reused.workspace },
 						),

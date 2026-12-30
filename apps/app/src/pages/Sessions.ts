@@ -1,5 +1,5 @@
 import { sessionsList } from "@checkfu/sdk/fetch"
-import { mayWrite, ReadRole } from "../effect-ui/WorkspaceRole.ts"
+import { mayWrite, ReadRole, RetryRole, accessFailure } from "../effect-ui/WorkspaceRole.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -188,6 +188,7 @@ const SessionsMessage = UiSchema.TaggedEnum({
 	ToggleAgentFilter: {},
 	ChangedAgent: { id: Schema.String },
 	ClickedLink: { href: Schema.String },
+	RetryAccess: {},
 	ClickedRetry: {},
 	ChangedSessionsQuery: { signedOut: Schema.Boolean },
 })
@@ -306,6 +307,7 @@ const Sessions = Html.component({
 				}),
 				HtmlCommand.focus(AgentFilterTrigger, () => Component.noop),
 			),
+		RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 		ClickedRetry: ($) => $.run(ReloadSessions.make($.props.search)),
 		ChangedSessionsQuery: ($, { signedOut }) =>
 			!signedOut
@@ -485,6 +487,7 @@ const Sessions = Html.component({
 								: start(),
 						],
 					}),
+			accessFailure(h, h.queries.role, SessionsMessage.RetryAccess()),
 			model.idLookupOpen && embedded !== true
 				? SessionIdLookup(h, {
 						props: {},
@@ -632,6 +635,7 @@ export const SessionList = Sessions.pipe(
 		ReloadSessions.layer,
 		GetAgentScope.layer,
 		ReadRole.layer,
+		RetryRole.layer,
 	]),
 )
 

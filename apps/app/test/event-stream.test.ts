@@ -82,44 +82,57 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
-it("ends the Run status stream after a signed-out probe and ignores late events", async () => {
-	const sources: Array<FakeSource> = []
-	vi.stubGlobal(
-		"EventSource",
-		class extends FakeSource {
-			constructor() {
-				super()
-				sources.push(this)
-			}
-		},
-	)
-	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 401 })))
-	const values: Array<number | "signed-out"> = []
-	const fiber = Effect.runFork(
-		watchSessionEvents<number | "signed-out">("sess_1", 7, (event) => event.seq, "signed-out").pipe(
-			Stream.runForEach((value) =>
-				Effect.sync(() => {
-					values.push(value)
-				}),
+it.each([204, 401])(
+	"ends the Run status stream on HEAD %i at its latest cursor",
+	async (status) => {
+		const sources: Array<FakeSource> = []
+		vi.stubGlobal(
+			"EventSource",
+			class extends FakeSource {
+				constructor() {
+					super()
+					sources.push(this)
+				}
+			},
+		)
+		const probe = vi.fn().mockResolvedValue(new Response(null, { status }))
+		vi.stubGlobal("fetch", probe)
+		const values: Array<number | "signed-out"> = []
+		const fiber = Effect.runFork(
+			watchSessionEvents<number | "signed-out">(
+				"sess_1",
+				7,
+				(event) => event.seq,
+				"signed-out",
+			).pipe(
+				Stream.runForEach((value) =>
+					Effect.sync(() => {
+						values.push(value)
+					}),
+				),
 			),
-		),
-	)
-	try {
-		await vi.advanceTimersByTimeAsync(0)
-		const source = sources[0]!
-		const close = vi.spyOn(source, "close")
-		source.send(message(8))
-		source.failed()
-		await vi.advanceTimersByTimeAsync(1000)
-		source.send(message(9))
-		expect(values).toEqual([8, "signed-out"])
-		expect(fiber.pollUnsafe()).toBeDefined()
-		expect(close).toHaveBeenCalledOnce()
-		expect(sources).toHaveLength(1)
-	} finally {
-		await Effect.runPromise(Fiber.interrupt(fiber))
-	}
-})
+		)
+		try {
+			await vi.advanceTimersByTimeAsync(0)
+			const source = sources[0]!
+			const close = vi.spyOn(source, "close")
+			source.send(message(8))
+			source.failed()
+			await vi.advanceTimersByTimeAsync(1000)
+			source.send(message(9))
+			expect(probe).toHaveBeenCalledWith(
+				"/v1/sessions/sess_1/events/stream?after=8",
+				expect.objectContaining({ method: "HEAD" }),
+			)
+			expect(values).toEqual(status === 401 ? [8, "signed-out"] : [8])
+			expect(fiber.pollUnsafe()).toBeDefined()
+			expect(close).toHaveBeenCalledOnce()
+			expect(sources).toHaveLength(1)
+		} finally {
+			await Effect.runPromise(Fiber.interrupt(fiber))
+		}
+	},
+)
 
 describe("following a session's events", () => {
 	it("listens for every session event type the SDK defines", () => {

@@ -374,7 +374,7 @@ const openSessionDisclosure = (evaluate: ChromeTab["evaluate"], id: string, labe
 			evaluate<boolean>(`(() => {
 				const details = document.getElementById(${JSON.stringify(id)})
 				const summary = details?.querySelector("summary")
-				if (!summary) return false
+				if (!summary || summary.closest("[inert]") || summary.closest("fieldset:disabled")) return false
 				if (!details.open) summary.click()
 				return details.open
 			})()`),

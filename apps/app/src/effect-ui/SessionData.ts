@@ -208,7 +208,7 @@ export const followSession = (sessionId: string, after: number) =>
 						}),
 						open: (cursor) => new EventSource(sessionDetails.streamUrl(sessionId, cursor)),
 						storedCursor: () => newest,
-						mayRetry: (signal) => sessionDetails.probe(sessionId, signal),
+						mayRetry: (signal, after) => sessionDetails.probe(sessionId, signal, after),
 						onPreview: (preview: SessionMessagePreview | undefined) =>
 							emit(SessionActivity.Preview({ preview: preview ?? null })),
 						onConnection: (state) =>

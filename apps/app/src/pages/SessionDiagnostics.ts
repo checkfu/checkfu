@@ -524,6 +524,7 @@ export const SessionDiagnostics = Html.component({
 	props: Schema.Struct({
 		session: SessionSnapshot,
 		canChange: Schema.Boolean,
+		writable: Schema.Boolean,
 		returnHref: Schema.String,
 		eventView: Schema.optionalKey(Schema.Boolean),
 	}),
@@ -758,7 +759,7 @@ export const SessionDiagnostics = Html.component({
 									.attrs(sx(styles.eventPanel, ui.body, ui.preserveLines, styles.instructions))
 									.children(system),
 							),
-				session.archived_at !== null || session.status === "terminated"
+				!h.props.writable || session.archived_at !== null || session.status === "terminated"
 					? null
 					: [
 							RuntimeSettings(h, {
@@ -783,7 +784,11 @@ export const SessionDiagnostics = Html.component({
 							}),
 						],
 				exportError === null ? null : Callout(h, "error", [exportError]),
-				SessionDeletion(h, { props: { sessionId: session.id, returnHref: h.props.returnHref } }),
+				!h.props.writable
+					? null
+					: SessionDeletion(h, {
+							props: { sessionId: session.id, returnHref: h.props.returnHref },
+						}),
 				h.details
 					.attrs(sx(styles.events))
 					.children(

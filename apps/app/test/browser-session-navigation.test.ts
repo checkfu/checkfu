@@ -1139,10 +1139,17 @@ it.skipIf(!required && !chrome)(
 							let firstMessageReads = 0
 							const releaseFirstRead = Promise.withResolvers<void>()
 							let failSource = false
+							let failAccess = false
 							await withDashboard(
 								async (input, init) => {
 									const request = new Request(input, init)
 									const { pathname, searchParams } = new URL(request.url)
+									if (failAccess && pathname === "/v1/auth/verify") {
+										return Response.json(
+											{ error: { type: "service_unavailable", message: "Try again." } },
+											{ status: 503, headers: { "x-should-retry": "false" } },
+										)
+									}
 									if (pathname === "/v1/sessions" && request.method === "POST") {
 										creates++
 									}
@@ -1199,7 +1206,18 @@ it.skipIf(!required && !chrome)(
 											"the source Session",
 										)
 										failSource = true
+										failAccess = true
 										await click("a", "Copy setup")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('main')?.innerText.includes('Could not verify workspace access.')`,
+												),
+											"the failed access check",
+										)
+										expect(creates).toBe(0)
+										failAccess = false
+										await click("button", "Retry access check")
 										await until(
 											() =>
 												evaluate<boolean>(

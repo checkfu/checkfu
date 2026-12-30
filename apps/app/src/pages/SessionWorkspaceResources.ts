@@ -30,6 +30,7 @@ export const SessionWorkspaceResources = Html.component({
 		checks: Schema.Array(Schema.Tuple([Schema.String, MountStatus])),
 		errors: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 		attachmentRecovery: AttachmentRecovery,
+		canUpload: Schema.Boolean,
 	}),
 	model: Schema.Null,
 	message: SessionResourceAction,
@@ -51,16 +52,22 @@ export const SessionWorkspaceResources = Html.component({
 					openMemory: SessionResourceAction.OpenMemory(),
 				}),
 			),
-			h.div.attrs({ id: "session-attachment", tabindex: "-1" }).children(
-				WorkspaceFileUpload(h, {
-					props: { mode: "attachment", attachmentRecovery },
-					onEmit: {
-						Uploaded: SessionResourceAction.Uploaded,
-						Blocked: SessionResourceAction.UploadBlocked,
-						SignInRequired: SessionResourceAction.SignInRequired,
-					},
-				}),
-			),
+			h.div
+				.attrs({
+					id: "session-attachment",
+					tabindex: "-1",
+					inert: h.props.canUpload ? undefined : "",
+				})
+				.children(
+					WorkspaceFileUpload(h, {
+						props: { mode: "attachment", attachmentRecovery },
+						onEmit: {
+							Uploaded: SessionResourceAction.Uploaded,
+							Blocked: SessionResourceAction.UploadBlocked,
+							SignInRequired: SessionResourceAction.SignInRequired,
+						},
+					}),
+				),
 		)
 	},
 })

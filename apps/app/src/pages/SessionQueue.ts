@@ -115,6 +115,7 @@ export const SessionQueue = Html.component({
 	name: "SessionQueue",
 	props: Schema.Struct({
 		...SessionKey,
+		writable: Schema.Boolean,
 		/** Who sent each message, by its event ID, when the message names them. */
 		senders: Schema.Record(Schema.String, Schema.String),
 	}),
@@ -137,7 +138,7 @@ export const SessionQueue = Html.component({
 		init: () => ({ changing: {}, error: null }),
 		update: {
 			Change: ($, { id, action }) =>
-				$.model.changing[id] !== undefined
+				!$.props.writable || $.model.changing[id] !== undefined
 					? $.model
 					: $.evolve({ changing: { ...$.model.changing, [id]: action }, error: null })
 							.emit(Events.Acted())
@@ -187,12 +188,14 @@ export const SessionQueue = Html.component({
 										text,
 										details === "" ? null : h.p.attrs(sx(ui.controlHint)).children(details),
 									),
-								h.div
-									.attrs(sx(styles.actions))
-									.children(
-										steerable ? change("steer", "Send now", "Sending…") : null,
-										change("take_back", "Take back", "Taking back…"),
-									),
+								!h.props.writable
+									? null
+									: h.div
+											.attrs(sx(styles.actions))
+											.children(
+												steerable ? change("steer", "Send now", "Sending…") : null,
+												change("take_back", "Take back", "Taking back…"),
+											),
 							)
 					}),
 				),
