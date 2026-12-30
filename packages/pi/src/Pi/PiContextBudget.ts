@@ -1,4 +1,4 @@
-import type { Api, Model } from "@earendil-works/pi-ai"
+import type { Api, Model, StreamOptions } from "@earendil-works/pi-ai"
 import type { Models } from "@earendil-works/pi-ai/models"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { PROMPT_CACHE_RETENTION } from "./PromptCache.ts"
@@ -31,6 +31,42 @@ const withinModelMaximum = <O extends { readonly maxTokens?: number | undefined 
 	options?.maxTokens !== undefined && model.maxTokens > 0 && options.maxTokens > model.maxTokens
 		? { ...options, maxTokens: model.maxTokens }
 		: options
+
+/** The dispatch cap is only a spend bound when the adapter sends it. */
+export const sessionOutputReservation = (
+	model: Model<Api>,
+	options: StreamOptions | undefined,
+	simple: boolean,
+	openAIUsesApiKey: boolean,
+) => {
+	const requested = withinModelMaximum(model, options)?.maxTokens
+	const ceiling = capped(model).maxTokens
+	const limit = requested ?? ceiling
+	const compat = model.compat
+	if (model.api === "anthropic-messages") {
+		// Non-adaptive thinking can add a budget to the caller's explicit limit.
+		const adaptive = compat && "forceAdaptiveThinking" in compat && compat.forceAdaptiveThinking
+		return simple && options && "reasoning" in options && options.reasoning && !adaptive
+			? ceiling
+			: limit
+	}
+	if ((!simple && requested === undefined) || !limit) {
+		return model.maxTokens
+	}
+	if (model.api === "openai-responses") {
+		const apiKey = options?.apiKey ?? options?.env?.["OPENAI_API_KEY"]
+		const direct = model.provider === "openai" && model.baseUrl === "https://api.openai.com/v1"
+		if (
+			(compat && "supportsMaxOutputTokens" in compat && compat.supportsMaxOutputTokens === false) ||
+			(direct && !(apiKey?.startsWith("sk-") ?? openAIUsesApiKey))
+		) {
+			return model.maxTokens
+		}
+		// pi-ai floors max_output_tokens at 16 on the Responses wire.
+		return Math.max(16, limit)
+	}
+	return model.api === "openai-completions" ? limit : model.maxTokens
+}
 
 /**
  * pi-ai reserves `model.maxTokens` for every request; Pi asks for at most the default output cap,

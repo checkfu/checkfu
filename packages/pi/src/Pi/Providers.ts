@@ -27,6 +27,7 @@ interface PiProviderOperationContext {
 
 /** Per-session provider factory exposing model construction, pricing evidence, and credential checks. */
 export interface PiSessionProviders {
+	readonly openAIUsesApiKey?: boolean
 	readonly createModels: (operation?: PiProviderOperationContext) => MutableModels
 	readonly pricingFor: (
 		model: Model<Api>,
@@ -75,8 +76,9 @@ export const staticPiProviderRuntime = (
 				),
 			),
 			([prices]): PiSessionProviders => {
-				const config = { ...baseConfig, refreshedPrices: prices }
+				const config = { ...baseConfig, env: { ...baseConfig.env }, refreshedPrices: prices }
 				return {
+					openAIUsesApiKey: config.env["OPENAI_API_KEY"]?.startsWith("sk-") === true,
 					createModels: (operation) => createProviderModels(operationConfig(config, operation)),
 					pricingFor: (model, operation) =>
 						modelPriceEvidence(operationConfig(config, operation), model),

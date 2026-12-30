@@ -1,3 +1,5 @@
+import { capOutputTokens, sessionOutputReservation } from "./PiContextBudget.ts"
+import type { PiSessionProviders } from "./Providers.ts"
 import { findProvider } from "../Providers/Providers.ts"
 import { compactionRequest } from "./CompactionRequest.ts"
 import { logWarning } from "../Log.ts"
@@ -17,6 +19,7 @@ import type {
 	Api,
 	AssistantMessage,
 	AssistantMessageEvent,
+	StreamOptions,
 	Context,
 	Model,
 } from "@earendil-works/pi-ai"
@@ -139,11 +142,14 @@ export const recordModelRequests = (
 	turn: () => number,
 	pricingFor: (model: Model<Api>) => ModelPriceEvidence,
 	recorder: ProviderUsageRecorder,
+	session?: Pick<PiSessionProviders, "openAIUsesApiKey">,
 ): MutableModels => {
+	const dispatch = session === undefined ? models : capOutputTokens(models)
 	const observe = <TApi extends Api>(
 		model: Model<TApi>,
 		context: Context,
-		options: { readonly signal?: AbortSignal; readonly maxTokens?: number } | undefined,
+		options: StreamOptions | undefined,
+		simple: boolean,
 		start: (admitted: Model<TApi>, observe: ProviderRequestObserver) => AssistantMessageEventStream,
 	) => {
 		const signal = options?.signal
@@ -178,7 +184,19 @@ export const recordModelRequests = (
 				...pricing,
 				window_tokens: findProvider(model.provider) === undefined ? null : model.contextWindow,
 			}),
-			...possibleCost(admittedModel.api, pricing, context, options?.maxTokens ?? model.maxTokens),
+			...possibleCost(
+				admittedModel.api,
+				pricing,
+				context,
+				session === undefined
+					? (options?.maxTokens ?? model.maxTokens)
+					: sessionOutputReservation(
+							admittedModel,
+							options,
+							simple,
+							session.openAIUsesApiKey === true,
+						),
+			),
 		}
 		const turnOver = () => signal?.aborted === true || (!betweenTurns && turn() !== input.turn)
 		const ensureActive = () => {
@@ -348,12 +366,12 @@ export const recordModelRequests = (
 	const recorded: MutableModels = {
 		...models,
 		streamSimple: (model, context, options) =>
-			observe(model, context, options, (admitted, observer) =>
-				models.streamSimple(admitted, context, observeProviderRequests(options, observer)),
+			observe(model, context, options, true, (admitted, observer) =>
+				dispatch.streamSimple(admitted, context, observeProviderRequests(options, observer)),
 			),
 		stream: (model, context, options) =>
-			observe(model, context, options, (admitted, observer) =>
-				models.stream(admitted, context, observeProviderRequests(options, observer)),
+			observe(model, context, options, false, (admitted, observer) =>
+				dispatch.stream(admitted, context, observeProviderRequests(options, observer)),
 			),
 		completeSimple: (model, context, options) =>
 			recorded.streamSimple(model, context, options).result(),

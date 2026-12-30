@@ -71,7 +71,7 @@ import { isContextChangeRequest } from "../Protocol/UsageRpc.ts"
 import { isModelSpendRefused } from "./ModelUsageCalls.ts"
 import type { ModelSpendRefused, ModelUsageRecorder, SettleUsageInput } from "./ModelUsageCalls.ts"
 import { compactionShortCircuitFor, withCompactionShortCircuit } from "./Compaction.ts"
-import { PI_HARNESS_SETTINGS, capOutputTokens } from "./PiContextBudget.ts"
+import { PI_HARNESS_SETTINGS } from "./PiContextBudget.ts"
 import { actionsExtension, customToolsExtension } from "./PiActions.ts"
 import { ASK_USER_TOOL, withAskUser } from "../Protocol/AskUser.ts"
 import {
@@ -872,19 +872,15 @@ export const makePiSession = (
 							retryTransientModelFailures(
 								dropRejectedImages(
 									recordModelRequests(
-										withStreamLoopGuard(
-											capOutputTokens(harnessModels),
-											LIVE_STREAM_LOOP_OPTIONS,
-											() => {
-												const seconds = admittedExecution()?.streamIdleTimeoutSeconds
-												if (seconds === undefined) {
-													return undefined
-												}
-												// A silent first request may still take a backup model or one bounded retry.
-												turnTiming.awaitRequest(seconds * 1000 + MODEL_RETRY_POLICY.maxDelayMs)
-												return seconds * 1000
-											},
-										),
+										withStreamLoopGuard(harnessModels, LIVE_STREAM_LOOP_OPTIONS, () => {
+											const seconds = admittedExecution()?.streamIdleTimeoutSeconds
+											if (seconds === undefined) {
+												return undefined
+											}
+											// A silent first request may still take a backup model or one bounded retry.
+											turnTiming.awaitRequest(seconds * 1000 + MODEL_RETRY_POLICY.maxDelayMs)
+											return seconds * 1000
+										}),
 										sessionId,
 										admittedTurn,
 										(model) =>
@@ -893,6 +889,7 @@ export const makePiSession = (
 												storedProviders: storedProviders(),
 											}),
 										meteredUsage,
+										sessionProviders,
 									),
 									sessionId,
 								),
