@@ -484,6 +484,10 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 					yield* patchCursorRun((current) => ({
 						...current,
 						session_cursors: { ...current.session_cursors, [cursorKey]: moved },
+						session_cursor_bases: {
+							[cursorKey]: start?.position ? JSON.stringify(start.position) : rawPosition,
+							...current.session_cursor_bases,
+						},
 						session_cursor_starts: {
 							...current.session_cursor_starts,
 							...(begun && start?.step === cursorVisit

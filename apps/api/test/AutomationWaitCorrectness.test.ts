@@ -1,3 +1,5 @@
+import { POLL_STATE_KEY } from "../src/Workflow/AutomationPolling.ts"
+import { fireScheduleTick } from "../src/Workflow/AutomationScheduleFiring.ts"
 import { RpcCallError } from "alchemy/Rpc"
 import { DatabaseSync } from "node:sqlite"
 import * as Schema from "effect/Schema"
@@ -4546,11 +4548,11 @@ describe("Automation run recovery after its driver goes silent", () => {
 				const stub = cluster.client.forAutomation(automation)
 				return {
 					...stub,
-					setPollingCursor: (key, value) =>
+					setPollingCursor: (key, value, revision) =>
 						Effect.suspend(() =>
 							cutOr(
 								value.includes("problem") && cursorCuts-- > 0,
-								stub.setPollingCursor(key, value),
+								stub.setPollingCursor(key, value, revision),
 							),
 						),
 				}
@@ -4568,6 +4570,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 			every_seconds: 60,
 			cursor_parameter: "after",
 		})
+		if (http !== undefined) {
+			store.patchDetails({ polling_json: pollingJson })
+		}
 		try {
 			await Effect.runPromise(
 				withVirtualClock(
@@ -4695,6 +4700,106 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each(["reading", "admitting", "empty", "schedule"] as const)(
+		"discards a replaced alarm while %s",
+		async (stage) => {
+			const now = () => 1_700_020_000_000
+			const cluster = makeSharedAutomationCluster(now)
+			const automationId = AutomationId.make("auto_stale_tick")
+			const store = cluster.getAutomationStore(automationId)
+			const pollingJson = JSON.stringify({ url: "https://example.com/items", every_seconds: 60 })
+			const scheduleJson = JSON.stringify({ type: "once", at: now() })
+			const definition = (name: string) => ({
+				name,
+				description: null,
+				agent_id: "",
+				agent_version: 0,
+				environment_id: "",
+				text: "",
+				schedule_json: stage === "schedule" ? scheduleJson : null,
+				polling_json: stage !== "schedule" && name === "before" ? pollingJson : null,
+				platform_config_json: null,
+				session_inputs_json: "{}",
+				graph_json: JSON.stringify({
+					start: "done",
+					nodes: { done: { type: "end", result: name } },
+				}),
+			})
+			store.create({
+				automationId,
+				workspace: WORKSPACE_ID,
+				parentSessionId: null,
+				scheduleCron: null,
+				metadata: "{}",
+				definition: definition("before"),
+				marks: {},
+			})
+			const replace = () => {
+				store.publishRevision({
+					workspace: WORKSPACE_ID,
+					revision: 1,
+					definition: definition("after"),
+					scheduleCron: null,
+					allowArchived: false,
+				})
+				store.setPollingCursor(POLL_STATE_KEY, "new cursor")
+			}
+			const tick = {
+				automationId,
+				workspaceId: WORKSPACE_ID,
+				status: "active" as const,
+				scheduledAt: now(),
+				revision: 1,
+			}
+			await withExecutor(
+				cluster,
+				now,
+				({ executor, tenantMem }) =>
+					Effect.gen(function* () {
+						if (stage === "admitting" || stage === "schedule") {
+							vi.spyOn(tenantMem.service, "workspacePaused").mockImplementationOnce(() => {
+								replace()
+								return Effect.succeed(false)
+							})
+						}
+						if (stage === "schedule") {
+							const fire = fireScheduleTick(executor.startRun)
+							const rearm = yield* fire({ ...tick, scheduleJson })
+							expect(store.getDetails().runs_count).toBe(0)
+							expect(rearm).toMatchObject({ type: "arm", scheduledAt: now() })
+							for (let n = 0; n < 2; n++) {
+								expect(yield* fire({ ...tick, revision: 2, scheduleJson })).toEqual({
+									type: "exhausted",
+								})
+							}
+							expect(store.getDetails().runs_count).toBe(1)
+						} else {
+							yield* executor.pollAutomation({ ...tick, pollingJson })
+							expect(store.getDetails().runs_count).toBe(0)
+						}
+						expect(store.getDetails().revision).toBe(2)
+						expect(store.getPollingCursor(POLL_STATE_KEY)).toBe("new cursor")
+					}),
+				{
+					http: {
+						send: () =>
+							Effect.sync(() => {
+								if (stage !== "admitting") {
+									replace()
+								}
+								return {
+									output: {
+										status: 200,
+										headers: [],
+										body: { items: stage === "empty" ? [] : [{ id: "old" }], cursor: "next" },
+									},
+								}
+							}),
+					},
+				},
+			)
+		},
+	)
 	it("starts from one revision when a new one is published during the workspace check", async () => {
 		const now = () => 1_700_020_000_000
 		const cluster = makeSharedAutomationCluster(now)

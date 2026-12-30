@@ -63,6 +63,7 @@ const readPollState = (
 
 /** The Automation a poll alarm came due for, as its object stores it. */
 export interface PollTickInput {
+	readonly revision?: number
 	readonly automationId: string
 	readonly workspaceId: string
 	readonly status: AutomationConfigRecord["status"]
@@ -94,6 +95,14 @@ export const makeAutomationPoll = Effect.gen(function* () {
 				}
 				const pollingJson = input.pollingJson
 				const stub = automations.forAutomation(input.automationId)
+				let revision = input.revision
+				if (revision === undefined) {
+					const details = yield* stub.getDetails()
+					if (details.polling_json !== pollingJson) {
+						return { type: "stop" } as const
+					}
+					revision = details.revision
+				}
 				const previous = yield* readPollState(stub, pollingJson)
 				const cursor = previous?.cursor ?? null
 				const settledAt = previous?.settled_at ?? previous?.at ?? 0
@@ -165,6 +174,7 @@ export const makeAutomationPoll = Effect.gen(function* () {
 							automation_id: AutomationId.make(input.automationId),
 							workspace_id,
 							trigger_type: "poll",
+							tickRevision: revision,
 							// a poll repeated because its cursor or its run's start was lost finds the run it started
 							slot_id: `poll:${settledAt}:${pollingJson}:${page.cursor}`,
 							delivery: { source: "poll", body: page.body },
@@ -194,6 +204,7 @@ export const makeAutomationPoll = Effect.gen(function* () {
 						...settled,
 						...(settled.problem === null ? {} : { settled_at: settledAt }),
 					} satisfies PollState),
+					revision,
 				)
 				return {
 					type: "arm",

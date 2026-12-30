@@ -165,7 +165,11 @@ export type AdmitRunResult =
 			/** an earlier start of the same slot failed, and this one takes its run over */
 			readonly restarted?: true
 	  }
-	| { readonly admitted: false; readonly reason: "paused"; readonly activeCount: number }
+	| {
+			readonly admitted: false
+			readonly reason: "paused" | "changed"
+			readonly activeCount: number
+	  }
 	| {
 			readonly admitted: false
 			readonly reason: "at_capacity"
@@ -506,7 +510,14 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		return row === undefined ? null : rowString(row, "cursor_value")
 	}
 
-	const setPollingCursor = (cursorKey: string, cursorValue: string): void => {
+	const setPollingCursor = (
+		cursorKey: string,
+		cursorValue: string,
+		expectedRevision?: number,
+	): void => {
+		if (expectedRevision !== undefined && runtimeStore.getDetails().revision !== expectedRevision) {
+			return
+		}
 		sql.exec(
 			"INSERT INTO polling_cursors (cursor_key, cursor_value, updated_at) VALUES (?, ?, ?) ON CONFLICT(cursor_key) DO UPDATE SET cursor_value = excluded.cursor_value, updated_at = excluded.updated_at",
 			cursorKey,
@@ -593,6 +604,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		readonly slotId?: string | null
 		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
+		readonly expectedRevision?: number
 		readonly cutAdmittedAt?: number
 	}): AdmitRunResult =>
 		sql.transaction((): AdmitRunResult => {
@@ -603,6 +615,12 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				(config.status === "paused" && input.allowPaused !== true)
 			) {
 				return { admitted: false, reason: "paused", activeCount: activeRunCount() }
+			}
+			if (
+				input.expectedRevision !== undefined &&
+				input.expectedRevision !== runtimeStore.getDetails().revision
+			) {
+				return { admitted: false, reason: "changed", activeCount: activeRunCount() }
 			}
 			if (input.runId !== undefined) {
 				const existing = sqlOne(
@@ -880,6 +898,12 @@ export interface InitializedAutomationRun extends AutomationRunMeta {
 
 /** What is left to tell others once a run has ended, kept until all of them have heard. */
 export const AutomationRunSettlement = Schema.Struct({
+	session_cursors: Schema.optionalKey(
+		Schema.Record(
+			Schema.String,
+			Schema.Struct({ expected: Schema.NullOr(Schema.String), next: Schema.String }),
+		),
+	),
 	public_status: Schema.Literals(["started", "succeeded", "skipped", "failed", "cancelled"]),
 	usage: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, tool_calls: Schema.Int })),
 	/** the error type that also pauses the Automation */

@@ -308,7 +308,7 @@ it(
 		const provider = createServer((request, response) => {
 			calls.push(request.url ?? "")
 			void (request.url === "/before" ? edited.promise : Promise.resolve()).then(() =>
-				response.end(),
+				response.end(JSON.stringify({ items: [{ id: request.url }], cursor: request.url })),
 			)
 		}).listen(0, "127.0.0.1")
 		await once(provider, "listening")
@@ -325,7 +325,9 @@ it(
 			await expect.poll(() => calls, { timeout: 95_000 }).toEqual(["/run", "/before"])
 			await poll("after")
 			edited.resolve()
-			await expect.poll(() => calls, { timeout: 95_000 }).toEqual(["/run", "/before", "/after"])
+			await expect
+				.poll(() => calls, { timeout: 95_000 })
+				.toEqual(["/run", "/before", "/after", "/after-run"])
 		} finally {
 			edited.resolve()
 			await worker?.stop()

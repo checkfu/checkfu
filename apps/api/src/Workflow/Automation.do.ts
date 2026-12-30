@@ -153,12 +153,17 @@ export type AutomationObjectShape = {
 		readonly dueAtMs: number
 	}) => Effect.Effect<void>
 	readonly getPollingCursor: (cursorKey: string) => Effect.Effect<string | null>
-	readonly setPollingCursor: (cursorKey: string, cursorValue: string) => Effect.Effect<void>
+	readonly setPollingCursor: (
+		cursorKey: string,
+		cursorValue: string,
+		expectedRevision?: number,
+	) => Effect.Effect<void>
 	readonly admitRun: (input: {
 		readonly runId?: string
 		readonly slotId?: string | null
 		readonly platformAttempt?: string
 		readonly allowPaused?: boolean
+		readonly expectedRevision?: number
 		readonly cutAdmittedAt?: number
 	}) => Effect.Effect<AdmitRunResult>
 	readonly forgetRunInput: (runId: string) => Effect.Effect<void>
@@ -197,6 +202,11 @@ export type AutomationObjectShape = {
 	) => Effect.Effect<void>
 	readonly eraseDecisionFeedback: () => Effect.Effect<void>
 	readonly getSessionCursor: (cursorKey: string) => Effect.Effect<string | null>
+	readonly commitSessionCursor: (
+		key: string,
+		expected: string | null,
+		next: string,
+	) => Effect.Effect<void>
 	readonly setSessionCursor: (cursorKey: string, cursorJson: string) => Effect.Effect<void>
 	readonly recordMcpEventFiring: (input: {
 		readonly firing_id: string
@@ -274,7 +284,7 @@ export const AutomationDOLive = AutomationDO.make(
 				onNone: () => job.dueAt,
 				onSome: (payload) => payload.scheduledAt,
 			})
-			const scheduleJson = current.getDetails().schedule_json
+			const { schedule_json: scheduleJson, revision } = current.getDetails()
 			const rearm = await run(
 				driver
 					.fire({
@@ -282,6 +292,7 @@ export const AutomationDOLive = AutomationDO.make(
 						workspaceId: config.tenantId,
 						status: config.status,
 						scheduleJson,
+						revision,
 						scheduledAt,
 					})
 					.pipe(
@@ -339,7 +350,7 @@ export const AutomationDOLive = AutomationDO.make(
 			if (config === null) {
 				return
 			}
-			const pollingJson = current.getDetails().polling_json
+			const { polling_json: pollingJson, revision } = current.getDetails()
 			const rearm = await run(
 				poller
 					.poll({
@@ -347,6 +358,7 @@ export const AutomationDOLive = AutomationDO.make(
 						workspaceId: config.tenantId,
 						status: config.status,
 						pollingJson,
+						revision,
 						scheduledAt: job.dueAt,
 					})
 					.pipe(
@@ -464,8 +476,7 @@ export const AutomationDOLive = AutomationDO.make(
 					})
 				}),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
-			setPollingCursor: (cursorKey, cursorValue) =>
-				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
+			setPollingCursor: (...args) => Effect.sync(() => store().setPollingCursor(...args)),
 			admitRun: (input) => Effect.sync(() => store().admitRun(input)),
 			forgetRunInput: (runId) => Effect.promise(() => store().forgetRunInput(runId)),
 			runOfSlot: (slotId) => Effect.sync(() => store().runOfSlot(slotId)),
@@ -494,6 +505,8 @@ export const AutomationDOLive = AutomationDO.make(
 				Effect.sync(() => store().recordDecisionAnswers(decisionKey, question, answers)),
 			eraseDecisionFeedback: () => Effect.sync(() => store().eraseDecisionFeedback()),
 			getSessionCursor: (cursorKey) => Effect.sync(() => store().getSessionCursor(cursorKey)),
+			commitSessionCursor: (key, expected, next) =>
+				Effect.sync(() => store().commitSessionCursor(key, expected, next)),
 			setSessionCursor: (cursorKey, cursorJson) =>
 				Effect.sync(() => store().setSessionCursor(cursorKey, cursorJson)),
 			recordMcpEventFiring: (input) => Effect.sync(() => store().recordMcpEventFiring(input)),
