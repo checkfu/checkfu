@@ -35,6 +35,7 @@ const runGroup = (group: Group, full: boolean) => {
 			cwd,
 			script,
 			...files,
+			...(group === "browser-dashboard" ? ["--no-isolate"] : []),
 			...(full || filter === undefined ? [] : ["--tagsFilter", filter]),
 			...(reportDirectory === undefined
 				? []
