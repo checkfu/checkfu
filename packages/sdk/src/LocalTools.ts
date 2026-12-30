@@ -246,21 +246,9 @@ const eventDedupeKey = (event: LocalToolEvent): string | undefined => {
 	if (event.seq !== undefined) {
 		return `${event.seq}:${event.type}`
 	}
-	if (event.tool_use_id !== undefined) {
-		return `${event.type}:${event.tool_use_id}`
-	}
-	if (event.custom_tool_use_id !== undefined) {
-		return `${event.type}:${event.custom_tool_use_id}`
-	}
-	return undefined
+	const call = event.tool_use_id ?? event.custom_tool_use_id
+	return call === undefined ? undefined : `${event.type}:${call}`
 }
-
-const customToolCallId = (event: LocalToolEvent): string | undefined =>
-	typeof event.tool_use_id === "string"
-		? event.tool_use_id
-		: typeof event.id === "string"
-			? event.id
-			: undefined
 
 const isJsonValue = (value: unknown): value is LocalToolJsonValue =>
 	value === null ||
@@ -319,6 +307,17 @@ const readMessageReceipt = (response: unknown) => {
 	throw new Error("Missing or invalid user.message receipt for local tools.")
 }
 
+const textFields = [
+	"id",
+	"cancelled_event_id",
+	"steered_event_id",
+	"requeued_event_id",
+	"name",
+	"tool_use_id",
+	"custom_tool_use_id",
+	"mcp_server_name",
+] as const satisfies ReadonlyArray<keyof LocalToolEvent>
+
 const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const type = textOf(event.type)
 	if (type === undefined) {
@@ -342,31 +341,20 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		stop.event_ids.every((id: unknown) => typeof id === "string")
 			? stop.event_ids
 			: undefined
-	const id = textOf(event.id)
-	const name = textOf(event.name)
-	const toolUseId = textOf(event.tool_use_id)
-	const customToolUseId = textOf(event.custom_tool_use_id)
-	const serverName = textOf(event.mcp_server_name)
+	const fields: Partial<Record<(typeof textFields)[number], string>> = {}
+	for (const key of textFields) {
+		const value = event[key]
+		if (typeof value === "string") {
+			fields[key] = value
+		}
+	}
 	const content = readContent(event.content)
 	return {
 		type,
-		...(id === undefined ? {} : { id }),
+		...fields,
 		...(typeof event.seq === "number" ? { seq: event.seq } : {}),
 		...(typeof event.turn === "number" ? { turn: event.turn } : {}),
-		...(typeof event.cancelled_event_id === "string"
-			? { cancelled_event_id: event.cancelled_event_id }
-			: {}),
-		...(typeof event.steered_event_id === "string"
-			? { steered_event_id: event.steered_event_id }
-			: {}),
-		...(typeof event.requeued_event_id === "string"
-			? { requeued_event_id: event.requeued_event_id }
-			: {}),
-		...(name === undefined ? {} : { name }),
 		...(isJsonValue(event.input) ? { input: event.input } : {}),
-		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
-		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
-		...(serverName === undefined ? {} : { mcp_server_name: serverName }),
 		...(content === undefined ? {} : { content }),
 		...(errorType === undefined
 			? {}
@@ -653,7 +641,7 @@ export const runWithLocalTools = async (
 					answeredCallIds.add(event.custom_tool_use_id)
 				}
 			} else if (event.type === "agent.custom_tool_use") {
-				const callId = customToolCallId(event)
+				const callId = event.tool_use_id ?? event.id
 				const tool = event.name === undefined ? undefined : toolMap.get(event.name)
 				if (callId !== undefined && tool !== undefined && event.mcp_server_name === undefined) {
 					pendingCalls.push({
