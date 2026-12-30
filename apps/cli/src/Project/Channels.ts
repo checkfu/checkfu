@@ -30,6 +30,7 @@ import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { PlanRow } from "./Plan.ts"
 import { writeStderrLine } from "../TerminalOutput.ts"
+import type { Resource } from "./Resources.ts"
 import { hashJson, pageQuery, remoteChanged } from "./Resources.ts"
 import type { ProjectChannel } from "./Source.ts"
 
@@ -146,6 +147,37 @@ const target = (
 	const value = source.definition[field]
 	return value === undefined || looksLikeProjectPath(value) ? undefined : { id: value }
 }
+
+const invalidLiteralTarget = (api: Api, source: ProjectChannel) =>
+	Effect.gen(function* () {
+		for (const field of ["agent", "environment"] as const) {
+			const id = source.definition[field]
+			if (id === undefined || source.references.some((reference) => reference.field === field)) {
+				continue
+			}
+			const read =
+				field === "agent"
+					? api.agents.get({ params: { agent_id: AgentId.make(id) }, query: {} })
+					: api.environments.get({ params: { environment_id: EnvironmentId.make(id) } })
+			const missing = yield* read.pipe(
+				Effect.map((resource: Resource) => resource.archived_at !== null),
+				Effect.catch((error) => {
+					// A channel writer need not have read access to its targets.
+					if (isApiErrorEnvelope(error) && error.error.type === "permission_error") {
+						return Effect.succeed(false)
+					}
+					if (isApiErrorEnvelope(error) && error.error.type === "not_found_error") {
+						return Effect.succeed(true)
+					}
+					return Effect.fail(formatClientError(error))
+				}),
+			)
+			if (missing) {
+				return `The ${field} ${id} was not found or is archived. Choose an active ${field} before replacing this channel.`
+			}
+		}
+		return undefined
+	})
 
 const missingSecrets = (source: ProjectChannel) =>
 	Effect.gen(function* () {
@@ -269,17 +301,28 @@ export const planChannels = (
 						lock?.id,
 					)
 				}
+				if (remote !== null) {
+					const reason = yield* invalidLiteralTarget(api, source)
+					if (reason !== undefined) {
+						return blocked(reason, remote.id)
+					}
+				}
 				const unset = yield* missingSecrets(source)
 				return unset.length === 0 ? plan(row) : blocked(unsetReason(unset), row.id ?? lock?.id)
 			})
 			if (pending !== undefined) {
-				if (
+				// A discarded credential was never attached. Execution confirms its removal
+				// before issuing new request keys for the corrected file.
+				const correcting = pending.vault?.credential?.action === "discard" && remote === null
+				const changed =
 					pending.hash !== creationHash(source, requirements, lock) ||
-					pending.replacing !== lock?.id ||
 					!("id" in agent) ||
 					agent.id !== pending.agent_id ||
 					!("id" in environment) ||
-					environment.id !== pending.environment_id ||
+					environment.id !== pending.environment_id
+				if (
+					pending.replacing !== lock?.id ||
+					(changed && !correcting) ||
 					(remote !== null &&
 						(remote.has_session_inputs || pending.remote_hash !== channelHash(remote)))
 				) {
@@ -293,8 +336,9 @@ export const planChannels = (
 						yield* create({
 							file,
 							action: "create",
-							reason:
-								"Resume the pending channel setup with its original secrets and request keys.",
+							reason: correcting
+								? "Finish removing the unused credential and retry setup with the current file."
+								: "Resume the pending channel setup with its original secrets and request keys.",
 						}),
 					)
 				}
@@ -476,7 +520,7 @@ export const channelDependents = (
 			}
 		}
 		for (const [file, pending] of Object.entries(state.pending_creates ?? {})) {
-			if (pending.kind === "channel") {
+			if (pending.kind === "channel" && pending.vault?.credential?.action !== "discard") {
 				uses(file, [
 					pending.agent_id,
 					pending.environment_id,
@@ -712,7 +756,7 @@ export const executeChannels = <R>(
 					yield* forgetChannelToken(client, saved.vault.id, saved.vault.credential.id)
 				}
 				const agentUpdates =
-					saved?.agent_updates ?? definition.agent_updates ?? remote?.agent_updates
+					definition.agent_updates ?? saved?.agent_updates ?? remote?.agent_updates
 				const request: ChannelCreate = pending ?? {
 					kind: "channel",
 					key: yield* client.generateIdempotencyKey,

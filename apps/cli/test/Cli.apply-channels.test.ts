@@ -865,6 +865,130 @@ describe("checkfu apply with channel files", () => {
 		),
 	)
 
+	for (const field of ["agent", "environment"] as const) {
+		it.live(`checks the literal ${field} before revoking a channel`, () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fake = fakeChannels()
+					const files = yield* project
+					const apply = (...args: Array<string>) =>
+						cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+							fileSystem: NodeFileSystem.layer,
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+							interceptFetch: fake.intercept,
+						})
+					const first = row(yield* apply(), "./channels/support.yaml")
+					const before = yield* files.lock
+					const missing = field === "agent" ? "agent_missing" : "env_missing"
+					const target =
+						field === "agent"
+							? "agent: " + missing
+							: "agent: ../agents/support.md\nenvironment: " + missing
+					yield* files.write(
+						"channels/support.yaml",
+						`channel: telegram\n${target}\ntoken_env: TELEGRAM_BOT_TOKEN\n`,
+					)
+					const result = yield* apply("--rotate-secrets", "--force")
+					expect(result.exitCode).not.toBe(0)
+					expect(result.stderr).toContain(missing)
+					expect(yield* files.lock).toBe(before)
+					expect([...fake.channels.keys()]).toEqual([first?.id])
+					expect(fake.calls("DELETE", /./u)).toHaveLength(0)
+					expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(1)
+				}).pipe(Effect.provide(layer)),
+			),
+		)
+	}
+
+	for (const policy of ["keep", "follow"]) {
+		it.live(
+			`corrects a permanently refused replacement with a write-only target scope and ${policy} policy`,
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeTestServer()
+						const fake = fakeChannels()
+						const files = yield* project
+						const file = "./channels/support.yaml"
+						const fs = yield* FileSystem.FileSystem
+						const yaml = yield* fs.readFileString(files.root + "/channels/support.yaml")
+						let refusals = 0
+						let cleaned = false
+						let allowCleanup = false
+						let rejectedCredential = ""
+						const apply = (...args: Array<string>) =>
+							cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+								fileSystem: NodeFileSystem.layer,
+								env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+								interceptFetch: async (next, request) => {
+									const path = new URL(request.url).pathname
+									if (request.method === "GET" && path === "/v1/agents/agent_missing") {
+										return errorEnvelope("permission_error", "This key cannot read agents.", 403)
+									}
+									if (request.method === "POST" && path === "/v1/inbound_channels") {
+										const body = (await request.clone().json()) as ChannelInput
+										if (body.agent_id === "agent_missing") {
+											refusals++
+											rejectedCredential = body.credential?.credential_id ?? ""
+											return errorEnvelope("not_found_error", "Agent not found.", 404)
+										}
+									}
+									if (
+										request.method === "DELETE" &&
+										rejectedCredential &&
+										path.endsWith(rejectedCredential)
+									) {
+										if (!allowCleanup) {
+											return errorEnvelope("conflict_error", "Cleanup blocked.", 409)
+										}
+										cleaned = true
+									}
+									return fake.intercept(next, request)
+								},
+							})
+						yield* files.write("channels/support.yaml", yaml + "agent_updates: keep\n")
+						yield* files.write(
+							"agents/alternate.md",
+							"---\nname: Alternate\nmodel: gpt-6.2-sol\n---\nAnswer politely.\n",
+						)
+						const previous = row(yield* apply(), file)
+						yield* files.write(
+							"channels/support.yaml",
+							yaml.replace("../agents/support.md", "agent_missing"),
+						)
+						expect((yield* apply("--rotate-secrets")).exitCode).not.toBe(0)
+						expect(refusals).toBe(1)
+						expect(fake.channels.size).toBe(0)
+						const interrupted = yield* files.lock
+						expect((JSON.parse(interrupted) as Lock).resources[file]?.id).toBe(previous?.id)
+						const corrected = yaml.replace("support.md", "alternate.md")
+						yield* files.write(
+							"channels/support.yaml",
+							policy === "keep" ? corrected : corrected + "agent_updates: follow\n",
+						)
+						expect((yield* apply()).exitCode).not.toBe(0)
+						expect(cleaned).toBe(false)
+						expect(yield* files.lock).toBe(interrupted)
+						expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(2)
+						allowCleanup = true
+						const recovered = row(yield* apply(), file)
+						expect(cleaned).toBe(true)
+						const replacement = fake.channels.get(recovered?.id ?? "")
+						expect(replacement?.agent_updates).toBe(policy)
+						expect(replacement?.agent_id).toBe(
+							(JSON.parse(interrupted) as Lock).resources["./agents/alternate.md"]?.id,
+						)
+						expect(fake.channels.get(recovered?.id ?? "")?.credential?.credential_id).not.toBe(
+							rejectedCredential,
+						)
+						expect(fake.channels.size).toBe(1)
+						expect(yield* files.lock).not.toContain("pending_creates")
+						expect(row(yield* apply(), file)?.action).toBe("unchanged")
+					}).pipe(Effect.provide(layer)),
+				),
+		)
+	}
 	for (const cut of ["lost revoke reply", "old credential cleanup", "replacement refusal"]) {
 		it.live(`resumes rotation with the previous update policy after ${cut}`, () =>
 			Effect.scoped(
