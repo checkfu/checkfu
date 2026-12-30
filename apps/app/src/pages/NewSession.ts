@@ -1,4 +1,4 @@
-import { isViewer, mayWrite, ReadRole } from "../effect-ui/WorkspaceRole.ts"
+import { isViewer, mayWrite, ReadRole, RetryRole } from "../effect-ui/WorkspaceRole.ts"
 import { GetRunningExperiment } from "../effect-ui/AgentExperimentRead.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { credentialErrorFor } from "../session-errors.ts"
@@ -305,6 +305,7 @@ const Props = Schema.Struct({
 	pin: Schema.NullOr(Pin),
 	artifact: Schema.NullOr(Pin),
 	testAccounts: SessionTestAccounts,
+	writable: Schema.Boolean,
 	agents: ListState,
 	environments: ListState,
 })
@@ -1124,7 +1125,7 @@ const SessionForm = Html.component({
 				),
 			Submit: ($) => {
 				const { model, props, queries } = $
-				if (model.saving || model.signInRequired) {
+				if (!props.writable || model.saving || model.signInRequired) {
 					return model
 				}
 				const info = sessionState(model, props, queries)
@@ -1296,7 +1297,7 @@ const SessionForm = Html.component({
 			}
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const workspaceError = selectedError === undefined ? model.error : null
-			const blocked = model.saving
+			const blocked = !props.writable || model.saving
 			const issue = blocked || info.rulesFailed ? null : info.issue
 			const contextOpen =
 				model.contextOpen ??
@@ -1391,7 +1392,9 @@ const SessionForm = Html.component({
 			const formId = "create-session"
 			const form = h.form.attr("id", formId)
 			const attachmentSignIn = model.attachmentRecovery?.phase === "sign-in"
-			const editorAttrs = attachmentSignIn ? { hidden: "", inert: "" } : sx(styles.form)
+			const editorAttrs = attachmentSignIn
+				? { hidden: "", inert: "" }
+				: { ...sx(styles.form), inert: props.writable ? undefined : "" }
 			const draftRegion = h.div.key("session-draft")
 			const editor = draftRegion.attrs({ ...editorAttrs, "data-session-draft": "" }).children(
 				revision === undefined ? null : SessionPinnedAgent(h, { props: revision }),
@@ -1692,7 +1695,7 @@ export const SessionDraftAction = UiSchema.TaggedEnum({
 	Retry: { kind: Kind },
 })
 type DraftAction = typeof SessionDraftAction.Type
-type DraftLists = { agents: typeof ListState.Type; environments: typeof ListState.Type }
+type DraftLists = Pick<Props, "agents" | "environments" | "writable">
 
 export function renderSessionDraft<Message>(
 	h: Html.H<Message>,
@@ -1746,6 +1749,8 @@ export function renderSessionDraft<Message>(
 }
 
 const PageMessage = UiSchema.TaggedEnum({
+	RoleObserved: {},
+	RetryAccess: {},
 	Open: { href: Schema.String },
 	More: { kind: Kind },
 	Retry: { kind: Kind },
@@ -1753,18 +1758,25 @@ const PageMessage = UiSchema.TaggedEnum({
 export const NewSession = Html.component({
 	name: "NewSession",
 	props: NewSessionSearch,
-	model: Schema.Null,
+	model: Schema.Struct({ opened: Schema.Boolean }),
 	message: PageMessage,
 	restore: false,
 	queries: {
-		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
+		role: {
+			query: ReadRole,
+			args: () => ({ visit: 0 }),
+			restore: false,
+			onChange: () => PageMessage.RoleObserved(),
+		},
 		agents: { query: ListWorkspaceItems, args: () => ({ kind: "agents" as const }) },
 		environments: { query: ListWorkspaceItems, args: () => ({ kind: "environments" as const }) },
 	},
 })
 	.make({
-		init: () => null,
+		init: () => ({ opened: false }),
 		update: {
+			RoleObserved: ($) => (mayWrite($.queries.role) ? $.evolve({ opened: true }) : $.model),
+			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			More: ($, { kind }) => $.loadMore(kind === "agent" ? "agents" : "environments"),
 			Retry: ($, { kind }) => {
@@ -1774,7 +1786,7 @@ export const NewSession = Html.component({
 					: $.run(ReloadWorkspaceItems.make({ kind: key }))
 			},
 		},
-		view: (h) => {
+		view: (h, model) => {
 			const list = (query: typeof h.queries.agents): typeof ListState.Type => {
 				const value = valueOf(query)
 				return {
@@ -1787,7 +1799,13 @@ export const NewSession = Html.component({
 						(value?.more._tag === "Failed" ? value.more.error.message : null),
 				}
 			}
-			const lists = { agents: list(h.queries.agents), environments: list(h.queries.environments) }
+			const role = h.queries.role
+			const writable = mayWrite(role) && !role.waiting
+			const lists = {
+				writable,
+				agents: list(h.queries.agents),
+				environments: list(h.queries.environments),
+			}
 			const source = h.props.from_session
 			const from = draftReturn(h.props.from)
 			return h.div.attrs(sx(styles.page)).children(
@@ -1804,14 +1822,26 @@ export const NewSession = Html.component({
 								}),
 					],
 				}),
-				!mayWrite(h.queries.role)
-					? h.p
-							.attrs({ role: "status", ...sx(ui.body) })
-							.children(
-								isViewer(h.queries.role)
-									? "You have read-only access. To start a session, ask a workspace administrator for member access."
-									: "Checking workspace access…",
-							)
+				writable
+					? null
+					: errorOf(role) !== undefined && !role.waiting
+						? h.div
+								.attrs({ role: "alert", ...sx(ui.body) })
+								.children(
+									h.p.children("Could not verify workspace access."),
+									Button(h, { size: "sm", variant: "outline" })
+										.on("click", PageMessage.RetryAccess())
+										.children("Retry access check"),
+								)
+						: h.p
+								.attrs({ role: "status", ...sx(ui.body) })
+								.children(
+									isViewer(role)
+										? "You have read-only access. To start a session, ask a workspace administrator for member access."
+										: "Checking workspace access…",
+								),
+				!writable && !model.opened
+					? null
 					: source
 						? SessionDraftFromWorkspace(h, {
 								key: source,
@@ -1823,4 +1853,11 @@ export const NewSession = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([ListWorkspaceItems.layer, ReloadWorkspaceItems.layer, ReadRole.layer]))
+	.pipe(
+		Component.provide([
+			ListWorkspaceItems.layer,
+			ReloadWorkspaceItems.layer,
+			ReadRole.layer,
+			RetryRole.layer,
+		]),
+	)

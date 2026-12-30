@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { Query } from "effect/ui"
+import { Command, Query } from "effect/ui"
 import { AsyncResult } from "effect/reactivity"
 import { dashboardFetch } from "../dashboard-fetch.ts"
 import { valueOf } from "./query-result.ts"
@@ -28,6 +28,13 @@ export class ReadRole extends Query.Service<ReadRole>()("dashboard/ReadRole", {
 			catch: String,
 		}),
 	)
+}
+
+export class RetryRole extends Command.Service<RetryRole>()("dashboard/RetryRole", {
+	args: { visit: Schema.Int },
+	invalidates: (args) => [ReadRole.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 type RoleResult = AsyncResult.AsyncResult<typeof Verified.Type, string>

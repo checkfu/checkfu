@@ -130,6 +130,8 @@ const server = (authentication?: {
 }) => {
 	const fileId = "file_selected"
 	const state = {
+		role: "root",
+		roleReady: undefined as Promise<void> | undefined,
 		vaults: [vault("vlt_work"), vault("vlt_personal")],
 		credentials: new Map([
 			["vlt_work", [credential("vcrd_work", "vlt_work")]],
@@ -167,6 +169,18 @@ const server = (authentication?: {
 	const down = { status: 503, body: { error: { type: "api_error", message: "Unavailable." } } }
 	const sent = stubApi((request) => {
 		const { method, path } = request
+		if (path === "/v1/auth/verify") {
+			const reply =
+				state.role === "failed"
+					? down
+					: {
+							body: {
+								type: "authentication_verified",
+								...(state.role === "root" ? {} : { role: state.role }),
+							},
+						}
+			return state.roleReady?.then(() => reply) ?? reply
+		}
 		if (method === "POST" && authentication !== undefined) {
 			if (path === "/auth/sign-in") {
 				authentication.signIn()
@@ -355,6 +369,47 @@ const open = async (fileId?: string, initialAgent?: JsonAgent, testAccounts?: st
 	await settle()
 	return mounted
 }
+
+it("retries workspace verification and preserves the draft across failed and read-only refreshes", async () => {
+	const { state, started } = server()
+	state.role = "failed"
+	const mounted = await open()
+	const { container } = mounted
+	try {
+		const retry = () => mounted.findByRole("button", { name: "Retry access check" })
+		await retry()
+		expect(container.querySelector("textarea")).toBeNull()
+		state.role = "member"
+		await click(await retry())
+		const task = await mounted.findByRole("textbox", { name: "Task" })
+		await type(container.querySelector("textarea"), "Do not lose my task")
+		await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+		state.role = "failed"
+		const pending = Promise.withResolvers<void>()
+		state.roleReady = pending.promise
+		await refreshFromVisibility()
+		await mounted.findByText("Checking workspace access…")
+		expect(button(container, START).disabled).toBe(true)
+		pending.resolve()
+		await retry()
+		expect(button(container, START).disabled).toBe(true)
+		await submit(container.querySelector("form"))
+		expect(started()).toEqual([])
+		state.role = "viewer"
+		await click(await retry())
+		await mounted.findByText(/ask a workspace administrator for member access/u)
+		expect(button(container, START).disabled).toBe(true)
+		state.role = "root"
+		await refreshFromVisibility()
+		await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+		expect(container.querySelector("textarea")).toBe(task)
+		expect(task).toHaveProperty("value", "Do not lose my task")
+		await submit(container.querySelector("form"))
+		await vi.waitFor(() => expect(started()).toHaveLength(1))
+	} finally {
+		await mounted.unmount()
+	}
+})
 
 it("prefills the exact test account without admitting its whole Vault", async () => {
 	const { state, started } = server()

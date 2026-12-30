@@ -62,6 +62,7 @@ export const SessionDraftFromWorkspace = Html.component({
 	props: Schema.Struct({
 		source: Schema.String,
 		search: NewSessionSearch,
+		writable: Schema.Boolean,
 		agents: ListState,
 		environments: ListState,
 	}),
@@ -85,7 +86,7 @@ export const SessionDraftFromWorkspace = Html.component({
 			RetrySource: ($, { id }) => $.run(RetrySessionWorkspace.make({ id })),
 		},
 		view: (h) => {
-			const { source, search, agents, environments } = h.props
+			const { source, search, writable, agents, environments } = h.props
 			const error = errorOf(h.queries.source)
 			const reused = error === undefined ? valueOf(h.queries.source) : undefined
 			const action = (value: typeof SessionDraftAction.Type) => Message.Action({ action: value })
@@ -112,7 +113,7 @@ export const SessionDraftFromWorkspace = Html.component({
 								agent_version: String(reused.agent.version),
 								environment: reused.environment,
 							},
-							{ agents, environments },
+							{ writable, agents, environments },
 							action,
 							{ spendLimit: reused.spendLimit, workspace: reused.workspace },
 						),
