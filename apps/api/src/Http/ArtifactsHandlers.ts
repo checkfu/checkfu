@@ -665,6 +665,69 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						}),
 				})
 			})
+		const deleteArtifact = (id: ArtifactId, expectedVersion: number | null) =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const tenant = tenants.forTenant(workspaceId)
+				const changed = (version: number) =>
+					reject(
+						409,
+						`Artifact ${id} is now at version ${version}. Review the latest version before deleting.`,
+						{ resource_id: id },
+					)
+				const state = yield* tenant.getArtifactV2(id)
+				if (state === null || state.status === "" || state.workspace_id !== workspaceId) {
+					return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
+				}
+				if (expectedVersion !== null && state.version !== expectedVersion) {
+					return yield* changed(state.version)
+				}
+				if (state.status !== "deleted") {
+					const versions = yield* tenant.skillUsers(workspaceId, id)
+					const users = versions.filter(startsSessions)
+					if (users.length > 0) {
+						return yield* rejectSkillInUse(id, users)
+					}
+					yield* checkAutomationArchiveConflict(
+						tenants,
+						{
+							field: "artifact_id",
+							id,
+							versions: versions.map(({ agent_id, version }) => agentVersionRef(agent_id, version)),
+						},
+						workspaceId,
+					)
+					const deleted = yield* refuseWhileClaimed(
+						workspaceId,
+						expectedVersion === null
+							? tenant.deleteUnusedArtifact(workspaceId, id)
+							: tenant.deleteUnusedArtifactIfVersion(workspaceId, id, expectedVersion),
+					)
+					if (deleted?.status === "version_conflict") {
+						return yield* changed(deleted.version)
+					}
+					if (deleted === null && expectedVersion !== null) {
+						return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
+					}
+					if (deleted !== null && "users" in deleted) {
+						return yield* rejectSkillInUse(id, deleted.users)
+					}
+					if (deleted !== null) {
+						yield* announceSaved(publishEvent)({
+							event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
+							event_type: "artifact.deleted",
+							resource_type: "artifact",
+							resource_id: id,
+							workspace_id: workspaceId,
+							occurred_at: deleted.updated_at,
+						})
+					}
+				}
+				yield* stored(store.purge(id))
+				yield* tenant.confirmBytePurge("artifact", id)
+				return { id, type: "artifact_deleted" as const }
+			})
+
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
@@ -782,54 +845,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					return { ...(yield* inspectSkill(pinned)), version: pinned.version }
 				}).pipe(handled),
 			)
-			.handle("delete", ({ params }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspaceId)
-					const id = params.artifact_id
-					const state = yield* tenant.getArtifactV2(id)
-					if (state === null || state.status === "" || state.workspace_id !== workspaceId) {
-						return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
-					}
-					if (state.status !== "deleted") {
-						const versions = yield* tenant.skillUsers(workspaceId, id)
-						const users = versions.filter(startsSessions)
-						if (users.length > 0) {
-							return yield* rejectSkillInUse(id, users)
-						}
-						yield* checkAutomationArchiveConflict(
-							tenants,
-							{
-								field: "artifact_id",
-								id,
-								versions: versions.map(({ agent_id, version }) =>
-									agentVersionRef(agent_id, version),
-								),
-							},
-							workspaceId,
-						)
-						const deleted = yield* refuseWhileClaimed(
-							workspaceId,
-							tenant.deleteUnusedArtifact(workspaceId, id),
-						)
-						if (deleted !== null && "users" in deleted) {
-							return yield* rejectSkillInUse(id, deleted.users)
-						}
-						if (deleted !== null) {
-							yield* announceSaved(publishEvent)({
-								event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
-								event_type: "artifact.deleted",
-								resource_type: "artifact",
-								resource_id: id,
-								workspace_id: workspaceId,
-								occurred_at: deleted.updated_at,
-							})
-						}
-					}
-					yield* stored(store.purge(id))
-					yield* tenant.confirmBytePurge("artifact", id)
-					return { id, type: "artifact_deleted" as const }
-				}).pipe(handled),
+			.handle("delete", ({ params }) => deleteArtifact(params.artifact_id, null).pipe(handled))
+			.handle("deleteIfVersion", ({ params, query }) =>
+				deleteArtifact(params.artifact_id, query.expected_version).pipe(handled),
 			)
 			.handle("createVersion", ({ params, payload }) =>
 				Effect.gen(function* () {

@@ -591,6 +591,8 @@ class Artifacts[Result, Stream, Content]:
         "Delete an artifact"
     def inspect_skill(self, artifact_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:
         "Inspect an artifact as a skill"
+    def delete_if_version(self, artifact_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:
+        "Delete an artifact only at the reviewed version"
 
 class ArtifactsVersions[Result, Stream, Content]:
     def create(self, artifact_id: str | int, /, *, body: Mapping[str, Any]) -> Result:

@@ -47,6 +47,9 @@ export type ApiKeyListParams = PromiseOperationTypes["apiKeys.list"]["query"]
 export type ArtifactCreateParams = PromiseOperationTypes["artifacts.create"]["body"]
 /** Parameters for `artifacts.createLink`. */
 export type ArtifactCreateLinkParams = PromiseOperationTypes["artifacts.createLink"]["body"]
+/** Parameters for `artifacts.deleteIfVersion`. */
+export type ArtifactDeleteIfVersionParams =
+	PromiseOperationTypes["artifacts.deleteIfVersion"]["query"]
 /** Parameters for `artifacts.inspectSkill`. */
 export type ArtifactInspectSkillParams = PromiseOperationTypes["artifacts.inspectSkill"]["query"]
 /** Parameters for `artifacts.list`. */
@@ -460,6 +463,7 @@ export interface ParamsByOperation {
 	readonly "apiKeys.list": ApiKeyListParams
 	readonly "artifacts.create": ArtifactCreateParams
 	readonly "artifacts.createLink": ArtifactCreateLinkParams
+	readonly "artifacts.deleteIfVersion": ArtifactDeleteIfVersionParams
 	readonly "artifacts.inspectSkill": ArtifactInspectSkillParams
 	readonly "artifacts.list": ArtifactListParams
 	readonly "artifacts.versions.create": ArtifactVersionsCreateParams

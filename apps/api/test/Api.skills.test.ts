@@ -446,6 +446,12 @@ describe("Skills on an agent", () => {
 						skills: [{ type: "skill", artifact_id: pdf.id }],
 					}),
 				)
+				const guarded = yield* request(
+					apiFetch,
+					"DELETE",
+					`/v1/artifacts/${pdf.id}/delete_if_version?expected_version=1`,
+				)
+				expect(guarded.status).toBe(409)
 				const refused = yield* request(apiFetch, "DELETE", `/v1/artifacts/${pdf.id}`)
 				const refusal = yield* json<{ error: { message: string } }>(refused)
 				expect([refused.status, refusal.error.message]).toEqual([

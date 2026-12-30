@@ -248,6 +248,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "artifacts",
+				name: "delete-if-version",
+				httpMethod: "DELETE",
+				path: "/v1/artifacts/{artifact_id}/delete_if_version",
+			},
+			{
+				group: "artifacts",
 				name: "inspect-skill",
 				httpMethod: "GET",
 				path: "/v1/artifacts/{artifact_id}/skill",

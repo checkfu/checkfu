@@ -995,6 +995,21 @@ async function sessions() {
 	assert.equal((await fetchResource(`automation_runs/${replay.id}/delivery`)).status, 200)
 	assert.equal((await get(`automations/${workflow.id}`)).run_count, 2)
 
+	const reviewed = await run(["artifacts", "create"], {
+		name: "Reviewed CLI artifact",
+		files: [{ path: "notes.txt", content: "reviewed" }],
+	})
+	assert.deepEqual(
+		await run([
+			"artifacts",
+			"delete-if-version",
+			"--artifact-id",
+			reviewed.id,
+			"--expected-version",
+			String(reviewed.version),
+		]),
+		{ id: reviewed.id, type: "artifact_deleted" },
+	)
 	await run(["artifacts", "delete", ...artifactId])
 	await run(["memory-stores:memories", "delete", ...memoryId], { precondition: { type: "none" } })
 	await run(["memory-stores", "archive", ...storeId])

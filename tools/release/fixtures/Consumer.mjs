@@ -213,6 +213,15 @@ try {
 	)
 	assert.equal(pinnedEffect.status, 200)
 	assert.deepEqual(pinnedEffect.data, originalBytes)
+	await assert.rejects(
+		client.artifacts.deleteIfVersion(original.id, { expected_version: original.version }),
+		{ status: 409 },
+	)
+	assert.equal((await client.artifacts.retrieve(original.id)).version, newer.version)
+	assert.deepEqual(
+		await client.artifacts.deleteIfVersion(original.id, { expected_version: newer.version }),
+		{ id: original.id, type: "artifact_deleted" },
+	)
 	const environment = await client.environments.create({ name: "Installed SDK environment" })
 	const session = await client.sessions.create({ agent: first.id, environment_id: environment.id })
 	const selectedRuntime = await client.sessions.selectRuntime(session.id, {

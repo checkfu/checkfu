@@ -93,6 +93,13 @@ describe("MCP tool projection", () => {
 			path: "/v1/agents",
 			readOnly: false,
 		})
+		expect(byName.get("artifacts_deleteArtifactIfVersion")).toMatchObject({
+			method: "DELETE",
+			path: "/v1/artifacts/{artifact_id}/delete_if_version",
+			destructive: true,
+			readOnly: false,
+			idempotent: true,
+		})
 		expect(byName.get("sessions_listEvents")).toMatchObject({
 			method: "GET",
 			path: "/v1/sessions/{session_id}/events",
@@ -107,6 +114,7 @@ describe("MCP tool projection", () => {
 			"agents_archiveAgent",
 			"agents_putAgentByKey",
 			"artifacts_deleteArtifact",
+			"artifacts_deleteArtifactIfVersion",
 			"automationRuns_deleteDelivery",
 			"automations_archiveAutomation",
 			"automations_clearDecisionLabels",

@@ -37,6 +37,7 @@ type TenantAlarmCall =
 	| "addArtifactVersionV2"
 	| "deleteArtifactV2"
 	| "deleteUnusedArtifact"
+	| "deleteUnusedArtifactIfVersion"
 	| "createMemoryStoreV2"
 	| "writeMemoryV2"
 	| "commitConsolidation"
@@ -366,6 +367,8 @@ export const tenantCallsWithoutAlarms = (s: () => TenantStore): TenantObjectShap
 	deleteArtifactV2: (id) => timed((nowMs) => s().deleteArtifactV2(id, nowMs)),
 	deleteUnusedArtifact: (workspaceId, id) =>
 		timed((nowMs) => s().deleteUnusedArtifact(workspaceId, id, nowMs)),
+	deleteUnusedArtifactIfVersion: (workspaceId, id, expectedVersion) =>
+		timed((nowMs) => s().deleteUnusedArtifactIfVersion(workspaceId, id, expectedVersion, nowMs)),
 	createMemoryStoreV2: stamped((input) => s().createMemoryStoreV2(input)),
 	writeMemoryV2: stamped((input) => s().writeMemoryV2(input)),
 	commitConsolidation: (input) =>

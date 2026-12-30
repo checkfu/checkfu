@@ -292,6 +292,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "artifacts_deleteArtifactIfVersion",
+		title: "Delete an artifact only at the reviewed version",
+		description:
+			"Permanently delete an artifact and all of its versions only if expected_version is still the latest version. Returns 409 if the version changed or the artifact is in use. Review the latest version before trying again. Never retry with an unconditional delete.",
+		method: "DELETE",
+		path: "/v1/artifacts/{artifact_id}/delete_if_version",
+		readOnly: false,
+		query: "{ expected_version: string }",
+		queryFields: "expected_version: Artifact version number",
+		idempotent: true,
+		destructive: true,
+	},
+	{
 		name: "artifacts_getArtifact",
 		title: "Retrieve an artifact",
 		description: "Retrieve an artifact and the files of its latest version",
