@@ -717,6 +717,25 @@ describe("AutomationDO and AutomationRunDO", () => {
 			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4 }),
 		)
 		// A reply that states no cost is priced from the model's listed price per million tokens.
+		for (const [input, cost] of [
+			[0.4, 72],
+			[0.4000000000000001, 73],
+		] as const) {
+			expect(
+				await complete(
+					answered,
+					{ prompt_tokens: 16, completion_tokens: 41 },
+					{ input, output: 1.6 },
+				),
+			).toEqual(
+				Exit.succeed({
+					output: "All green",
+					input_tokens: 16,
+					output_tokens: 41,
+					cost_micro_usd: cost,
+				}),
+			)
+		}
 		const listed = { input: 0.15, output: 0.5 }
 		expect(await complete(answered, { prompt_tokens: 10, completion_tokens: 4 }, listed)).toEqual(
 			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4, cost_micro_usd: 4 }),

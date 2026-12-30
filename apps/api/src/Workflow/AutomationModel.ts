@@ -7,7 +7,7 @@ import {
 	matchesWorkflowOutputSchema,
 } from "@checkfu/domain/Automation"
 import type { WorkflowModelService, WorkflowModelUsage } from "@checkfu/domain/Automation"
-import { isRefusedUncharged, openRouterReplyCost } from "@checkfu/pi/usage"
+import { isRefusedUncharged, listedTokenCost, openRouterReplyCost } from "@checkfu/pi/usage"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
@@ -98,12 +98,12 @@ const usageOf = (usage: unknown, listed: ListedTokenPrice | undefined): Workflow
 		tokens?.prompt_tokens === undefined ||
 		tokens.completion_tokens === undefined
 			? stated
-			: Math.ceil(
-					Math.max(0, tokens.prompt_tokens - read - written) * listed.input +
-						read * (listed.cache_read ?? listed.input) +
-						written * (listed.cache_write ?? listed.input) +
-						tokens.completion_tokens * listed.output,
-				)
+			: listedTokenCost([
+					[listed.input, Math.max(0, tokens.prompt_tokens - read - written)],
+					[listed.cache_read ?? listed.input, read],
+					[listed.cache_write ?? listed.input, written],
+					[listed.output, tokens.completion_tokens],
+				])
 	return {
 		...(tokens?.prompt_tokens === undefined ? {} : { input_tokens: tokens.prompt_tokens }),
 		...(tokens?.completion_tokens === undefined ? {} : { output_tokens: tokens.completion_tokens }),
