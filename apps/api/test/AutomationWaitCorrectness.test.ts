@@ -19,9 +19,11 @@ import {
 } from "@checkfu/domain/Automation"
 import { Harness, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
-import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
+import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -38,6 +40,11 @@ import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import {
+	WebhookDeliveryStore,
+	buildWebhookEventEnvelopeJson,
+} from "../src/Webhooks/WebhookDeliveryStore.ts"
+import { enqueueWebhookSubscriber } from "../src/Webhooks/WebhookEventsLive.ts"
 import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import {
 	AutomationClient,
@@ -77,6 +84,7 @@ import {
 	makeAutomationStore,
 } from "../src/Workflow/AutomationStore.ts"
 import type { AutomationStore, RunModelUsage } from "../src/Workflow/AutomationStore.ts"
+import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("ws_wait_correctness")
 
@@ -4254,7 +4262,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	it("sends the event of an ended run again when it does not get through at first", async () => {
+	it("retries a failed run event delivery at its original occurrence time and skips late subscribers", async () => {
 		let clockMs = 1_700_013_500_000
 		const cluster = makeSharedAutomationCluster(() => clockMs)
 		const automationId = AutomationId.make("auto_followed")
@@ -4263,7 +4271,8 @@ describe("Automation run recovery after its driver goes silent", () => {
 			nodes: { done: { type: "end", result: "ok" } },
 		})
 		const sent: Array<string> = []
-		let tries = 0
+		const attempts: Array<number> = []
+		const events: Array<WebhookEventPublication> = []
 		await withExecutor(
 			cluster,
 			() => clockMs,
@@ -4285,19 +4294,62 @@ describe("Automation run recovery after its driver goes silent", () => {
 						[],
 					)
 					const run = cluster.getRunEntry((yield* startByHand(executor, automationId)).run_id)
-					yield* waitUntil(() => tries === 1, "the first try")
+					yield* waitUntil(() => attempts.length === 1, "the first try")
+					const finished = run.controller.store.getRun()?.finishedAt
+					clockMs += 60_000
+					const tenants = tenantMem.service
+					const id = WebhookId.make("whe_late")
+					yield* tenants.forTenant(WORKSPACE_ID).createWebhookEndpoint({
+						id,
+						workspace_id: WORKSPACE_ID,
+						url: "https://receiver.example.test/callback",
+						description: "Late subscriber",
+						event_types: "automation_run.succeeded",
+						secret_salt: "0123456789abcdef0123456789abcdef",
+						now_ms: clockMs,
+					})
+					yield* tenants.directory.registerWebhookDirectory(id, WORKSPACE_ID)
 					clockMs += 3_600_000
 					yield* Effect.promise(() => run.controller.fireAlarm(clockMs))
 					expect(sent).toEqual(["automation_run.succeeded"])
 					expect(run.listAlarmJobs()).toEqual([])
+					yield* Effect.gen(function* () {
+						const deliveries = yield* WebhookDeliveryStore
+						const digest = yield* Digest.Digest
+						for (const event of events) {
+							yield* enqueueWebhookSubscriber(event, id, buildWebhookEventEnvelopeJson(event), {
+								tenants,
+								deliveries,
+								digest,
+							})
+						}
+						expect((yield* deliveries.listDeliveries(id, { limit: 10 })).data).toEqual([])
+					}).pipe(
+						Effect.provide([
+							makeWebhooksTestSupport(tenantMem.layer, { autoDrain: false }).layer,
+							Digest.layerWebCrypto,
+						]),
+						Effect.orDie,
+					)
+					expect(events.map((event) => event.occurred_at)).toEqual([finished, finished])
+					expect(events[0]?.event_id).toEqual(events[1]?.event_id)
+					expect(attempts).toEqual([finished, finished])
 				}),
 			{
+				webhooks: {
+					publish: (event) =>
+						Effect.sync(() => {
+							if (event.event_type === "automation_run.succeeded") {
+								events.push(event)
+							}
+						}),
+				},
 				client: {
 					...cluster.client,
 					dispatchPlatform: ({ event }) =>
 						Effect.sync(() => {
-							tries += 1
-							if (tries === 1) {
+							attempts.push(event.occurredAt)
+							if (attempts.length === 1) {
 								throw new Error("offline")
 							}
 							sent.push(event.eventType)

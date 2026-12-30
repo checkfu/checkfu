@@ -30,8 +30,8 @@ export interface StartAutomationRunInput {
 	 * the same slot returns `duplicate`.
 	 */
 	readonly scheduled_at?: number
-	/** The revision that supplied the schedule or poll. */
-	readonly tickRevision?: number
+	/** The published revision that supplied the trigger or validated run inputs. */
+	readonly expectedRevision?: number
 	readonly resume_from_run_id?: string
 	readonly start_node?: string
 	readonly done_items?: BatchDoneItems
@@ -89,7 +89,7 @@ export type StartAutomationRunResult =
 	| { readonly status: "workspace_paused"; readonly deleting: boolean }
 	| { readonly status: "at_capacity"; readonly retry_at_ms: number }
 	/** The slot needs another attempt after a concurrent admission or revision change. */
-	| { readonly status: "starting"; readonly retry_at_ms: number }
+	| { readonly status: "starting"; readonly retry_at_ms: number; readonly revisionChanged?: true }
 	| { readonly status: "duplicate"; readonly run_id: string }
 
 /**

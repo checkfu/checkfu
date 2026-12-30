@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { ObjectUpdating } from "../src/Placement.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
@@ -615,11 +616,33 @@ describe("Batch runs", () => {
 					expect((yield* batch(["fifth"], schema)).body.automation_id).toBe(
 						later.body.automation_id,
 					)
-					const edit = yield* post(apiFetch, `/v1/automations/${first.body.automation_id}`, {
-						start: "published",
-						nodes: { published: { type: "end" } },
-					})
-					expect(edit.status).toBe(200)
+					const clients = yield* AutomationClient
+					const raced = yield* makeApiHandler.pipe(
+						Effect.provideService(AutomationClient, {
+							...clients,
+							forRun: (id) => {
+								const stub = clients.forRun(id)
+								return {
+									...stub,
+									listBatchItems: (input) =>
+										stub.listBatchItems(input).pipe(
+											Effect.tap(() =>
+												post(apiFetch, `/v1/automations/${first.body.automation_id}`, {
+													start: "published",
+													nodes: { published: { type: "end" } },
+												}).pipe(Effect.map((edit) => expect(edit.status).toBe(200))),
+											),
+										),
+								}
+							},
+						}),
+					)
+					const stale = yield* post(
+						raced.fetch,
+						`/v1/automation_runs/${first.body.id}/rerun?items=failed`,
+						undefined,
+					)
+					expect(stale.status).toBe(409)
 					expect(yield* retry(first.body, "failed-once")).toEqual(second)
 					expect((yield* retry(first.body)).status).toBe(400)
 				}).pipe(Effect.scoped, Effect.provide(layer)),

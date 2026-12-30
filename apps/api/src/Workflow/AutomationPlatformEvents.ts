@@ -259,6 +259,7 @@ export const makePlatformEventDispatch = ({
 					const started = yield* startRun({
 						slot_id: receiptKey,
 						platformAttempt: page.attempt,
+						expectedRevision: details.revision,
 						automation_id: targetId,
 						workspace_id: event.workspaceId,
 						trigger_type: "platform",

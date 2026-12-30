@@ -174,7 +174,7 @@ export const makeAutomationPoll = Effect.gen(function* () {
 							automation_id: AutomationId.make(input.automationId),
 							workspace_id,
 							trigger_type: "poll",
-							tickRevision: revision,
+							expectedRevision: revision,
 							// a poll repeated because its cursor or its run's start was lost finds the run it started
 							slot_id: `poll:${settledAt}:${pollingJson}:${page.cursor}`,
 							delivery: { source: "poll", body: page.body },

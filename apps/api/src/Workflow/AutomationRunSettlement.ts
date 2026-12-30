@@ -12,7 +12,6 @@ import {
 } from "./AutomationRunRecords.ts"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
-import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { isObjectUpdating } from "../Placement.ts"
@@ -40,6 +39,7 @@ const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
 interface EndedRun extends StoredRun {
+	readonly finishedAt: number
 	readonly status: AutomationRunFinish["status"]
 	readonly outcome: StoredRunOutcome
 }
@@ -71,6 +71,7 @@ export const makeRunSettlement = ({
 	) => Effect.Effect<unknown>
 	readonly publishWebhook: (event: {
 		readonly event_id: string
+		readonly occurred_at?: number
 		readonly event_type: WebhookPublicationEventType
 		readonly resource_type: "automation" | "automation_run"
 		readonly resource_id: string
@@ -156,20 +157,16 @@ export const makeRunSettlement = ({
 				settlement,
 			})
 			if (ended) {
-				yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
+				// Read the committed finish time on the first attempt just as on an alarm retry.
+				yield* settleRun({ runId: params.runId, settlement }).pipe(
+					Effect.andThen(runStub.settled()),
+					Effect.catchDefect((defect) =>
+						Effect.logWarning("Automation run not settled yet", params.runId, defect),
+					),
+				)
 			}
 			return ended
 		})
-
-	// The run has ended whatever becomes of its settlement, which the run object's alarm delivers
-	// again when this does not get through.
-	const settleNow = (run: EndedRun, settlement: AutomationRunSettlement) =>
-		deliverSettlement(run, settlement).pipe(
-			Effect.andThen(automations.forRun(run.runId).settled()),
-			Effect.catchDefect((defect) =>
-				Effect.logWarning("Automation run not settled yet", run.runId, defect),
-			),
-		)
 
 	// An object of v0.0.9 has marked the run finished by now, and its upgrade marks finished runs
 	// counted, so a settlement repeated after the upgrade does not count this one again.
@@ -216,6 +213,7 @@ export const makeRunSettlement = ({
 				yield* publishWebhook({
 					event_id: `evt_${run.runId}_${eventType.slice("automation_run.".length)}`,
 					event_type: eventType,
+					occurred_at: run.finishedAt,
 					resource_type: "automation_run",
 					resource_id: run.runId,
 					workspace_id: run.workspaceId,
@@ -260,7 +258,7 @@ export const makeRunSettlement = ({
 					eventType,
 					resourceId: run.runId,
 					resourceType: "automation_run",
-					occurredAt: yield* Clock.currentTimeMillis,
+					occurredAt: run.finishedAt,
 					automationId: run.automationId,
 				})
 				yield* automations
@@ -319,6 +317,7 @@ export const makeRunSettlement = ({
 				{
 					...storedRun(runId, meta, trigger),
 					status: meta.status,
+					finishedAt: meta.finishedAt ?? meta.updatedAt,
 					outcome,
 				},
 				settlement,
