@@ -821,7 +821,7 @@ it("delivers a run's model usage again from its alarm when the workspace did not
 			spent_micro_usd: 2500,
 			unpriced_requests: 0,
 			stored: false,
-			previous: { input_tokens: 8, output_tokens: 3, cost_micro_usd: 2500 },
+			previous: { input_tokens: 8, output_tokens: 3, cost_micro_usd: 2500, unpriced: false },
 		})
 		expect(delivered).toEqual(["arun_1/call_1"])
 	} finally {

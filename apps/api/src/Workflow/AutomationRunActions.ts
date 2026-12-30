@@ -102,6 +102,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 				let asked = saved?.requests ?? 0
 				const spent = {
 					cost_micro_usd: saved?.cost_micro_usd ?? 0,
+					unpriced: saved?.unpriced ?? false,
 					input_tokens: saved?.input_tokens ?? 0,
 					output_tokens: saved?.output_tokens ?? 0,
 				}
@@ -110,6 +111,8 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 					if (!lost) {
 						break
 					}
+					// Earlier receipts report unknown prices only in the run total.
+					spent.unpriced ||= lost.previous?.unpriced ?? lost.unpriced_requests > 0
 					if (lost.previous) {
 						spent.cost_micro_usd += lost.previous.cost_micro_usd
 						spent.input_tokens += lost.previous.input_tokens
@@ -164,6 +167,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 						return {
 							text: typeof done.output === "string" ? done.output : JSON.stringify(done.output),
 							cost_micro_usd: done.cost_micro_usd ?? 0,
+							unpriced: done.cost_micro_usd === undefined,
 							input_tokens: done.input_tokens ?? 0,
 							output_tokens: done.output_tokens ?? 0,
 						}

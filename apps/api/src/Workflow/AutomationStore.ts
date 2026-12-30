@@ -114,7 +114,10 @@ export interface RunBudgetUse extends RunBudgetSpend {
 /** `stored` is false for a request the run already had. v0.0.9 does not say. */
 export interface RecordedModelRequest extends RunModelSpend {
 	readonly stored?: boolean
-	readonly previous?: Pick<RunModelUsage, "input_tokens" | "output_tokens" | "cost_micro_usd">
+	readonly previous?: Pick<
+		RunModelUsage,
+		"input_tokens" | "output_tokens" | "cost_micro_usd" | "unpriced"
+	>
 }
 
 /**
@@ -1495,13 +1498,18 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			if (previous === undefined) {
 				throw new Error("Missing conflicting model request")
 			}
-			const { input_tokens, output_tokens, cost_micro_usd } = decodeRunModelUsage(
+			const { input_tokens, output_tokens, cost_micro_usd, unpriced } = decodeRunModelUsage(
 				rowString(previous, "payload_json"),
 			)
 			return {
 				...getModelSpend(),
 				stored: false,
-				previous: { input_tokens, output_tokens, cost_micro_usd },
+				previous: {
+					input_tokens,
+					output_tokens,
+					cost_micro_usd,
+					unpriced: unpriced ?? false,
+				},
 			}
 		})
 

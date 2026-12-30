@@ -268,6 +268,7 @@ const StoredScriptResultSchema = Schema.Struct({
 const ConsolidationCheckpoint = Schema.Struct({
 	step: Schema.String,
 	requests: Schema.Int,
+	unpriced: Schema.optionalKey(Schema.Boolean),
 	chunks: Schema.Int,
 	sessions: Schema.Array(Schema.String),
 	cost_micro_usd: Schema.Int,
