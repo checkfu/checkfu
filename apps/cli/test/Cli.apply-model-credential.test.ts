@@ -441,7 +441,11 @@ it("applies, exports and prunes a consolidate step that names its Agent and Memo
 			const folder = path.join(root, "exported")
 			const exported = yield* cli.run(["export", folder], { fileSystem })
 			expect(exported.exitCode, exported.stderr).toBe(0)
+			expect(exported.stderr).toContain("provider credential IDs")
+			expect(exported.stderr).toContain("./automations/fold.yaml")
+			expect(exported.stderr).not.toContain(credential)
 			const written = yield* fs.readFileString(path.join(folder, "automations/fold.yaml"))
+			expect(written).toContain(credential)
 			expect(written).toContain("agent_id: ../agents/one.")
 			expect(written).toContain("memory_store_id: ../memory_stores/notes.yaml")
 			yield* fs.remove(folder, { recursive: true })
@@ -454,5 +458,94 @@ it("applies, exports and prunes a consolidate step that names its Agent and Memo
 			expect(
 				yield* json(["agents", "retrieve", "--agent-id", idOf("agents/one.yaml")]),
 			).toMatchObject({ archived_at: expect.any(String) })
+		}),
+	))
+
+it("names only files with workspace provider credentials when exporting models and judgments", () =>
+	inProject(({ cli, fs, path, root, save, json }) =>
+		Effect.gen(function* () {
+			const credential = yield* save("Review models")
+			const modelCredential = yield* save("Model", "openai")
+			const agent = yield* json(["agents", "create"], {
+				name: "Primary",
+				model: {
+					id: model,
+					provider_credential_id: credential,
+					fallbacks: [{ id: "openrouter/openai/gpt-4o" }],
+				},
+			})
+			yield* json(["agents", "create"], {
+				name: "Plain",
+				model: { id: model, provider_credential_id: null },
+			})
+			const environment = yield* json(["environments", "create"], {
+				name: "Office",
+				config: { type: "cloud" },
+			})
+			for (const node of [
+				{
+					type: "model",
+					model: "openai/gpt-4o-mini",
+					provider_credential_id: modelCredential,
+					prompt: "Report",
+					then: { out: null, error: null },
+				},
+				{
+					type: "decide",
+					model: "openai/gpt-4o-mini",
+					provider_credential_id: credential,
+					input: "{{trigger.body.text}}",
+					question: { type: "yes_no", ask: "Urgent?" },
+					then: { yes: null, no: null, unsure: null, error: null },
+				},
+				{
+					type: "http",
+					method: "POST",
+					url: "https://example.com/notify",
+					guard: { ask: "Ready?", provider_credential_id: credential },
+					then: { out: null, refused: null, error: null },
+				},
+				{
+					type: "agent",
+					prompt: "Report",
+					criteria: {
+						checks: [{ name: "ready", ask: "Ready?" }],
+						provider_credential_id: credential,
+					},
+					then: { done: null, not_met: null, needs_action: null, error: null },
+				},
+			]) {
+				yield* json(["automations", "create"], {
+					name: node.type,
+					agent: agent.id,
+					environment_id: environment.id,
+					start: "run",
+					nodes: { run: node },
+				})
+			}
+			const folder = path.join(root, "exported")
+			const exported = yield* cli.run(["export", folder], { fileSystem: NodeFileSystem.layer })
+			expect(exported.exitCode, exported.stderr).toBe(0)
+			const notes = exported.stderr
+				.split("\n")
+				.filter((line) => line.includes("provider credential IDs"))
+			expect(notes).toHaveLength(1)
+			const warning = notes[0] ?? ""
+			for (const file of [
+				"agents/primary",
+				"automations/model",
+				"automations/decide",
+				"automations/http",
+				"automations/agent",
+			]) {
+				expect(warning.split("./" + file + ".yaml")).toHaveLength(2)
+				expect(yield* fs.readFileString(path.join(folder, file + ".yaml"))).toContain(
+					file === "automations/model" ? modelCredential : credential,
+				)
+			}
+			expect(warning).not.toContain("plain.yaml")
+			expect(exported.stderr).not.toContain(credential)
+			expect(exported.stderr).not.toContain(modelCredential)
+			expect(exported.stderr).not.toContain("model-credential-fixture")
 		}),
 	))

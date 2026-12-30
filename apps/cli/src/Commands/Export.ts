@@ -304,9 +304,25 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 	)
 	const profiles: Array<string> = []
 	const credentials: Array<string> = []
+	const providers: Array<string> = []
 	for (const { file, resource } of resources) {
+		if (resource.type === "agent" && typeof resource.model.provider_credential_id === "string") {
+			providers.push(`./${file}`)
+		}
 		if (resource.type !== "automation") {
 			continue
+		}
+		if (
+			Object.values(resource.nodes).some((node) => {
+				const action = node.type === "each" ? node.do : node
+				return (
+					("provider_credential_id" in action && action.provider_credential_id !== undefined) ||
+					("guard" in action && action.guard?.provider_credential_id !== undefined) ||
+					(action.type === "agent" && action.criteria?.provider_credential_id !== undefined)
+				)
+			})
+		) {
+			providers.push(`./${file}`)
 		}
 		if (resource.agent?.profile !== undefined) {
 			profiles.push(`./${file}`)
@@ -369,6 +385,11 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 			? []
 			: [
 					`Before applying to another workspace, replace literal Vault and credential IDs with destination IDs in ${credentials.join(", ")}.`,
+				]),
+		...(providers.length === 0
+			? []
+			: [
+					`Before applying to another workspace, replace provider credential IDs with destination IDs in ${providers.join(", ")}.`,
 				]),
 		...(variables.length === 0
 			? []

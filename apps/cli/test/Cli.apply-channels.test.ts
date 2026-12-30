@@ -729,6 +729,7 @@ describe("checkfu apply with channel files", () => {
 					})
 				const file = "./channels/support.yaml"
 				const first = row(yield* apply([]), file)
+				expect(fake.channels.get(first?.id ?? "")?.agent_updates).toBe("follow")
 				expect(row(yield* apply([]), file)).toMatchObject({ action: "unchanged" })
 				const before = yield* files.lock
 				const refused = yield* apply(["--rotate-secrets"])
@@ -820,7 +821,7 @@ describe("checkfu apply with channel files", () => {
 					const files = yield* project
 					const options = {
 						fileSystem: NodeFileSystem.layer,
-						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN, NEW_TOKEN: TOKEN }),
 						interceptFetch: fake.intercept,
 					}
 					const args = ["apply", "--lock-file", files.lockFile]
@@ -829,14 +830,22 @@ describe("checkfu apply with channel files", () => {
 					const plain =
 						"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\n"
 					yield* files.write("channels/support.yaml", `${plain}agent_updates: keep\n`)
-					const id = row(yield* apply, file)?.id ?? ""
-					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+					const first = row(yield* apply, file)?.id ?? ""
+					expect(fake.channels.get(first)?.agent_updates).toBe("keep")
 
 					yield* files.write("channels/support.yaml", plain)
 					expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
-					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+					expect(fake.channels.get(first)?.agent_updates).toBe("keep")
 
-					yield* files.write("channels/support.yaml", `${plain}agent_updates: follow\n`)
+					const rotate = cli.run([...args, "--yes", "--rotate-secrets", files.root], options)
+					const rotated = row(yield* rotate, file)
+					expect(rotated?.action).toBe("create")
+					expect(fake.channels.get(rotated?.id ?? "")?.agent_updates).toBe("keep")
+					const renamed = plain.replace("TELEGRAM_BOT_TOKEN", "NEW_TOKEN")
+					yield* files.write("channels/support.yaml", renamed)
+					const id = row(yield* apply, file)?.id ?? ""
+					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+					yield* files.write("channels/support.yaml", `${renamed}agent_updates: follow\n`)
 					const preview = yield* cli.run([...args, "--dry-run", files.root], options)
 					expect(row(preview, file)).toMatchObject({
 						action: "update",
@@ -853,6 +862,13 @@ describe("checkfu apply with channel files", () => {
 							.map(({ body }) => JSON.parse(body ?? "{}") as unknown),
 					).toEqual([{ agent_updates: "follow" }])
 					expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
+					yield* files.write("channels/support.yaml", `${plain}agent_updates: keep\n`)
+					expect(fake.channels.get(row(yield* apply, file)?.id ?? "")?.agent_updates).toBe("keep")
+					expect(
+						fake
+							.calls("POST", /^\/v1\/inbound_channels$/u)
+							.map(({ body }) => (JSON.parse(body ?? "{}") as ChannelInput).agent_updates),
+					).toEqual(["keep", "keep", "keep", "keep"])
 				}).pipe(Effect.provide(layer)),
 			),
 	)

@@ -630,6 +630,7 @@ export const executeChannels = <R>(
 				if (token === undefined) {
 					return yield* usageError(`${file}: name the bot token's variable with token_env.`)
 				}
+				const agentUpdates = definition.agent_updates ?? remote?.agent_updates
 				const settings = definition.settings ?? {}
 				const credentialSettings = Object.fromEntries(
 					Object.entries(settings).filter(([id]) => requirements.apiSettings.has(id)),
@@ -657,9 +658,7 @@ export const executeChannels = <R>(
 								agent_id: AgentId.make(agentId),
 								environment_id: EnvironmentId.make(environmentId),
 								credential: { vault_id: vaultId, credential_id: credentialId },
-								...(definition.agent_updates === undefined
-									? {}
-									: { agent_updates: definition.agent_updates }),
+								...(agentUpdates === undefined ? {} : { agent_updates: agentUpdates }),
 								...(definition.senders === undefined ? {} : { senders: definition.senders }),
 								...Object.fromEntries(
 									channelInputs
