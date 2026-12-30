@@ -1,3 +1,4 @@
+import type { CreateSessionRunBody } from "@checkfu/sdk/Api"
 import { MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -176,6 +177,67 @@ describe(
 	"messages sent to a session on the whole stack",
 	{ timeout: 300_000, tags: ["acceptance"] },
 	() => {
+		it("keeps queued run settings separate through cancellation while ordinary messages still share a turn", async () => {
+			const session = await created("/v1/sessions", { agent, environment_id })
+			const headers = { [WORKSPACE_HEADER]: workspace }
+			const path = `/v1/sessions/${session}`
+			const start = "Hold for configured runs"
+			const hold = holdOn(start)
+			const run = async (
+				prompt: string,
+				settings: Pick<CreateSessionRunBody, "output_schema" | "model_spend_limit_micro_usd"> = {},
+			) => {
+				const res = await apiJson<SessionRun>(`${path}/runs`, {
+					method: "POST",
+					headers,
+					body: { prompt, ...settings },
+				})
+				expect(res.status, JSON.stringify(res.body)).toBe(201)
+				return res.body
+			}
+			try {
+				expect((await send(session, userMessage(start))).status).toBe(200)
+				await model.waitForRequest((request) => request.lastUserText === start, 120_000)
+				expect(await run("plain")).toMatchObject({ turn: 2 })
+				expect(await run("also plain")).toMatchObject({ turn: 2 })
+				expect(await run("checked", { output_schema: { type: "object" } })).toMatchObject({
+					turn: 3,
+				})
+				expect(await run("limited", { model_spend_limit_micro_usd: 1_000_000 })).toMatchObject({
+					turn: 4,
+				})
+				expect(await run("another", { model_spend_limit_micro_usd: 2_000_000 })).toMatchObject({
+					turn: 5,
+				})
+				const queued = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+					`${path}/inputs`,
+					{ headers },
+				)
+				expect(queued.body.data).toMatchObject([
+					{ turn: 2 },
+					{ turn: 2 },
+					{ turn: 3 },
+					{ turn: 4 },
+					{ turn: 5 },
+				])
+				for (const row of queued.body.data.slice(2, 4)) {
+					expect(
+						(await apiJson(`${path}/inputs/${row.id}`, { method: "DELETE", headers })).status,
+					).toBe(200)
+				}
+			} finally {
+				hold.resolve()
+			}
+			await settled(session, 5)
+			const runs = await apiJson<{ readonly data: ReadonlyArray<SessionRun> }>(`${path}/runs`, {
+				headers,
+			})
+			expect(runs.body.data).toMatchObject([
+				{ turn: 1, status: "completed" },
+				{ turn: 2, status: "completed" },
+				{ turn: 5, status: "completed" },
+			])
+		})
 		it("lists waiting messages at capacity, refuses overflow and reuses a cancelled slot", async () => {
 			const session = await created("/v1/sessions", { agent, environment_id })
 			const headers = { [WORKSPACE_HEADER]: workspace }

@@ -130,6 +130,76 @@ it("holds a run's model requests under its own cap, counting requests in flight 
 	}
 })
 
+it.each([
+	[1000, 2000],
+	[2000, 1000],
+])("keeps a queued %i cap when the same sender adds a %i cap", async (first, second) => {
+	const gates = Array.from({ length: 3 }, () => ({
+		entered: Promise.withResolvers<void>(),
+		resume: Promise.withResolvers<void>(),
+	}))
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+		{
+			beforePrepare: (turn) =>
+				Effect.promise(async () => {
+					const gate = gates[turn - 1]
+					gate?.entered.resolve()
+					await gate?.resume.promise
+				}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const session = yield* createIdleSession(fetch)
+				const runner = yield* SessionRunner
+				const run = (prompt: string, turn: number, limit?: number) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: AUTH_HEADERS,
+							body: { prompt, model_spend_limit_micro_usd: limit },
+						})
+						expect(response.status).toBe(201)
+						expect(yield* Effect.promise(() => response.json())).toMatchObject({ turn })
+					})
+				yield* run("Hold", 1)
+				yield* Effect.promise(() => gates[0]!.entered.promise)
+				yield* run("First", 2, first)
+				yield* run("Second", 3, second)
+				for (const [turn, cap] of [
+					[2, first],
+					[3, second],
+				] as const) {
+					gates[turn - 2]!.resume.resolve()
+					yield* Effect.promise(() => gates[turn - 1]!.entered.promise)
+					const begin = (amount: number) =>
+						runner.beginModelUsage({
+							session_id: SessionId.make(session.id),
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							turn,
+							request_id: `check-${turn}-${amount}`,
+							provider: "openai",
+							model: "gpt-4o-mini",
+							pricing_json: '{"type":"unknown"}',
+							max_cost_micro_usd: amount,
+						})
+					expect(yield* begin(cap)).toEqual({ allowed: true, capped: true })
+					expect(yield* begin(1)).toEqual({ allowed: false, reason: "budget_reached" })
+				}
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		for (const { resume } of gates) {
+			resume.resolve()
+		}
+		await world.closeAll()
+	}
+})
+
 /** A turn that waits, with two subagents whose turns wait too, so that a test makes their model requests. */
 const delegating = async (
 	test: (room: {

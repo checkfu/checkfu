@@ -11,6 +11,7 @@ import {
 	WORKSPACE_COMMIT_STEP,
 	makeSessionStore,
 } from "../src/Session/SessionStore.ts"
+import type { SubmitUserInputRequest } from "../src/Session/SessionStore.ts"
 import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { sqlAll } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
@@ -1483,7 +1484,10 @@ const waitingStore = (parentSessionId: string | null = null) => {
 	const send = (
 		inputId: string,
 		actor: string,
-		more: { readonly steeredTurn?: number; readonly awaitingAdmission?: boolean } = {},
+		more: Pick<
+			SubmitUserInputRequest,
+			"steeredTurn" | "awaitingAdmission" | "verify" | "replay"
+		> = {},
 	) =>
 		store.submitUserInput({
 			runId: `run_${inputId}`,
@@ -1497,8 +1501,40 @@ const waitingStore = (parentSessionId: string | null = null) => {
 	const waiting = () =>
 		store.listPendingInputs().map(({ inputId, payload }) => [inputId, payload.turn])
 	const logged = () => store.listEvents().data.map(({ eventId, turn }) => [eventId, turn])
-	return { store, send, waiting, logged, close }
+	return { store, send, waiting, logged, close, sql }
 }
+
+it.each([
+	{ verify: { command: "true" } },
+	{ replay: [{ name: "lookup", input: {}, content: "ok", is_error: false }] },
+])(
+	"starts the older message first when a configured run arrives before admission (%j)",
+	async (settings) => {
+		const { sql, send, close } = waitingStore()
+		try {
+			await send("first", "alice", { awaitingAdmission: true })
+			expect(await send("configured", "alice", settings)).toMatchObject({
+				status: "queued",
+				turn: 2,
+				startsWaiting: true,
+			})
+			const reopened = makeSessionStore(sql, { now: () => 2000 })
+			expect(reopened.drainPendingInputs({ runId: "run_first" })).toMatchObject({
+				claimed: true,
+				turn: 1,
+				inputs: [{ text: "first" }],
+			})
+			reopened.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			expect(reopened.drainPendingInputs({ runId: "run_configured" })).toMatchObject({
+				claimed: true,
+				turn: 2,
+				inputs: [{ text: "configured" }],
+			})
+		} finally {
+			close()
+		}
+	},
+)
 
 it("queues a late steer behind the messages already waiting, in a turn of its own sender", async () => {
 	const { store, send, waiting, logged, close } = waitingStore()
