@@ -28,6 +28,7 @@ interface Facts {
 }
 
 interface Setup {
+	readonly verified?: unknown
 	readonly refusal?: string
 	/** Holds the answer to a change until it settles. */
 	readonly answer?: Promise<void>
@@ -41,6 +42,7 @@ interface Setup {
 }
 
 const open = async ({
+	verified = {},
 	refusal,
 	answer,
 	unread,
@@ -55,6 +57,9 @@ const open = async ({
 	}
 	const sent = stubApi(async ({ method, path, body }) => {
 		const { pathname } = new URL(path, "https://dashboard.test")
+		if (pathname === "/v1/auth/verify") {
+			return { body: verified }
+		}
 		if (pathname === "/v1/capabilities") {
 			return { body: { type: "capabilities", revision: null, capabilities, limits: {} } }
 		}
@@ -124,6 +129,32 @@ const open = async ({
 	}
 }
 
+it.each([
+	["scoped key", { permissions: { workspace_default_models_write: false } }],
+	["owner", { role: "owner", permissions: { workspace_default_models_write: false } }],
+	["legacy member", { role: "member" }],
+	["legacy viewer", { role: "viewer" }],
+] as const)("shows workspace defaults read-only to a %s", async (_, verified) => {
+	const { form, changes } = await open({ verified })
+	const main = await form("Default model")
+	await settle()
+	expect(main.getByLabelText<HTMLInputElement>("Default model").value).toBe("openai/gpt-6")
+	expect(main.getByLabelText<HTMLInputElement>("Default model").disabled).toBe(true)
+	expect(main.getByLabelText<HTMLSelectElement>("Model credential").disabled).toBe(true)
+	expect(main.queryByText("Save")).toBeNull()
+	await submit(main.element)
+	expect(changes()).toEqual([])
+})
+it("lets the root key edit defaults when the server gives permission", async () => {
+	const { form } = await open({
+		verified: { permissions: { workspace_default_models_write: true } },
+	})
+	const main = await form("Default model")
+	await waitFor(() =>
+		expect(main.getByLabelText<HTMLInputElement>("Default model").disabled).toBe(false),
+	)
+	expect(main.getByText("Save")).toBeDefined()
+})
 it("changes one default model with its key, and clears the other", async () => {
 	const { form, changes } = await open()
 	const fast = await form("Fast model")

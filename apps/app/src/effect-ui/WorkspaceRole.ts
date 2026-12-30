@@ -7,6 +7,9 @@ import { dashboardFetch } from "../dashboard-fetch.ts"
 import { valueOf } from "./query-result.ts"
 
 const Verified = Schema.Struct({
+	permissions: Schema.optionalKey(
+		Schema.Struct({ workspace_default_models_write: Schema.Boolean }),
+	),
 	role: Schema.optionalKey(Schema.Literals(["viewer", "member", "admin", "owner"])),
 })
 const decodeVerified = Schema.decodeUnknownSync(Verified)

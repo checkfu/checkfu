@@ -18,6 +18,8 @@ import {
 	WorkspaceModels,
 	workspaceModelChoices,
 } from "../effect-ui/AgentData.ts"
+import { AsyncResult } from "effect/reactivity"
+import { ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
 import { FocusFragmentTarget, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -102,7 +104,11 @@ const isStored = (
 
 const DefaultModelForm = Html.component({
 	name: "DefaultModelForm",
-	props: Schema.Struct({ alias: WorkspaceModelAlias, current: WorkspaceModelChoice }),
+	props: Schema.Struct({
+		alias: WorkspaceModelAlias,
+		current: WorkspaceModelChoice,
+		writable: Schema.Boolean,
+	}),
 	model: Schema.Struct({
 		id: Schema.String,
 		credential: Schema.String,
@@ -158,7 +164,7 @@ const DefaultModelForm = Html.component({
 				$.evolve({ credential: value, saved: false, error: null }),
 			Submitted: ($) => {
 				const { id, credential, saving } = $.model
-				return saving
+				return saving || !$.props.writable
 					? $.model
 					: $.evolve({ saving: true, saved: false, error: null }).run(
 							SaveModel.make({ alias: $.props.alias, choice: { id: id.trim(), credential } }),
@@ -185,7 +191,7 @@ const DefaultModelForm = Html.component({
 			},
 		},
 		view: (h, { id, credential, saving, saved, stored, error }) => {
-			const { alias } = h.props
+			const { alias, writable } = h.props
 			const keys = valueOf(h.queries.keys) ?? []
 			const labelFor = credentialLabels(keys)
 			const list = h.id("models")
@@ -218,7 +224,7 @@ const DefaultModelForm = Html.component({
 						(attrs) => [
 							Input(h, { style: ui.code })
 								.attrs({ ...attrs, list, autocomplete: "off", spellcheck: "false" })
-								.disabled(saving)
+								.disabled(saving || !writable)
 								.value(id)
 								.on("input", ({ value }) => Message.ChangedId({ value })),
 							h.datalist
@@ -235,7 +241,7 @@ const DefaultModelForm = Html.component({
 						: Field(h, { id: `${alias}-credential`, label: "Model credential" }, (attrs) => [
 								Select(h)
 									.attrs(attrs)
-									.disabled(saving)
+									.disabled(saving || !writable)
 									.value(credential)
 									.on("change", ({ value }) => Message.ChangedCredential({ value }))
 									.children(
@@ -262,9 +268,11 @@ const DefaultModelForm = Html.component({
 								.onMount(focusOutcome)
 								.children(Callout(h, "error", [error])),
 					h.div.attrs(sx(styles.actions)).children(
-						Button(h, { type: "submit", size: "sm" })
-							.disabled(saving || unchanged)
-							.children(saving ? "Saving…" : "Save"),
+						!writable
+							? null
+							: Button(h, { type: "submit", size: "sm" })
+									.disabled(saving || unchanged)
+									.children(saving ? "Saving…" : "Save"),
 						saved && unchanged && problem === null
 							? h.span
 									.attrs({ role: "status", tabindex: "-1", ...sx(ui.hint) })
@@ -292,13 +300,21 @@ export const WorkspaceDefaultModels = Html.component({
 	model: Schema.Null,
 	message: Schema.Never,
 	restore: false,
-	queries: { models: { query: WorkspaceModels, args: () => ({}) } },
+	queries: {
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
+		models: { query: WorkspaceModels, args: () => ({}) },
+	},
 })
 	.make({
 		init: () => null,
 		update: {},
 		view: (h) => {
 			const models = valueOf(h.queries.models)
+			const { role } = h.queries
+			// Older deployments omit both the permission and, for root keys, the role.
+			const writable =
+				AsyncResult.isSuccess(role) &&
+				(role.value.permissions?.workspace_default_models_write ?? role.value.role === undefined)
 			return h.section
 				.attrs({ "aria-labelledby": "workspace-default-models", ...sx(styles.panel) })
 				.children(
@@ -323,9 +339,16 @@ export const WorkspaceDefaultModels = Html.component({
 					...(models === undefined
 						? []
 						: WorkspaceModelAlias.literals.map((alias) =>
-								DefaultModelForm(h, { key: alias, props: { alias, current: models[alias] } }),
+								DefaultModelForm(h, {
+									key: alias,
+									props: {
+										alias,
+										current: models[alias],
+										writable,
+									},
+								}),
 							)),
 				)
 		},
 	})
-	.pipe(Component.provide(WorkspaceModels.layer))
+	.pipe(Component.provide([WorkspaceModels.layer, ReadRole.layer]))

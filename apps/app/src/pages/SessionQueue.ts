@@ -29,7 +29,6 @@ const Waiting = Schema.Struct({
 	text: Schema.String,
 	images: Schema.Int,
 	reason: Schema.NullOr(Schema.String),
-	/** Whether the running turn can still take it: it waits for that turn alone and has no images. */
 	steerable: Schema.Boolean,
 })
 
@@ -47,29 +46,33 @@ class ReadSessionQueue extends Query.Service<ReadSessionQueue>()("dashboard/Read
 					path: { session_id: sessionId },
 					...withSignal(signal),
 				})
-				return data.flatMap(({ id, content, scheduled_for, queue_reason, queue_position }) => {
-					if (scheduled_for !== null) {
-						return []
-					}
-					const images = content.filter(({ type }) => type === "image").length
-					return [
-						{
-							id,
-							text: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
-							images,
-							reason:
-								queue_reason === "held"
-									? "Waiting for another message to continue."
-									: queue_reason === "running_session_limit"
-										? "Waiting for a running slot" +
-											(queue_position === null || queue_position === undefined
-												? ""
-												: " · Position " + queue_position)
-										: null,
-							steerable: queue_reason === "running_turn" && images === 0,
-						},
-					]
-				})
+				return data.flatMap(
+					({ id, content, scheduled_for, queue_reason, queue_position, can_steer }) => {
+						if (scheduled_for !== null) {
+							return []
+						}
+						const images = content.filter(({ type }) => type === "image").length
+						return [
+							{
+								id,
+								text: content
+									.flatMap((part) => (part.type === "text" ? [part.text] : []))
+									.join("\n"),
+								images,
+								reason:
+									queue_reason === "held"
+										? "Waiting for another message to continue."
+										: queue_reason === "running_session_limit"
+											? "Waiting for a running slot" +
+												(queue_position === null || queue_position === undefined
+													? ""
+													: " · Position " + queue_position)
+											: null,
+								steerable: can_steer === true,
+							},
+						]
+					},
+				)
 			},
 			catch: collectionError,
 		}),
@@ -148,7 +151,10 @@ export const SessionQueue = Html.component({
 		init: () => ({ changing: {}, error: null }),
 		update: {
 			Change: ($, { id, action }) =>
-				!$.props.writable || $.model.changing[id] !== undefined
+				!$.props.writable ||
+				$.model.changing[id] !== undefined ||
+				(action === "steer" &&
+					!valueOf($.queries.queue)?.some((row) => row.id === id && row.steerable))
 					? $.model
 					: $.evolve({ changing: { ...$.model.changing, [id]: action }, error: null })
 							.emit(Events.Acted())

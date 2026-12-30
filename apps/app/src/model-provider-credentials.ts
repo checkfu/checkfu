@@ -16,6 +16,7 @@ export const Credential = Schema.Struct({
 	provider: Schema.String,
 	display_name: Schema.String,
 	provider_label: Schema.String,
+	format: Schema.optionalKey(Schema.String),
 })
 export type CredentialChoice = typeof Credential.Type
 const credentialLabel = ({ display_name, provider_label }: CredentialChoice) =>
@@ -58,7 +59,13 @@ export function credentialChoice(entry: unknown): CredentialChoice | undefined {
 	const source = "source" in entry && typeof entry.source === "string" ? entry.source : ""
 	const baseUrl = "base_url" in entry && typeof entry.base_url === "string" ? entry.base_url : ""
 	const provider = entry.provider
-	return { id, provider, display_name, provider_label: providerLabel(provider, source, baseUrl) }
+	return {
+		id,
+		provider,
+		display_name,
+		provider_label: providerLabel(provider, source, baseUrl),
+		...("format" in entry && typeof entry.format === "string" ? { format: entry.format } : {}),
+	}
 }
 
 export const providerCredentialsPath = "/v1/provider_credentials"

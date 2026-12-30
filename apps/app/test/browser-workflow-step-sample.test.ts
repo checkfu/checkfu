@@ -1076,6 +1076,17 @@ it.skipIf(!required && !chrome)(
 							display_name: "Review models",
 							key: secret("fixture-model-key"),
 						})
+						const saveKey = (provider: string) =>
+							client.providerCredentials.create({
+								provider,
+								display_name: provider,
+								key: secret("fixture-model-key"),
+							})
+						const direct = await saveKey("openai")
+						const indexed = await saveKey("fireworks-ai")
+						await saveKey("anthropic")
+						await saveKey("typesafe")
+						const modelId = "fireworks-ai/accounts/fireworks/models/llama-v3p1-8b-instruct"
 						const prepare = {
 							type: "transform",
 							items: "{{trigger.body.items}}",
@@ -1150,7 +1161,7 @@ it.skipIf(!required && !chrome)(
 						await client.automations.updateSample(automation.id, { revision: 0, run_id: first.id })
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, choose, text, saveWorkflow } = connectionControls(browser)
+								const { click, fill, choose, text, saveWorkflow } = connectionControls(browser)
 								await browser.send("Page.navigate", {
 									url: `${origin}/automations/${automation.id}`,
 								})
@@ -1169,6 +1180,14 @@ it.skipIf(!required && !chrome)(
 										`selecting the ${title} step`,
 									)
 								await selectStep("summarize")
+								const selector = "#workflow-summarize-credential"
+								const options = () =>
+									browser.evaluate<Array<string>>(
+										`Array.from(document.querySelectorAll('${selector} option'), option=>option.value).filter(Boolean).sort()`,
+									)
+								await expect.poll(options).toEqual([credential.id, direct.id, indexed.id].sort())
+								await choose("workflow-summarize-credential", indexed.id)
+								await fill("#workflow-summarize-model", modelId)
 								await choose("workflow-run-step-sample", "1")
 								await choose("workflow-summarize-prompt-sample", "nodes.prepare.output.0.quantity")
 								await choose("workflow-summarize-prompt-sample", "trigger.body.reference")
@@ -1184,12 +1203,25 @@ it.skipIf(!required && !chrome)(
 								expect(await client.automations.retrieve(automation.id)).toMatchObject({
 									nodes: {
 										summarize: {
+											model: modelId,
+											provider_credential_id: indexed.id,
 											prompt:
 												"Summarize: {{nodes.prepare.output.0.quantity}} {{trigger.body.reference}}",
 										},
 										review: { prompt: "Review: {{nodes.prepare.output.0.quantity}}" },
 									},
 								})
+								await click("Edit workflow")
+								await selectStep("summarize")
+								await expect.poll(options).toEqual([credential.id, direct.id, indexed.id].sort())
+								expect(await browser.evaluate(`document.querySelector('${selector}').value`)).toBe(
+									indexed.id,
+								)
+								expect(
+									await browser.evaluate(
+										"document.querySelector('#workflow-summarize-model').value",
+									),
+								).toBe(modelId)
 							}),
 						)
 						expect((await client.automations.runs.list(automation.id)).data).toMatchObject([

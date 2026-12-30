@@ -3044,7 +3044,8 @@ const AutomationWorkflow = Html.component({
 							.slice(0, 60)
 					: []
 			const fields = sampleFields.map(({ path }) => path)
-			const credentials = (valueOf(h.queries.credentials) ?? []).filter(({ provider }) =>
+			const providerCredentials = valueOf(h.queries.credentials) ?? []
+			const credentials = providerCredentials.filter(({ provider }) =>
 				isDecisionCredentialProvider(provider),
 			)
 			const editGuard = (id: string, node: GuardedAction) =>
@@ -3087,7 +3088,7 @@ const AutomationWorkflow = Html.component({
 							h,
 							field,
 							draft.value,
-							credentials,
+							providerCredentials,
 							model.busy,
 							(value) => Message.ConfiguredStepDraftEdited({ id, draft: { kind: "model", value } }),
 							availableFields(),

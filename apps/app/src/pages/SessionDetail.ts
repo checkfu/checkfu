@@ -1533,14 +1533,7 @@ export const SessionDetail = Html.component({
 										),
 									},
 									onEmit: { Acted: () => Message.ActedOnWaitingMessage() },
-									fallback: (result) =>
-										h.p
-											.attr("role", "status")
-											.children(
-												result._tag === "Failure"
-													? "Could not load the waiting messages. Reload to try again."
-													: "Loading the waiting messages…",
-											),
+									fallback: (result) => loadingPart(h, result, "waiting messages"),
 								})
 							: null,
 						canReply && unseen.length > 0
