@@ -4,6 +4,7 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import type { PlatformEventInput } from "./Workflow/AutomationRunExecutorService.ts"
 
 interface ResourceEvent {
@@ -29,9 +30,11 @@ export const fileDeletedEvent = (
 })
 
 /** The work that made a resource, so that a chain of Automations ends: a Session's turn, or a run. */
-type ResourceOrigin =
-	| { readonly session_id: string; readonly turn: number }
-	| { readonly automation_id: string; readonly run_id: string }
+export const ResourceOrigin = Schema.Union([
+	Schema.Struct({ session_id: Schema.String, turn: Schema.Finite }),
+	Schema.Struct({ automation_id: Schema.String, run_id: Schema.String }),
+])
+type ResourceOrigin = typeof ResourceOrigin.Type
 
 /** The Automation run that this work belongs to, for a resource made before its Session exists. */
 export const ProducingRun = Context.Reference<
@@ -55,7 +58,7 @@ export class PlatformEvents extends Context.Service<
 /** Tells webhooks and Automations what happened to a resource. */
 export class ResourceEvents extends Context.Service<
 	ResourceEvents,
-	(event: ResourceEvent, origin?: ResourceOrigin) => Effect.Effect<void>
+	(event: ResourceEvent, origin?: ResourceOrigin | null) => Effect.Effect<void>
 >()("@checkfu/api/ResourceEvents") {}
 
 export const ResourceEventsLive = Layer.effect(
@@ -65,7 +68,8 @@ export const ResourceEventsLive = Layer.effect(
 		const dispatch = yield* PlatformEvents
 		return (event, given) =>
 			Effect.gen(function* () {
-				const origin = given ?? (yield* ProducingRun)
+				// A replay with an explicit null has no producer, even when another run retries it.
+				const origin = given === undefined ? yield* ProducingRun : given
 				yield* webhookEvents.publish(event)
 				yield* dispatch({
 					workspaceId: event.workspace_id,
@@ -74,7 +78,7 @@ export const ResourceEventsLive = Layer.effect(
 					resourceId: event.resource_id,
 					resourceType: event.resource_type,
 					occurredAt: event.occurred_at,
-					...(origin === undefined
+					...(origin === undefined || origin === null
 						? {}
 						: "run_id" in origin
 							? { automationId: origin.automation_id, originRunId: origin.run_id }

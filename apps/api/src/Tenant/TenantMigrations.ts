@@ -710,4 +710,15 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE vault_credentials ADD COLUMN catalog_credential TEXT",
 		],
 	},
+	{
+		// Only new writers request publication. Existing rows and writes from older Workers stay quiet.
+		version: 74,
+		name: "pending_resource_events",
+		statements: [
+			"ALTER TABLE files_v2 ADD COLUMN pending_creation_origin TEXT",
+			"ALTER TABLE artifacts_v2 ADD COLUMN pending_creation INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE artifacts_v2 ADD COLUMN pending_version INTEGER",
+			"ALTER TABLE artifacts_v2 ADD COLUMN pending_version_at INTEGER",
+		],
+	},
 ]

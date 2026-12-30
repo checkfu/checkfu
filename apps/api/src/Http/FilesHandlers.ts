@@ -174,7 +174,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		const tenants = yield* TenantClient
 		const store = yield* FileStore
 		const storeFile = yield* makeStoreFile
-		const { commit, settled, releaseReservation } = yield* makeCommitFile
+		const { commit, settled, releaseReservation, announceCreation } = yield* makeCommitFile
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const publishEvent = yield* ResourceEvents
@@ -347,6 +347,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 							file.workspace_id === workspaceId &&
 							file.sha256 === payload.sha256
 						) {
+							yield* announceCreation(file, workspaceId)
 							return fileResource(id, file)
 						}
 						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })

@@ -1,3 +1,4 @@
+import { FileId } from "@checkfu/domain/File"
 import { AUTOMATION_PLATFORM_EVENTS } from "@checkfu/sdk/AutomationTriggers"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
@@ -10,16 +11,20 @@ import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import type * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { requireCredentialReconnect } from "../src/Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
+import { makeStoreFile } from "../src/Files/StoreFile.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { McpEventRunner } from "../src/Incoming/McpEventRunner.ts"
+import { ProducingRun, ResourceEvents } from "../src/ResourceEvents.ts"
 import { ModelRetirements } from "../src/Pi/PiCatalog.ts"
 import {
 	automationDrivers,
 	SessionPlatformEvents,
 	withRuntimeDrivers,
 } from "../src/RuntimeDrivers.ts"
+import { sha256Hex } from "../src/Sha256Hex.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { announceModelRetirements } from "../src/Webhooks/ModelRetirementNotices.ts"
 import { savedFilesOfTurn } from "../src/Workflow/AutomationPlatformEvents.ts"
@@ -419,13 +424,13 @@ const inWorld = async (
 		seen: {
 			readonly published: ReadonlyArray<WebhookEventPublication>
 			readonly sent: ReadonlyArray<string>
-			readonly refused: ReadonlyArray<string>
+			readonly refused: ReadonlyArray<WebhookEventPublication>
 		},
 	) => Effect.Effect<void, never, RuntimeContext | Layer.Success<Harness["layer"]>>,
 	unsent?: Event,
 	times = Number.POSITIVE_INFINITY,
 ) => {
-	const refused: Array<string> = []
+	const refused: Array<WebhookEventPublication> = []
 	const published: Array<WebhookEventPublication> = []
 	const sent: Array<string> = []
 	const credentials = makeProviderCredentialTestStore()
@@ -435,7 +440,7 @@ const inWorld = async (
 			automationHttpNetwork: async () => new Response("", { status: 503 }),
 			webhookPublicationCompleted: (publication) => {
 				if (publication.event_type === unsent && refused.length < times) {
-					refused.push(publication.event_id)
+					refused.push(publication)
 					throw new Error("The delivery queue is down")
 				}
 				published.push(publication)
@@ -571,7 +576,7 @@ it.for([
 					() => answer.json() as Promise<{ readonly id: string }>,
 				)
 				const eventId = `evt_session_forked_${forked.id}`
-				expect(refused).toEqual([eventId])
+				expect(refused.map(({ event_id }) => event_id)).toEqual([eventId])
 				expect(
 					published
 						.filter(({ event_type }) => event_type === "session.forked")
@@ -582,6 +587,168 @@ it.for([
 		1,
 	),
 )
+
+it.for([
+	["upload", "file.created"],
+	["multipart completion", "file.created"],
+	["artifact", "artifact.created"],
+	["version", "artifact.version_added"],
+] as const)(
+	"an identical %s retries only a refused publication",
+	{ timeout: 30_000 },
+	([kind, event]) =>
+		inWorld(
+			({ apiFetch, artifact, call }, { published, refused }) =>
+				Effect.gen(function* () {
+					const headers = { ...AUTH_HEADERS, "idempotency-key": "publish-once" }
+					const file = { path: "report.txt", content: "first" }
+					let options: Parameters<typeof sendRequest>[1]
+					const post = (path: string, body: Schema.JsonObject) => ({
+						method: "POST",
+						path,
+						headers,
+						body,
+					})
+					switch (kind) {
+						case "multipart completion": {
+							const upload = yield* call("POST", "/v1/files/uploads", {
+								filename: file.path,
+								size: file.content.length,
+							})
+							yield* call("PUT", `/v1/files/${upload.id}/parts/1`, file.content)
+							options = post(`/v1/files/${upload.id}/complete`, {
+								sha256: yield* Effect.promise(() => sha256Hex(file.content)),
+							})
+							break
+						}
+						case "upload":
+							options = {
+								method: "POST",
+								path: "/v1/files?filename=report.txt",
+								headers: {
+									...headers,
+									"content-type": "text/plain",
+									"content-length": String(file.content.length),
+								},
+								rawBody: file.content,
+							}
+							break
+						case "version":
+							options = post(`/v1/artifacts/${(yield* artifact).id}/versions`, {
+								version: 1,
+								files: [{ ...file, content: "second" }],
+							})
+							break
+						case "artifact":
+							options = post("/v1/artifacts", { name: "Report", files: [file] })
+					}
+					const request = sendRequest(apiFetch, options)
+					expect((yield* request).status).toBe(500)
+					expect(refused).toHaveLength(1)
+					expect((yield* request).status).toBe(201)
+					expect((yield* request).status).toBe(201)
+					expect(published.filter((p) => p.event_type === event)).toEqual(refused)
+				}),
+			event,
+			1,
+		),
+)
+
+it("racing file retries share the queued delivery and skip a later subscriber", () =>
+	inWorld(
+		({ apiFetch, call }, { refused }) =>
+			Effect.gen(function* () {
+				const subscribe = (name: string) =>
+					call("POST", "/v1/webhooks", {
+						url: `https://hooks.example.com/${name}`,
+						event_types: ["file.created"],
+					})
+				const deliveries = (id: string) =>
+					call<{ data: ReadonlyArray<{ event_id: string }> }>(
+						"GET",
+						`/v1/webhooks/${id}/deliveries`,
+					)
+				const first = yield* subscribe("first")
+				const upload = sendRequest(apiFetch, {
+					method: "POST",
+					path: "/v1/files?filename=report.txt",
+					headers: {
+						...AUTH_HEADERS,
+						"idempotency-key": "racing",
+						"content-type": "text/plain",
+						"content-length": "5",
+					},
+					rawBody: "first",
+				})
+				expect((yield* upload).status).toBe(500)
+				yield* Effect.sleep("2 millis")
+				const later = yield* subscribe("later")
+				const responses = yield* Effect.all([upload, upload], { concurrency: 2 })
+				expect(responses.map(({ status }) => status)).toEqual([201, 201])
+				expect((yield* deliveries(first.id)).data.map((d) => d.event_id)).toEqual(
+					refused.map((p) => p.event_id),
+				)
+				expect((yield* deliveries(later.id)).data).toEqual([])
+			}),
+		"file.created",
+		1,
+	))
+
+it("publishes a pending version before committing the next version", () =>
+	inWorld(
+		({ apiFetch, artifact }, { published, refused }) =>
+			Effect.gen(function* () {
+				const { id } = yield* artifact
+				const add = (version: number) =>
+					sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/artifacts/${id}/versions`,
+						headers: AUTH_HEADERS,
+						body: { version, files: [{ path: "report.txt", content: String(version + 1) }] },
+					})
+				expect((yield* add(1)).status).toBe(500)
+				expect((yield* add(2)).status).toBe(201)
+				expect((yield* add(1)).status).toBe(409)
+				expect(published.filter((p) => p.event_type === "artifact.version_added")).toEqual([
+					refused[0],
+					expect.objectContaining({ event_id: `evt_artifact_${id}_3` }),
+				])
+			}),
+		"artifact.version_added",
+		1,
+	))
+
+it("a file retry keeps its producing run through a conflict and a change of caller", () =>
+	inWorld(() =>
+		Effect.gen(function* () {
+			const origins: Array<unknown> = []
+			const store = yield* makeStoreFile.pipe(
+				Effect.provideService(ResourceEvents, (_, origin) => {
+					origins.push(origin)
+					return origins.length === 1 ? Effect.die(new Error("publication refused")) : Effect.void
+				}),
+			)
+			const save = (text: string) =>
+				store({
+					id: FileId.make("file_retry_creator_00000001"),
+					filename: "report.txt",
+					content_type: "text/plain",
+					origin: null,
+					body: Stream.make(new TextEncoder().encode(text)),
+					size: text.length,
+				}).pipe(Effect.orDie)
+			const producer = { automation_id: "auto_report", run_id: "run_report" }
+			const first = yield* Effect.exit(
+				save("one").pipe(Effect.provideService(ProducingRun, producer)),
+			)
+			expect(first._tag).toBe("Failure")
+			expect((yield* save("two"))._tag).toBe("Taken")
+			expect(origins).toEqual([producer])
+			expect((yield* save("one"))._tag).toBe("Stored")
+			expect((yield* save("one"))._tag).toBe("Stored")
+			expect(origins).toEqual([producer, producer])
+		}),
+	))
 
 /** Hands published events to Automations, as the API Worker does with those of a Session. */
 const announce = (published: ReadonlyArray<WebhookEventPublication>) =>

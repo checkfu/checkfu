@@ -272,6 +272,7 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 		Effect.sync(() => s().lookupAutomationWorkspace(automationId)),
 	deleteAutomationDirectory: (automationId) =>
 		Effect.sync(() => s().deleteAutomationDirectory(automationId)),
+	confirmResourceEvent: (...args) => Effect.sync(() => s().confirmResourceEvent(...args)),
 	getFile: (id) => Effect.sync(() => s().getFile(id)),
 	keepFile: (id) => Effect.sync(() => s().keepFile(id)),
 	keepSessionImages: (sessionId) => Effect.sync(() => s().keepSessionImages(sessionId)),

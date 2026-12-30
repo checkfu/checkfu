@@ -839,6 +839,11 @@ export type TenantObjectShape = {
 	readonly lookupAutomationWorkspace: (automationId: string) => Effect.Effect<string | null>
 	readonly deleteAutomationDirectory: (automationId: string) => Effect.Effect<void>
 	// ─── Files ───────────────────────────────────────────────────────────────
+	readonly confirmResourceEvent: (
+		id: string,
+		event: "file.created" | "artifact.created" | "artifact.version_added",
+		version: number,
+	) => Effect.Effect<void>
 	readonly getFile: (id: string) => Effect.Effect<TenantFileRecord | null>
 	readonly getFiles: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<TenantFileRecord>>
 	readonly reserveFile: (input: {
@@ -847,6 +852,7 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantFileReserveResult>
 	readonly expireFileReservation: (id: string, reservation: number) => Effect.Effect<boolean>
 	readonly createFile: (input: {
+		readonly pending_creation_origin?: string
 		readonly id: string
 		readonly workspace_id: string
 		readonly reservation: number
@@ -1052,6 +1058,7 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantArtifactReserveResult>
 	readonly expireArtifactReservationV2: (id: string, reservation: number) => Effect.Effect<boolean>
 	readonly createArtifactV2: (input: {
+		readonly pending_creation?: boolean
 		readonly id: string
 		readonly workspace_id: string
 		readonly reservation: number
@@ -1064,6 +1071,7 @@ export type TenantObjectShape = {
 		readonly total_bytes: number
 	}) => Effect.Effect<TenantArtifactMutationResult>
 	readonly addArtifactVersionV2: (input: {
+		readonly publish_version?: boolean
 		readonly id: string
 		readonly expected_version: number
 		readonly manifest: string

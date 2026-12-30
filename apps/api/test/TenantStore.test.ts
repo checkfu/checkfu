@@ -925,6 +925,77 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("keeps old writes quiet and confirms only the pending resource event that was sent", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			applyMigrations(
+				sql,
+				TENANT_MIGRATIONS.filter(({ version }) => version < 74),
+			)
+			const oldWrite = (id: string) => {
+				sql.exec(
+					"INSERT INTO files_v2 (id, workspace_id, status, filename, filename_search, content_type, size, sha256, created_at, updated_at) VALUES (?, 'ws_1', 'ready', 'a', 'a', 'text/plain', 1, '', 1, 1)",
+					id,
+				)
+				sql.exec(
+					"INSERT INTO artifacts_v2 (id, workspace_id, status, version, name, name_search, manifest, capabilities, made_from, creation_request, version_request, created_at, updated_at) VALUES (?, 'ws_1', 'active', 2, 'a', 'a', '', '', '', 'first', 'second', 1, 2)",
+					id,
+				)
+			}
+			oldWrite("before")
+			const store = makeTenantStore(sql, () => 3)
+			oldWrite("after")
+			for (const id of ["before", "after"]) {
+				expect(store.getFile(id)?.pending_creation_origin).toBeUndefined()
+				expect(store.getArtifactV2(id)?.pending_creation).toBeUndefined()
+				expect(store.getArtifactV2(id)?.pending_version_at).toBeUndefined()
+			}
+			const id = "art_1"
+			const workspace_id = "ws_1"
+			const reserved = store.reserveArtifactV2({ id, workspace_id })
+			assert(reserved.status === "reserved")
+			const contents = {
+				id,
+				manifest: "{}",
+				capabilities: "{}",
+				made_from: "{}",
+				file_count: 1,
+				total_bytes: 1,
+			}
+			store.createArtifactV2({
+				...contents,
+				workspace_id,
+				name: "Report",
+				reservation: reserved.reservation,
+				creation_request: "first",
+				pending_creation: true,
+			})
+			for (const version of [2, 3]) {
+				store.addArtifactVersionV2({
+					...contents,
+					expected_version: version - 1,
+					version_request: String(version),
+					publish_version: true,
+					now_ms: version * 10,
+				})
+			}
+			sql.exec("UPDATE artifacts_v2 SET updated_at = 40 WHERE id = ?", id)
+			store.confirmResourceEvent(id, "artifact.version_added", 2)
+			expect(store.getArtifactV2(id)).toMatchObject({
+				pending_creation: true,
+				pending_version_at: 30,
+			})
+			store.confirmResourceEvent(id, "artifact.created", 1)
+			store.confirmResourceEvent(id, "artifact.created", 1)
+			expect(store.getArtifactV2(id)?.pending_creation).toBeUndefined()
+			expect(store.getArtifactV2(id)?.pending_version_at).toBe(30)
+			store.confirmResourceEvent(id, "artifact.version_added", 3)
+			expect(store.getArtifactV2(id)?.pending_version_at).toBeUndefined()
+		} finally {
+			close()
+		}
+	})
+
 	it("announces an expired file until that succeeds, and not one that was deleted before", async () => {
 		const { sql, close } = makeTestDoSql()
 		const start = Date.UTC(2026, 11, 21)
