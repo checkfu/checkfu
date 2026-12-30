@@ -13,7 +13,7 @@ export interface Source {
 }
 
 export type Connection = "live" | "reconnecting"
-export type RetryDecision = "retry" | "signed-out"
+export type RetryDecision = "retry" | "signed-out" | "complete"
 
 const parsePreview = (data: string): JsonSessionEventPreview => {
 	const event = parseApiJson<typeof SessionEventPreview.Encoded>(data)
@@ -36,14 +36,16 @@ export const follow = ({
 	connection,
 	recovered,
 	signedOut,
+	complete,
 }: {
 	readonly open: (after: number) => Source
 	readonly cursor: () => number
 	readonly preview?: (event: JsonSessionEventPreview) => void
 	readonly receive: (event: JsonSessionEvent) => void
-	readonly mayRetry: (signal: AbortSignal) => Promise<RetryDecision>
+	readonly mayRetry: (signal: AbortSignal, after: number) => Promise<RetryDecision>
 	readonly connection: (state: Connection) => void
 	readonly recovered?: () => void
+	readonly complete?: () => void
 	readonly signedOut?: () => void
 }): (() => void) => {
 	let source: Source | undefined
@@ -93,14 +95,19 @@ export const follow = ({
 				reconnect()
 			} else {
 				stop()
-				signedOut?.()
+				if (decision === "complete") {
+					connection("live")
+					complete?.()
+				} else {
+					signedOut?.()
+				}
 			}
 		}
 		probeDeadline = setTimeout(() => {
 			check.abort()
 			finish("retry")
 		}, RETRY_PROBE_MS)
-		mayRetry(check.signal).then(finish, () => finish("retry"))
+		mayRetry(check.signal, cursor()).then(finish, () => finish("retry"))
 	}
 	function connect() {
 		if (stopped) {

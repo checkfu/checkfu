@@ -25,8 +25,9 @@ export const watchSessionEvents = <A>(
 							}
 						}
 					},
-					mayRetry: (signal) => sessionDetails.probe(sessionId, signal),
+					mayRetry: (signal, after) => sessionDetails.probe(sessionId, signal, after),
 					connection: () => undefined,
+					complete: () => Queue.endUnsafe(queue),
 					signedOut: () => {
 						Queue.offerUnsafe(queue, signedOut)
 						Queue.endUnsafe(queue)

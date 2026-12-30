@@ -148,7 +148,7 @@ it.each(returnPaths)("keeps the Session return path %s through reauthentication"
 		if (url.pathname === eventsPath) {
 			return Response.json({ data: [], next_page: null })
 		}
-		if (checking && url.pathname === `/v1/sessions/${id}`) {
+		if (checking && url.pathname === eventsPath + "/stream" && init?.method === "HEAD") {
 			probes.push(init?.signal)
 			expect(init?.mode).toBe("same-origin")
 			return new Response(
