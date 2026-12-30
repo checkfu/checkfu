@@ -262,7 +262,13 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None, **fields
         headers["Idempotency-Key"] = str(uuid.uuid4()) if idempotency_key is None else idempotency_key
     if kind == "stream":
         headers["Accept"] = "text/event-stream"
-    return dict(method=route.method, url=path, params=_query(route, params), json=body, headers=headers)
+    request = dict(method=route.method, url=path, params=_query(route, params), headers=headers)
+    if body is not None:
+        # Encode once with the installed httpx so a retry sends the same bytes under the same key.
+        encoded = httpx.Request(route.method, path, json=body)
+        headers["Content-Type"] = encoded.headers["Content-Type"]
+        request["content"] = encoded.content
+    return request
 
 
 def _repeatable(route):
@@ -347,7 +353,7 @@ def _settle(outcome, result, request, repeatable, unknown):
         if (unknown or lost) and key is not None:
             error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
         elif unknown and request["method"] == "POST" and (match := re.fullmatch(r"/v1/files/([^/]+)/complete", request["url"])):
-            body = request.get("json")
+            body = json.loads(request["content"]) if "content" in request else None
             digest = body.get("sha256") if isinstance(body, Mapping) else None
             if isinstance(digest, str) and re.fullmatch(r"[a-fA-F0-9]{64}", digest):
                 error.add_note(
@@ -435,8 +441,10 @@ def _hurry(response):
     timeout["read"] = min(timeout.get("read") or _ERROR_BODY_SECONDS, _ERROR_BODY_SECONDS)
 
 
-def _without_body(response):
-    """An error whose body did not arrive."""
+def _unreadable(response, error, raw):
+    """Keep the HTTP status and retry advice when the body cannot be decoded."""
+    if response.is_success and (raw or isinstance(error, httpx.TransportError)):
+        raise error
     headers = {name: value for name, value in response.headers.items() if name != "content-encoding"}
     return httpx.Response(
         response.status_code, headers=headers, content=b"", request=response.request, extensions={_BODY_LOST: True}
@@ -875,15 +883,13 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
     def close(self) -> None:
         self._http.close()
 
-    def _read(self, response):
-        if response.is_success:
-            response.read()
-            return response
-        _hurry(response)
+    def _read(self, response, *, raw=False):
+        if not response.is_success:
+            _hurry(response)
         try:
             response.read()
-        except httpx.TransportError:
-            return _without_body(response)
+        except (httpx.TransportError, httpx.DecodingError) as error:
+            return _unreadable(response, error, raw)
         return response
 
     def _send(self, request, repeatable=True, *, raw=False):
@@ -891,7 +897,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         for attempt in count():
             try:
                 with self._http.stream(**request) as response:
-                    outcome = self._read(response)
+                    outcome = self._read(response, raw=raw)
                     result = _decode(outcome) if outcome.is_success and not raw else outcome
             except httpx.TransportError as error:
                 outcome, result = error, None
@@ -1012,15 +1018,13 @@ class AsyncCheckfu(
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def _read(self, response):
-        if response.is_success:
-            await response.aread()
-            return response
-        _hurry(response)
+    async def _read(self, response, *, raw=False):
+        if not response.is_success:
+            _hurry(response)
         try:
             await response.aread()
-        except httpx.TransportError:
-            return _without_body(response)
+        except (httpx.TransportError, httpx.DecodingError) as error:
+            return _unreadable(response, error, raw)
         return response
 
     async def _send(self, request, repeatable=True, *, raw=False):
@@ -1028,7 +1032,7 @@ class AsyncCheckfu(
         for attempt in count():
             try:
                 async with self._http.stream(**request) as response:
-                    outcome = await self._read(response)
+                    outcome = await self._read(response, raw=raw)
                     result = _decode(outcome) if outcome.is_success and not raw else outcome
             except httpx.TransportError as error:
                 outcome, result = error, None

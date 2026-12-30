@@ -410,6 +410,43 @@ class Errors(unittest.IsolatedAsyncioTestCase):
 
 
 class Idempotency(unittest.IsolatedAsyncioTestCase):
+    async def test_retries_the_original_json_even_if_the_caller_changes_it(self):
+        for client in (Checkfu, AsyncCheckfu):
+            body = {"name": "Café", "metadata": {"owner": "first"}}
+            original = httpx.Request("POST", "/", json=body).content
+            sent = []
+
+            def respond(request):
+                sent.append(request)
+                if len(sent) == 1:
+                    body["metadata"]["owner"] = "second"
+                    return httpx.Response(503)
+                return httpx.Response(201, json={"id": "agent_1"})
+
+            transport = partial(client._transport, transport=httpx.MockTransport(respond))
+            with (
+                self.subTest(client=client.__name__),
+                patch.object(client, "_transport", staticmethod(transport)),
+                patch("checkfu.time.sleep"),
+                patch("checkfu.asyncio.sleep"),
+            ):
+                config = dict(base_url="https://example.test", api_key="test")
+                if client is Checkfu:
+                    with Checkfu(**config) as api:
+                        api.agents.create(body=body)
+                        api.agents.create(body=body)
+                else:
+                    async with AsyncCheckfu(**config) as api:
+                        await api.agents.create(body=body)
+                        await api.agents.create(body=body)
+                first, retry, later = sent
+                self.assertEqual(first.content, original)
+                self.assertEqual(retry.content, original)
+                self.assertEqual(later.content, httpx.Request("POST", "/", json=body).content)
+                self.assertEqual(first.headers["Idempotency-Key"], retry.headers["Idempotency-Key"])
+                self.assertNotEqual(first.headers["Idempotency-Key"], later.headers["Idempotency-Key"])
+                self.assertEqual([r.headers["Content-Type"] for r in sent], ["application/json"] * 3)
+
     async def test_key_support(self):
         sent = []
 
@@ -515,7 +552,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, AttributeError, TypeError, ValueError, RuntimeError, httpx.TransportError) as error:
+                except (APIError, AttributeError, TypeError, ValueError, RuntimeError, httpx.TransportError, httpx.DecodingError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -550,6 +587,49 @@ class Calls(BothClients):
             for result, sent, _ in await self.both([failure, created], keyed):
                 self.assertEqual(result, {"id": "agent_1"})
                 self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+
+    async def test_corrupt_compressed_receipts_keep_retry_advice_and_recovery_notes(self):
+        create = lambda api: api.sessions.create(body={})
+        lost = dict(
+            status_code=201,
+            headers={"Content-Encoding": "gzip", "Retry-After": "2"},
+            stream=httpx.ByteStream(b"broken gzip"),
+        )
+        done = dict(status_code=201, json={"id": "ses_1"})
+        for result, sent, waits in await self.both([lost, done], create):
+            self.assertEqual(result, {"id": "ses_1"})
+            self.assertEqual(waits, [2])
+            self.assertEqual(len({request.headers["Idempotency-Key"] for request in sent}), 1)
+        for result, sent, waits in await self.both([lost, lost], create, max_retries=1):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual((len(sent), waits), (2, [2]))
+            self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+        update = lambda api: api.agents.update("agent_1", body={})
+        for result, sent, waits in await self.both([lost], update):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual((len(sent), waits), (1, []))
+            self.assertIn("Check before you send it again", result.__notes__[0])
+
+    async def test_corrupt_compression_respects_status_and_raw_downloads(self):
+        def broken(status, **headers):
+            return dict(status_code=status, headers={"Content-Encoding": "gzip", **headers},
+                        stream=httpx.ByteStream(b"broken gzip"))
+
+        create = lambda api: api.sessions.create(body={})
+        for result, sent, waits in await self.both([broken(201, **{"x-should-retry": "false"})], create):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual((len(sent), waits), (1, []))
+        for result, sent, waits in await self.both([broken(409)], create):
+            self.assertIsInstance(result, checkfu.ConflictError)
+            self.assertEqual((len(sent), waits), (1, []))
+            self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+        for status in (204, 205):
+            for result, _, _ in await self.both([broken(status)], create):
+                self.assertIsNone(result)
+        download = lambda api: api.files.download("file_1")
+        for result, sent, waits in await self.both([broken(200)], download):
+            self.assertIsInstance(result, httpx.DecodingError)
+            self.assertEqual((len(sent), waits), (1, []))
 
     async def test_retries_an_unreadable_receipt_with_the_original_key(self):
         create = lambda api: api.sessions.create(body={})
