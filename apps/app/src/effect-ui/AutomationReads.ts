@@ -60,7 +60,7 @@ const FirstTurn = Schema.Struct({
 		]),
 	),
 })
-const RunWait = Schema.Struct({
+export const RunWait = Schema.Struct({
 	node: Schema.String,
 	kind: Schema.Literals(["delay", "approval", "signal"]),
 	visit: Schema.optionalKey(Schema.Int),
