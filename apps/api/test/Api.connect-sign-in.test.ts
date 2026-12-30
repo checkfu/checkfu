@@ -783,8 +783,8 @@ describe("Connect page OAuth sign-in", () => {
 				const authorization = yield* signIn(send, path)
 				const state = authorization.searchParams.get("state") ?? ""
 				const callback = new URL(authorization.searchParams.get("redirect_uri") ?? "")
-				const [payload = "", signature = ""] = state.split(".")
-				const forged = `${payload}.${signature.slice(0, -2)}AA`
+				const forged = `${state.slice(0, -2)}${state.at(-2) === "A" ? "B" : "A"}${state.slice(-1)}`
+				expect(forged).not.toBe(state)
 				const at = (params: Record<string, string>) =>
 					`${callback.pathname}?${new URLSearchParams(params).toString()}`
 				expect(

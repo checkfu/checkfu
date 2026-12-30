@@ -33,5 +33,7 @@ it("mints and verifies browser-safe ses_tok_ session-scoped tokens and rejects t
 	// A rotation signs with the first key and verifies with every one
 	expect(await verifySessionToken(token, ["next-secret", secret], 1500)).not.toBeNull()
 	// Tampered signature
-	expect(await verifySessionToken(`${token.slice(0, -2)}AA`, [secret], 1500)).toBeNull()
+	const tampered = `${token.slice(0, -2)}${token.at(-2) === "A" ? "B" : "A"}${token.slice(-1)}`
+	expect(tampered).not.toBe(token)
+	expect(await verifySessionToken(tampered, [secret], 1500)).toBeNull()
 })
