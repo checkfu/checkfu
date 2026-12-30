@@ -173,7 +173,7 @@ jobs:
           exit "$status"
       - if: matrix.leg.name != 'release'
         run: bun x turbo run test $TURBO_AFFECTED --continue=always ${{ matrix.leg.args }}
-      - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'rest' }}
+      - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'rest' && !matrix.leg.releaseIncludesDocs }}
         name: Check executable documentation
         run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
