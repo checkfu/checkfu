@@ -225,7 +225,7 @@ const executeOneCall = (
 				)
 			}
 			const parsed =
-				typeof text !== "string" || text.length === 0
+				response.status === 204 || response.status === 205
 					? {}
 					: Option.getOrUndefined(decodeJsonObject(text))
 			if (successful && parsed !== undefined) {

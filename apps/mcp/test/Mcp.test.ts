@@ -16,6 +16,7 @@ import { GENERATED_API_VERSION, GENERATED_TOOLS } from "../src/generated/Tools.t
 import { ApiBinding, credentialHeaders, hasCredential } from "../src/GeneratedRuntime.ts"
 import { CREDENTIAL_CHECK_PATH, MAX_MCP_BODY_BYTES, makeMcpWebHandler } from "../src/Server.ts"
 import { MCP_ORIGIN, MCP_URL, TEST_API_KEY, makeTestServer } from "./helpers/McpHarness.ts"
+import { callServedTool } from "./helpers/ServedTools.ts"
 
 const CLIENT_META = {
 	"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -1357,6 +1358,52 @@ describe("Checkfu Code Mode MCP server", () => {
 					},
 				)
 			}),
+	)
+
+	it.live("reports a missing message receipt and gives the caller its retry options", () =>
+		Effect.promise(async () => {
+			const { result, calls } = await callServedTool(
+				"message",
+				{ agent_id: "agent_1", input: "Hello", idempotency_key: "msg-1" },
+				() => ({ status: 200, body: "" }),
+			)
+			expect(calls).toHaveLength(1)
+			expect(result.isError).toBe(true)
+			expect(JSON.stringify(result.content)).toContain(
+				"Retry this tool with the same arguments and idempotency_key.",
+			)
+		}),
+	)
+
+	it.live("stops a write batch when the API accepts a call but returns no receipt", () =>
+		Effect.promise(async () => {
+			const write = { method: "POST", path: "/v1/agents" }
+			const { result, calls } = await callServedTool(
+				"execute_write",
+				{
+					endpoints: [write],
+					calls: [
+						{ ...write, body: { name: "A" }, idempotency_key: "agent-a" },
+						{ ...write, body: { name: "B" } },
+					],
+				},
+				() => ({ status: 201, body: "" }),
+			)
+			expect(calls).toEqual([{ ...write, body: { name: "A" } }])
+			expect(result.isError).toBe(true)
+			const content = result.content as ReadonlyArray<{ text: string }>
+			expect(JSON.parse(content[0]?.text ?? "{}")).toMatchObject({
+				error: {
+					type: "service_unavailable",
+					message: expect.stringContaining(
+						"Retry only calls[0] with the same arguments and idempotency_key.",
+					),
+				},
+				results: [],
+				failed_call: { ...write, index: 0 },
+				not_run: [write],
+			})
+		}),
 	)
 
 	it.live(
