@@ -97,27 +97,50 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 				yield* markInFlight
 				// Each chunk is its own metered model call; how far each Session was read is kept
 				// with the notes, so a step taken up again goes on from there.
-				let asked = 0
-				const admitRequest = Effect.gen(function* () {
-					for (;;) {
-						const request = `${step}/request/${asked}`
-						if (yield* countLostRequest(request, node.model)) {
-							asked += 1
-							continue
-						}
-						const admission = yield* Effect.mapError(admitModelCall, (refused) =>
-							WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
-						)
-						const marker = `${params.runId}/${request}`
-						// an erased run takes no claim
-						if (
-							(yield* runStub.claimDispatch(marker)) ||
-							!(yield* runStub.isDispatchClaimed(marker))
-						) {
-							asked += 1
-							return { request, admission }
-						}
+				const saved =
+					existingPos.consolidation?.step === step ? existingPos.consolidation : undefined
+				let asked = saved?.requests ?? 0
+				const spent = {
+					cost_micro_usd: saved?.cost_micro_usd ?? 0,
+					input_tokens: saved?.input_tokens ?? 0,
+					output_tokens: saved?.output_tokens ?? 0,
+				}
+				for (;;) {
+					const lost = yield* countLostRequest(`${step}/request/${asked}`, node.model)
+					if (!lost) {
+						break
 					}
+					if (lost.previous) {
+						spent.cost_micro_usd += lost.previous.cost_micro_usd
+						spent.input_tokens += lost.previous.input_tokens
+						spent.output_tokens += lost.previous.output_tokens
+					} else if (lost.stored !== true && lost.spent_micro_usd > 0) {
+						return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
+					}
+					asked++
+				}
+				// A charged request without a commit checkpoint cannot safely be sent again.
+				if (
+					spent.cost_micro_usd > (saved?.cost_micro_usd ?? 0) &&
+					(node.max_cost_micro_usd === undefined || spent.cost_micro_usd < node.max_cost_micro_usd)
+				) {
+					return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
+				}
+				const admitRequest = Effect.gen(function* () {
+					const request = `${step}/request/${asked}`
+					const admission = yield* Effect.mapError(admitModelCall, (refused) =>
+						WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
+					)
+					const marker = `${params.runId}/${request}`
+					// an erased run takes no claim
+					if (
+						(yield* runStub.claimDispatch(marker)) ||
+						!(yield* runStub.isDispatchClaimed(marker))
+					) {
+						asked += 1
+						return { request, admission }
+					}
+					return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
 				})
 				const complete = (prompt: string) =>
 					Effect.gen(function* () {
@@ -149,6 +172,13 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 					consolidateNotes({
 						workspace_id: params.workspaceId,
 						run_id: params.runId,
+						saved,
+						spent,
+						checkpoint: (current) =>
+							patchPosition((cur) => ({
+								...cur,
+								consolidation: { ...current, step, requests: asked },
+							})),
 						node,
 						complete,
 					}),

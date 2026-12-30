@@ -133,7 +133,7 @@ export const makeRunUsage = ({
 				const input_tokens = usage?.input_tokens ?? 0
 				const output_tokens = usage?.output_tokens ?? 0
 				const now_ms = yield* Clock.currentTimeMillis
-				const { stored } = yield* rootStub.recordModelUsage(
+				const receipt = yield* rootStub.recordModelUsage(
 					{
 						id,
 						workspace_id: params.workspaceId,
@@ -159,10 +159,10 @@ export const makeRunUsage = ({
 					)
 				}
 				if (admission === "open") {
-					return
+					return receipt
 				}
 				// A request the run had already is settled by its own delivery, at the price it had.
-				if (!priced && stored !== false) {
+				if (!priced && receipt.stored !== false) {
 					yield* tenants
 						.forTenant(params.workspaceId)
 						.settleWorkspaceBudgets({
@@ -192,6 +192,7 @@ export const makeRunUsage = ({
 						yield* runStub.patchDetails({ spend_stopped: true })
 					}
 				}
+				return receipt
 			})
 		const recordModelCall = (
 			step: string,
@@ -222,10 +223,7 @@ export const makeRunUsage = ({
 			Effect.gen(function* () {
 				const id = `${params.runId}/${step}`
 				const lost = yield* runStub.isDispatchClaimed(id)
-				if (lost) {
-					yield* recordModelRequest(id, model, undefined, false, "guarded")
-				}
-				return lost
+				return lost ? yield* recordModelRequest(id, model, undefined, false, "guarded") : undefined
 			})
 		const judgmentService = Option.getOrUndefined(judgmentOpt)
 		// A decision service reports the tokens it read and no price. Its calls are counted in

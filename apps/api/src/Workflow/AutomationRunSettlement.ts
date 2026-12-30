@@ -138,6 +138,7 @@ export const makeRunSettlement = ({
 				session_cursor_bases: _bases,
 				session_cursor_starts: _starts,
 				script_result: _applied,
+				consolidation: _checkpoint,
 				decision: _decided,
 				...settledPos
 			} = pos

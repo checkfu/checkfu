@@ -5,6 +5,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 }> = [
 	{
 		reason:
+			"Previous callers ignore the optional request totals returned on a duplicate usage record. A new caller with a previous run object gets no request totals and stops if the run has spent money and it cannot confirm the interrupted request's price.",
+		changes: ["RecordedModelRequest.previous is new and optional"],
+	},
+	{
+		reason:
 			"Inline branches still send the complete run position. A previous AutomationRun ignores the optional expected position and writes as before. Previous callers omit it. Concurrent updates retry from the returned position once both caller and storage support the check.",
 		changes: ["RunDetailsPatch.expectedPosition is new and optional"],
 	},

@@ -28,6 +28,7 @@ import type {
 	TenantMemoryRecord,
 	TenantMemoryWritePrecondition,
 } from "../Tenant/TenantResourceStore.ts"
+import type { ConsolidationCheckpoint } from "./AutomationRunRecords.ts"
 import { WorkflowSessionAccess } from "./WorkflowSessions.ts"
 
 type ConsolidateNode = Extract<AutomationNode, { readonly type: "consolidate" }>
@@ -143,6 +144,11 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 		readonly workspace_id: WorkspaceId
 		readonly run_id: string
 		readonly node: ConsolidateNode
+		readonly saved: ConsolidationCheckpoint | undefined
+		readonly spent: Omit<ConsolidationReply, "text">
+		readonly checkpoint: (
+			current: Omit<ConsolidationCheckpoint, "step" | "requests">,
+		) => Effect.Effect<unknown>
 		readonly complete: (
 			prompt: string,
 		) => Effect.Effect<ConsolidationReply, WorkflowModelRefused | WorkflowResourceRefused>
@@ -170,11 +176,35 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 		}
 		const canRead = yield* WorkflowSessionAccess
 		const memoryId = MemoryId.make(yield* memoryIdOf(digest, storeId, node.path))
-		const sessionsRead = new Set<string>()
-		let chunks = 0
-		let cost = 0
-		let inputTokens = 0
-		let outputTokens = 0
+		const { saved, spent, checkpoint } = args
+		const sessionsRead = new Set(saved?.sessions)
+		let chunks = saved?.chunks ?? 0
+		let cost = spent.cost_micro_usd
+		let inputTokens = spent.input_tokens
+		let outputTokens = spent.output_tokens
+		const totals = () => ({
+			sessions: [...sessionsRead],
+			chunks,
+			cost_micro_usd: cost,
+			input_tokens: inputTokens,
+			output_tokens: outputTokens,
+		})
+		if (saved?.pending) {
+			const current = yield* tenant.getMemoryByPathV2(storeId, node.path)
+			if (
+				current?.version !== saved.pending.version ||
+				current.commit_id !== saved.pending.commit_id ||
+				current.content_sha256 !== saved.pending.content_sha256
+			) {
+				return yield* Effect.fail(
+					refuse(
+						"workflow_consolidation_unconfirmed",
+						"The interrupted notes write could not be confirmed. Check the notes before starting a new run.",
+					),
+				)
+			}
+			yield* checkpoint(totals())
+		}
 		const result = (
 			exit: ConsolidationResult["exit"],
 			stopped: ConsolidationResult["output"]["stopped"],
@@ -233,11 +263,13 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 								full = true
 								break
 							}
-							lines.push(cut(line, room - bytesOf(header) - 1))
-							used = room
-							after = row.seq
-							full = true
-							break
+							// A mark records a whole event. Advancing it over a prefix would lose the tail.
+							return yield* Effect.fail(
+								refuse(
+									"workflow_consolidation_message_too_large",
+									`A message in Session ${id} does not fit in the notes prompt. Shorten the notes and retry. The message was left unread.`,
+								),
+							)
 						}
 						if (line !== null) {
 							lines.push(line)
@@ -288,6 +320,16 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 						author: automationRunAuthor(run_id),
 					}) ?? Effect.succeed(null)
 				)
+				// The write may commit even if its caller never receives the answer.
+				yield* checkpoint({
+					...totals(),
+					chunks: chunks + 1,
+					pending: {
+						commit_id: version?.commitId ?? null,
+						content_sha256: measured.content_sha256,
+						version: (current?.version ?? 0) + 1,
+					},
+				})
 				const committed = yield* tenant.commitConsolidation({
 					memory_store_id: storeId,
 					path: node.path,
@@ -362,6 +404,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				}
 			}
 			chunks++
+			yield* checkpoint(totals())
 		}
 	})
 })
