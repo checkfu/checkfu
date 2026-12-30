@@ -74,6 +74,10 @@
 				"$TURBO_ROOT$/apps/app/src/integration-examples.ts"
 			]
 		},
+		"@checkfu/api#transit": {
+			"dependsOn": ["^transit"],
+			"inputs": ["$TURBO_DEFAULT$", "!test/*.test.ts"]
+		},
 		"@checkfu/api#test": {
 			"dependsOn": ["transit"],
 			"inputs": [
@@ -137,6 +141,7 @@
 			"dependsOn": ["transit"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/api/test/**",
 				"$TURBO_ROOT$/README.md",
 				"$TURBO_ROOT$/alchemy.run.ts",
 				"$TURBO_ROOT$/apps/docs/guides/**",
@@ -185,6 +190,7 @@
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/.github/workflows/**",
 				"$TURBO_ROOT$/apps/api/public/openapi.json",
+				"$TURBO_ROOT$/apps/api/test/**",
 				"$TURBO_ROOT$/apps/docs/**",
 				"$TURBO_ROOT$/apps/app/**",
 				"$TURBO_ROOT$/checkfu.deployment.json",

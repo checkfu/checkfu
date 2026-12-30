@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { covers, pathsNamed, taskOf } from "../src/CheckTestInputs.ts"
+import { covers, pathsNamed, taskOf, readTasks, testInputsCover } from "../src/CheckTestInputs.ts"
 
 it("reads the repository paths that a test names", () => {
 	const source = `
@@ -38,4 +38,16 @@ it("checks a test file against the task whose script names it", () => {
 	const task = (file: string) => taskOf(file, scripts, (name) => name !== "test:once")
 	expect(task("packages/sample/Package.test.ts")).toBe("test:package")
 	expect(task("packages/sample/Other.test.ts")).toBe("test")
+})
+
+it("requires an explicit input when a downstream test reads an API test excluded from transit", () => {
+	const tasks = readTasks()
+	const downstream = testInputsCover("@checkfu/release", tasks)
+	expect(downstream("apps/api/test/Example.test.ts")).toBe(false)
+	expect(downstream("apps/api/test/Example.test.ts", ["apps/api/test/**"])).toBe(true)
+	expect(downstream("apps/api/test")).toBe(false)
+	expect(downstream("apps/api", ["apps/api/test/**"])).toBe(true)
+	expect(downstream("apps/api/test/helpers/Example.test.ts")).toBe(true)
+	expect(downstream("apps/api/test/Example.ts")).toBe(true)
+	expect(testInputsCover("@checkfu/api", tasks)("apps/api/test/Example.test.ts")).toBe(true)
 })

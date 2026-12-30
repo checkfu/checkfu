@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { basename, dirname, resolve } from "node:path"
+import { basename, dirname, matchesGlob, resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import { parseSync, Visitor } from "oxc-parser"
 import { REPO_ROOT } from "./CheckDirectives.ts"
@@ -119,14 +119,38 @@ export const readTasks = () => {
 	return { packages, reached, inputsOf, tasks, always: [...EVERY_TASK, ...globalDependencies] }
 }
 
+/** A package tests its own files. Its dependencies propagate only their transit inputs. */
+export const testInputsCover = (
+	name: string,
+	{ packages, reached, tasks }: ReturnType<typeof readTasks>,
+) => {
+	const included = [...reached(name)].map((path) => `${path}/**`)
+	const excluded = [...packages.values()].flatMap((dependency) =>
+		dependency.name === name
+			? []
+			: (tasks[`${dependency.name}#transit`]?.inputs ?? []).flatMap((input) =>
+					input.startsWith("!") ? [`${dependency.directory}/${input.slice(1)}`] : [],
+				),
+	)
+	return (path: string, inputs: ReadonlyArray<string> = []) =>
+		inputs.some((input) => covers(input, path)) ||
+		(included.some((input) => covers(input, path)) &&
+			!excluded.some(
+				(glob) =>
+					matchesGlob(path, glob) ||
+					(glob.startsWith(`${path}/`) && !inputs.some((input) => covers(input, glob))),
+			))
+}
+
 /** Lists the paths that a package's tests name and that do not make a pull request run them. */
 export const checkTestInputs = (): ReadonlyArray<string> => {
-	const { packages, reached, inputsOf, tasks, always: everyTask } = readTasks()
+	const config = readTasks()
+	const { packages, inputsOf, tasks, always: everyTask } = config
 	return [...packages.values()].flatMap(({ name, directory, scripts }) => {
 		if (scripts?.["test"] === undefined) {
 			return []
 		}
-		const packageInputs = [...reached(name)].map((path) => `${path}/**`)
+		const covered = testInputsCover(name, config)
 		const tests = Map.groupBy(
 			[...trackedFiles].filter(
 				(file) =>
@@ -136,7 +160,7 @@ export const checkTestInputs = (): ReadonlyArray<string> => {
 			(file) => taskOf(file, scripts, (task) => tasks[`${name}#${task}`] !== undefined),
 		)
 		return [...tests].flatMap(([task, own]) => {
-			const always = [...everyTask, ...packageInputs, ...inputsOf(`${name}#${task}`)]
+			const always = [...everyTask, ...inputsOf(`${name}#${task}`)]
 			const files = new Set(own)
 			const missing: Array<string> = []
 			for (const file of files) {
@@ -148,12 +172,11 @@ export const checkTestInputs = (): ReadonlyArray<string> => {
 					// files of another package also needs what those files load.
 					if (
 						/\.tsx?$/u.test(path) &&
-						(dirname(path) === directory ||
-							(task !== "test" && !packageInputs.some((input) => covers(input, path))))
+						(dirname(path) === directory || (task !== "test" && !covered(path)))
 					) {
 						files.add(path)
 					}
-					if (!inputs.some((input) => covers(input, path))) {
+					if (!covered(path, inputs)) {
 						missing.push(
 							`${file} names ${path}, which is not an input of its test task. Add "${FROM_ROOT}${path}${directories.has(path) ? "/**" : ""}" to "${name}#${task}" in turbo.json.`,
 						)

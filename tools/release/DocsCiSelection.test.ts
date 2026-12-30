@@ -43,6 +43,10 @@ it.for([
 		files: [
 			["release-notes/a-note.md", false],
 			["apps/app/src/App.tsx", false],
+			["apps/api/test/Example.test.ts", false],
+			["apps/api/test/helpers/Example.ts", true],
+			["apps/api/test/workerd/Example.workerd.ts", true],
+			["apps/api/src/Example.ts", true],
 			["apps/app/src/integration-examples.ts", true],
 			["apps/docs/concepts/files.mdx", true],
 			["checkfu.deployment.json", true],
@@ -50,6 +54,16 @@ it.for([
 			["openapi.json", true],
 			["packages/sdk/src/TextBounds.ts", true],
 			["tools/release/Build.ts", true],
+		],
+	},
+	{
+		task: "test",
+		files: [
+			["apps/api/test/Example.test.ts", ["@checkfu/api#test", "@checkfu/release#test"]],
+			[
+				"apps/api/src/Example.ts",
+				["@checkfu/api#test", "@checkfu/app#test", "@checkfu/cli#test", "@checkfu/release#test"],
+			],
 		],
 	},
 ] as const)(
@@ -81,6 +95,7 @@ it.for([
 			mkdirSync(dirname(absolute), { recursive: true })
 			writeFileSync(absolute, content)
 		}
+		const apps = ["api", "app", "cli"]
 		try {
 			update(
 				"package.json",
@@ -88,7 +103,7 @@ it.for([
 					name: "checkfu-docs-ci-fixture",
 					private: true,
 					packageManager,
-					workspaces: ["tools/release", "packages/sdk"],
+					workspaces: ["tools/release", "packages/sdk", ...apps.map((name) => `apps/${name}`)],
 				}),
 			)
 			update(
@@ -97,13 +112,24 @@ it.for([
 					name: "@checkfu/release",
 					version: "0.0.0",
 					scripts: { [task]: "vitest run" },
-					dependencies: { "@checkfu/sdk": "workspace:*" },
+					dependencies: { "@checkfu/sdk": "workspace:*", "@checkfu/cli": "workspace:*" },
 				}),
 			)
 			update(
 				"packages/sdk/package.json",
 				JSON.stringify({ name: "@checkfu/sdk", version: "0.0.0" }),
 			)
+			for (const name of apps) {
+				update(
+					`apps/${name}/package.json`,
+					JSON.stringify({
+						name: `@checkfu/${name}`,
+						version: "0.0.0",
+						scripts: { test: "vitest run" },
+						devDependencies: name === "api" ? {} : { "@checkfu/api": "workspace:*" },
+					}),
+				)
+			}
 			writeFileSync(join(root, "turbo.json"), config)
 			run("bun", "install", "--ignore-scripts")
 			run("git", "init", "-q")
@@ -117,7 +143,13 @@ it.for([
 				files.map(async ([file], index) => {
 					const { stdout } = await promisify(execFile)(
 						turbo,
-						["run", task, "--affected", "--filter=@checkfu/release", "--dry=json"],
+						[
+							"run",
+							task,
+							"--affected",
+							...(task === "test" ? [] : ["--filter=@checkfu/release"]),
+							"--dry=json",
+						],
 						{
 							cwd: root,
 							env: {
@@ -128,11 +160,14 @@ it.for([
 						},
 					)
 					const selected = decodeTasks(stdout).tasks.map(({ taskId }) => taskId)
-					return [file, selected.filter((taskId) => !taskId.endsWith("#transit"))]
+					return [file, selected.filter((taskId) => !taskId.endsWith("#transit")).toSorted()]
 				}),
 			)
 			expect(selections).toEqual(
-				files.map(([file, selected]) => [file, selected ? [`@checkfu/release#${task}`] : []]),
+				files.map(([file, selected]) => [
+					file,
+					typeof selected === "boolean" ? (selected ? [`@checkfu/release#${task}`] : []) : selected,
+				]),
 			)
 		} finally {
 			rmSync(root, { recursive: true, force: true })
