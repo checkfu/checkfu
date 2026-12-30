@@ -5,7 +5,12 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type * as Stream from "effect/Stream"
-import { ProducingRun, ResourceEvents, ResourceOrigin } from "../ResourceEvents.ts"
+import {
+	ProducingRun,
+	RepeatsPlatformEvent,
+	ResourceEvents,
+	ResourceOrigin,
+} from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
 import { FileStore } from "./FileStore.ts"
@@ -73,7 +78,7 @@ export const makeCommitFile = Effect.gen(function* () {
 		if (encoded === undefined || state.internal) {
 			return
 		}
-		yield* publishEvent(
+		const publish = publishEvent(
 			{
 				event_id: `evt_file_${state.id}_${state.created_at}`,
 				event_type: "file.created",
@@ -84,9 +89,12 @@ export const makeCommitFile = Effect.gen(function* () {
 			},
 			decodeOrigin(encoded),
 		)
-		if (pending !== undefined) {
-			yield* tenants.forTenant(workspaceId).confirmResourceEvent(state.id, "file.created", 1)
+		if (pending === undefined) {
+			// Older tenant objects cannot replay a committed creation.
+			return yield* publish.pipe(Effect.provideService(RepeatsPlatformEvent, false))
 		}
+		yield* publish
+		yield* tenants.forTenant(workspaceId).confirmResourceEvent(state.id, "file.created", 1)
 	})
 
 	const releaseReservation = (workspaceId: WorkspaceId, id: FileId, reserved: number) =>

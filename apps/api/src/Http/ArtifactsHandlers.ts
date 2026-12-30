@@ -22,7 +22,7 @@ import type {
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
 import { FileStore } from "../Files/FileStore.ts"
-import { ResourceEvents, announceSaved } from "../ResourceEvents.ts"
+import { RepeatsPlatformEvent, ResourceEvents, announceSaved } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { agentVersionRef, startsSessions } from "../Tenant/TenantResourceStore.ts"
@@ -599,7 +599,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				resource_id: id,
 				workspace_id: workspaceId,
 				occurred_at: first ? state.created_at : (state.pending_version_at ?? state.updated_at),
-			})
+			}).pipe(Effect.provideService(RepeatsPlatformEvent, pending === true))
 			if (pending) {
 				yield* tenants.forTenant(workspaceId).confirmResourceEvent(id, event, version)
 			}

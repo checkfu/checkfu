@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import type * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { vi } from "vitest"
 import { requireCredentialReconnect } from "../src/Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeStoreFile } from "../src/Files/StoreFile.ts"
@@ -588,61 +589,73 @@ it.for([
 	),
 )
 
-it.for([
+const creations = [
 	["upload", "file.created"],
 	["multipart completion", "file.created"],
 	["artifact", "artifact.created"],
 	["version", "artifact.version_added"],
-] as const)(
+] as const
+
+const creationRequest = (
+	{ apiFetch, artifact, call }: World,
+	kind: (typeof creations)[number][0],
+	keyed = true,
+) =>
+	Effect.gen(function* () {
+		const headers = keyed ? { ...AUTH_HEADERS, "idempotency-key": "publish-once" } : AUTH_HEADERS
+		const file = { path: "report.txt", content: "first" }
+		let options: Parameters<typeof sendRequest>[1]
+		const post = (path: string, body: Schema.JsonObject) => ({
+			method: "POST",
+			path,
+			headers,
+			body,
+		})
+		switch (kind) {
+			case "multipart completion": {
+				const upload = yield* call("POST", "/v1/files/uploads", {
+					filename: file.path,
+					size: file.content.length,
+				})
+				yield* call("PUT", `/v1/files/${upload.id}/parts/1`, file.content)
+				options = post(`/v1/files/${upload.id}/complete`, {
+					sha256: yield* Effect.promise(() => sha256Hex(file.content)),
+				})
+				break
+			}
+			case "upload":
+				options = {
+					method: "POST",
+					path: "/v1/files?filename=report.txt",
+					headers: {
+						...headers,
+						"content-type": "text/plain",
+						"content-length": String(file.content.length),
+					},
+					rawBody: file.content,
+				}
+				break
+			case "version":
+				options = post(`/v1/artifacts/${(yield* artifact).id}/versions`, {
+					version: 1,
+					files: [{ ...file, content: "second" }],
+				})
+				break
+			case "artifact":
+				options = post("/v1/artifacts", { name: "Report", files: [file] })
+		}
+
+		return { request: sendRequest(apiFetch, options) }
+	})
+
+it.for(creations)(
 	"an identical %s retries only a refused publication",
 	{ timeout: 30_000 },
 	([kind, event]) =>
 		inWorld(
-			({ apiFetch, artifact, call }, { published, refused }) =>
+			(world, { published, refused }) =>
 				Effect.gen(function* () {
-					const headers = { ...AUTH_HEADERS, "idempotency-key": "publish-once" }
-					const file = { path: "report.txt", content: "first" }
-					let options: Parameters<typeof sendRequest>[1]
-					const post = (path: string, body: Schema.JsonObject) => ({
-						method: "POST",
-						path,
-						headers,
-						body,
-					})
-					switch (kind) {
-						case "multipart completion": {
-							const upload = yield* call("POST", "/v1/files/uploads", {
-								filename: file.path,
-								size: file.content.length,
-							})
-							yield* call("PUT", `/v1/files/${upload.id}/parts/1`, file.content)
-							options = post(`/v1/files/${upload.id}/complete`, {
-								sha256: yield* Effect.promise(() => sha256Hex(file.content)),
-							})
-							break
-						}
-						case "upload":
-							options = {
-								method: "POST",
-								path: "/v1/files?filename=report.txt",
-								headers: {
-									...headers,
-									"content-type": "text/plain",
-									"content-length": String(file.content.length),
-								},
-								rawBody: file.content,
-							}
-							break
-						case "version":
-							options = post(`/v1/artifacts/${(yield* artifact).id}/versions`, {
-								version: 1,
-								files: [{ ...file, content: "second" }],
-							})
-							break
-						case "artifact":
-							options = post("/v1/artifacts", { name: "Report", files: [file] })
-					}
-					const request = sendRequest(apiFetch, options)
+					const { request } = yield* creationRequest(world, kind)
 					expect((yield* request).status).toBe(500)
 					expect(refused).toHaveLength(1)
 					expect((yield* request).status).toBe(201)
@@ -651,6 +664,83 @@ it.for([
 				}),
 			event,
 			1,
+		),
+)
+
+const failFirstPlatformPage = ({ harness }: World) =>
+	vi
+		.spyOn(harness.tenantClient.storeFor(DEFAULT_WORKSPACE_ID), "platformPage")
+		.mockImplementationOnce(() => {
+			throw new Error("Workspace unavailable before automation handoff")
+		})
+
+it.for(creations)(
+	"an identical %s recovers a failed automation handoff after webhook acceptance",
+	{ timeout: 30_000 },
+	([kind, event]) =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				const { request } = yield* creationRequest(world, kind)
+				const observer = yield* world.automation(
+					"Observer",
+					{ first: { type: "end", result: "{{trigger.body.id}}" } },
+					[{ event }],
+				)
+				const subscribe = (name: string) =>
+					world.call("POST", "/v1/webhooks", {
+						url: `https://hooks.example.com/${name}`,
+						event_types: [event],
+					})
+				const deliveries = (id: string) =>
+					world.call<{ data: ReadonlyArray<{ event_id: string }> }>(
+						"GET",
+						`/v1/webhooks/${id}/deliveries`,
+					)
+				const first = yield* subscribe("first")
+				const down = failFirstPlatformPage(world)
+				expect((yield* request).status).toBe(500)
+				expect(down).toHaveBeenCalledTimes(1)
+				down.mockRestore()
+				const publications = () => published.filter((p) => p.event_type === event)
+				const original = publications()
+				expect(original).toHaveLength(1)
+				expect((yield* deliveries(first.id)).data.map((d) => d.event_id)).toEqual(
+					original.map((p) => p.event_id),
+				)
+				expect(yield* resultsOf(world, observer.id)).toEqual([])
+				yield* Effect.sleep("2 millis")
+				const late = yield* subscribe("late")
+				expect((yield* request).status).toBe(201)
+				expect((yield* request).status).toBe(201)
+				const runs = resultsOf(world, observer.id)
+				yield* runs.pipe(
+					Effect.repeat({
+						until: (rows) => rows[0] !== undefined,
+						schedule: Schedule.spaced("50 millis"),
+						times: 100,
+					}),
+				)
+				expect(yield* runs).toEqual(original.map((p) => p.event_id))
+				expect(publications()).toEqual([...original, ...original])
+				expect((yield* deliveries(first.id)).data.map((d) => d.event_id)).toEqual(
+					original.map((p) => p.event_id),
+				)
+				expect((yield* deliveries(late.id)).data).toEqual([])
+			}),
+		),
+)
+
+it.for(["upload", "artifact"] as const)(
+	"a non-keyed %s still succeeds when automation handoff fails",
+	(kind) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { request } = yield* creationRequest(world, kind, false)
+				const down = failFirstPlatformPage(world)
+				expect((yield* request).status).toBe(201)
+				expect(down).toHaveBeenCalledTimes(1)
+				down.mockRestore()
+			}),
 		),
 )
 

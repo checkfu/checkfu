@@ -26,7 +26,12 @@ import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
 import type { PartUpload } from "../Files/FileStore.ts"
 import { makeCommitFile, makeStoreFile } from "../Files/StoreFile.ts"
-import { ResourceEvents, announceSaved, fileDeletedEvent } from "../ResourceEvents.ts"
+import {
+	RepeatsPlatformEvent,
+	ResourceEvents,
+	announceSaved,
+	fileDeletedEvent,
+} from "../ResourceEvents.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
@@ -390,7 +395,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 						return yield* reject(503, "The upload could not be completed; retry the request.")
 					}
 					return fileResource(id, outcome.state)
-				}).pipe(handled),
+				}).pipe(Effect.provideService(RepeatsPlatformEvent, true), handled),
 			)
 			.handleRaw("upload", ({ query, headers, request }) =>
 				Effect.gen(function* () {
@@ -413,7 +418,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 							origin: null,
 							...upload,
 							expires_in_seconds: query.expires_in_seconds ?? 0,
-						}),
+						}).pipe(Effect.provideService(RepeatsPlatformEvent, idempotencyKey !== undefined)),
 					)
 					if (outcome._tag === "Taken") {
 						return yield* reusedKey
