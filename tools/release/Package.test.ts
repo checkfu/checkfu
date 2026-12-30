@@ -1704,10 +1704,10 @@ const installedCli = async (url: string) => {
 		return child
 	}
 
-	const journey = async (group?: "webhooks") => {
+	const journey = async (group: "sessions" | "administration" | "webhooks") => {
 		const child = execute(
 			consumerNode,
-			[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile, ...(group ? [group] : [])],
+			[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile, group],
 			{
 				cwd: hostile,
 				env: env({ CHECKFU_CONFIG_DIR: config }),
@@ -1721,7 +1721,7 @@ const installedCli = async (url: string) => {
 				const command = /^\[CLI journey\] ([a-z:-]+ [a-z-]+)$/u.exec(line)?.[1]
 				if (command) {
 					last = command
-					if (group) {
+					if (group === "webhooks") {
 						process.stderr.write(line + "\n")
 					}
 				}
@@ -1732,12 +1732,10 @@ const installedCli = async (url: string) => {
 			({ stdout }) => stdout,
 			() => {
 				const rerun =
-					group || last.startsWith("webhooks")
+					group === "webhooks" || last.startsWith("webhooks")
 						? "bun run --cwd tools/release test:webhooks"
 						: "bun run verify clients"
-				throw new Error(
-					`Installed CLI failed during ${last || group || "startup"}. Reproduce with ${rerun}`,
-				)
+				throw new Error(`Installed CLI failed during ${last || group}. Reproduce with ${rerun}`)
 			},
 		)
 	}
@@ -1764,6 +1762,12 @@ it(
 		const guide = await readFile(join(repoRoot, "apps/docs/concepts/artifacts.mdx"), "utf8")
 		expect(guide).toContain(
 			'checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2',
+		)
+		const withJudgments = Effect.provideService(JudgmentNetworkInTest, async () =>
+			Response.json({
+				answers: { answer: { type: "noul", noul: 0.93 } },
+				usage: { input_tokens: 10 },
+			}),
 		)
 		const workflowRequests: Array<string> = []
 		let directStreamsOpened = 0
@@ -1872,10 +1876,35 @@ it(
 				},
 			)
 			expect(published.stdout).toContain("version: 2")
-			const coverage = decodeCoverage(await journey())
-			const bindings = await verifyInstalledInbound("bindings")
-			const channels = await verifyInstalledInbound("channels")
-			const covered = new Set([...coverage.commands, ...bindings, ...channels])
+			const covered = new Set<string>()
+			const record = (commands: ReadonlyArray<string>) => {
+				for (const command of commands) {
+					covered.add(command)
+				}
+			}
+			const sessions = async (sessionUrl: string) => {
+				const client = await installedCli(sessionUrl)
+				await client.run(["--base-url", sessionUrl, "login"], { CHECKFU_API_KEY: TEST_API_KEY })
+				record(decodeCoverage(await client.journey("sessions")).commands)
+				await expect(readFile(join(client.hostile, "PRELOAD_RAN"))).rejects.toMatchObject({
+					code: "ENOENT",
+				})
+			}
+			const administration = async () => {
+				record(decodeCoverage(await journey("administration")).commands)
+				record(await verifyInstalledInbound("bindings"))
+				record(await verifyInstalledInbound("channels"))
+			}
+			// Both clients must finish before the test server or installed packages are torn down.
+			const results = await Promise.allSettled([
+				withTestApi(sessions, undefined, makeTestServer.pipe(withJudgments)),
+				administration(),
+			])
+			for (const result of results) {
+				if (result.status === "rejected") {
+					throw result.reason
+				}
+			}
 			const generated = [
 				...(await readFile(join(repoRoot, "apps/cli/src/generated/Commands.ts"), "utf8")).matchAll(
 					/cliLabel: "([^"]+)"/g,
@@ -1939,14 +1968,7 @@ it(
 					Effect.provideService(OAuthClientRegistry, oauthClients.registry),
 					Effect.provideService(WorkflowHttpInTest, workflowHttp),
 				)
-			}).pipe(
-				Effect.provideService(JudgmentNetworkInTest, async () =>
-					Response.json({
-						answers: { answer: { type: "noul", noul: 0.93 } },
-						usage: { input_tokens: 10 },
-					}),
-				),
-			),
+			}).pipe(withJudgments),
 		)
 		expect(directStreamsOpened).toBe(1)
 		expect(directStreamsClosed).toBe(1)
