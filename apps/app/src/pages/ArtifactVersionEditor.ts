@@ -20,6 +20,7 @@ import {
 	ReloadSource,
 } from "../effect-ui/ArtifactData.ts"
 import { CatalogChanged } from "../effect-ui/Collection.ts"
+import { holdDraft } from "../effect-ui/DraftGuard.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -187,6 +188,10 @@ export const ArtifactVersionEditor = Html.component({
 			focusSave: false,
 			problem: null,
 		}),
+		subscriptions: ({ model, props }) => [
+			(model.edits.length > 0 || model.source !== null || model.uploadBlocked) &&
+				holdDraft(props.artifact.id, { resource: "artifact", saving: model.pending }),
+		],
 		update: {
 			Pick: ($, { id }) => $.evolve({ source: id, uploadBlocked: false, problem: null }),
 			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),

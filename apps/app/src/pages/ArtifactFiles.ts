@@ -17,6 +17,7 @@ import {
 	GetArtifactVersion,
 } from "../effect-ui/ArtifactData.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { AfterSave } from "../effect-ui/DraftGuard.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { artifactPath } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
@@ -312,7 +313,10 @@ export const ArtifactFiles = Html.component({
 					search: "",
 					readSignIn: null,
 					focusSavedFile: { version, path },
-				}).run(patchArtifactSearch($.props.artifact.id, version, path)),
+				}).run(
+					AfterSave.make({ key: $.props.artifact.id }),
+					patchArtifactSearch($.props.artifact.id, version, path),
+				),
 			PreviewFocused: ($, { version, path }) =>
 				$.model.focusSavedFile?.version === version && $.model.focusSavedFile.path === path
 					? $.evolve({ focusSavedFile: null })
@@ -572,5 +576,10 @@ export const ArtifactFiles = Html.component({
 		},
 	})
 	.pipe(
-		Component.provide([GetArtifactVersion.layer, RefreshPreview.layer, Router.PatchSearch.layer]),
+		Component.provide([
+			AfterSave.layer,
+			GetArtifactVersion.layer,
+			RefreshPreview.layer,
+			Router.PatchSearch.layer,
+		]),
 	)

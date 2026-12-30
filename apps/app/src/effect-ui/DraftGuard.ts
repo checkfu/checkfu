@@ -6,6 +6,7 @@ import { draftGuard, DraftQuestion } from "./Navigation.ts"
 /** What the question calls the draft. */
 type DraftResource =
 	| "agent"
+	| "artifact"
 	| "automation"
 	| "environment"
 	| "memory"

@@ -18,6 +18,7 @@ import {
 } from "../effect-ui/ArchiveFailure.ts"
 import { GetArtifact, RefreshArtifact } from "../effect-ui/ArtifactData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { AfterSave } from "../effect-ui/DraftGuard.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import {
@@ -154,7 +155,7 @@ const ArtifactDetail = Html.component({
 				$.model.deleting || !$.model.confirming
 					? $.model
 					: $.evolve({ deleting: true, error: null }).run(DeleteArtifact.make({ id: $.props.id })),
-			Deleted: ($) => $.run(Navigate.make({ href: "/artifacts" })),
+			Deleted: ($) => $.run(AfterSave.make({ key: $.props.id, href: "/artifacts" })),
 			DeleteFailed: ($, { error }) => $.evolve({ deleting: false, error }),
 		},
 		view: (h, { confirming, deleting, error }) => {
@@ -241,7 +242,14 @@ const ArtifactDetail = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide([GetArtifact.layer, RefreshArtifact.layer, DeleteArtifact.layer]))
+	.pipe(
+		Component.provide([
+			AfterSave.layer,
+			GetArtifact.layer,
+			RefreshArtifact.layer,
+			DeleteArtifact.layer,
+		]),
+	)
 
 export const ArtifactOutlet = Html.component({
 	name: "ArtifactOutlet",
