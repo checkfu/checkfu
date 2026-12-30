@@ -167,6 +167,16 @@ it.each([
 	{ provider: "openrouter", id: "openai/gpt-6.2-sol", sent: 32_000 },
 	{ provider: "openrouter", id: "openai/gpt-6.2-sol", sent: undefined, raw: true },
 	{ provider: "openai", id: "gpt-6.2-sol", sent: 32_000 },
+	{ provider: "openai", id: "gpt-6.2-sol", managed: "operation", deployment: false, sent: 32_000 },
+	{ provider: "openai", id: "gpt-6.2-sol", managed: "operation", deployment: true, sent: 32_000 },
+	{ provider: "openai", id: "gpt-6.2-sol", managed: "config", override: true, sent: 32_000 },
+	{
+		provider: "openai",
+		id: "gpt-6.2-sol",
+		managed: "operation",
+		unsupported: true,
+		sent: undefined,
+	},
 	{ provider: "openai", id: "gpt-6.2-sol", raw: true, sent: undefined },
 	{ provider: "openai", id: "gpt-6.2-sol", explicit: 1, sent: 16 },
 	{ provider: "openai", id: "gpt-6.2-sol", override: true, sent: undefined },
@@ -174,11 +184,40 @@ it.each([
 	{ provider: "openai", id: "gpt-6.2-sol", signIn: true, sent: undefined },
 ])(
 	"reserves the serialized output ceiling or the model maximum %o",
-	async ({ provider, id, sent, explicit, fallback, raw, unsupported, signIn, override }) => {
-		const configured = { ...env, OPENAI_API_KEY: signIn ? "fixture-sign-in" : env.OPENAI_API_KEY }
-		const runtime = staticPiProviderRuntime({ env: configured })
+	async ({
+		provider,
+		id,
+		sent,
+		explicit,
+		fallback,
+		raw,
+		unsupported,
+		signIn,
+		override,
+		managed,
+		deployment,
+	}) => {
+		const bodies: Array<unknown> = []
+		const capture: typeof fetch = async (input, init) => {
+			bodies.push(await new Request(input, init).json())
+			return refused()
+		}
+		const managedProviderFetch = (id: string) => (id === "openai" ? capture : undefined)
+		const configured = {
+			...env,
+			OPENAI_API_KEY:
+				deployment === false ? undefined : signIn ? "fixture-sign-in" : env.OPENAI_API_KEY,
+		}
+		const runtime = staticPiProviderRuntime({
+			env: configured,
+			...(managed === "config" ? { managedProviderFetch } : {}),
+		})
 		const session = await Effect.runPromise(runtime.forSession({ sessionId: "sess_price" }))
-		const registry = session.createModels()
+		const registry = session.createModels(
+			managed === "operation"
+				? { currentOperationId: () => "op", managedProviderFetch }
+				: undefined,
+		)
 		const original = registry.getModel(provider, id)
 		if (!original) {
 			throw new Error("Missing model")
@@ -190,7 +229,6 @@ it.each([
 		const reserved: Array<number | undefined> = []
 		const begins: Array<string> = []
 		const settlements: Array<string> = []
-		const bodies: Array<unknown> = []
 		const recorded = recordModelRequests(
 			withStreamLoopGuard(registry),
 			"sess_price",
@@ -224,10 +262,11 @@ it.each([
 			...(explicit === undefined ? {} : { maxTokens: explicit }),
 			...(override ? { apiKey: "fixture-sign-in" } : {}),
 			maxRetries: 0,
-			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-				bodies.push(await new Request(input, init).json())
-				return refused()
-			},
+			fetch: managed
+				? async () => {
+						throw new Error("Bypassed managed transport")
+					}
+				: capture,
 		}
 		const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 1 }] }
 		if (raw) {

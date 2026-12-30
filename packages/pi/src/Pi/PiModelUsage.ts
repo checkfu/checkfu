@@ -1,5 +1,6 @@
 import { capOutputTokens, sessionOutputReservation } from "./PiContextBudget.ts"
 import type { PiSessionProviders } from "./Providers.ts"
+import { usesManagedTransport } from "../Providers/ProviderRegistry.ts"
 import { findProvider } from "../Providers/Providers.ts"
 import { compactionRequest } from "./CompactionRequest.ts"
 import { logWarning } from "../Log.ts"
@@ -190,12 +191,13 @@ export const recordModelRequests = (
 				context,
 				session === undefined
 					? (options?.maxTokens ?? model.maxTokens)
-					: sessionOutputReservation(
-							admittedModel,
-							options,
-							simple,
-							session.openAIUsesApiKey === true,
-						),
+					: sessionOutputReservation(admittedModel, options, simple, () => {
+							const apiKey = options?.apiKey ?? options?.env?.["OPENAI_API_KEY"]
+							return (
+								usesManagedTransport(models, admittedModel.provider) ||
+								(apiKey?.startsWith("sk-") ?? session.openAIUsesApiKey === true)
+							)
+						}),
 			),
 		}
 		const turnOver = () => signal?.aborted === true || (!betweenTurns && turn() !== input.turn)

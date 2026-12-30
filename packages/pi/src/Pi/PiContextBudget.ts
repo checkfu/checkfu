@@ -1,3 +1,4 @@
+import { DEFAULT_OPENAI_BASE_URL } from "../Providers/Providers.ts"
 import type { Api, Model, StreamOptions } from "@earendil-works/pi-ai"
 import type { Models } from "@earendil-works/pi-ai/models"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
@@ -37,7 +38,7 @@ export const sessionOutputReservation = (
 	model: Model<Api>,
 	options: StreamOptions | undefined,
 	simple: boolean,
-	openAIUsesApiKey: boolean,
+	openAIUsesApiKey: () => boolean,
 ) => {
 	const requested = withinModelMaximum(model, options)?.maxTokens
 	const ceiling = capped(model).maxTokens
@@ -54,11 +55,10 @@ export const sessionOutputReservation = (
 		return model.maxTokens
 	}
 	if (model.api === "openai-responses") {
-		const apiKey = options?.apiKey ?? options?.env?.["OPENAI_API_KEY"]
-		const direct = model.provider === "openai" && model.baseUrl === "https://api.openai.com/v1"
+		const direct = model.provider === "openai" && model.baseUrl === DEFAULT_OPENAI_BASE_URL
 		if (
 			(compat && "supportsMaxOutputTokens" in compat && compat.supportsMaxOutputTokens === false) ||
-			(direct && !(apiKey?.startsWith("sk-") ?? openAIUsesApiKey))
+			(direct && !openAIUsesApiKey())
 		) {
 			return model.maxTokens
 		}

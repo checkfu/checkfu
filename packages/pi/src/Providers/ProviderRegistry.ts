@@ -27,6 +27,15 @@ interface BuiltProviderMetadata {
 
 const BUILT_PROVIDER_METADATA = new WeakMap<Provider<Api>, BuiltProviderMetadata>()
 
+/** Managed requests use the API-key wire format even when the deployment has no key. */
+export const usesManagedTransport = (models: MutableModels, id: string) => {
+	const provider = models.getProvider(id)
+	return (
+		provider !== undefined &&
+		BUILT_PROVIDER_METADATA.get(provider)?.config.managedProviderFetch?.(id) !== undefined
+	)
+}
+
 const resolveEffectiveContextFloor = (
 	registryFloor: number,
 	providerConfig: ProviderRuntimeConfig,
