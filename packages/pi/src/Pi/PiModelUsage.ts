@@ -33,7 +33,13 @@ import {
 	isModelTurnEnded,
 	isModelUsageUnreachable,
 } from "./ModelUsageCalls.ts"
-import { possibleRequestCost, requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
+import * as Predicate from "effect/Predicate"
+import {
+	openRouterReplyCost,
+	possibleRequestCost,
+	requestCost,
+	snapshotRequestPricing,
+} from "./PiRequestPricing.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import { CONTEXT_CHANGE_REQUEST_PREFIX } from "../Protocol/UsageRpc.ts"
 import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
@@ -45,6 +51,21 @@ const MODEL_SPEND_REFUSAL_MESSAGE =
 const SESSION_UNREACHABLE_MESSAGE =
 	"The session could not be reached, so the model request was not sent."
 const TURN_ENDED_MESSAGE = new ModelTurnEnded().message
+
+// Match the adapters' usage events before the SDK combines the fee and upstream charges.
+const openRouterUsage = (api: Api, event: unknown) => {
+	if (!Predicate.isObject(event)) {
+		return undefined
+	}
+	if (api === "anthropic-messages") {
+		return event["type"] === "message_delta" ? event["usage"] : undefined
+	}
+	if (api !== "openai-completions") {
+		return undefined
+	}
+	const first: unknown = Array.isArray(event["choices"]) ? event["choices"][0] : undefined
+	return event["usage"] ?? (Predicate.isObject(first) ? first["usage"] : undefined)
+}
 
 const countsOf = (message: AssistantMessage | null) => {
 	if (message === null) {
@@ -146,12 +167,15 @@ export const recordModelRequests = (
 	session?: Pick<PiSessionProviders, "openAIUsesApiKey">,
 ): MutableModels => {
 	const dispatch = session === undefined ? models : capOutputTokens(models)
-	const observe = <TApi extends Api>(
+	const observe = <TApi extends Api, Options extends StreamOptions | undefined>(
 		model: Model<TApi>,
 		context: Context,
-		options: StreamOptions | undefined,
+		options: Options,
 		simple: boolean,
-		start: (admitted: Model<TApi>, observe: ProviderRequestObserver) => AssistantMessageEventStream,
+		start: (
+			admitted: Model<TApi>,
+			observed: Options & StreamOptions,
+		) => AssistantMessageEventStream,
 	) => {
 		const signal = options?.signal
 		const output = createAssistantMessageEventStream()
@@ -270,7 +294,19 @@ export const recordModelRequests = (
 				const capped = (await recorder.begin(input, signal)) === "capped"
 				admitted = true
 				ensureActive()
-				const source = start(admittedModel, observe)
+				const observed = observeProviderRequests(options, observe)
+				let bill: ReturnType<typeof openRouterReplyCost> | undefined
+				if (model.provider === "openrouter") {
+					observed.onProviderStreamEvent = (data, eventModel) => {
+						const usage = openRouterUsage(model.api, data)
+						if (usage !== undefined && usage !== null) {
+							const cost = openRouterReplyCost(usage)
+							bill = cost.type === "provider_reported" ? cost : undefined
+						}
+						return options?.onProviderStreamEvent?.(data, eventModel)
+					}
+				}
+				const source = start(admittedModel, observed)
 				let terminal = false
 				for await (const event of source) {
 					if (event.type === "done" || event.type === "error") {
@@ -289,17 +325,14 @@ export const recordModelRequests = (
 							withProviderStatus(event.error, status, retryAfter, failure?.errorType)
 						}
 						const counts = countsOf(message)
+						const reported = message.usage.cost.totalFromProvider === true
+						const usage = counts.usage_known || reported ? message.usage : null
 						const receipt =
 							event.type === "error" && !counts.usage_known && costsNothing()
 								? cancelledRequest
 								: {
 										...counts,
-										cost: requestCost(
-											pricing,
-											counts.usage_known || message.usage.cost.totalFromProvider === true
-												? message.usage
-												: null,
-										),
+										cost: reported && bill !== undefined ? bill : requestCost(pricing, usage),
 									}
 						if (event.type === "error" && capped) {
 							withSpendCap(event.error, receipt.cost.type === "unknown")
@@ -368,12 +401,12 @@ export const recordModelRequests = (
 	const recorded: MutableModels = {
 		...models,
 		streamSimple: (model, context, options) =>
-			observe(model, context, options, true, (admitted, observer) =>
-				dispatch.streamSimple(admitted, context, observeProviderRequests(options, observer)),
+			observe(model, context, options, true, (admitted, observed) =>
+				dispatch.streamSimple(admitted, context, observed),
 			),
 		stream: (model, context, options) =>
-			observe(model, context, options, false, (admitted, observer) =>
-				dispatch.stream(admitted, context, observeProviderRequests(options, observer)),
+			observe(model, context, options, false, (admitted, observed) =>
+				dispatch.stream(admitted, context, observed),
 			),
 		completeSimple: (model, context, options) =>
 			recorded.streamSimple(model, context, options).result(),
