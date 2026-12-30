@@ -67,6 +67,8 @@ it.for([
 	{
 		task: "test",
 		files: [
+			["README.md", ["@checkfu/api#test", "@checkfu/cli#test"]],
+			["apps/docs/concepts/files.mdx", ["@checkfu/release#test"]],
 			["apps/api/test/Example.test.ts", ["@checkfu/api#test", "@checkfu/release#test"]],
 			["apps/app/src/App.tsx", ["@checkfu/app#test", "@checkfu/release#test"]],
 			["packages/ui/src/theme.ts", ["@checkfu/release#test"]],

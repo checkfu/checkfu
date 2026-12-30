@@ -31,7 +31,12 @@ export const affectedPackageLegs = (json: string) => {
 			return []
 		}
 		// On main the clients journey already runs Package.test.ts.
-		return [leg.name === "release" ? { ...leg, args: "test:package " + leg.args } : leg]
+		const job = leg.name === "release" ? { ...leg, args: "test:package " + leg.args } : leg
+		return [
+			job.name === "rest"
+				? { ...job, releaseIncludesDocs: tasks.has("@checkfu/release#test") }
+				: job,
+		]
 	})
 }
 
