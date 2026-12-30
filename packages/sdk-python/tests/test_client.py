@@ -410,6 +410,43 @@ class Errors(unittest.IsolatedAsyncioTestCase):
 
 
 class Idempotency(unittest.IsolatedAsyncioTestCase):
+    async def test_retries_the_original_json_even_if_the_caller_changes_it(self):
+        for client in (Checkfu, AsyncCheckfu):
+            body = {"name": "Café", "metadata": {"owner": "first"}}
+            original = httpx.Request("POST", "/", json=body).content
+            sent = []
+
+            def respond(request):
+                sent.append(request)
+                if len(sent) == 1:
+                    body["metadata"]["owner"] = "second"
+                    return httpx.Response(503)
+                return httpx.Response(201, json={"id": "agent_1"})
+
+            transport = partial(client._transport, transport=httpx.MockTransport(respond))
+            with (
+                self.subTest(client=client.__name__),
+                patch.object(client, "_transport", staticmethod(transport)),
+                patch("checkfu.time.sleep"),
+                patch("checkfu.asyncio.sleep"),
+            ):
+                config = dict(base_url="https://example.test", api_key="test")
+                if client is Checkfu:
+                    with Checkfu(**config) as api:
+                        api.agents.create(body=body)
+                        api.agents.create(body=body)
+                else:
+                    async with AsyncCheckfu(**config) as api:
+                        await api.agents.create(body=body)
+                        await api.agents.create(body=body)
+                first, retry, later = sent
+                self.assertEqual(first.content, original)
+                self.assertEqual(retry.content, original)
+                self.assertEqual(later.content, httpx.Request("POST", "/", json=body).content)
+                self.assertEqual(first.headers["Idempotency-Key"], retry.headers["Idempotency-Key"])
+                self.assertNotEqual(first.headers["Idempotency-Key"], later.headers["Idempotency-Key"])
+                self.assertEqual([r.headers["Content-Type"] for r in sent], ["application/json"] * 3)
+
     async def test_key_support(self):
         sent = []
 
