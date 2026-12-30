@@ -22,7 +22,7 @@ import type {
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
 import { FileStore } from "../Files/FileStore.ts"
-import { RepeatsPlatformEvent, ResourceEvents, announceSaved } from "../ResourceEvents.ts"
+import { ResourceEvents, announceSaved, artifactNotifications } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { agentVersionRef, startsSessions } from "../Tenant/TenantResourceStore.ts"
@@ -579,31 +579,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 				),
 			})
 
-		const announceVersion = Effect.fn("Artifacts.announceVersion")(function* (
-			id: ArtifactId,
-			workspaceId: WorkspaceId,
-			state: TenantArtifactRecord,
-			version: number,
-			created = false,
-		) {
-			const first = version === 1
-			const pending = first ? state.pending_creation : state.pending_version_at !== undefined
-			if (!pending && !created) {
-				return
-			}
-			const event = first ? "artifact.created" : "artifact.version_added"
-			yield* publishEvent({
-				event_id: `evt_artifact_${id}_${version}`,
-				event_type: event,
-				resource_type: "artifact",
-				resource_id: id,
-				workspace_id: workspaceId,
-				occurred_at: first ? state.created_at : (state.pending_version_at ?? state.updated_at),
-			}).pipe(Effect.provideService(RepeatsPlatformEvent, pending === true))
-			if (pending) {
-				yield* tenants.forTenant(workspaceId).confirmResourceEvent(id, event, version)
-			}
-		})
+		const { announceVersion, beforeVersion } = artifactNotifications(tenants, publishEvent)
 
 		const createdArtifact = (
 			id: ArtifactId,
@@ -747,7 +723,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							return yield* reusedKey
 						}
 						if (existing.status === "active") {
-							yield* announceVersion(id, workspaceId, existing, 1)
+							yield* announceVersion(workspaceId, existing, 1)
 						}
 						return yield* createdArtifact(id, existing)
 					}
@@ -799,7 +775,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							created.artifact.workspace_id === workspaceId
 						) {
 							if (created.artifact.status === "active") {
-								yield* announceVersion(id, workspaceId, created.artifact, 1)
+								yield* announceVersion(workspaceId, created.artifact, 1)
 							}
 							return yield* createdArtifact(id, created.artifact, built)
 						}
@@ -808,7 +784,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					if (created.status !== "ok") {
 						return yield* interrupted
 					}
-					yield* announceVersion(id, workspaceId, created.artifact, created.artifact.version, true)
+					yield* announceVersion(workspaceId, created.artifact, created.artifact.version, true)
 					return yield* createdArtifact(id, created.artifact, built).pipe(
 						orCommitted(retryAfterCommit(`Artifact ${id} could not be read back.`)),
 					)
@@ -859,7 +835,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const request = yield* writeRequest(payload)
 					if (state.version !== payload.version) {
 						if (state.version === payload.version + 1 && state.version_request === request) {
-							yield* announceVersion(id, workspaceId, state, state.version)
+							yield* announceVersion(workspaceId, state, state.version)
 							const replay = yield* loadVersion(id, state.version, workspaceId)
 							return versionResource(id, replay.found, replay.manifest)
 						}
@@ -880,10 +856,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const built = yield* build(resolved.files, yield* keptIn(id, sent, state.manifest))
 					yield* copyIn(id, resolved, null)
 					yield* stage(id, built, null)
-					// Only the latest version can be replayed after a failed write.
-					if (state.pending_version_at !== undefined) {
-						yield* announceVersion(id, workspaceId, state, state.version)
-					}
+					yield* beforeVersion(workspaceId, state)
 					const added = yield* tenant.addArtifactVersionV2({
 						id,
 						expected_version: payload.version,
@@ -906,7 +879,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							current.version === payload.version + 1 &&
 							current.version_request === request
 						) {
-							yield* announceVersion(id, workspaceId, current, current.version)
+							yield* announceVersion(workspaceId, current, current.version)
 							const replay = yield* loadVersion(id, current.version, workspaceId)
 							return versionResource(id, replay.found, replay.manifest)
 						}
@@ -918,7 +891,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					if (added.status !== "ok") {
 						return yield* reject(500, "Failed to save artifact version.")
 					}
-					yield* announceVersion(id, workspaceId, added.artifact, added.artifact.version, true)
+					yield* announceVersion(workspaceId, added.artifact, added.artifact.version, true)
 					const result = yield* loadVersion(id, added.artifact.version, workspaceId, built).pipe(
 						orCommitted(
 							retryAfterCommit(

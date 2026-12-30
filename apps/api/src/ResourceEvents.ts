@@ -5,6 +5,8 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import type { TenantClientService } from "./Tenant/TenantClient.ts"
+import type { TenantArtifactRecord } from "./Tenant/TenantStore.ts"
 import type { PlatformEventInput } from "./Workflow/AutomationRunExecutorService.ts"
 
 interface ResourceEvent {
@@ -60,6 +62,53 @@ export class ResourceEvents extends Context.Service<
 	ResourceEvents,
 	(event: ResourceEvent, origin?: ResourceOrigin | null) => Effect.Effect<void>
 >()("@checkfu/api/ResourceEvents") {}
+
+/** Only the latest HTTP version has a receipt. Deliver it before any writer advances the version. */
+export const artifactNotifications = (
+	tenants: TenantClientService,
+	publishEvent: ResourceEvents["Service"],
+) => {
+	const announceVersion = Effect.fn("Artifacts.announceVersion")(function* (
+		workspaceId: WorkspaceId,
+		state: TenantArtifactRecord,
+		version: number,
+		created = false,
+	) {
+		const { id } = state
+		const first = version === 1
+		const pending = first ? state.pending_creation : state.pending_version_at !== undefined
+		if (!pending && !created) {
+			return
+		}
+		const event = first ? "artifact.created" : "artifact.version_added"
+		yield* publishEvent(
+			{
+				event_id: `evt_artifact_${id}_${version}`,
+				event_type: event,
+				resource_type: "artifact",
+				resource_id: id,
+				workspace_id: workspaceId,
+				occurred_at: first ? state.created_at : (state.pending_version_at ?? state.updated_at),
+			},
+			created ? undefined : null,
+		).pipe(Effect.provideService(RepeatsPlatformEvent, pending === true))
+		if (pending) {
+			yield* tenants.forTenant(workspaceId).confirmResourceEvent(id, event, version)
+		}
+	})
+
+	const beforeVersion = (workspace: WorkspaceId, state: TenantArtifactRecord) =>
+		Effect.gen(function* () {
+			if (state.pending_creation) {
+				yield* announceVersion(workspace, state, 1)
+			}
+			if (state.pending_version_at !== undefined) {
+				yield* announceVersion(workspace, state, state.version)
+			}
+		})
+
+	return { announceVersion, beforeVersion }
+}
 
 export const ResourceEventsLive = Layer.effect(
 	ResourceEvents,

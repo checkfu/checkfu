@@ -784,6 +784,27 @@ it("racing file retries share the queued delivery and skip a later subscriber", 
 		1,
 	))
 
+it("publishes a pending creation before its first update without repeating it on a retry", () =>
+	inWorld(
+		(world, { published, refused }) =>
+			Effect.gen(function* () {
+				const { request } = yield* creationRequest(world, "artifact")
+				expect((yield* request).status).toBe(500)
+				const id = refused[0]?.resource_id
+				yield* world.call("POST", `/v1/artifacts/${id}/versions`, {
+					version: 1,
+					files: [{ path: "report.txt", content: "second" }],
+				})
+				expect((yield* request).status).toBe(201)
+				expect(published.filter((p) => p.resource_id === id)).toEqual([
+					refused[0],
+					expect.objectContaining({ event_id: `evt_artifact_${id}_2` }),
+				])
+			}),
+		"artifact.created",
+		1,
+	))
+
 it("publishes a pending version before committing the next version", () =>
 	inWorld(
 		({ apiFetch, artifact }, { published, refused }) =>
