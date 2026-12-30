@@ -232,6 +232,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				return reply.text
 			})
 
+		let afterSession: string | undefined
 		const readChunk = Effect.fnUntraced(function* (room: number) {
 			const sources = yield* tenant.consolidationSources({
 				workspace_id,
@@ -239,6 +240,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				memory_store_id: storeId,
 				path: node.path,
 				limit: SOURCES_PER_CHUNK,
+				...(afterSession === undefined ? {} : { after_session_id: afterSession }),
 			})
 			const parts: Array<string> = []
 			const marks: Array<TenantConsolidationMark> = []
@@ -389,8 +391,15 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 			}
 			const chunk = yield* readChunk(room)
 			if (chunk.marks.length === 0) {
+				// An earlier Session can finish another turn while a later chunk is being written.
+				if (afterSession !== undefined) {
+					afterSession = undefined
+					continue
+				}
 				return chunks === 0 ? result("none", "caught_up") : result("out", "caught_up")
 			}
+			// A partially read Session must remain eligible on the next page.
+			afterSession = chunk.marks.findLast((mark) => mark.status_seq > 0)?.session_id ?? afterSession
 			if (chunk.transcripts === "") {
 				yield* tenant.commitConsolidation({
 					memory_store_id: storeId,

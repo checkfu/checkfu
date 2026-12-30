@@ -1179,6 +1179,7 @@ export type TenantObjectShape = {
 		readonly agent_id: string
 		readonly memory_store_id: string
 		readonly path: string
+		readonly after_session_id?: string
 		readonly limit: number
 	}) => Effect.Effect<ReadonlyArray<TenantConsolidationSource>>
 	/** Writes the notes file, when given, and moves the Sessions' marks with it, or neither. */

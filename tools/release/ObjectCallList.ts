@@ -5,6 +5,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 }> = [
 	{
 		reason:
+			"Earlier callers omit the Session cursor. Earlier Tenants ignore it and scan the remaining unmarked Sessions from the beginning as before. Both use the same marks. New callers check from the beginning again before reporting caught up.",
+		changes: ["TenantDO.consolidationSources argument 1.after_session_id is new and optional"],
+	},
+	{
+		reason:
 			"Previous callers ignore the optional request totals returned on a duplicate usage record. A new caller with a previous run object gets no request totals and stops if the run has spent money and it cannot confirm the interrupted request's price.",
 		changes: ["RecordedModelRequest.previous is new and optional"],
 	},

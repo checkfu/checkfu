@@ -46,6 +46,7 @@ it(
 		let omitPricingFlag = false
 		let unrelatedCharge = false
 		let mergeUnpriced = false
+		let duringRead: (() => Effect.Effect<void>) | undefined
 		let cutAt: "usage stored" | "committed" | "ack" | "refusal" | undefined
 		const { layer, closeAll, tenantClient, automationClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "Noted.", 1, 1),
@@ -102,6 +103,9 @@ it(
 						const prompt = (JSON.parse(body) as { messages: [{ content: string }] }).messages[0]
 							.content
 						prompts.push(prompt)
+						if (duringRead) {
+							yield* duringRead()
+						}
 						if (hang) {
 							hang = false
 							return yield* Effect.never
@@ -668,6 +672,24 @@ it(
 						spend: { spent_micro_usd: 0, unpriced_requests: 1 },
 					})
 					expect(notesNow.read()).toContain("fact distinct")
+					// While the second page is being folded, the first page gains a new message.
+					const scan = yield* other("/scan.md", 1000)
+					const start = prompts.length
+					duringRead = () =>
+						prompts.length === start + 2
+							? laterTurn(sessions[9] ?? "", "fact concurrent")
+							: Effect.void
+					const caughtUp = yield* runOnce(scan.body.id)
+					duringRead = undefined
+					expect(foldStep(caughtUp)).toMatchObject({
+						exit: "out",
+						output: { sessions: 28, chunks: 3, stopped: "caught_up" },
+					})
+					expect(factsIn(between(prompts[start + 2] ?? "", "<sessions>", "</sessions>"))).toEqual([
+						"fact concurrent",
+					])
+					expect(foldStep(yield* runOnce(scan.body.id))).toMatchObject({ exit: "none" })
+					expect(prompts).toHaveLength(start + 3)
 					const askedBefore = prompts.length
 					const reserved = yield* call<{ readonly id: string }>(
 						"POST",
@@ -685,6 +707,7 @@ it(
 						unpriced.body,
 						freeRun.body,
 						withoutLimit.body,
+						scan.body,
 					]) {
 						expect((yield* call("POST", `/v1/automations/${id}/archive`)).status).toBe(200)
 					}

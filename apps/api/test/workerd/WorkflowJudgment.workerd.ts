@@ -573,7 +573,7 @@ it(
 	{ tags: ["acceptance"], timeout: 120_000 },
 	async ({ signal }) => {
 		const text = "first fact " + "🚀".repeat(4000) + " last fact"
-		let reportPrice = true
+		let price: number | undefined = 0.001
 		const prompts: Array<string> = []
 		const provider = await startJudgmentProvider((body) => {
 			if (body === "") {
@@ -589,12 +589,17 @@ it(
 				usage: {
 					prompt_tokens: 101,
 					completion_tokens: 12,
-					...(reportPrice ? { cost: 0.001 } : {}),
+					...(price === undefined ? {} : { cost: price }),
 					is_byok: false,
 				},
 			}
 		})
-		const model = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Noted." }))
+		const model = await startFakeOpenAIResponsesServer(({ lastUserText }) => ({
+			kind: "reply",
+			text: lastUserText.startsWith("Start of a partial read")
+				? "End of a partial read " + "y".repeat(8000)
+				: "Noted.",
+		}))
 		let worker: Awaited<ReturnType<typeof startJudgmentWorker>> | undefined
 		const stages = new Set<string>()
 		const start = (stage?: string) =>
@@ -684,7 +689,7 @@ it(
 			expect(prompts[0]).toContain(text)
 			expect((await run()).result).toBe("idle")
 			expect(prompts).toHaveLength(1)
-			reportPrice = false
+			price = undefined
 			const next = await createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environment.id,
@@ -700,6 +705,50 @@ it(
 			expect(prompts[1]).toContain("One more completed Session")
 			expect((await run()).result).toBe("idle")
 			expect(prompts).toHaveLength(2)
+			// Only the first message of the second Session fits alongside the notes.
+			price = 0
+			const newSessions = []
+			for (const message of [
+				"Earlier Session is ready",
+				"Start of a partial read " + "x".repeat(8000),
+			]) {
+				const current = await createResource("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [userMessage(message)],
+				})
+				await waitForSession(current.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
+				newSessions.push(current.id)
+			}
+			await expect
+				.poll(
+					async () => {
+						const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+							"/v1/sessions?statuses[]=idle",
+							{ signal },
+						)
+						expect(listed.status).toBe(200)
+						return listed.body.data.map((row) => row.id)
+					},
+					{ timeout: 20_000 },
+				)
+				.toEqual(expect.arrayContaining(newSessions))
+			expect(
+				(await apiJson(entry, { method: "POST", body: { content: "a".repeat(52_000) }, signal }))
+					.status,
+			).toBe(200)
+			const partial = await run()
+			expect(partial.steps?.[0]).toMatchObject({
+				exit: "out",
+				output: { sessions: 2, chunks: 2, stopped: "caught_up" },
+			})
+			expect(prompts[2]).toContain("Earlier Session is ready")
+			expect(prompts[2]).toContain("Start of a partial read")
+			expect(prompts[2]).not.toContain("End of a partial read")
+			expect(prompts[3]).toContain("End of a partial read")
+			expect(prompts[3]).not.toContain("Start of a partial read")
+			expect((await run()).result).toBe("idle")
+			expect(prompts).toHaveLength(4)
 		} finally {
 			try {
 				await worker?.stop()
