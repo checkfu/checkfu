@@ -1,3 +1,6 @@
+import { AutomationId } from "@checkfu/domain/Automation"
+import * as Option from "effect/Option"
+import { makeRunUsage } from "../src/Workflow/AutomationRunUsage.ts"
 import { TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
@@ -734,6 +737,199 @@ it.each([
 		} finally {
 			credentials.close()
 			await closeAll()
+		}
+	},
+)
+
+it.each([
+	"raise",
+	"new",
+	"daily",
+	"active",
+	"parallel",
+	"race",
+	"token",
+	"run",
+	"previous",
+	"unavailable",
+] as const)(
+	"checks delayed unpriced model usage against the right budgets (%s)",
+	async (scenario) => {
+		const now = Date.now()
+		const day = 86_400_000
+		const runs = makeAutomationClientMemory(() => now, { autoFireAlarms: false })
+		const tenants = makeTenantClientMemory(() => now)
+		const store = tenants.storeFor(DEFAULT_WORKSPACE_ID)
+		const rootRunId = "arun_delay"
+		const root = runs.service.forRun(rootRunId)
+		const budget = {
+			id: "bdg_calls",
+			workspace_id: DEFAULT_WORKSPACE_ID,
+			name: "Model usage",
+			scope_kind: "workspace",
+			scope_resource_id: "",
+			metric: scenario === "token" ? "total_tokens" : "total_spend_micro_usd",
+			window_kind: scenario === "daily" ? "daily" : "lifetime",
+			soft_limit: 0,
+			hard_limit: 1000,
+			action: "block",
+			period_key:
+				scenario === "daily" ? new Date(now - day).toISOString().slice(0, 10) : "lifetime",
+		} as const
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const capped = scenario === "run"
+					yield* root.initRun({
+						runId: rootRunId,
+						automationId: "auto_1",
+						tenantId: DEFAULT_WORKSPACE_ID,
+						triggerJson: "{}",
+						graphJson: capped ? '{"run_budget_micro_usd":1000}' : "{}",
+					})
+					if (scenario !== "new") {
+						expect(store.createWorkspaceBudget({ ...budget, now_ms: now - 2 * day }).ok).toBe(true)
+					}
+					runs.setUsageDelivery((usage) =>
+						usage.id === "later"
+							? Effect.sync(() => {
+									store.recordUsageSettlement(usage)
+								})
+							: Effect.die("delayed"),
+					)
+					const add = (id: string, occurred_at_ms: number) =>
+						root.recordModelUsage(
+							{
+								id,
+								workspace_id: DEFAULT_WORKSPACE_ID,
+								session_id: "",
+								agent_id: "",
+								automation_id: "auto_1",
+								automation_run_id: rootRunId,
+								model: "lab/small",
+								input_tokens: 6,
+								output_tokens: 1,
+								total_tokens: 7,
+								cost_micro_usd: 0,
+								occurred_at_ms,
+							},
+							false,
+						)
+					yield* add("old", now - day)
+					if (scenario === "new") {
+						expect(store.createWorkspaceBudget({ ...budget, now_ms: now - 2000 }).ok).toBe(true)
+					}
+					if (scenario === "raise" || scenario === "run" || scenario === "active") {
+						expect(
+							store.updateWorkspaceBudget({ ...budget, hard_limit: 2000, now_ms: now - 2000 }).ok,
+						).toBe(true)
+					}
+					if (scenario === "active" || scenario === "parallel") {
+						yield* Effect.all([add("current", now - 1000), add("other", now - day)], {
+							concurrency: "unbounded",
+						})
+						yield* add("later", scenario === "parallel" ? now - 500 : now - day)
+						expect(runs.runStoreFor(rootRunId).nextUsageAttemptAt()).not.toBeNull()
+						expect(store.getWorkspaceBudget(budget.id)?.unpriced_period_key === "lifetime").toBe(
+							scenario === "parallel",
+						)
+					}
+					const deliver = Effect.promise(() => {
+						runs.setUsageDelivery((usage) =>
+							Effect.sync(() => {
+								store.recordUsageSettlement(usage)
+							}),
+						)
+						return runs.fireRunAlarm(rootRunId, now + day)
+					})
+					const { usageOfRun } = makeRunUsage({
+						automations: {
+							...runs.service,
+							forRun: () => ({
+								...root,
+								getModelSpend: () => {
+									// v0.0.10 returns the run's totals without delivery state.
+									if (scenario === "previous") {
+										return Effect.sync(() => runs.runStoreFor(rootRunId).getModelSpend())
+									}
+									return scenario === "race"
+										? Effect.andThen(deliver, root.getModelSpend())
+										: root.getModelSpend()
+								},
+							}),
+						},
+						tenants:
+							scenario === "unavailable"
+								? {
+										...tenants.service,
+										forTenant: (id) => ({
+											...tenants.service.forTenant(id),
+											settleWorkspaceBudgets: () => Effect.die("write failed"),
+										}),
+									}
+								: tenants.service,
+						judgmentOpt: Option.none(),
+					})
+					const usage = usageOfRun(
+						{
+							runId: rootRunId,
+							rootRunId,
+							automationId: AutomationId.make("auto_1"),
+							workspaceId: DEFAULT_WORKSPACE_ID,
+							trigger: {
+								run: 1,
+								automation_name: "Workflow",
+								automation_revision: 1,
+								trigger_type: "manual",
+								scheduled_at: null,
+								session_id: "",
+								agent_id: null,
+								agent_version: null,
+								environment_id: null,
+								text: null,
+							},
+						},
+						root,
+						capped,
+						{},
+						(update) => Effect.succeed(update({})),
+					)
+					const result = yield* usage.admitModelCall.pipe(
+						Effect.catch((error) => Effect.succeed(error)),
+					)
+					if (
+						scenario === "active" ||
+						scenario === "parallel" ||
+						scenario === "race" ||
+						scenario === "run" ||
+						scenario === "previous" ||
+						scenario === "unavailable"
+					) {
+						expect(result).toMatchObject({ error_type: "budget_unavailable" })
+						if (scenario === "run") {
+							expect(result).toHaveProperty("message", expect.stringContaining("run's budget"))
+						}
+					} else {
+						expect(result).toBe(scenario === "token" ? "open" : "guarded")
+					}
+					yield* deliver
+					expect(runs.runStoreFor(rootRunId).nextUsageAttemptAt()).toBeNull()
+					expect(store.getWorkspaceBudget(budget.id)?.spent_units).toBe(
+						scenario === "token" ? 7 : 0,
+					)
+					const confirmed = yield* usage.admitModelCall.pipe(
+						Effect.catch((error) => Effect.succeed(error)),
+					)
+					expect(confirmed).toEqual(
+						scenario === "unavailable"
+							? expect.objectContaining({ error_type: "budget_unavailable" })
+							: result,
+					)
+				}),
+			)
+		} finally {
+			runs.close()
+			tenants.close()
 		}
 	},
 )

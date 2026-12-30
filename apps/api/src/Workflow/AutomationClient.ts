@@ -443,7 +443,7 @@ export const makeAutomationClientFromStores = (
 			claimDispatch: (marker) => runSync(() => s().claimDispatch(marker)),
 			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),
-			getModelSpend: () => runSync(() => s().getModelSpend()),
+			getModelSpend: () => runSync(() => s().getWorkspaceModelSpend()),
 			reportBudgetSpend: (report) => runSync(() => s().reportBudgetSpend(report)),
 			getBudgetUse: () => runSync(() => s().getBudgetUse()),
 			endRun: (finish) => runSync(() => s().finishRun(finish)),

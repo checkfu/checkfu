@@ -97,26 +97,55 @@ export const makeRunUsage = ({
 		const rootStub = automations.forRun(params.rootRunId)
 		const budgetAbove = params.trigger.parent_budget_run_id
 		const workspaceBudgets = { workspace_id: params.workspaceId, agent_id: "", session_id: "" }
-		const admitModelCall = Effect.gen(function* () {
+		const flagUnknown = (id: string, now_ms: number) =>
+			tenants.forTenant(params.workspaceId).settleWorkspaceBudgets({
+				...workspaceBudgets,
+				request_id: id,
+				now_ms,
+				priced: false,
+				record_spend: false,
+				check_runaway: false,
+				total_tokens: 0,
+				cost_micro_usd: 0,
+				max_count: MAX_SETTLEMENT_BUDGETS,
+			})
+		const workspaceAdmission = Effect.gen(function* () {
 			const admission = yield* tenants
 				.forTenant(params.workspaceId)
-				.workspaceBudgetAdmission({
-					...workspaceBudgets,
-					now_ms: yield* Clock.currentTimeMillis,
-				})
-				.pipe(Effect.catchDefect(() => Effect.succeed("unavailable" as const)))
+				.workspaceBudgetAdmission({ ...workspaceBudgets, now_ms: yield* Clock.currentTimeMillis })
 			if (admission === "blocked") {
 				return yield* Effect.fail(MODEL_BUDGET_REACHED)
-			}
-			if (admission === "unavailable") {
-				return yield* Effect.fail(MODEL_BUDGETS_UNREADABLE)
 			}
 			if (admission === "unpriced") {
 				return yield* Effect.fail(BUDGET_PRICE_UNKNOWN)
 			}
-			if (admission === "guarded" && (yield* rootStub.getModelSpend()).unpriced_requests > 0) {
+			return admission
+		})
+		const workspaceStanding = Effect.gen(function* () {
+			const admission = yield* workspaceAdmission
+			if (admission === "open") {
+				return admission
+			}
+			const { unpriced_requests, pending_unpriced: pending } = yield* rootStub.getModelSpend()
+			if (unpriced_requests === 0) {
+				return admission
+			}
+			if (
+				pending === undefined ||
+				(pending !== null && pending.occurred_at_ms > (yield* Clock.currentTimeMillis))
+			) {
 				return yield* Effect.fail(BUDGET_PRICE_UNKNOWN)
 			}
+			if (pending !== null) {
+				yield* flagUnknown(pending.id, pending.occurred_at_ms)
+			}
+			// Delivery can finish between the first budget read and the run's outbox read.
+			return yield* workspaceAdmission
+		})
+		const admitModelCall = Effect.gen(function* () {
+			const admission = yield* workspaceStanding.pipe(
+				Effect.catchDefect(() => Effect.fail(MODEL_BUDGETS_UNREADABLE)),
+			)
 			const refused = budgeted ? yield* refusedByRunBudget(params.rootRunId) : undefined
 			return refused === undefined ? admission : yield* Effect.fail(refused)
 		})
@@ -163,20 +192,7 @@ export const makeRunUsage = ({
 				}
 				// A request the run had already is settled by its own delivery, at the price it had.
 				if (!priced && receipt.stored !== false) {
-					yield* tenants
-						.forTenant(params.workspaceId)
-						.settleWorkspaceBudgets({
-							...workspaceBudgets,
-							request_id: id,
-							now_ms,
-							priced: false,
-							record_spend: false,
-							check_runaway: false,
-							total_tokens: input_tokens + output_tokens,
-							cost_micro_usd: 0,
-							max_count: MAX_SETTLEMENT_BUDGETS,
-						})
-						.pipe(Effect.catchDefect(() => Effect.void))
+					yield* flagUnknown(id, now_ms).pipe(Effect.catchDefect(() => Effect.void))
 				}
 				const runaway = yield* tenants
 					.forTenant(params.workspaceId)
