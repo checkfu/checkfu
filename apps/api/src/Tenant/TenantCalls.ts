@@ -318,7 +318,8 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	deleteMemoryStoreV2: (id) => timed((nowMs) => s().deleteMemoryStoreV2(id, nowMs)),
 	listMemoryStoresV2: (options) => Effect.sync(() => s().listMemoryStoresV2(options)),
 	getMemoryV2: (storeId, memoryId) => Effect.sync(() => s().getMemoryV2(storeId, memoryId)),
-	getMemoryByPathV2: (storeId, path) => Effect.sync(() => s().getMemoryByPathV2(storeId, path)),
+	getMemoryByPathV2: (storeId, path, includeDeleted) =>
+		Effect.sync(() => s().getMemoryByPathV2(storeId, path, includeDeleted)),
 	consolidationSources: (input) => Effect.sync(() => s().consolidationSources(input)),
 	deleteMemoryV2: stamped((input) => s().deleteMemoryV2(input)),
 	pageMemoryIndex: (options) => Effect.sync(() => s().pageMemoryIndex(options)),

@@ -321,8 +321,11 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 					current === null
 						? { type: "if_not_exists" }
 						: { type: "content_sha256", content_sha256: current.content_sha256 }
-				const live = yield* tenant.getMemoryByPathV2(storeId, node.path)
-				if (live?.content_sha256 !== current?.content_sha256) {
+				// Deletion clears the text but still advances the version at this path.
+				const live = yield* tenant.getMemoryByPathV2(storeId, node.path, true)
+				if (
+					(live?.status === "present" ? live.content_sha256 : undefined) !== current?.content_sha256
+				) {
 					return "changed" as const
 				}
 				const version = yield* (
@@ -339,7 +342,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 					pending: {
 						commit_id: version?.commitId ?? null,
 						content_sha256: measured.content_sha256,
-						version: (current?.version ?? 0) + 1,
+						version: (live?.version ?? 0) + 1,
 					},
 				})
 				const committed = yield* tenant.commitConsolidation({

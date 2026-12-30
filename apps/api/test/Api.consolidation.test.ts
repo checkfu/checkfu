@@ -338,7 +338,11 @@ it(
 							}),
 						)
 					const executor = yield* AutomationRunExecutor
-					const cutAndTakeUp = (automationId: string, at: NonNullable<typeof cutAt>) =>
+					const cutAndTakeUp = (
+						automationId: string,
+						at: NonNullable<typeof cutAt>,
+						beforeRecovery?: () => void,
+					) =>
 						Effect.gen(function* () {
 							cutAt = at
 							const { id } = (yield* call<RunBody>("POST", `/v1/automations/${automationId}/run`))
@@ -349,6 +353,7 @@ it(
 							if (cutAt !== undefined || run === null) {
 								throw new Error("Expected the run to be cut")
 							}
+							beforeRecovery?.()
 							yield* executor.drivePiece({ runId: id, meta: run, recovering: true })
 							yield* until(() => runStore.getRun()?.status !== "running")
 							return { id, status: runStore.getRun()?.status, spend: runStore.getModelSpend() }
@@ -690,6 +695,48 @@ it(
 					])
 					expect(foldStep(yield* runOnce(scan.body.id))).toMatchObject({ exit: "none" })
 					expect(prompts).toHaveLength(start + 3)
+					free = false
+					unrelatedCharge = false
+					const path = "/recreated.md"
+					const prior = yield* call<{ id: string }>("POST", memories, {
+						path,
+						content: "A private note before deletion",
+					})
+					expect(prior.status).toBe(201)
+					expect((yield* call("DELETE", `${memories}/${prior.body.id}`)).status).toBe(200)
+					expect((yield* call("GET", `${memories}/${prior.body.id}`)).status).toBe(404)
+					const recreated = yield* other(path, 1000)
+					const before = prompts.length
+					const recoveredWrite = yield* cutAndTakeUp(recreated.body.id, "ack")
+					expect(tenant.getMemoryByPathV2(store.body.id, path)?.version).toBe(3)
+					expect(recoveredWrite.status).toBe("completed")
+					expect(prompts).toHaveLength(before + 1)
+					expect(prompts.at(-1)).not.toContain("A private note before deletion")
+					expect(
+						foldStep(
+							(yield* call<RunBody>("GET", `/v1/automation_runs/${recoveredWrite.id}`)).body,
+						),
+					).toMatchObject({
+						exit: "out",
+						output: { chunks: 1, sessions: 20, cost_micro_usd: 1000 },
+					})
+					const overwritten = yield* cutAndTakeUp(recreated.body.id, "ack", () => {
+						const live = tenant.getMemoryByPathV2(store.body.id, path)
+						if (live === null) {
+							throw new Error("Expected the saved notes")
+						}
+						expect(
+							tenant.writeMemoryV2({
+								...live,
+								precondition: { type: "none" },
+								max_memories: MAX_MEMORIES_PER_STORE,
+							}),
+						).toMatchObject({ status: "written", memory: { version: 5 } })
+					})
+					expect(
+						foldStep((yield* call<RunBody>("GET", `/v1/automation_runs/${overwritten.id}`)).body),
+					).toMatchObject({ exit: "error", error: { type: "workflow_consolidation_unconfirmed" } })
+					expect(prompts).toHaveLength(before + 2)
 					const askedBefore = prompts.length
 					const reserved = yield* call<{ readonly id: string }>(
 						"POST",
@@ -708,6 +755,7 @@ it(
 						freeRun.body,
 						withoutLimit.body,
 						scan.body,
+						recreated.body,
 					]) {
 						expect((yield* call("POST", `/v1/automations/${id}/archive`)).status).toBe(200)
 					}

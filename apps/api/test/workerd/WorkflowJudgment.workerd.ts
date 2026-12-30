@@ -619,12 +619,37 @@ it(
 			})
 			const agent = await createResource("/v1/agents", { name: "Review", model: TEST_MODEL })
 			const environment = await createResource("/v1/environments", { name: "Review" })
-			const session = await createResource("/v1/sessions", {
-				agent: agent.id,
-				environment_id: environment.id,
-				initial_events: [userMessage(text)],
-			})
-			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
+			const publish = async (...messages: ReadonlyArray<string>) => {
+				const newSessions: Array<string> = []
+				for (const message of messages) {
+					const current = await createResource("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [userMessage(message)],
+					})
+					await waitForSession(
+						current.id,
+						(s) => s.status === "idle" && s.turn === 1,
+						30_000,
+						signal,
+					)
+					newSessions.push(current.id)
+				}
+				// The workspace listing receives idle status asynchronously.
+				await expect
+					.poll(
+						async () => {
+							const listed = await apiJson<{
+								readonly data: ReadonlyArray<{ readonly id: string }>
+							}>("/v1/sessions?statuses[]=idle", { signal })
+							expect(listed.status).toBe(200)
+							return listed.body.data.map((row) => row.id)
+						},
+						{ timeout: 20_000 },
+					)
+					.toEqual(expect.arrayContaining(newSessions))
+			}
+			await publish(text)
 			const store = await createResource("/v1/memory_stores", { name: "Team notes" })
 			const memories = `/v1/memory_stores/${store.id}/memories`
 			const notes = await createResource(memories, {
@@ -690,12 +715,7 @@ it(
 			expect((await run()).result).toBe("idle")
 			expect(prompts).toHaveLength(1)
 			price = undefined
-			const next = await createResource("/v1/sessions", {
-				agent: agent.id,
-				environment_id: environment.id,
-				initial_events: [userMessage("One more completed Session")],
-			})
-			await waitForSession(next.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
+			await publish("One more completed Session")
 			const unpriced = await run()
 			expect(unpriced.status).toBe("failed")
 			expect(unpriced.steps?.[0]).toMatchObject({
@@ -707,32 +727,7 @@ it(
 			expect(prompts).toHaveLength(2)
 			// Only the first message of the second Session fits alongside the notes.
 			price = 0
-			const newSessions = []
-			for (const message of [
-				"Earlier Session is ready",
-				"Start of a partial read " + "x".repeat(8000),
-			]) {
-				const current = await createResource("/v1/sessions", {
-					agent: agent.id,
-					environment_id: environment.id,
-					initial_events: [userMessage(message)],
-				})
-				await waitForSession(current.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
-				newSessions.push(current.id)
-			}
-			await expect
-				.poll(
-					async () => {
-						const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
-							"/v1/sessions?statuses[]=idle",
-							{ signal },
-						)
-						expect(listed.status).toBe(200)
-						return listed.body.data.map((row) => row.id)
-					},
-					{ timeout: 20_000 },
-				)
-				.toEqual(expect.arrayContaining(newSessions))
+			await publish("Earlier Session is ready", "Start of a partial read " + "x".repeat(8000))
 			expect(
 				(await apiJson(entry, { method: "POST", body: { content: "a".repeat(52_000) }, signal }))
 					.status,
@@ -749,6 +744,18 @@ it(
 			expect(prompts[3]).not.toContain("Start of a partial read")
 			expect((await run()).result).toBe("idle")
 			expect(prompts).toHaveLength(4)
+			const current = await apiJson<{ version: number }>(entry, { signal })
+			expect(current.status).toBe(200)
+			expect((await apiJson(entry, { method: "DELETE", signal })).status).toBe(200)
+			expect((await apiJson(entry, { signal })).status).toBe(404)
+			await publish("Recreate notes after deletion")
+			expect((await run()).result).toBe("folded")
+			expect(prompts[4]).toContain("Recreate notes after deletion")
+			expect(prompts[4]).not.toContain("Both facts")
+			expect((await apiJson(entry, { signal })).body).toMatchObject({
+				version: current.body.version + 2,
+				content: "Both facts",
+			})
 		} finally {
 			try {
 				await worker?.stop()

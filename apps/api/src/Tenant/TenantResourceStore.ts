@@ -2499,12 +2499,17 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return row === undefined ? null : decodeMemoryRow(row)
 	}
 
-	const getMemoryByPathV2 = (storeId: string, path: string): TenantMemoryRecord | null => {
+	const getMemoryByPathV2 = (
+		storeId: string,
+		path: string,
+		includeDeleted?: true,
+	): TenantMemoryRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ? AND status = 'present'",
+			"SELECT * FROM memories_v2 WHERE memory_store_id = ? AND path = ? AND (status = 'present' OR ? = 1)",
 			storeId,
 			path,
+			includeDeleted === true ? 1 : 0,
 		)
 		return row === undefined ? null : decodeMemoryRow(row)
 	}

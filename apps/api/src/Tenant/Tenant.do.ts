@@ -1158,6 +1158,7 @@ export type TenantObjectShape = {
 	readonly getMemoryByPathV2: (
 		storeId: string,
 		path: string,
+		includeDeleted?: true,
 	) => Effect.Effect<TenantMemoryRecord | null>
 	readonly writeMemoryV2: (input: {
 		readonly id: string
