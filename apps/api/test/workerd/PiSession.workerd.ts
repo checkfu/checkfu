@@ -1,3 +1,4 @@
+import { Checkfu } from "@checkfu/sdk"
 import type { ListRunIndexResponse } from "@checkfu/sdk/Api"
 import { MAX_ARTIFACT_PATH_LENGTH, MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { Schema } from "effect"
@@ -58,6 +59,7 @@ import { TEST_MODEL, TEST_MODEL_PRICE, testModelCost } from "./TestModel.ts"
 
 const startedSubagent = (output: string | undefined) =>
 	/Started subagent ([A-Za-z0-9_]+)/u.exec(output ?? "")?.[1] ?? ""
+const buildPrompt = (name: string) => `Run the build with ${name}.`
 const processOf = (output: string | undefined) =>
 	/background process (p[0-9a-f]{12})/u.exec(output ?? "")?.[1] ?? ""
 
@@ -3194,183 +3196,222 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(outputs[10]).toContain("late")
 	}, 300_000)
 
-	it("starts a server in the background, keeps working, and is told when it prints listening", async () => {
-		fakeOpenAI.setHandler((req) => {
-			const id = processOf(req.toolOutputs[0])
-			const steps: ReadonlyArray<FakeOpenAIAction> = [
-				{
-					kind: "tool_call",
-					name: "process_start",
-					arguments: {
-						command: String.raw`sleep 3; printf 'listening on 8080\nlistening on 8081\n'; sleep 300`,
+	describe.concurrent("background processes", () => {
+		const builds = [
+			{ name: "process_start", arguments: { command: "sleep 5; exit 3", wake_on_exit: true } },
+			{ name: "bash", arguments: { command: "sleep 8; exit 3", wait_seconds: 2 } },
+		]
+		beforeAll(() => {
+			fakeOpenAI.setHandler((req) => {
+				const build = builds.find(({ name }) => req.lastUserText === buildPrompt(name))
+				if (build && req.toolOutputs.length === 0) {
+					return { kind: "tool_call", ...build }
+				}
+				if (req.lastUserText === "Build it." && req.toolOutputs.length === 0) {
+					return bash("echo started; sleep 300")
+				}
+				if (req.lastUserText === "Get ready.") {
+					return { kind: "reply", text: "Ready." }
+				}
+				if (req.lastUserText !== "Start the server.") {
+					return { kind: "reply", text: `Heard: ${req.lastUserText}` }
+				}
+				const id = processOf(req.toolOutputs[0])
+				const steps: ReadonlyArray<FakeOpenAIAction> = [
+					{
+						kind: "tool_call",
+						name: "process_start",
+						arguments: {
+							command: String.raw`sleep 3; printf 'listening on 8080\nlistening on 8081\n'; sleep 300`,
+						},
 					},
-				},
-				{ kind: "tool_call", name: "bash", arguments: { command: "echo still working" } },
-				{
-					kind: "tool_call",
-					name: "process_watch",
-					arguments: { process_id: id, pattern: "listening", timeout_seconds: 60 },
-				},
-				{
-					kind: "tool_call",
-					name: "process_watch",
-					arguments: {
-						process_id: id,
-						pattern: "listening",
-						offset: Number(/from offset (\d+)/u.exec(req.toolOutputs[2] ?? "")?.[1] ?? 0),
-						timeout_seconds: 5,
+					{ kind: "tool_call", name: "bash", arguments: { command: "echo still working" } },
+					{
+						kind: "tool_call",
+						name: "process_watch",
+						arguments: { process_id: id, pattern: "listening", timeout_seconds: 60 },
 					},
-				},
-				{ kind: "tool_call", name: "process_list", arguments: {} },
-				{ kind: "tool_call", name: "process_stop", arguments: { process_id: id } },
-				{ kind: "tool_call", name: "process_list", arguments: {} },
-				{ kind: "tool_call", name: "process_read", arguments: { process_id: id } },
-			]
-			return steps[req.toolOutputs.length] ?? { kind: "reply", text: "Server checked." }
+					{
+						kind: "tool_call",
+						name: "process_watch",
+						arguments: {
+							process_id: id,
+							pattern: "listening",
+							offset: Number(/from offset (\d+)/u.exec(req.toolOutputs[2] ?? "")?.[1] ?? 0),
+							timeout_seconds: 5,
+						},
+					},
+					{ kind: "tool_call", name: "process_list", arguments: {} },
+					{ kind: "tool_call", name: "process_stop", arguments: { process_id: id } },
+					{ kind: "tool_call", name: "process_list", arguments: {} },
+					{ kind: "tool_call", name: "process_read", arguments: { process_id: id } },
+				]
+				return steps[req.toolOutputs.length] ?? { kind: "reply", text: "Server checked." }
+			})
 		})
-		const session = await createSession()
-		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage("Start the server.")] },
-		})
-		expect(sent.status).toBe(200)
-		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 180_000)
-		const outputs = (await listAllEvents(session.id))
-			.filter((e) => e.type === "agent.tool_result")
-			.map((e) => e.content?.map((block) => block.text).join("") ?? "")
-		const id = processOf(outputs[0])
-		expect(id).not.toBe("")
-		expect(outputs[1]).toContain("still working")
-		expect(outputs[2]).toContain(`${id} printed a matching line: listening on 8080`)
-		expect(outputs[3]).toContain(`${id} printed a matching line: listening on 8081`)
-		expect(outputs[4]).toContain(`${id} | running`)
-		expect(outputs[5]).toContain(`Stopped ${id}.`)
-		expect(outputs[6]).not.toContain(id)
-		expect(outputs[7]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
-	}, 240_000)
+		it("starts a server in the background, keeps working, and is told when it prints listening", async ({
+			expect,
+		}) => {
+			const session = await createSession()
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage("Start the server.")] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 180_000)
+			const outputs = (await listAllEvents(session.id))
+				.filter((e) => e.type === "agent.tool_result")
+				.map((e) => e.content?.map((block) => block.text).join("") ?? "")
+			const id = processOf(outputs[0])
+			expect(id).not.toBe("")
+			expect(outputs[1]).toContain("still working")
+			expect(outputs[2]).toContain(`${id} printed a matching line: listening on 8080`)
+			expect(outputs[3]).toContain(`${id} printed a matching line: listening on 8081`)
+			expect(outputs[4]).toContain(`${id} | running`)
+			expect(outputs[5]).toContain(`Stopped ${id}.`)
+			expect(outputs[6]).not.toContain(id)
+			expect(outputs[7]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
+		}, 240_000)
 
-	it.each([
-		{ name: "process_start", arguments: { command: "sleep 5; exit 3", wake_on_exit: true } },
-		{ name: "bash", arguments: { command: "sleep 8; exit 3", wait_seconds: 2 } },
-	])("starts a turn when a process left by $name ends", { timeout: 240_000 }, async (left) => {
-		fakeOpenAI.setHandler((req) =>
-			req.lastUserText === "Run the build." && req.toolOutputs.length === 0
-				? { kind: "tool_call", ...left }
-				: { kind: "reply", text: `Heard: ${req.lastUserText}` },
-		)
-		const session = await createSession()
-		await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage("Run the build.")] },
-		})
-		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2, 180_000)
-		const events = await listAllEvents(session.id)
-		const id = processOf(events.find((e) => e.type === "agent.tool_result")?.content?.[0]?.text)
-		expect(events.findLast((e) => e.type === "agent.message")?.content?.[0]?.text).toContain(
-			`Background process ${id} exited with code 3.`,
-		)
-	})
-
-	it("records the machine time of a run's verify step, an API call and a process left running", async () => {
-		fakeOpenAI.setHandler(() => ({ kind: "reply", text: "Ready." }))
-		const session = await createSession()
-		const created = await apiJson(`/v1/sessions/${session.id}/runs`, {
-			method: "POST",
-			body: {
-				prompt: "Get ready.",
-				verify: { command: "sleep 2" },
-				wait: true,
-				timeout_ms: 120_000,
+		it.for(builds)(
+			"starts a turn when a process left by $name ends",
+			{ timeout: 240_000 },
+			async (left, { expect }) => {
+				const session = await createSession()
+				await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: { events: [userMessage(buildPrompt(left.name))] },
+				})
+				await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2, 180_000)
+				const events = await listAllEvents(session.id)
+				const id = processOf(events.find((e) => e.type === "agent.tool_result")?.content?.[0]?.text)
+				expect(events.findLast((e) => e.type === "agent.message")?.content?.[0]?.text).toContain(
+					`Background process ${id} exited with code 3.`,
+				)
 			},
-		})
-		expect(created.body).toMatchObject({ verification: { status: "passed" } })
-		const started = await apiJson(`/v1/sessions/${session.id}/processes`, {
-			method: "POST",
-			body: { command: "sleep 600" },
-		})
-		expect(started.status).toBe(201)
-		const reported = async (reason: string) =>
-			(await listAllEvents(session.id))
-				.filter((event) => event.type === "session.machine_used" && event.reason === reason)
-				.reduce((sum, event) => sum + Number(event.machine?.duration_ms), 0)
-		// The fixture's machines look for idleness every ten seconds: this takes a second look.
-		await expect
-			.poll(() => reported("background_process"), { timeout: 200_000, interval: 1000 })
-			.toBeGreaterThanOrEqual(12_000)
-		expect(await reported("verify")).toBeGreaterThanOrEqual(2000)
-		await expect
-			.poll(() => reported("request"), { timeout: 90_000, interval: 1000 })
-			.toBeGreaterThan(0)
+		)
 
-		const admit = (new_work: "allowed" | "paused") =>
-			apiJson("/v1/workspaces/ws_default", { method: "POST", body: { admission: { new_work } } })
-		expect((await admit("paused")).status).toBe(200)
-		try {
+		it("records the machine time of a run's verify step, an API call and a process left running", async ({
+			expect,
+		}) => {
+			// Pausing admission must not interfere with the other sessions.
+			const workspace = await createResource<{ id: string }>("/v1/workspaces", {
+				name: "Machine accounting",
+			})
+			const client = new Checkfu({
+				baseURL: baseUrl,
+				apiKey: TEST_API_KEY,
+				workspace: workspace.id,
+			})
+			const agent = await client.agents.create({ name: "Accounting", model: TEST_MODEL })
+			const environment = await client.environments.create({ name: "Accounting" })
+			const scoped = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				workspace: workspace.id,
+				agentId: () => agent.id,
+				environmentId: () => environment.id,
+			})
+			const session = await scoped.createSession()
+			const created = await scoped.apiJson(`/v1/sessions/${session.id}/runs`, {
+				method: "POST",
+				body: {
+					prompt: "Get ready.",
+					verify: { command: "sleep 2" },
+					wait: true,
+					timeout_ms: 120_000,
+				},
+			})
+			expect(created.body).toMatchObject({ verification: { status: "passed" } })
+			const started = await scoped.apiJson(`/v1/sessions/${session.id}/processes`, {
+				method: "POST",
+				body: { command: "sleep 600" },
+			})
+			expect(started.status).toBe(201)
+			const reported = async (reason: string) =>
+				(await scoped.listAllEvents(session.id))
+					.filter((event) => event.type === "session.machine_used" && event.reason === reason)
+					.reduce((sum, event) => sum + Number(event.machine?.duration_ms), 0)
+			// The fixture's machines look for idleness every ten seconds: this takes a second look.
 			await expect
-				.poll(() => loggedAbout(workerLogs, "Machine asleep", session.id), { timeout: 60_000 })
+				.poll(() => reported("background_process"), { timeout: 200_000, interval: 1000 })
+				.toBeGreaterThanOrEqual(12_000)
+			expect(await reported("verify")).toBeGreaterThanOrEqual(2000)
+			await expect
+				.poll(() => reported("request"), { timeout: 90_000, interval: 1000 })
+				.toBeGreaterThan(0)
+
+			const admit = (new_work: "allowed" | "paused") =>
+				apiJson(`/v1/workspaces/${workspace.id}`, {
+					method: "POST",
+					body: { admission: { new_work } },
+				})
+			expect((await admit("paused")).status).toBe(200)
+			try {
+				await expect
+					.poll(() => loggedAbout(workerLogs, "Machine asleep", session.id), { timeout: 60_000 })
+					.toBe(true)
+			} finally {
+				expect((await admit("allowed")).status).toBe(200)
+			}
+
+			const left = await scoped.createSession()
+			await scoped.apiJson(`/v1/sessions/${left.id}/runs`, {
+				method: "POST",
+				body: { prompt: "Get ready.", wait: true, timeout_ms: 120_000 },
+			})
+			const last = await scoped.apiJson(`/v1/sessions/${left.id}/processes`, {
+				method: "POST",
+				body: { command: "sleep 600" },
+			})
+			expect(last.status).toBe(201)
+			await sleep(3000)
+			expect(
+				(await scoped.apiJson(`/v1/sessions/${left.id}/archive`, { method: "POST" })).status,
+			).toBe(200)
+			await expect
+				.poll(
+					async () =>
+						(await scoped.listAllEvents(left.id)).some(
+							(event) =>
+								event.type === "session.machine_used" && event.reason === "background_process",
+						),
+					{ timeout: 60_000, interval: 1000 },
+				)
 				.toBe(true)
-		} finally {
-			expect((await admit("allowed")).status).toBe(200)
-		}
+		}, 360_000)
 
-		const left = await createSession()
-		await apiJson(`/v1/sessions/${left.id}/runs`, {
-			method: "POST",
-			body: { prompt: "Get ready.", wait: true, timeout_ms: 120_000 },
-		})
-		const last = await apiJson(`/v1/sessions/${left.id}/processes`, {
-			method: "POST",
-			body: { command: "sleep 600" },
-		})
-		expect(last.status).toBe(201)
-		await sleep(3000)
-		expect((await apiJson(`/v1/sessions/${left.id}/archive`, { method: "POST" })).status).toBe(200)
-		await expect
-			.poll(
-				async () =>
-					(await listAllEvents(left.id)).some(
-						(event) =>
-							event.type === "session.machine_used" && event.reason === "background_process",
-					),
-				{ timeout: 60_000, interval: 1000 },
+		it("records the machine time of a command the session is archived in the middle of", async ({
+			expect,
+		}) => {
+			const session = await createSession()
+			await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage("Build it.")] },
+			})
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).some((event) => event.type === "agent.tool_use"),
+					{ timeout: 120_000, interval: 500 },
+				)
+				.toBe(true)
+			await sleep(15_000)
+			expect((await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })).status).toBe(
+				200,
 			)
-			.toBe(true)
-	}, 360_000)
-
-	it("records the machine time of a command the session is archived in the middle of", async () => {
-		fakeOpenAI.setHandler((req) =>
-			req.toolOutputs.length === 0
-				? { kind: "tool_call", name: "bash", arguments: { command: "echo started; sleep 300" } }
-				: { kind: "reply", text: "Done." },
-		)
-		const session = await createSession()
-		await apiJson(`/v1/sessions/${session.id}/events`, {
-			method: "POST",
-			body: { events: [userMessage("Build it.")] },
-		})
-		await expect
-			.poll(
-				async () =>
-					(await listAllEvents(session.id)).some((event) => event.type === "agent.tool_use"),
-				{ timeout: 120_000, interval: 500 },
-			)
-			.toBe(true)
-		await sleep(15_000)
-		expect((await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })).status).toBe(
-			200,
-		)
-		// The archive does not wait for the machine to stop, so the event can follow its answer.
-		await expect
-			.poll(
-				async () =>
-					(await listAllEvents(session.id)).reduce(
-						(sum, event) => sum + Number(event.machine?.duration_ms ?? 0),
-						0,
-					),
-				{ timeout: 60_000, interval: 500 },
-			)
-			.toBeGreaterThanOrEqual(5000)
-	}, 300_000)
+			// The archive does not wait for the machine to stop, so the event can follow its answer.
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).reduce(
+							(sum, event) => sum + Number(event.machine?.duration_ms ?? 0),
+							0,
+						),
+					{ timeout: 60_000, interval: 500 },
+				)
+				.toBeGreaterThanOrEqual(5000)
+		}, 300_000)
+	})
 
 	it("runs a run's verify step in the machine the agent left and records a failing check on a completed run", async () => {
 		fakeOpenAI.setHandler((req) =>

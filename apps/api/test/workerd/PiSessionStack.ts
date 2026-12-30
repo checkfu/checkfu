@@ -1,3 +1,4 @@
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { SendSessionEventsResponse } from "@checkfu/sdk/Api"
 import { expect } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -37,8 +38,10 @@ export const piSessionHelpers = (at: {
 	readonly baseUrl: () => string
 	readonly agentId: () => string
 	readonly environmentId: () => string
+	readonly workspace?: string
 }) => {
-	const { apiFetch, apiJson } = apiAt(at.baseUrl)
+	const scope = at.workspace === undefined ? undefined : { [WORKSPACE_HEADER]: at.workspace }
+	const { apiFetch, apiJson } = apiAt(at.baseUrl, scope)
 
 	const pollResourceReady = async <T>(
 		resourcePath: string,
@@ -285,6 +288,7 @@ export const piSessionHelpers = (at: {
 			method: "POST",
 			headers: {
 				...AUTH_HEADERS,
+				...scope,
 				"content-type": "application/octet-stream",
 				"content-length": String(bytes.byteLength),
 				...headers,
