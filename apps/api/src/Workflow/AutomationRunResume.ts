@@ -1,4 +1,4 @@
-import { isRunSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
+import { changeSharedPosition, isRunSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
 import type { ReusedBranch, ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -23,7 +23,6 @@ import type {
 	ChildRunOutcome,
 	StoredPendingJoin,
 	StoredPendingParallelBranch,
-	StoredRunPosition,
 } from "./AutomationRunRecords.ts"
 
 const priorItemsOf = (join: Extract<StoredPendingJoin, { readonly kind: "each_child" }>) =>
@@ -377,16 +376,23 @@ export const makeRunResume = ({
 						(min, b) => (b.deadline_at !== undefined ? Math.min(min, b.deadline_at) : min),
 						executionDeadline ?? nowMs + 60_000,
 					)
-					yield* runStub.patchDetails({
-						position_json: JSON.stringify({
-							...position,
-							pending_join: {
-								...pendingJoin,
-								wait_id: nextWaitId,
-								timeout_round: nextRound,
-							},
-						} satisfies StoredRunPosition),
-					})
+					const rearmed = yield* changeSharedPosition(
+						runStub,
+						(latest) => {
+							const join = latest.pending_join
+							if (join?.kind !== "parallel" || join.wait_id !== input.waitId) {
+								return undefined
+							}
+							return {
+								...latest,
+								pending_join: { ...join, wait_id: nextWaitId, timeout_round: nextRound },
+							}
+						},
+						details,
+					)
+					if (!rearmed) {
+						return
+					}
 					yield* runStub.openWait({
 						waitId: nextWaitId,
 						nodeId: pendingJoin.node,
