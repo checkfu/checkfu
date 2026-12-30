@@ -117,6 +117,7 @@ export const isTurnOverMessage = (message: AssistantMessage): boolean =>
 	message.stopReason === "aborted" && message.errorMessage === TURN_ENDED_MESSAGE
 
 const possibleCost = (
+	api: Api,
 	pricing: ModelPricingSnapshot,
 	context: Context,
 	maxOutputTokens: number,
@@ -125,7 +126,7 @@ const possibleCost = (
 		estimateContextTokens(context.messages).tokens +
 		estimateTextTokens(context.systemPrompt ?? "") +
 		estimateTextTokens(JSON.stringify(context.tools ?? []))
-	const cost = possibleRequestCost(pricing, input, maxOutputTokens)
+	const cost = possibleRequestCost(pricing, input, maxOutputTokens, api)
 	return cost === undefined ? {} : { max_cost_micro_usd: cost }
 }
 
@@ -177,7 +178,7 @@ export const recordModelRequests = (
 				...pricing,
 				window_tokens: findProvider(model.provider) === undefined ? null : model.contextWindow,
 			}),
-			...possibleCost(pricing, context, options?.maxTokens ?? model.maxTokens),
+			...possibleCost(admittedModel.api, pricing, context, options?.maxTokens ?? model.maxTokens),
 		}
 		const turnOver = () => signal?.aborted === true || (!betweenTurns && turn() !== input.turn)
 		const ensureActive = () => {

@@ -203,6 +203,7 @@ export const possibleRequestCost = (
 	pricing: ModelPricingSnapshot,
 	inputTokens: number,
 	maxOutputTokens: number,
+	api: Api,
 ): number | undefined => {
 	if (pricing.type === "unknown") {
 		return undefined
@@ -225,7 +226,8 @@ export const possibleRequestCost = (
 		rates.cache_write !== 0 &&
 		(rates.cache_write !== rates.input || pricing.source === OPERATOR_PRICE_SOURCE)
 	const shapes: Array<Usage> = [request]
-	if (pricesWrites) {
+	// These adapters report hour writes separately, even when ordinary writes are free.
+	if (pricesWrites || api === "anthropic-messages" || api === "bedrock-converse-stream") {
 		const write = { ...request, input: 0, cacheRead: 0, cacheWrite: input }
 		shapes.push(write, { ...write, cacheWrite1h: input })
 	}

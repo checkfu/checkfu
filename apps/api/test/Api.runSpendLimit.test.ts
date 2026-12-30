@@ -259,7 +259,10 @@ const delegating = async (
 const admitted = { allowed: true, capped: true }
 const refused = { allowed: false, reason: "budget_reached" }
 
-it("refuses a request whose cache reads could exceed the run cap before dispatch", () =>
+it.each([
+	{ provider: "openai", id: "gpt-4.1", cacheRead: 5, expected: 5300 },
+	{ provider: "anthropic", id: "claude-sonnet-5-6", cacheRead: 0.5, expected: 2300 },
+])("caps $provider cache charges before dispatch", (test) =>
 	delegating(
 		({ parent, holder }) =>
 			Effect.gen(function* () {
@@ -298,25 +301,26 @@ it("refuses a request whose cache reads could exceed the run cap before dispatch
 						settle: () => Promise.resolve({ ok: true as const }),
 					}),
 				)
-				const model = models.getModel("openai", "gpt-4.1")
+				const model = models.getModel(test.provider, test.id)
 				if (model === undefined) {
 					throw new Error("Expected test model")
 				}
 				yield* Effect.promise(() =>
 					models
 						.streamSimple(
-							{ ...model, cost: { input: 1, output: 3, cacheRead: 5, cacheWrite: 0 } },
+							{ ...model, cost: { input: 1, output: 3, cacheRead: test.cacheRead, cacheWrite: 0 } },
 							// The estimator counts 999 tokens here and one for the empty tool list.
 							{ messages: [{ role: "user", content: "x".repeat(3496), timestamp: 1 }] },
 							{ maxTokens: 100 },
 						)
 						.result(),
 				)
-				expect({ reservations, sends }).toEqual({ reservations: [5300], sends: 0 })
+				expect({ reservations, sends }).toEqual({ reservations: [test.expected], sends: 0 })
 				expect((yield* holder.getState())?.spend.turnSpendStop).toBe("budget_reached")
 			}),
 		{ run: 2000 },
-	))
+	),
+)
 
 it.each<{ readonly session?: number; readonly run?: number }>([{ session: 1000 }, { run: 1000 }])(
 	"holds a turn and its subagents together to one limit: %o",
