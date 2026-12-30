@@ -6194,6 +6194,13 @@ const Auth = HttpApiGroup.make("auth")
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
 			success: Schema.Struct({
 				type: Schema.Literal("authentication_verified"),
+				permissions: Schema.optionalKey(
+					Schema.Struct({
+						workspace_default_models_write: Schema.Boolean.annotate({
+							description: "Whether this credential can change the workspace's default models.",
+						}),
+					}),
+				),
 				workspace_id: Schema.optionalKey(
 					WorkspaceId.annotate({
 						description: "Effective workspace selected by this credential and request.",

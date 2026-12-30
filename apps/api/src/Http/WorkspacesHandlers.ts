@@ -43,7 +43,7 @@ import { sameWorkspaceModel } from "../Tenant/TenantControlPlaneStore.ts"
 import { parsePositionCursor } from "../Tenant/TenantPages.ts"
 import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
 import { ApiCaller, CheckfuApi } from "./Api.ts"
-import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
+import { AuthenticatedApiKeyWorkspace, maySetWorkspaceModels } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject, reusedKey, sha256Json, rejectArchived } from "./HttpHelpers.ts"
 import { byResourceName } from "./Listing.ts"
 import { makeModelCheck } from "./ModelCheck.ts"
@@ -355,7 +355,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 					}
 					if (
 						(payload.default_model !== undefined || payload.default_fast_model !== undefined) &&
-						(yield* ApiCaller) !== "root"
+						!(yield* maySetWorkspaceModels)
 					) {
 						return yield* reject(
 							403,

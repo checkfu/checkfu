@@ -424,6 +424,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						expect(verified.status).toBe(200)
 						expect(yield* Effect.promise(() => verified.json())).toEqual({
 							type: "authentication_verified",
+							permissions: { workspace_default_models_write: true },
 							workspace_id: "ws_default",
 						})
 						expect(verified.headers.get("cache-control")).toBe("no-store")

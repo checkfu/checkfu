@@ -38,7 +38,7 @@ import * as References from "effect/References"
 import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
-import { AuthenticationLive, callerRole } from "./ApiKeyAuth.ts"
+import { AuthenticationLive, callerRole, maySetWorkspaceModels } from "./ApiKeyAuth.ts"
 import { ActivityLive } from "./ActivityHandlers.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { CustodyLive } from "./CustodyHandlers.ts"
@@ -136,6 +136,7 @@ const AuthLive = HttpApiBuilder.group(CheckfuApi, "auth", (handlers) =>
 				const role = yield* callerRole
 				return {
 					type: "authentication_verified" as const,
+					permissions: { workspace_default_models_write: yield* maySetWorkspaceModels },
 					workspace_id: yield* CurrentWorkspace,
 					...(role === undefined ? {} : { role }),
 				}

@@ -3491,9 +3491,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["role", "type", "workspace_id"],
+						"fields": ["permissions", "role", "type", "workspace_id"],
 						"requiredFields": ["type"],
-						"schemaHash": "8fd1e4d5f6eed634dcf1e85d86bdc903d657ee5a52b4a8238582da668a47d418"
+						"schemaHash": "6cf4d47b8394388525c2807a5a30684a282f0b78d2ec943a9e762083f832495d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
