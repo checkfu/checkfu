@@ -209,6 +209,8 @@ describe(
 				expect(await run("another", { model_spend_limit_micro_usd: 2_000_000 })).toMatchObject({
 					turn: 5,
 				})
+				expect(await run("ordinary follow-up")).toMatchObject({ turn: 6 })
+				expect(await run("ordinary again")).toMatchObject({ turn: 6 })
 				const queued = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
 					`${path}/inputs`,
 					{ headers },
@@ -219,6 +221,8 @@ describe(
 					{ turn: 3 },
 					{ turn: 4 },
 					{ turn: 5 },
+					{ turn: 6 },
+					{ turn: 6 },
 				])
 				for (const row of queued.body.data.slice(2, 4)) {
 					expect(
@@ -228,7 +232,7 @@ describe(
 			} finally {
 				hold.resolve()
 			}
-			await settled(session, 5)
+			await settled(session, 6)
 			const runs = await apiJson<{ readonly data: ReadonlyArray<SessionRun> }>(`${path}/runs`, {
 				headers,
 			})
@@ -236,6 +240,7 @@ describe(
 				{ turn: 1, status: "completed" },
 				{ turn: 2, status: "completed" },
 				{ turn: 5, status: "completed" },
+				{ turn: 6, status: "completed" },
 			])
 		})
 		it("lists waiting messages at capacity, refuses overflow and reuses a cancelled slot", async () => {

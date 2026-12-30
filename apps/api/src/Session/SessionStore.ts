@@ -533,18 +533,19 @@ export const acceptsSteering = ({ state, details }: Pick<SessionSnapshot, "state
 	!details.archived &&
 	!details.interrupted
 
-/** A message with its own run settings must keep its turn. */
-export const needsOwnTurn = (
-	{ images, turn }: SessionPendingInputPayload,
-	context: SessionExtendedContext,
-) =>
-	images.length > 0 ||
+const turnHasSettings = (turn: number, context: SessionExtendedContext) =>
 	[
 		context.output_contracts,
 		context.verify_steps,
 		context.run_spend_limits,
 		context.replay_calls,
 	].some((byTurn) => byTurn?.[String(turn)] !== undefined)
+
+/** A message with its own run settings must keep its turn. */
+export const needsOwnTurn = (
+	{ images, turn }: SessionPendingInputPayload,
+	context: SessionExtendedContext,
+) => images.length > 0 || turnHasSettings(turn, context)
 
 /** One call of a history import, as the session object took it. */
 export type ImportHistoryResult =
@@ -1578,10 +1579,11 @@ export const makeSessionStore = (
 		)
 	}
 
-	// Settings belong to a turn, so a configured run must never join an earlier message and replace its settings.
+	// A configured run must neither replace earlier settings nor lend its settings to later messages.
 	const turnForInput = (
 		actor: string | null,
 		currentTurn: number,
+		contextJson?: string,
 		settings?: RunSettings,
 	): number => {
 		const last = sqlOne(
@@ -1593,7 +1595,11 @@ export const makeSessionStore = (
 		return (settings === undefined || !hasRunSettings(settings)) &&
 			last !== undefined &&
 			lastTurn !== null &&
-			rowNullableString(last, "actor") === actor
+			rowNullableString(last, "actor") === actor &&
+			!turnHasSettings(
+				lastTurn,
+				decodeSessionExtendedContext(contextJson ?? runtimeStore.getDetails().system_context_json),
+			)
 			? lastTurn
 			: nextTurn(lastTurn ?? currentTurn, last)
 	}
@@ -2021,7 +2027,11 @@ export const makeSessionStore = (
 				return null
 			}
 			const { eventId, payload, eventJson } = due
-			const turn = turnForInput(actorOf(JSON.parse(eventJson)), snapshot.state.turn)
+			const turn = turnForInput(
+				actorOf(JSON.parse(eventJson)),
+				snapshot.state.turn,
+				snapshot.details.system_context_json,
+			)
 			sql.exec(
 				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
 				eventId,
@@ -2166,8 +2176,22 @@ export const makeSessionStore = (
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	// The settings a waiting run was sent with are kept by turn, so they go when nothing waits for that turn.
-	const clearRunSettings = (turn: number): void => {
+	// A late steer can join a configured turn but never owns its settings. Older queues can have
+	// several original messages with no record of which supplied the settings, so keep their cap.
+	const removeWaitingInput = (inputId: string, turn: number): void => {
+		sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+		const original = sqlOne(
+			sql,
+			`SELECT p.input_id FROM pending_inputs p JOIN events e ON e.event_id = p.input_id
+			 WHERE e.turn = ? AND NOT EXISTS (
+			   SELECT 1 FROM events r WHERE r.seq > e.seq AND r.type = 'user.message_requeued'
+			     AND json_extract(r.payload_json, '$.requeued_event_id') = p.input_id
+			 ) LIMIT 1`,
+			turn,
+		)
+		if (original !== undefined) {
+			return
+		}
 		sql.exec(
 			"UPDATE session_details SET system_context_json = json_remove(system_context_json, ?, ?, ?, ?) WHERE id = 1",
 			`$.output_contracts."${turn}"`,
@@ -2248,9 +2272,9 @@ export const makeSessionStore = (
 			if (first === undefined) {
 				return null
 			}
-			for (const { inputId } of late) {
+			for (const { inputId, payload } of late) {
+				removeWaitingInput(inputId, payload.turn)
 				sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
-				sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
 			}
 			forgetReceiptsInTx(late.map(({ inputId }) => inputId))
 			const kept = new Set(listPendingInputs().map(({ payload }) => payload.turn))
@@ -2259,7 +2283,6 @@ export const makeSessionStore = (
 				if (kept.has(left)) {
 					continue
 				}
-				clearRunSettings(left)
 				// Keeps the number from the next message, whose run would answer to the dropped one's ID.
 				if (left > 1) {
 					sql.exec(
@@ -2386,11 +2409,8 @@ export const makeSessionStore = (
 			if (queued === undefined) {
 				return undefined
 			}
-			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
 			const turn = rowNumber(queued, "turn")
-			if (!listPendingInputs().some(({ payload }) => payload.turn === turn)) {
-				clearRunSettings(turn)
-			}
+			removeWaitingInput(inputId, turn)
 			const event = sqlOne(
 				sql,
 				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
@@ -4860,7 +4880,7 @@ FROM session_meta WHERE id=1`,
 					const turn =
 						priorRows.length === 0
 							? nextTurn(before.turn, rows[0])
-							: turnForInput(actor, before.turn, input)
+							: turnForInput(actor, before.turn, snapshot.details.system_context_json, input)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins
 						? reduceSession(before, { type: "start_turn", runId: input.runId, turn })
@@ -4928,7 +4948,12 @@ FROM session_meta WHERE id=1`,
 				if (currentDepth >= input.maxPending && !startsWaiting) {
 					return { status: "queue_full" as const, queue_length: currentDepth }
 				}
-				const targetTurn = turnForInput(actor, before.turn, input)
+				const targetTurn = turnForInput(
+					actor,
+					before.turn,
+					snapshot.details.system_context_json,
+					input,
+				)
 				// As for a message that comes due: what held the waiting messages back is over.
 				const state = startsWaiting ? { ...before, lastStopReason: null } : before
 				if (startsWaiting) {
