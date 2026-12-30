@@ -19,7 +19,7 @@ import { AutomationRunRow, RunPage } from "../effect-ui/AutomationReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
-import { mayWrite, ReadRole } from "../effect-ui/WorkspaceRole.ts"
+import { accessFailure, mayWrite, ReadRole, RetryRole } from "../effect-ui/WorkspaceRole.ts"
 import { rerunButton } from "./AutomationRunAttempt.ts"
 
 const styles = stylex.create({
@@ -55,7 +55,7 @@ const pathId = (run: number) => `automation-run-path-${run}`
 const runIsInProgress = (status: AutomationRunStatus) => status === "queued" || status === "running"
 
 const WaitResolution = Schema.Literals(["approved", "declined", "cancelled"])
-const Event = UiSchema.TaggedEnum({
+const fields = {
 	Link: { href: Schema.String },
 	TogglePath: { id: Schema.String, open: Schema.Boolean },
 	Rerun: { runId: Schema.String, start: Schema.String },
@@ -66,7 +66,9 @@ const Event = UiSchema.TaggedEnum({
 		visit: Schema.optionalKey(Schema.Int),
 		resolution: WaitResolution,
 	},
-})
+}
+const Event = UiSchema.TaggedEnum(fields)
+const Message = UiSchema.TaggedEnum({ ...fields, RetryAccess: {} })
 const skipReason = (step: AutomationRunStep | undefined) =>
 	step === undefined
 		? "Workflow ended before starting a session."
@@ -92,14 +94,15 @@ export const AutomationRunHistoryRows = Html.component({
 		empty: Schema.String,
 	}),
 	model: Schema.Null,
-	message: Event,
+	message: Message,
 	events: Event,
 	restore: false,
 	queries: { role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false } },
 })
 	.make({
 		init: () => null,
-		update: ($, event) => $.emit(event),
+		update: ($, event) =>
+			event._tag === "RetryAccess" ? $.run(RetryRole.make({ visit: 0 })) : $.emit(event),
 		view: (h) => {
 			const {
 				automation,
@@ -171,20 +174,22 @@ export const AutomationRunHistoryRows = Html.component({
 			}
 			const waitingControls = ({ id, run, wait, branch_waits, status }: RunRow) => {
 				const decide = (resolution: typeof WaitResolution.Type, label: string) =>
-					Button(h, { size: "sm", variant: "outline" })
-						.attr("aria-label", `${label}${resolution === "cancelled" ? "" : " run"} #${run}`)
-						.disabled(controlsBlocked)
-						.on(
-							"click",
-							Event.ResolveWait({
-								run,
-								runId: id,
-								node: wait?.node ?? null,
-								resolution,
-								...(wait?.visit === undefined ? {} : { visit: wait.visit }),
-							}),
-						)
-						.children(label)
+					!mayWrite(h.queries.role)
+						? null
+						: Button(h, { size: "sm", variant: "outline" })
+								.attr("aria-label", `${label}${resolution === "cancelled" ? "" : " run"} #${run}`)
+								.disabled(controlsBlocked)
+								.on(
+									"click",
+									Event.ResolveWait({
+										run,
+										runId: id,
+										node: wait?.node ?? null,
+										resolution,
+										...(wait?.visit === undefined ? {} : { visit: wait.visit }),
+									}),
+								)
+								.children(label)
 				if (branch_waits !== undefined) {
 					const count = branch_waits.length
 					const href = links.run(run, filter, pageForRun(run))
@@ -252,7 +257,7 @@ export const AutomationRunHistoryRows = Html.component({
 			}
 			const when = ({ created_at }: RunRow) =>
 				h.time.attrs({ datetime: created_at, ...sx(styles.runTime) }).children(timeAgo(created_at))
-			return narrowHistory
+			const history = narrowHistory
 				? h.ul.attrs({ role: "list", ...sx(styles.runCards) }).children(
 						rows.map((item) =>
 							h.li
@@ -298,6 +303,8 @@ export const AutomationRunHistoryRows = Html.component({
 							{ key: "when", heading: "When", style: ui.muted, cell: when },
 						],
 					})
+			const failure = accessFailure(h, h.queries.role, Message.RetryAccess())
+			return failure === null ? history : h.div.attrs(sx(styles.stack)).children(failure, history)
 		},
 	})
-	.pipe(Component.provide([ReadRole.layer]))
+	.pipe(Component.provide([ReadRole.layer, RetryRole.layer]))

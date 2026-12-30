@@ -1381,8 +1381,12 @@ it.each([
 	let accepted = false
 	let acceptedReads = 0
 	let settled = false
+	const access = Promise.withResolvers<void>()
 	const sent = stubApi(({ method, path }) => {
 		const { pathname } = new URL(path, "https://app.test")
+		if (pathname === "/v1/auth/verify") {
+			return access.promise.then(() => ({ body: { role: "member" } }))
+		}
 		if (
 			method === "POST" &&
 			pathname === "/v1/automation_runs/" + run.id + "/" + operation.endpoint
@@ -1411,7 +1415,9 @@ it.each([
 	try {
 		await page.findByText(first.message)
 		expect(page.getByText("No value for trigger.body.amount")).toBeDefined()
-		expect(page.getByRole("button", { name: "Decline run #1" })).toBeDefined()
+		expect(page.queryByRole("button", { name: "Decline run #1" })).toBeNull()
+		access.resolve()
+		expect(await page.findByRole("button", { name: "Decline run #1" })).toBeDefined()
 		await click(
 			page.getByRole("button", {
 				name: operation.action === "Approve" ? "Approve run #1" : "Cancel run #1",
@@ -1426,6 +1432,7 @@ it.each([
 		)
 		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1)
 	} finally {
+		access.resolve()
 		await page.unmount()
 	}
 })

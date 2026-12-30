@@ -168,9 +168,16 @@ const runEnding = (run: CommandRun, sessionKept: boolean): RunEnding => {
 			return { _tag: "Paused" }
 		default: {
 			if (run.held_by) {
+				const reason = run.held_by.type
+				const remedy =
+					reason === "budget_reached"
+						? " Raise the spend limit first."
+						: reason === "budget_unavailable"
+							? " Restore access to the spend limit first."
+							: ""
 				return {
 					_tag: "Failed",
-					message: `Session ${run.session_id} holds a message, because the turn before it stopped (${run.held_by.type}). Send another message to continue.`,
+					message: `Session ${run.session_id} holds a message, because the turn before it stopped (${reason}).${remedy} Send another message to continue.`,
 					exitCode: FAILURE_EXIT_CODE,
 				}
 			}
@@ -563,7 +570,7 @@ const executeRun = (
 					})
 				}),
 			)
-		while (!isSettled(run)) {
+		while (!isSettled(run) && !run.held_by) {
 			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 			const polled = yield* client.api.sessions
 				.getRun({ params: { session_id: sessionId, run_id: run.id } })

@@ -4,7 +4,10 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest"
 import type { JsonAutomation, JsonAutomationRun } from "@checkfu/sdk/client"
 import type { BudgetStop } from "../src/budget-stop.ts"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
-import { mountRoute, stubApi } from "./native-dom.ts"
+import { Effect } from "effect"
+import { BrowserHost } from "effect/ui/html"
+import { AutomationRunHistoryRows } from "../src/pages/AutomationRunHistoryRows.ts"
+import { click, mountView, mountRoute, stubApi } from "./native-dom.ts"
 
 const AUTOMATION = "auto_sweep"
 const SESSION = "sess_auto_sweep_4"
@@ -331,4 +334,42 @@ it("links a failed child run from the problem and from its step", async () => {
 		"/automations/auto_new_orders/runs/12",
 	])
 	expect(links.filter((link) => problem(page.container)?.contains(link))).toHaveLength(1)
+})
+
+it.each(["member", "viewer"])("rechecks access on run history for a %s", async (role) => {
+	let checks = 0
+	stubApi(() => (++checks === 1 ? { status: 503, body: {} } : { body: { role } }))
+	const page = await mountView("/automations", (container) =>
+		BrowserHost.mountEffect(
+			AutomationRunHistoryRows,
+			Effect.succeed({
+				automation: AUTOMATION,
+				start: "start",
+				filter: "all" as const,
+				zone: "UTC",
+				rows: [
+					started,
+					{ ...started, id: "arun_auto_sweep_5", run: 5, status: "running" as const },
+				],
+				pages: [],
+				requested: null,
+				controlsBlocked: false,
+				archived: false,
+				runPending: false,
+				runPaths: {},
+				narrowHistory: role === "viewer",
+				empty: "Empty",
+			}),
+			container,
+		),
+	)
+	const button = () => page.queryByRole("button", { name: "Rerun #4" })
+	const retry = await page.findByRole("button", { name: "Retry access check" })
+	expect(page.queryByRole("button", { name: "Cancel run #5" })).toBeNull()
+	expect(button()).toBeNull()
+	await click(retry)
+	await waitFor(() => expect(page.queryByRole("button", { name: /access/u })).toBeNull())
+	expect(checks).toBe(2)
+	expect(page.queryByRole("button", { name: "Cancel run #5" }) !== null).toBe(role === "member")
+	expect(button() !== null).toBe(role === "member")
 })

@@ -989,7 +989,11 @@ it.skipIf(!required && !chrome)(
 									return new Response(null, { status: 503 })
 								}
 							}
-							if (signedOutProbe && url.pathname === "/v1/sessions/" + firstSessionId) {
+							if (
+								signedOutProbe &&
+								request.method === "HEAD" &&
+								url.pathname === `/v1/sessions/${firstSessionId}/events/stream`
+							) {
 								signedOutProbe = false
 								return new Response(null, { status: 401 })
 							}
@@ -1179,6 +1183,7 @@ it.skipIf(!required && !chrome)(
 									`(()=>{const source=window.runSources[0];source.close();source.dispatchEvent(new Event("error"))})()`,
 								)
 								await seeLinkedStatus("Status unavailable")
+								expect(signedOutProbe).toBe(false)
 								await click("Refresh status")
 								try {
 									await until(() => sessionReads.length === 3, "a held refresh after sign out")

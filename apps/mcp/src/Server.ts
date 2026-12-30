@@ -495,7 +495,8 @@ const makeCodeMode = (
 	const searchableCatalog =
 		includesOperation === undefined ? catalog : catalog.filter(includesOperation)
 
-	const modelHint = searchableCatalog.some(({ name }) => name === "models_listModels")
+	const offers = (operation: string) => searchableCatalog.some(({ name }) => name === operation)
+	const modelHint = offers("models_listModels")
 		? " For IDs containing a slash, use GET /v1/models with query.search set to the full provider/model ID. Set query.include_unusable to true to include unavailable models. Check the returned provider and ID because search matches substrings."
 		: ""
 	const modelPathHint = (path: string) => (path.startsWith("/v1/models/") ? modelHint : "")
@@ -687,14 +688,19 @@ const makeCodeMode = (
 						),
 					)
 					const session = `/v1/sessions/${String(answer["session_id"])}`
+					const run = `${session}/runs/${String(answer["run_id"])}`
+					const hold =
+						"If a queued run has a non-null held_by, stop polling. After a spend stop, check the spend limit and raise it if needed. Another message in this Session releases the queue."
 					if (answer["status"] === "queued" || answer["status"] === "running") {
-						const read = `The agent has not finished. Read the answer with GET ${session}/runs/${String(answer["run_id"])} until its status is no longer queued or running`
+						const read = offers("sessions_getRun")
+							? `The agent has not finished. Read GET ${run} until it finishes, needs an answer or reports a hold. ${hold}`
+							: "The agent has not finished. Check the run in a client with permission to read Session runs."
 						return {
 							...answer,
 							next:
 								idempotency_key === undefined
-									? `${read}. Sending the message again starts another paid run.`
-									: `${read}, or repeat this call with the same idempotency_key to wait for the same run. Without that key, sending the message again starts another paid run.`,
+									? `${read} Sending the message again starts another paid run.`
+									: `${read} If the run is still in progress without a hold, you can repeat this call with the same idempotency_key. Without that key, sending the message again starts another paid run.`,
 						}
 					}
 					if (answer["status"] !== "requires_action") {
@@ -703,7 +709,12 @@ const makeCodeMode = (
 					const events = `${session}/events`
 					return {
 						...answer,
-						next: `The agent waits for an answer to a tool call. Read it with GET ${events}: stop_reason.event_ids of the newest session.status_idle names it. Answer with POST ${events}: user.tool_confirmation for an approval, user.custom_tool_result for a custom tool. Then read what the agent says with GET ${session}/runs/${String(answer["run_id"])} until its status is no longer queued or running. Another message ends the wait without running the call.`,
+						next:
+							offers("sessions_listEvents") &&
+							offers("sessions_sendSessionEvents") &&
+							offers("sessions_getRun")
+								? `The agent waits for a tool response. Another message ends the wait without running the call. Find the calls in stop_reason.event_ids with GET ${events} using query { order: "desc" }. If needed, use the newest session.status_idle for the IDs and follow next_page as query.page with the same order until you find each call. POST ${events} with user.tool_confirmation for an approval, user.answer for ask_user (question_id is the call event ID, selection is the chosen values), or user.custom_tool_result for other custom tools. Then read what the agent says with GET ${run} until it finishes, needs an answer or reports a hold. ${hold}`
+								: "The agent waits for a tool response. Continue in a client with permission to read and answer Session events. Another message ends the wait without running the call.",
 					}
 				}),
 

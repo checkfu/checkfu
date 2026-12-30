@@ -76,6 +76,14 @@ describe("Code Mode MCP", () => {
 		}
 		const { next } = await answered("requires_action")
 		expect(next).toContain("GET /v1/sessions/sess_1/events")
+		expect(next).toContain('order: "desc"')
+		expect(next).toContain("next_page")
+		expect(next).toContain("stop_reason.event_ids")
+		expect(next).toContain("ask_user")
+		expect(next).toContain("user.answer")
+		expect(next).toContain("question_id")
+		expect(next).toContain("selection")
+		expect(next).toContain("user.custom_tool_result for other custom tools")
 		expect(next).toContain("user.tool_confirmation")
 		expect(next).toContain(
 			"read what the agent says with GET /v1/sessions/sess_1/runs/srun_1 until",
@@ -106,10 +114,13 @@ describe("Code Mode MCP", () => {
 			}
 			const unkeyed = await answered({})
 			expect(unkeyed).toContain("GET /v1/sessions/sess_1/runs/srun_1")
+			expect(unkeyed).toContain("held_by")
+			expect(unkeyed).toContain("spend limit")
 			expect(unkeyed).toContain("Sending the message again starts another paid run.")
 			const keyed = await answered({ idempotency_key: "ticket-42" })
 			expect(keyed).toContain("GET /v1/sessions/sess_1/runs/srun_1")
 			expect(keyed).toContain("the same idempotency_key")
+			expect(keyed).toContain("held_by")
 			expect(keyed).toContain(
 				"Without that key, sending the message again starts another paid run.",
 			)
