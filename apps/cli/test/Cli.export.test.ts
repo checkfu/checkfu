@@ -29,6 +29,23 @@ const rows = (result: CliRunResult) => {
 
 const secret = "s3cret-token-never-in-a-file"
 
+const createCredential = (cli: Effect.Success<typeof makeProjectTestServer>, vaultId: string) =>
+	Effect.gen(function* () {
+		const credential = yield* cli.run(["vaults:credentials", "create", "--vault-id", vaultId], {
+			stdin: JSON.stringify({
+				display_name: "Status",
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: ["https://status.example.com/mcp"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: secret,
+				},
+			}),
+		})
+		expect(credential.exitCode, credential.stderr).toBe(0)
+		return (JSON.parse(credential.stdout) as { readonly id: string }).id
+	})
+
 describe("checkfu export (KIR-876)", () => {
 	it("names what arrives empty or active and which files hold variable values, and stays quiet without them", () =>
 		Effect.runPromise(
@@ -55,7 +72,9 @@ describe("checkfu export (KIR-876)", () => {
 					expect(yield* notes()).not.toMatch(/without their|variable/u)
 
 					yield* create(["memory-stores"], { name: "Customer notes", description: "VIPs" })
-					yield* create(["vaults"], { display_name: "Shop keys" })
+					const vault = yield* create(["vaults"], { display_name: "Shop keys" })
+					const vaultId = (JSON.parse(vault.stdout) as { readonly id: string }).id
+					const credentialId = yield* createCredential(cli, vaultId)
 					const office = yield* create(["environments"], {
 						name: "Office",
 						config: {
@@ -102,7 +121,27 @@ describe("checkfu export (KIR-876)", () => {
 						JSON.parse(nightly.stdout).id,
 					])
 					expect(paused.exitCode, paused.stderr).toBe(0)
+					yield* create(["automations"], {
+						name: "Publish",
+						start: "publish",
+						nodes: {
+							publish: {
+								type: "http",
+								method: "GET",
+								url: "https://status.example.com/mcp",
+								credential: {
+									vault_id: vaultId,
+									credential_id: credentialId,
+								},
+								then: { out: null, error: null },
+							},
+						},
+					})
 					const all = yield* notes()
+					expect(all).toContain("Vault and credential IDs")
+					expect(all).toContain("./automations/publish.yaml")
+					expect(all).not.toContain(credentialId)
+					expect(all).not.toContain(secret)
 					expect(all).toContain("Memory Stores are written without their memories: Customer notes.")
 					expect(all).toContain("checkfu memory-stores:memories create")
 					expect(all).toContain("Vaults are written without their credentials: Shop keys.")
@@ -186,21 +225,7 @@ describe("checkfu export (KIR-876)", () => {
 					const vault = yield* cli.run(["vaults", "create", "--display-name", "Keys"])
 					expect(vault.exitCode, vault.stderr).toBe(0)
 					const { id: vaultId } = JSON.parse(vault.stdout) as { readonly id: string }
-					const credential = yield* cli.run(
-						["vaults:credentials", "create", "--vault-id", vaultId],
-						{
-							stdin: JSON.stringify({
-								display_name: "Status",
-								auth: {
-									type: "static_secret",
-									scope: { match: "exact", targets: ["https://status.example.com/mcp"] },
-									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: secret,
-								},
-							}),
-						},
-					)
-					expect(credential.exitCode, credential.stderr).toBe(0)
+					yield* createCredential(cli, vaultId)
 
 					const target = yield* fs.makeTempDirectoryScoped()
 					const requests: Array<string> = []
@@ -681,7 +706,10 @@ describe("checkfu export (KIR-876)", () => {
 								const yaml = yield* fs.readFileString(path.join(dir, "automations/report.yaml"))
 								return (parse(yaml) as { readonly agent: unknown }).agent
 							})
-						const exported = rows(yield* cli.run(["export", "--path", target], options))
+						const result = yield* cli.run(["export", "--path", target], options)
+						const exported = rows(result)
+						expect(result.stderr).toContain("Agent profiles")
+						expect(result.stderr).toContain("./automations/report.yaml")
 						expect(yield* readAgent(target)).toEqual({
 							path: "../agents/reporter.yaml",
 							profile: "stable",

@@ -295,6 +295,29 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 	const inactiveHooks = resources.flatMap(({ file, resource }) =>
 		resource.type === "webhook" && resource.status !== "active" ? [`./${file}`] : [],
 	)
+	const profiles: Array<string> = []
+	const credentials: Array<string> = []
+	for (const { file, resource } of resources) {
+		if (resource.type !== "automation") {
+			continue
+		}
+		if (resource.agent?.profile !== undefined) {
+			profiles.push(`./${file}`)
+		}
+		if (
+			resource.polling?.credential !== undefined ||
+			Object.values(resource.nodes).some((node) => {
+				const action = node.type === "each" ? node.do : node
+				return (
+					action.type === "tool" ||
+					(action.type === "http" && action.credential !== undefined) ||
+					(action.type === "code" && Object.keys(action.tools ?? {}).length > 0)
+				)
+			})
+		) {
+			credentials.push(`./${file}`)
+		}
+	}
 	const variables = resources.flatMap(({ file, resource }) => {
 		if (resource.type !== "environment") {
 			return []
@@ -327,6 +350,16 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 			? []
 			: [
 					`Paused or disabled Webhooks are written without their delivery status. Applying to another workspace creates them active. Move these files out of the project before applying to keep deliveries off: ${inactiveHooks.join(", ")}.`,
+				]),
+		...(profiles.length === 0
+			? []
+			: [
+					`Agent profiles are not exported. Create the named profiles on the destination Agents before applying ${profiles.join(", ")}.`,
+				]),
+		...(credentials.length === 0
+			? []
+			: [
+					`These Automations keep this workspace's Vault and credential IDs. Replace them with the destination IDs before applying ${credentials.join(", ")}.`,
 				]),
 		...(variables.length === 0
 			? []
