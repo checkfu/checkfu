@@ -60,6 +60,7 @@ import {
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
+	parseRunTrigger,
 	readAutomationStats,
 	readAutomationUserState,
 } from "../src/Workflow/AutomationRunRecords.ts"
@@ -397,6 +398,7 @@ const registerAutomation = (
 	automationId: AutomationId,
 	name: string,
 	graph: AutomationGraph,
+	maxConcurrency = 4,
 ) => {
 	store.upsertConfig({
 		automationId,
@@ -404,7 +406,7 @@ const registerAutomation = (
 		name,
 		status: "active",
 		graphJson: JSON.stringify(graph),
-		maxConcurrency: 4,
+		maxConcurrency,
 	})
 	store.patchDetails({ revision: 1 })
 }
@@ -4628,6 +4630,187 @@ describe("Automation run recovery after its driver goes silent", () => {
 			}),
 		)
 	})
+
+	it("refuses a torn publication on an older Automation until its version is recorded", async () => {
+		const now = () => 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(now)
+		const id = AutomationId.make("auto_old_start")
+		const store = cluster.getAutomationStore(id)
+		registerAutomation(store, id, "First", { start: "done", nodes: { done: { type: "end" } } }, 1)
+		const first = store.getConfig()
+		if (first === null) {
+			throw new Error("Missing automation")
+		}
+		store.recordVersion({
+			...store.getDetails(),
+			name: first.name,
+			graph_json: first.graphJson,
+			version: 1,
+		})
+		const object = cluster.client.forAutomation(id)
+		const admit = vi.fn(object.admitRun)
+		const config = { ...first, name: "Second" }
+		const details = vi.fn(object.getDetails).mockImplementationOnce(() =>
+			Effect.sync(() => {
+				store.upsertConfig({ ...first, maxConcurrency: 2 })
+				return store.getDetails()
+			}),
+		)
+		const client = {
+			...cluster.client,
+			forAutomation: () => ({
+				...object,
+				getRecord: () => Effect.die(new ObjectUpdating({ method: "getRecord" })),
+				getDetails: details,
+				admitRun: admit,
+			}),
+		}
+		await withExecutor(
+			cluster,
+			now,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const start = startByHand(executor, id)
+					expect((yield* Effect.exit(start))._tag).toBe("Failure")
+					store.upsertConfig(config)
+					expect((yield* Effect.exit(start))._tag).toBe("Failure")
+					store.patchDetails({ revision: 2, text: "Second prompt" })
+					expect((yield* Effect.exit(start))._tag).toBe("Failure")
+					expect(admit).not.toHaveBeenCalled()
+					store.recordVersion({
+						...store.getDetails(),
+						name: config.name,
+						graph_json: config.graphJson,
+						version: 2,
+					})
+					const started = yield* start
+					const run = cluster.getRunEntry(started.run_id).controller.store
+					expect(parseRunTrigger(run.getRun()?.triggerJson ?? "")).toMatchObject({
+						automation_revision: 2,
+						automation_name: "Second",
+						text: "Second prompt",
+					})
+				}),
+			{ client },
+		)
+	})
+
+	it("starts from one revision when a new one is published during the workspace check", async () => {
+		const now = () => 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(now)
+		const automationId = AutomationId.make("auto_revision_during_start")
+		const store = cluster.getAutomationStore(automationId)
+		const definition = (name: string) => ({
+			name,
+			text: `Prompt for ${name}`,
+			graph_json: JSON.stringify({
+				start: "done",
+				nodes: { done: { type: "end", result: name } },
+			} satisfies AutomationGraph),
+			agent_id: "",
+			agent_version: 0,
+			environment_id: "",
+			description: null,
+			schedule_json: null,
+			polling_json: null,
+			platform_config_json: null,
+			session_inputs_json: "{}",
+		})
+		store.create({
+			automationId,
+			workspace: WORKSPACE_ID,
+			parentSessionId: null,
+			scheduleCron: null,
+			metadata: "{}",
+			definition: definition("First"),
+			marks: {},
+		})
+		await withExecutor(cluster, now, ({ executor, tenantMem }) =>
+			Effect.gen(function* () {
+				vi.spyOn(tenantMem.service, "workspacePaused").mockImplementationOnce(() => {
+					store.publishRevision({
+						workspace: WORKSPACE_ID,
+						revision: 1,
+						scheduleCron: null,
+						allowArchived: false,
+						definition: definition("Second"),
+					})
+					return Effect.succeed(false)
+				})
+				const started = yield* startByHand(executor, automationId)
+				expect(store.getDetails().revision).toBe(2)
+				const run = cluster.getRunEntry(started.run_id).controller.store
+				const meta = run.getRun()
+				const revision = run.getDetails().automation_version
+				const saved = store.getVersion(revision)
+				expect(saved).not.toBeNull()
+				expect(parseRunTrigger(meta?.triggerJson ?? "")).toMatchObject({
+					automation_revision: revision,
+					automation_name: saved?.name,
+					text: saved?.text,
+				})
+				expect(meta?.graphJson).toBe(saved?.graph_json)
+			}),
+		)
+	})
+
+	it.each([true, false])(
+		"keeps the slot when the run was stored but its reply was lost (readable: %s)",
+		async (readable) => {
+			const now = () => 1_700_020_000_000
+			const cluster = makeSharedAutomationCluster(now)
+			const automationId = AutomationId.make("auto_lost_init")
+			const store = cluster.getAutomationStore(automationId)
+			registerAutomation(
+				store,
+				automationId,
+				"Lost reply",
+				{
+					start: "done",
+					nodes: { done: { type: "end", result: "ok" } },
+				},
+				1,
+			)
+			const runId = automationRunId(automationId, 1)
+			const lostReply = new Error("lost reply")
+			const client: AutomationClientService = {
+				...cluster.client,
+				forRun: (id) => {
+					const run = cluster.client.forRun(id)
+					return {
+						...run,
+						initRun: (input) => Effect.andThen(run.initRun(input), Effect.die(lostReply)),
+						getRun: () => (readable ? run.getRun() : Effect.die(new Error("unreachable"))),
+					}
+				},
+			}
+			await withExecutor(
+				cluster,
+				now,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const start = (scheduled_at: number) =>
+							executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "schedule",
+								scheduled_at,
+							})
+						const first = yield* Effect.exit(start(now()))
+						expect(first).toEqual(Exit.die(lostReply))
+						const entry = cluster.getRunEntry(runId)
+						expect(entry.controller.store.getRun()?.status).toBe("running")
+						expect(entry.scheduledAlarmAt()).not.toBeNull()
+						expect(store.activeRunCount()).toBe(1)
+						expect(yield* start(now() + 60_000)).toMatchObject({ status: "at_capacity" })
+						if (readable) {
+							expect(yield* start(now())).toEqual({ status: "duplicate", run_id: runId })
+						}
+					}),
+				{ client },
+			)
+		},
+	)
 
 	it.each([
 		{ object: "stores a run with its details", old: false },

@@ -3442,6 +3442,11 @@ it(
 										reads++
 										return stub.getDetails()
 									}),
+								getRecord: (keys) =>
+									Effect.suspend(() => {
+										reads++
+										return blocked === id ? Effect.die(new Error("offline")) : stub.getRecord(keys)
+									}),
 							}
 						},
 					}),
@@ -3515,7 +3520,7 @@ it(
 				yield* dispatch("lost", "file")
 				yield* step()
 				expect(queue).toMatchObject([{ retry: b }])
-				expect(reads).toBe(4)
+				expect(reads).toBe(3)
 				yield* step()
 				expect(queue).toHaveLength(0)
 				const result = yield* readSettledRun(

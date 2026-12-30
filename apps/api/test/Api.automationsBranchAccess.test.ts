@@ -862,6 +862,7 @@ describe("Automation branch access and top-level run node validation", () => {
 					).toMatchObject({ status: 400, body: expectedError })
 
 					const child = wsAActive.body.id
+					const missing = (yield* AutomationClient).forAutomation("auto_missing")
 					const late = yield* api.post<{ readonly id: string }>("/v1/automations", {
 						name: "Waits before its child",
 						start: "pause",
@@ -877,7 +878,10 @@ describe("Automation branch access and top-level run node validation", () => {
 						[
 							validParent.body.id,
 							Effect.sync(() =>
-								api.answering.set(child, { getConfig: () => Effect.succeed(null) }),
+								api.answering.set(child, {
+									getConfig: missing.getConfig,
+									getRecord: missing.getRecord,
+								}),
 							),
 							"no longer exists. Choose another one in this step, then rerun.",
 						],

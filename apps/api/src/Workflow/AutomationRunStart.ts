@@ -6,6 +6,7 @@ import {
 import type { AutomationDelivery } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import { isObjectUpdating } from "../Placement.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
 import type {
@@ -110,10 +111,35 @@ export const makeRunStart = ({
 		extra?: StartRunInternalExtra,
 	): Effect.Effect<PreparedStartRunResult> => {
 		const autoStub = automations.forAutomation(input.automation_id)
-		// the admitted run, until its run object holds it: nothing else would give its slot back
-		let unheldRunId: string | undefined
+		// initRun may commit before its reply is lost. Check the run before giving its slot back.
+		let pendingRunId: string | undefined
 		return Effect.gen(function* () {
-			const config = yield* autoStub.getConfig()
+			const { config, details: current } = yield* autoStub.getRecord([]).pipe(
+				Effect.catchDefect((defect) => {
+					if (!isObjectUpdating(defect) || defect.method !== "getRecord") {
+						return Effect.die(defect)
+					}
+					// The previous release wrote config, details and the published version in separate calls.
+					return Effect.gen(function* () {
+						const before = yield* autoStub.getConfig()
+						const details = yield* autoStub.getDetails()
+						const config = yield* autoStub.getConfig()
+						if (config === null || config.tenantId !== input.workspace_id) {
+							return { config, details }
+						}
+						const published = yield* autoStub.getVersion(details.revision)
+						if (
+							before?.version !== config.version ||
+							published === null ||
+							published.name !== config.name ||
+							published.graph_json !== config.graphJson
+						) {
+							return yield* Effect.die(defect)
+						}
+						return { config, details: { ...details, ...published } }
+					})
+				}),
+			)
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
 			}
@@ -143,7 +169,6 @@ export const makeRunStart = ({
 					? { status: "duplicate" as const, run_id: held }
 					: refusal
 			}
-			const current = yield* autoStub.getDetails()
 			const source = extra?.source
 			const saved = source === undefined ? current : detailsAtStart(current, source.trigger)
 			const pin = saved.agent_profile
@@ -214,7 +239,7 @@ export const makeRunStart = ({
 			) {
 				return { status: "duplicate" as const, run_id: runId }
 			}
-			unheldRunId = runId
+			pendingRunId = runId
 			const runNumber = admission.runNumber ?? details.runs_count + 1
 
 			let sourceDelivery = runDeliveryFromInput(input)
@@ -324,7 +349,7 @@ export const makeRunStart = ({
 				graphJson,
 				details: runDetails,
 			})
-			unheldRunId = undefined
+			pendingRunId = undefined
 			if (meta.detailsStored !== true) {
 				yield* runStub.patchDetails(runDetails)
 			}
@@ -371,9 +396,9 @@ export const makeRunStart = ({
 			return { status: "started" as const, run_id: runId, run_number: runNumber, forkWork }
 		}).pipe(
 			Effect.onError(() =>
-				unheldRunId === undefined
+				pendingRunId === undefined
 					? Effect.void
-					: Effect.ignoreCause(autoStub.releaseRun(unheldRunId, "unstarted")),
+					: Effect.ignoreCause(releaseEndedRuns(autoStub, [pendingRunId])),
 			),
 		)
 	}
