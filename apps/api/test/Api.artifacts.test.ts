@@ -29,7 +29,7 @@ import type { ArtifactStoreService } from "../src/Artifacts/ArtifactStore.ts"
 import { ARTIFACT_BODY_TOO_LARGE_MESSAGE, MAX_AGENT_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
 import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
+import { DEFAULT_STORAGE_SCOPE, orDieObjectUpdating } from "../src/Placement.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { TenantArtifactRecord } from "../src/Tenant/TenantStore.ts"
 import {
@@ -100,6 +100,7 @@ const withApi = <A>(
 		readonly retryDeletes: Effect.Effect<void>
 		readonly statusForKey: (idempotencyKey: string) => Effect.Effect<string>
 		readonly uploadFile: (filename: string, bytes: Uint8Array) => Effect.Effect<Response>
+		readonly deleteOnOldTenant: (path: string) => Effect.Effect<Response>
 		readonly callLagging: (path: string) => Effect.Effect<Response>
 		readonly steerReads: (read: (call: number) => "real" | "die" | "stale") => void
 		readonly callSteered: (
@@ -145,7 +146,22 @@ const withApi = <A>(
 			const tenants = yield* TenantClient
 			const artifactBytes = yield* ArtifactBytes
 			const digest = yield* Digest.Digest
-			const lagging = yield* makeApiHandler
+			const lagging = yield* makeApiHandler.pipe(
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspaceId) => ({
+						...tenants.forTenant(workspaceId),
+						deleteUnusedArtifactIfVersion: () =>
+							orDieObjectUpdating(
+								Effect.die(
+									new Error(
+										'The RPC receiver does not implement the method "deleteUnusedArtifactIfVersion".',
+									),
+								),
+							),
+					}),
+				}),
+			)
 			let viewReads = 0
 			const viewless = yield* makeApiHandler.pipe(
 				Effect.provideService(TenantClient, {
@@ -288,6 +304,8 @@ const withApi = <A>(
 					sendMode = mode
 				},
 				sentCommandIds,
+				deleteOnOldTenant: (path) =>
+					sendRequest(lagging.fetch, { method: "DELETE", path, headers: AUTH_HEADERS }),
 				deleteSteeredSend: (path) =>
 					sendRequest(steeredSend.fetch, { method: "DELETE", path, headers: AUTH_HEADERS }),
 				callSteeredSend: (path, body, headers) =>
@@ -851,6 +869,54 @@ describe("Artifacts API", () => {
 		expect(pages).toEqual([1000, 1000, 500])
 		expect(keys.size).toBe(0)
 	})
+
+	it("guards deletion in the transaction when a second writer saves after the read", () =>
+		withApi(({ call, callInterleaved, afterNextRead, store, deleteOnOldTenant }) =>
+			Effect.gen(function* () {
+				const { id } = yield* json<ArtifactBody>(
+					yield* call("POST", "/v1/artifacts", {
+						name: "Review",
+						files: [{ path: "a.txt", content: "one" }],
+					}),
+				)
+				const path = `/v1/artifacts/${id}`
+				const guarded = path + "/delete_if_version"
+				afterNextRead(
+					Effect.gen(function* () {
+						const next = yield* call("POST", path + "/versions", {
+							version: 1,
+							files: [{ path: "a.txt", content: "two" }],
+						})
+						expect(next.status).toBe(201)
+					}),
+				)
+				const stale = yield* callInterleaved("DELETE", guarded + "?expected_version=1")
+				expect(stale.status).toBe(409)
+				expect(yield* Effect.promise(() => stale.text())).toContain("version 2")
+				expect((yield* call("DELETE", guarded)).status).toBe(400)
+				expect((yield* call("DELETE", guarded + "?expected_version=0")).status).toBe(400)
+				expect((yield* call("DELETE", guarded + "?expected_version=1")).status).toBe(409)
+				expect((yield* json<ArtifactBody>(yield* call("GET", path))).version).toBe(2)
+				for (const version of [1, 2]) {
+					expect((yield* call("GET", path + `/versions/${version}/file?file=a.txt`)).status).toBe(
+						200,
+					)
+				}
+				const reviewed = guarded + "?expected_version=2"
+				expect((yield* deleteOnOldTenant(reviewed)).status).toBe(503)
+				expect((yield* call("GET", path)).status).toBe(200)
+				store.setBeforeDelete(Effect.sync(() => store.setFailing(true)))
+				expect((yield* call("DELETE", reviewed)).status).toBe(503)
+				store.setBeforeDelete(Effect.void)
+				store.setFailing(false)
+				expect((yield* call("DELETE", reviewed)).status).toBe(200)
+				expect((yield* call("DELETE", reviewed)).status).toBe(200)
+				expect((yield* call("GET", path)).status).toBe(404)
+				expect(
+					[...store.objects.keys()].filter((key) => key.startsWith(artifactPrefix(SCOPE, id))),
+				).toEqual([])
+			}),
+		))
 
 	it("deletes the artifact and every stored byte, and a repeated delete finishes a failed purge", () =>
 		withApi(({ call, store }) =>

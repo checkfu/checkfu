@@ -559,6 +559,17 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
 
 
 class Calls(BothClients):
+    async def test_deletes_only_the_reviewed_artifact(self):
+        receipt = {"id": "art_review", "type": "artifact_deleted"}
+        for result, sent, _ in await self.both(
+            [dict(status_code=200, json=receipt)],
+            lambda client: client.artifacts.delete_if_version("art_review", params={"expected_version": 2}),
+        ):
+            self.assertEqual(result, receipt)
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0].method, "DELETE")
+            self.assertEqual(sent[0].url.raw_path, b"/v1/artifacts/art_review/delete_if_version?expected_version=2")
+
     async def test_repeats_a_safe_call_and_waits_as_told(self):
         answers = [
             dict(status_code=429, headers={"Retry-After": "7"}),

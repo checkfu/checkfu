@@ -6194,6 +6194,11 @@ const Auth = HttpApiGroup.make("auth")
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
 			success: Schema.Struct({
 				type: Schema.Literal("authentication_verified"),
+				workspace_id: Schema.optionalKey(
+					WorkspaceId.annotate({
+						description: "Effective workspace selected by this credential and request.",
+					}),
+				),
 				role: Schema.optionalKey(
 					MemberRole.annotate({
 						description:
@@ -7201,6 +7206,10 @@ export const CreateInboundChannel = Schema.Struct({
 export type CreateInboundChannel = typeof CreateInboundChannel.Type
 /** Response schema for a bound inbound conversation channel. */
 export const InboundChannel = Schema.Struct({
+	has_session_inputs: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"On list and retrieve, whether conversations inherit mounted resources, shared Vaults or MCP credential bindings from this channel. Older servers omit this field.",
+	}),
 	credential: Schema.NullOr(InboundChannelCredential)
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
 		.annotate({
@@ -12665,6 +12674,25 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-method-name": "delete",
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "delete" },
 				"x-checkfu-mcp": { name: "artifacts_deleteArtifact" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("deleteIfVersion", "/v1/artifacts/:artifact_id/delete_if_version", {
+			params: artifactParams,
+			query: { expected_version: ArtifactVersionFromString },
+			success: ArtifactDeleted,
+			error: GuardedArchiveErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete an artifact only at the reviewed version")
+			.annotate(
+				OpenApi.Description,
+				"Permanently delete an artifact and all of its versions only if expected_version is still the latest version. Returns 409 if the version changed or the artifact is in use. Review the latest version before trying again. Never retry with an unconditional delete.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "artifacts",
+				"x-forge-method-name": "deleteIfVersion",
+				"x-checkfu-endpoint": { group: "artifacts", endpoint: "deleteIfVersion" },
+				"x-checkfu-mcp": { name: "artifacts_deleteArtifactIfVersion", destructive: true },
 			}),
 	)
 	.add(

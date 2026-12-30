@@ -91,7 +91,7 @@ import { routeMethods, sessionTokenMethods } from "./RouteMethods.ts"
 import { sessionTokenPreflight, withSessionTokenCors } from "./SessionTokenCors.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
-import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
+import { CurrentWorkspace, WorkspaceScopeLive } from "./WorkspaceContext.ts"
 import { InvitesLive, InvitePageLive, InvitationLive } from "./InvitesHandlers.ts"
 import { MembersLive } from "./MembersHandlers.ts"
 import { WorkspacesLive } from "./WorkspacesHandlers.ts"
@@ -132,10 +132,14 @@ const CallerKeysHandlersLive = HttpApiBuilder.group(CheckfuApi, "caller_keys", (
 const AuthLive = HttpApiBuilder.group(CheckfuApi, "auth", (handlers) =>
 	handlers
 		.handle("verify", () =>
-			Effect.map(callerRole, (role) => ({
-				type: "authentication_verified" as const,
-				...(role === undefined ? {} : { role }),
-			})),
+			Effect.gen(function* () {
+				const role = yield* callerRole
+				return {
+					type: "authentication_verified" as const,
+					workspace_id: yield* CurrentWorkspace,
+					...(role === undefined ? {} : { role }),
+				}
+			}),
 		)
 		.handle("capabilities", () => capabilities),
 )

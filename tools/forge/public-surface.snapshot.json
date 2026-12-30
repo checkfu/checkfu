@@ -53,6 +53,63 @@
 					}
 				}
 			},
+			"DELETE /v1/artifacts/{artifact_id}/delete_if_version": {
+				"operationId": "artifacts.deleteIfVersion",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "artifact_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					},
+					{
+						"in": "query",
+						"name": "expected_version",
+						"required": true,
+						"schemaHash": "125a0a878f8d3cae8a2188c429ea23a61ca6258ff2d219e74fabc3eff8dc9c8f"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["id", "type"],
+						"requiredFields": ["id", "type"],
+						"schemaHash": "b8035de4bd84589010ef97496aaec4e28317a1050264322d8b1fa8d251a25f4b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "5b62e7ec782ecc4a7051a8d4b2e247bd0a03711964b57f0a8bc3b80fbd86dae0"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/automation_runs/{automation_run_id}/delivery": {
 				"operationId": "automations.deleteRunDelivery",
 				"parameters": [
@@ -3434,9 +3491,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["role", "type"],
+						"fields": ["role", "type", "workspace_id"],
 						"requiredFields": ["type"],
-						"schemaHash": "6f194d8d6906d822d06bcc18996b982420375b6e30428fe8998ab9b79f94ea21"
+						"schemaHash": "8fd1e4d5f6eed634dcf1e85d86bdc903d657ee5a52b4a8238582da668a47d418"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6497,7 +6554,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "c7edbab3604b07ef58abe8a73b3ab979e0bfcf94266f40fb9f06b872231d5237"
+						"schemaHash": "9b3cb2999fbc73bd94a1d43b9cfec619e32ba0d69d16f1b73fb8f2261423e0ff"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6554,6 +6611,7 @@
 							"connection_requests",
 							"credential",
 							"environment_id",
+							"has_session_inputs",
 							"id",
 							"identity_id",
 							"path",
@@ -6571,7 +6629,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
+						"schemaHash": "536682e18527c105a68f478059a20ca8f4617620ad5ca1af3ac22680d2fbb625"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16549,6 +16607,7 @@
 							"connection_requests",
 							"credential",
 							"environment_id",
+							"has_session_inputs",
 							"id",
 							"identity_id",
 							"path",
@@ -16566,7 +16625,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
+						"schemaHash": "536682e18527c105a68f478059a20ca8f4617620ad5ca1af3ac22680d2fbb625"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16649,6 +16708,7 @@
 							"connection_requests",
 							"credential",
 							"environment_id",
+							"has_session_inputs",
 							"id",
 							"identity_id",
 							"path",
@@ -16666,7 +16726,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
+						"schemaHash": "536682e18527c105a68f478059a20ca8f4617620ad5ca1af3ac22680d2fbb625"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -24439,6 +24499,7 @@
 					"Artifact",
 					"ArtifactCreateLinkParams",
 					"ArtifactCreateParams",
+					"ArtifactDeleteIfVersionParams",
 					"ArtifactInspectSkillParams",
 					"ArtifactListParams",
 					"ArtifactVersion",
@@ -26662,6 +26723,7 @@
 					"Artifact",
 					"ArtifactCreateLinkParams",
 					"ArtifactCreateParams",
+					"ArtifactDeleteIfVersionParams",
 					"ArtifactFile",
 					"ArtifactFileInput",
 					"ArtifactFromFileInput",
@@ -27182,6 +27244,7 @@
 					"artifactsCreate",
 					"artifactsCreateLink",
 					"artifactsDelete",
+					"artifactsDeleteIfVersion",
 					"artifactsInspectSkill",
 					"artifactsList",
 					"artifactsRetrieve",
@@ -28700,6 +28763,11 @@
 			"artifacts.delete": {
 				"httpMethod": "DELETE",
 				"path": "/v1/artifacts/{artifact_id}",
+				"kind": "unary"
+			},
+			"artifacts.deleteIfVersion": {
+				"httpMethod": "DELETE",
+				"path": "/v1/artifacts/{artifact_id}/delete_if_version",
 				"kind": "unary"
 			},
 			"artifacts.inspectSkill": {
@@ -31125,6 +31193,24 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				}
+			]
+		},
+		"checkfu artifacts delete-if-version": {
+			"command": "checkfu artifacts delete-if-version",
+			"args": [],
+			"flags": [
+				{
+					"name": "artifact-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "expected-version",
+					"aliases": [],
+					"required": true,
+					"type": "string"
 				}
 			]
 		},
@@ -39052,6 +39138,13 @@
 			"artifacts_deleteArtifact": {
 				"method": "DELETE",
 				"path": "/v1/artifacts/{artifact_id}",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": true
+			},
+			"artifacts_deleteArtifactIfVersion": {
+				"method": "DELETE",
+				"path": "/v1/artifacts/{artifact_id}/delete_if_version",
 				"readOnly": false,
 				"idempotent": true,
 				"destructive": true

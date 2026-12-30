@@ -1251,6 +1251,14 @@
 		true,
 		["version"]
 	],
+	"artifacts.delete_if_version": [
+		"DELETE",
+		"/v1/artifacts/{artifact_id}/delete_if_version",
+		"query",
+		false,
+		true,
+		["expected_version"]
+	],
 	"artifacts.versions.create": [
 		"POST",
 		"/v1/artifacts/{artifact_id}/versions",

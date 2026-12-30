@@ -704,6 +704,26 @@ export class ArtifactsResource {
 		)
 	}
 
+	/** Permanently delete an artifact and all of its versions only if expected_version is still the latest version. Returns 409 if the version changed or the artifact is in use. Review the latest version before trying again. Never retry with an unconditional delete. */
+	deleteIfVersion(
+		artifactId: PromiseOperationTypes["artifacts.deleteIfVersion"]["path"]["artifact_id"],
+		params: PromiseOperationTypes["artifacts.deleteIfVersion"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["artifacts.deleteIfVersion"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "artifacts.deleteIfVersion",
+				method: "DELETE",
+				path: "/v1/artifacts/{artifact_id}/delete_if_version",
+				safety: "idempotent",
+				query: ["expected_version"],
+			},
+			{ path: { artifact_id: artifactId }, query: params },
+			options,
+		)
+	}
+
 	/** Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
 	inspectSkill(
 		artifactId: PromiseOperationTypes["artifacts.inspectSkill"]["path"]["artifact_id"],
@@ -11713,6 +11733,12 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: JsonArtifactDeleted
 	}
+	"artifacts.deleteIfVersion": {
+		readonly path: { readonly artifact_id: string }
+		readonly query: { readonly expected_version: number }
+		readonly body: never
+		readonly result: JsonArtifactDeleted
+	}
 	"artifacts.inspectSkill": {
 		readonly path: { readonly artifact_id: string }
 		readonly query: { readonly version?: number | undefined }
@@ -14762,6 +14788,7 @@ export interface PromiseOperationTypes {
 			readonly verification_token?: JsonSecretInput | undefined
 		}
 		readonly result: {
+			readonly has_session_inputs?: boolean
 			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 			readonly id: string
 			readonly type: string
@@ -14811,6 +14838,7 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
+				readonly has_session_inputs?: boolean
 				readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 				readonly id: string
 				readonly type: string
@@ -14917,6 +14945,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly has_session_inputs?: boolean
 			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 			readonly id: string
 			readonly type: string
@@ -15048,6 +15077,7 @@ export interface PromiseOperationTypes {
 			readonly team_id?: string | undefined
 		}
 		readonly result: {
+			readonly has_session_inputs?: boolean
 			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 			readonly id: string
 			readonly type: string

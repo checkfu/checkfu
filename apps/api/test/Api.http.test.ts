@@ -424,6 +424,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						expect(verified.status).toBe(200)
 						expect(yield* Effect.promise(() => verified.json())).toEqual({
 							type: "authentication_verified",
+							workspace_id: "ws_default",
 						})
 						expect(verified.headers.get("cache-control")).toBe("no-store")
 						expect(verified.headers.get("checkfu-release-revision")).toBe(release)
@@ -765,6 +766,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/api_keys/{api_key_id}/archive",
 						"/v1/artifacts",
 						"/v1/artifacts/{artifact_id}",
+						"/v1/artifacts/{artifact_id}/delete_if_version",
 						"/v1/artifacts/{artifact_id}/download",
 						"/v1/artifacts/{artifact_id}/links",
 						"/v1/artifacts/{artifact_id}/skill",

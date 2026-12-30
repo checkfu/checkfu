@@ -272,7 +272,18 @@ it(
 						...unnamed,
 						senders: { type: "listed", ids: ["654321", "654322"] },
 					})
+					expect(binding).not.toHaveProperty("has_session_inputs")
 					expect(binding).toMatchObject({ identity_id: "123456", bot_user_id: "123456" })
+					const detail = yield* api("GET", `/v1/inbound_channels/${binding.id}`)
+					const listedChannels = yield* api("GET", "/v1/inbound_channels")
+					const channel = yield* Effect.promise(() => detail.json())
+					const channels = yield* Effect.promise(() => listedChannels.json())
+					expect(channel).toMatchObject({ id: binding.id, has_session_inputs: true })
+					expect(channels).toMatchObject({ data: [{ id: binding.id, has_session_inputs: true }] })
+					for (const view of [channel, channels]) {
+						expect(JSON.stringify(view)).not.toContain(memory.id)
+						expect(JSON.stringify(view)).not.toContain(secret)
+					}
 					// https://core.telegram.org/bots/api#update
 					const post = ({
 						id = 1,
@@ -4396,7 +4407,7 @@ it(
 			const binding = yield* interleaved(input)
 			const { signing_secret: _, verification_token: __, ...shown } = input
 			expect(yield* list("?limit=1")).toEqual({
-				data: [{ ...binding, ...shown }],
+				data: [{ ...binding, ...shown, has_session_inputs: false }],
 				next_page: null,
 			})
 			expect(yield* list(`?page=${binding.id}`)).toEqual({ data: [], next_page: null })
@@ -7097,6 +7108,7 @@ it(
 				registration: { status: "pending" },
 				setup: { values: { receiver_url: created.receiver_url } },
 			})
+			expect(created).not.toHaveProperty("has_session_inputs")
 			expect(created).not.toHaveProperty("bot_user_id")
 			expect(credentialChecks()).toBe(0)
 			const setup = created.setup ?? { steps: [] }
@@ -7109,7 +7121,14 @@ it(
 			expect(setup.steps[2]).toContain(`POST /v1/inbound_channels/${created.id} with credential`)
 			const listed = yield* api("GET", "/v1/inbound_channels")
 			expect(yield* Effect.promise(() => listed.json())).toMatchObject({
-				data: [{ id: created.id, credential: null, registration: { status: "pending" } }],
+				data: [
+					{
+						id: created.id,
+						credential: null,
+						has_session_inputs: false,
+						registration: { status: "pending" },
+					},
+				],
 			})
 
 			// Slack checks the request URL while the app is made, before its signing secret exists.
@@ -7163,6 +7182,7 @@ it(
 			const finished = yield* update({ credential, signing_secret: "slack-pending-signing-secret" })
 			const channel = yield* Effect.promise(() => finished.json())
 			expect(finished.status, JSON.stringify(channel)).toBe(200)
+			expect(channel).not.toHaveProperty("has_session_inputs")
 			expect(channel).toMatchObject({
 				id: created.id,
 				credential,
@@ -7189,6 +7209,7 @@ it(
 			expect(replies).toEqual(["Reply to Hello"])
 			const bound = yield* api("GET", `/v1/inbound_channels/${created.id}`)
 			expect(yield* Effect.promise(() => bound.json())).toMatchObject({
+				has_session_inputs: false,
 				credential,
 				application_id: "ALOCAL",
 			})

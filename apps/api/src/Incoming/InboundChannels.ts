@@ -846,6 +846,15 @@ const resourceExpiry = (
 	return DateTime.formatIso(DateTime.makeUnsafe(now + seconds * 1000))
 }
 
+const hasSessionInputs = ({
+	resources,
+	vault_ids,
+	mcp_server_credentials,
+}: Pick<CreateInboundChannel, "resources" | "vault_ids" | "mcp_server_credentials">) =>
+	(resources?.length ?? 0) > 0 ||
+	(vault_ids?.length ?? 0) > 0 ||
+	(mcp_server_credentials?.length ?? 0) > 0
+
 const channelSessions = (
 	input: ChannelInput,
 ): Pick<Binding, "sessionInputs" | "connectOrigin" | "apiOrigin"> => ({
@@ -5389,13 +5398,21 @@ const channelObject = Effect.gen(function* () {
 				if (owned === undefined) {
 					const pending = yield* storage.get<PendingChannel>(SETUP)
 					return pending?.workspaceId === workspace
-						? { ...pending.channel, credential: null }
+						? {
+								...pending.channel,
+								credential: null,
+								has_session_inputs: hasSessionInputs(pending.input),
+							}
 						: null
 				}
 				if (owned.workspaceId !== workspace) {
 					return null
 				}
-				const channel = { ...owned.channel, credential: owned.credential }
+				const channel = {
+					...owned.channel,
+					credential: owned.credential,
+					has_session_inputs: hasSessionInputs(owned.sessionInputs),
+				}
 				const resource = owned.resource
 				const now = yield* Clock.currentTimeMillis
 				return resource !== undefined &&
