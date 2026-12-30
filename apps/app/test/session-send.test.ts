@@ -1032,7 +1032,11 @@ describe("sending a message from a session's page", () => {
 		const input = (
 			id: string,
 			text: string,
-			more: { readonly queue_reason: string; readonly content?: ReadonlyArray<unknown> },
+			more: {
+				readonly queue_reason: string
+				readonly content?: ReadonlyArray<unknown>
+				readonly can_steer?: boolean
+			},
 		) => ({
 			type: "session_input",
 			id,
@@ -1044,7 +1048,9 @@ describe("sending a message from a session's page", () => {
 			...more,
 		})
 		const queue = [
-			input("evt_3", "Use the blue one.", { queue_reason: "running_turn" }),
+			input("evt_3", "Use the blue one.", { queue_reason: "running_turn", can_steer: true }),
+			input("evt_8", "Another sender.", { queue_reason: "running_turn", can_steer: false }),
+			input("evt_9", "No hint.", { queue_reason: "running_turn" }),
 			input("evt_4", "Held.", { queue_reason: "held" }),
 			{
 				...input("evt_7", "At capacity.", { queue_reason: "running_session_limit" }),
