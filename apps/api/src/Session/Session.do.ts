@@ -2794,6 +2794,15 @@ export const makeSessionObjectController = (
 
 	return {
 		...shape,
+		// RPC callers share the resident runner's steering lock. The runner itself uses the raw shape above.
+		cancelPendingInput: (inputId) =>
+			Effect.suspend(() => {
+				if (!canBuildInDoRunner()) {
+					return shape.cancelPendingInput(inputId)
+				}
+				const sessionId = SessionId.make(localSessionId ?? store().getMeta().sessionId)
+				return withInDoRunner((runner) => runner.cancelQueuedMessage(sessionId, inputId))
+			}),
 		resume: async (nowMs) => {
 			const next = store().nextOutboxAttemptAt()
 			// A session is opened inside its own object, so what opened this one ended with the last start.
