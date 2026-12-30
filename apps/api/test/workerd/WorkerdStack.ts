@@ -976,10 +976,11 @@ export const userMessage = (text: string) => ({
 	content: [{ type: "text" as const, text }],
 })
 
-export const apiAt = (baseUrl: () => string) => {
+export const apiAt = (baseUrl: () => string, defaults?: ApiRequestOptions["headers"]) => {
 	const apiFetch = async (path: string, init?: ApiRequestOptions): Promise<Response> => {
 		const headers = {
 			...AUTH_HEADERS,
+			...defaults,
 			...(init?.body === undefined ? {} : { "content-type": "application/json" }),
 			...init?.headers,
 		}
