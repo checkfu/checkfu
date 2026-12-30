@@ -5,7 +5,7 @@ description: "Select models, manage workspace provider keys, and connect built-i
 
 Every Agent runs on Pi and selects a model by ID. Write `<provider>/<model-id>` (such as `anthropic/claude-sonnet-5-5`, `openai/gpt-6.2-sol`, or `openrouter/anthropic/claude-sonnet-5.5`). Bare IDs work for models in the built-in Anthropic and OpenAI catalogs.
 
-One model request outputs at most 32,000 tokens (or the model's lower limit); truncated replies set `truncated: true`.
+For Session requests, Pi normally asks for up to 32,000 output tokens, or fewer if the model or remaining context requires it. Some adapters omit the output limit, including those that do not support it. When Checkfu cannot enforce a smaller limit, it reserves up to the model’s maximum for budget checks. Truncated replies set `truncated: true`.
 
 ## How credentials resolve
 
@@ -65,7 +65,21 @@ checkfu agents create --name Assistant \
 
 ### 2. Indexed providers
 
-Pass any active ID from the public provider index as `provider`. Checkfu snapshots its `base_url` and `format` at save time (`source: "indexed"`). Because the index is unreviewed, verify `base_url` in the response. Pricing and capability tables cover `baseten`, `fireworks-ai`, `huggingface`, `meta`, `minimax`, `moonshotai`, `moonshotai-cn`, `nvidia`, and `xiaomi` when their saved host matches.
+The public provider index is unreviewed. Before sending a key, verify the destination with your provider. From the root of a Checkfu source checkout matching your server, with dependencies already installed, run this offline preview. It uses the server’s installed `@checkfu/integrations` index and prints each supported active ID, base URL and format without making requests or reading a key.
+
+```sh
+cd apps/api
+bun -e '
+import { indexedProviders } from "@checkfu/integrations/index"
+import { indexedProviderRoute } from "./src/Connection/StoredProviderSource.ts"
+for (const { id } of indexedProviders) {
+  const route = indexedProviderRoute(id)
+  if (route) console.log([id, route.base_url, route.format].join("\t"))
+}
+'
+```
+
+Pass the verified ID as `provider`. Checkfu snapshots its `base_url` and `format` at save time (`source: "indexed"`). Check these values in the response. Pricing and capability tables cover `baseten`, `fireworks-ai`, `huggingface`, `meta`, `minimax`, `moonshotai`, `moonshotai-cn`, `nvidia`, and `xiaomi` when their saved host matches.
 
 ### 3. Custom-described providers
 
