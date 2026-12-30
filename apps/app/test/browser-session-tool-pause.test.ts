@@ -198,6 +198,8 @@ it.skipIf(!required && !chrome)(
 							document.querySelector('main form')?.textContent.includes('Your tool response is still here.') === true`),
 							"sign-in inside the Session with its tool response draft",
 						)
+						// A background Session read can open sign-in before the submission returns.
+						await until(() => submissions[0], "the response to the first tool result")
 						expect(submissions).toHaveLength(1)
 						expect(submissions[0]).toMatchObject({ key: expect.any(String), status: 401 })
 						expect(
