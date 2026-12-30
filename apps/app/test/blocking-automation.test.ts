@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest"
-import { button, click, mountRoute, stubApi } from "./native-dom.ts"
+import { holds } from "../src/effect-ui/DraftGuard.ts"
+import { button, click, mountRoute, stubApi, refreshFromVisibility } from "./native-dom.ts"
 
 const at = "2026-11-27T00:00:00.000Z"
 const store = {
@@ -69,6 +70,77 @@ it.each([
 		await click(await page.findByRole("button", { name: confirm }))
 		await page.findByText("The API's own words.")
 		expect(page.queryByRole("link", { name: "Open blocking Automation" })).toBeNull()
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each(["viewer", "member", "admin", "failed", "root"])(
+	"checks artifact access for %s",
+	async (role) => {
+		stubApi(({ path }) =>
+			path === "/v1/auth/verify"
+				? role === "failed"
+					? { status: 503, body: { error: { message: "Unavailable" } } }
+					: { body: { type: "authentication_verified", ...(role === "root" ? {} : { role }) } }
+				: { body: path.endsWith(artifact.id) ? artifact : { data: [], next_page: null } },
+		)
+		const page = await mountRoute("/artifacts/art_report")
+		try {
+			await page.findByText("Report")
+			await page.findByText("Follow latest (v1)")
+			const writable = role === "admin" || role === "root"
+			for (const name of ["Delete", "New version"]) {
+				expect(Boolean(page.queryByRole("button", { name })), name).toBe(writable)
+			}
+			expect(Boolean(page.queryByRole("link", { name: "Use in new session" }))).toBe(
+				writable || role === "member",
+			)
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it("keeps the active version draft when an admin becomes a member", async () => {
+	let role = "admin"
+	const file = {
+		path: "notes.bin",
+		size: 1,
+		sha256: "0".repeat(64),
+		content_type: "application/octet-stream",
+	}
+	const saved = { ...artifact, files: [file], total_bytes: 1, file_count: 1 }
+	stubApi(({ path }) => ({
+		body:
+			path === "/v1/auth/verify"
+				? { type: "authentication_verified", role }
+				: path.endsWith(artifact.id)
+					? saved
+					: { data: [], next_page: null },
+	}))
+	const page = await mountRoute("/artifacts/art_report?path=notes.bin")
+	try {
+		await click(await page.findByRole("button", { name: "New version" }))
+		await page.findByText("New version from v1")
+		await click(await page.findByRole("button", { name: "Remove notes.bin from v2" }))
+		await page.findByRole("button", { name: "Undo change to notes.bin" })
+		role = "member"
+		await refreshFromVisibility()
+		await page.findByText("This artifact is read-only. Your draft is still here.")
+		expect(page.queryByRole("button", { name: "Save v2" })).toBeNull()
+		expect(holds.has(artifact.id)).toBe(true)
+		expect(page.getByRole("button", { name: "Undo change to notes.bin" })).toHaveProperty(
+			"disabled",
+			true,
+		)
+		role = "admin"
+		await refreshFromVisibility()
+		await page.findByRole("button", { name: "Save v2" })
+		expect(page.getByRole("button", { name: "Undo change to notes.bin" })).toHaveProperty(
+			"disabled",
+			false,
+		)
 	} finally {
 		await page.unmount()
 	}

@@ -200,6 +200,7 @@ const Preview = Html.component({
 
 const ArtifactFilesProps = Schema.Struct({
 	artifact: Artifact,
+	writable: Schema.Boolean,
 	version: Schema.optionalKey(Schema.Finite),
 	path: Schema.optionalKey(Schema.String),
 	from: Schema.optionalKey(Schema.String),
@@ -297,7 +298,7 @@ export const ArtifactFiles = Html.component({
 			ShowVersionHistory: ($, { open }) => $.evolve({ versionHistory: open }),
 			ClickedFile: ($, { path }) =>
 				$.run(patchArtifactSearch($.props.artifact.id, $.props.version, path)),
-			NewVersion: ($) => $.evolve({ editing: true }),
+			NewVersion: ($) => ($.props.writable ? $.evolve({ editing: true }) : $.model),
 			ClosedVersion: ($) =>
 				$.evolve({ editing: false, readSignIn: null }).run(
 					HtmlCommand.focus(NewVersionButton, () => Component.noop),
@@ -432,7 +433,7 @@ export const ArtifactFiles = Html.component({
 					)
 						.attr("aria-current", pinned === undefined ? "true" : undefined)
 						.children(`Follow latest (v${artifact.version})`),
-					editing || version !== artifact.version
+					!h.props.writable || editing || version !== artifact.version
 						? null
 						: Button(h, { size: "sm" })
 								.ref(NewVersionButton)
@@ -483,6 +484,7 @@ export const ArtifactFiles = Html.component({
 							props: {
 								artifact,
 								viewedVersion: version,
+								writable: h.props.writable,
 								readSignIn: readSignIn !== null,
 								...(selected === undefined ? {} : { path: selected.path }),
 							},

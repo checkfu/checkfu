@@ -181,6 +181,7 @@ const canRecheck = (outputs: JsonSessionOutputs | undefined, turn: number) =>
 export const SessionOutput = Html.component({
 	name: "SessionOutput",
 	props: Schema.Struct({
+		writable: Schema.Boolean,
 		...SessionKey,
 		from: Schema.optionalKey(Schema.String),
 		turn: Schema.Int,
@@ -336,22 +337,26 @@ export const SessionOutput = Html.component({
 																	})
 																	.on("click", Message.Preview({ file, group }))
 																	.children(open ? "Hide preview" : "Preview"),
-														actionLink(
-															h,
-															sessionHref,
-															Message.Navigate({ href: sessionHref }),
-															"outline",
-														)
-															.attr("aria-label", `Use in new session: ${file.filename}`)
-															.children("Use in new session"),
-														actionLink(
-															h,
-															automationHref,
-															Message.Navigate({ href: automationHref }),
-															"outline",
-														)
-															.attr("aria-label", `Use in new automation: ${file.filename}`)
-															.children("Use in new automation"),
+														!h.props.writable
+															? null
+															: actionLink(
+																	h,
+																	sessionHref,
+																	Message.Navigate({ href: sessionHref }),
+																	"outline",
+																)
+																	.attr("aria-label", `Use in new session: ${file.filename}`)
+																	.children("Use in new session"),
+														!h.props.writable
+															? null
+															: actionLink(
+																	h,
+																	automationHref,
+																	Message.Navigate({ href: automationHref }),
+																	"outline",
+																)
+																	.attr("aria-label", `Use in new automation: ${file.filename}`)
+																	.children("Use in new automation"),
 														Button(h, { variant: "outline", size: "sm" })
 															.attr("aria-label", `Download ${file.filename}`)
 															.disabled(model.downloading)

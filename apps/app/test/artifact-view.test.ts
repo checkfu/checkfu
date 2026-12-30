@@ -29,7 +29,11 @@ const openFile = (entry: ReturnType<typeof file>) => {
 		updated_at: "2026-11-30T00:00:00Z",
 	}
 	return mountView("/artifacts/art_1", (container) =>
-		BrowserHost.mountEffect(ArtifactFiles, { artifact, path: entry.path }, container),
+		BrowserHost.mountEffect(
+			ArtifactFiles,
+			{ artifact, path: entry.path, writable: true },
+			container,
+		),
 	)
 }
 

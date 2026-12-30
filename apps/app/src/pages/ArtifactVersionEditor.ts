@@ -150,6 +150,7 @@ export const ArtifactVersionEditor = Html.component({
 		artifact: Artifact,
 		path: Schema.optionalKey(Schema.String),
 		viewedVersion: Schema.Finite,
+		writable: Schema.Boolean,
 		readSignIn: Schema.Boolean,
 	}),
 	model: Schema.Struct({
@@ -222,6 +223,7 @@ export const ArtifactVersionEditor = Html.component({
 			Undo: ($, { path }) =>
 				$.evolve({ edits: $.model.edits.filter((edit) => edit.path !== path) }),
 			Save: ($) =>
+				!$.props.writable ||
 				$.model.pending ||
 				$.props.readSignIn ||
 				$.model.source !== null ||
@@ -293,7 +295,7 @@ export const ArtifactVersionEditor = Html.component({
 				source !== undefined &&
 				isArtifactPath(path) &&
 				fits(base, stageEdit(edits, { path, source }))
-			const editing = !pending && !replay && problem?.kind !== "conflict"
+			const editing = h.props.writable && !pending && !replay && problem?.kind !== "conflict"
 			const form = h.section
 				.attrs({ "aria-labelledby": "new-artifact-version", ...sx(styles.panel) })
 				.children(
@@ -453,21 +455,23 @@ export const ArtifactVersionEditor = Html.component({
 								.children("A version needs at least one file.")
 						: null,
 					h.div.attrs(sx(styles.row)).children(
-						problem?.kind === "conflict"
-							? Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Reload())
-									.children("Discard draft and reload")
-							: Button(h, { size: "sm" })
-									.onMount(FocusOnMount({ enabled: model.focusSave }))
-									.disabled(
-										pending ||
-											edits.length === 0 ||
-											empty ||
-											model.source !== null ||
-											model.uploadBlocked,
-									)
-									.on("click", Message.Save())
-									.children(pending ? "Saving…" : replay ? "Retry save" : `Save v${next}`),
+						!h.props.writable
+							? h.p.children("This artifact is read-only. Your draft is still here.")
+							: problem?.kind === "conflict"
+								? Button(h, { size: "sm", variant: "outline" })
+										.on("click", Message.Reload())
+										.children("Discard draft and reload")
+								: Button(h, { size: "sm" })
+										.onMount(FocusOnMount({ enabled: model.focusSave }))
+										.disabled(
+											pending ||
+												edits.length === 0 ||
+												empty ||
+												model.source !== null ||
+												model.uploadBlocked,
+										)
+										.on("click", Message.Save())
+										.children(pending ? "Saving…" : replay ? "Retry save" : `Save v${next}`),
 						Button(h, { size: "sm", variant: "ghost" })
 							.disabled(pending)
 							.on("click", Message.Cancel())

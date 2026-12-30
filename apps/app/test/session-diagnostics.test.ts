@@ -215,12 +215,16 @@ const withDiagnostics = async (
 ) => {
 	const returnHref = "/sessions"
 	const page = await mountView(`/sessions/${props.session.id}`, (container) =>
-		BrowserHost.mountEffect(SessionDiagnostics, { ...props, returnHref }, container),
+		BrowserHost.mountEffect(
+			SessionDiagnostics,
+			{ ...props, returnHref, writable: true },
+			container,
+		),
 	)
 	try {
 		await check(
 			page.container,
-			(next) => page.root.setProps({ ...next, returnHref }),
+			(next) => page.root.setProps({ ...next, returnHref, writable: true }),
 			() => page.location().url,
 		)
 	} finally {

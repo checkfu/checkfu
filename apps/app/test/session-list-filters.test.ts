@@ -9,6 +9,9 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 	const calls: Array<{ status: string | null; page: string | null }> = []
 	stubApi(({ path, method }) => {
 		const url = new URL(path, "https://checkfu.example.test")
+		if (url.pathname === "/v1/auth/verify") {
+			return { body: { type: "authentication_verified" } }
+		}
 		if (url.pathname === "/auth/session") {
 			return { body: {} }
 		}

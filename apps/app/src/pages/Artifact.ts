@@ -1,3 +1,4 @@
+import { ReadRole, mayWrite, mayAdminister } from "../effect-ui/WorkspaceRole.ts"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -114,6 +115,7 @@ const ArtifactDetail = Html.component({
 	message: Message,
 	restore: false,
 	queries: {
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
 		artifact: {
 			query: GetArtifact,
 			args: ({ props }) => ({ id: props.id }),
@@ -156,7 +158,7 @@ const ArtifactDetail = Html.component({
 							HtmlCommand.focus(DeleteTrigger, () => Component.noop),
 						),
 			Delete: ($) =>
-				$.model.deleting || $.model.reviewedVersion === null
+				!mayAdminister($.queries.role) || $.model.deleting || $.model.reviewedVersion === null
 					? $.model
 					: $.evolve({ deleting: true, error: null }).run(
 							DeleteArtifact.make({ id: $.props.id, version: $.model.reviewedVersion }),
@@ -184,6 +186,7 @@ const ArtifactDetail = Html.component({
 			}
 			const { path, version: pinned, from } = h.props
 			const version = pinned ?? artifact.version
+			const writable = mayAdminister(h.queries.role)
 			const pin = { id: artifact.id, version, kind: "artifact" } as const
 			const session = artifactMountPath("/sessions/new", pin)
 			const automation = artifactMountPath("/automations/new", pin)
@@ -194,7 +197,7 @@ const ArtifactDetail = Html.component({
 					breadcrumb: [
 						routeLink<Message>(h, backToArtifacts(h.props), Message.Back()).children("Artifacts"),
 					],
-					...(reviewedVersion !== null
+					...(!mayWrite(h.queries.role) || reviewedVersion !== null
 						? {}
 						: {
 								actions: [
@@ -209,15 +212,17 @@ const ArtifactDetail = Html.component({
 												Message.OpenDraft({ href: automation }),
 												"outline",
 											).children("Use in new automation"),
-									Button(h, { variant: "destructive", size: "sm" })
-										.ref(DeleteTrigger)
-										.disabled(h.queries.artifact.waiting)
-										.on("click", Message.AskDelete({ version: artifact.version }))
-										.children("Delete"),
+									!writable
+										? null
+										: Button(h, { variant: "destructive", size: "sm" })
+												.ref(DeleteTrigger)
+												.disabled(h.queries.artifact.waiting)
+												.on("click", Message.AskDelete({ version: artifact.version }))
+												.children("Delete"),
 								],
 							}),
 				}),
-				reviewedVersion !== null
+				writable && reviewedVersion !== null
 					? ConfirmAction(h, {
 							id: "artifact-delete",
 							label: "Delete artifact",
@@ -243,6 +248,7 @@ const ArtifactDetail = Html.component({
 						Unauthorized: ({ returnTo }) => Message.RecoverSession({ signedOut: true, returnTo }),
 					},
 					props: {
+						writable,
 						artifact,
 						...(pinned === undefined ? {} : { version: pinned }),
 						...(path === undefined ? {} : { path }),
@@ -254,6 +260,7 @@ const ArtifactDetail = Html.component({
 	})
 	.pipe(
 		Component.provide([
+			ReadRole.layer,
 			AfterSave.layer,
 			GetArtifact.layer,
 			RefreshArtifact.layer,

@@ -1,3 +1,4 @@
+import { ReadRole, mayWrite } from "../effect-ui/WorkspaceRole.ts"
 import { isInheritedSessionEnd } from "@checkfu/domain/Session"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { Chip, PageHeader } from "@checkfu/ui/collection"
@@ -525,6 +526,7 @@ export const SessionDetail = Html.component({
 	message: Message,
 	restore: false,
 	queries: {
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
 		session: {
 			query: ReadSession,
 			args: ({ props: { sessionId } }) => ({ sessionId }),
@@ -650,8 +652,9 @@ export const SessionDetail = Html.component({
 			const { fold, waiting, unseen } = calls
 			const activity = sessionActivity(session, calls)
 			const { end } = sessionEnd(sessionId, session, stored, model.tail)
-			const open = session !== undefined && end === undefined
-			const canManage = session !== undefined && end !== "archived"
+			const writable = mayWrite($.queries.role)
+			const canReply = writable && session !== undefined && end === undefined
+			const canManage = writable && session !== undefined && end !== "archived"
 			const refresh = RefreshSession.make({ sessionId })
 			const write = (action: SessionWrite) =>
 				Command.map(WriteSession.make({ sessionId, action }), (receipt) =>
@@ -692,7 +695,7 @@ export const SessionDetail = Html.component({
 				(!events.some((event) => event.type === "session.status_idle" && event.turn <= turn) ||
 					(request !== undefined && requestBeforeHistory(events, turn, request)))
 			const seekEarlierTool = tool !== undefined && (stored[0]?.seq ?? 0) > tool
-			const seekEarlier = seekEarlierTurn || seekEarlierTool || (open && unseen.length > 0)
+			const seekEarlier = seekEarlierTurn || seekEarlierTool || (canReply && unseen.length > 0)
 			const showingEvents = details === "events"
 			const setDetails = (mode?: "true" | "events") =>
 				Router.patchSearch(
@@ -702,7 +705,7 @@ export const SessionDetail = Html.component({
 				).pipe(Command.asNoop)
 			switch (message._tag) {
 				case "DiscardReply":
-					return open || model.sending
+					return canReply || model.sending
 						? model
 						: $.evolve({ draft: "", images: [], answers: {}, readingImages: false, sendKey: null })
 				case "Navigate":
@@ -792,7 +795,7 @@ export const SessionDetail = Html.component({
 						selectedMatch: first?.seq ?? model.selectedMatch,
 					})
 					const next = first === undefined ? updated : updated.run(scrollToMatch(first.seq))
-					return open &&
+					return canReply &&
 						incomingEnd === undefined &&
 						history?.more._tag === "Available" &&
 						calls.unseen.length > 0
@@ -843,7 +846,7 @@ export const SessionDetail = Html.component({
 					return $.run(JumpToLatest.make().pipe(Command.asNoop))
 				case "ReviewTool": {
 					if (
-						!open ||
+						!canReply ||
 						!waiting.has(message.id) ||
 						!fold.calls.has(message.id) ||
 						answerOf(model.answers, message.id).state !== "editing"
@@ -893,7 +896,7 @@ export const SessionDetail = Html.component({
 				case "Send": {
 					if (
 						model.signInRequired ||
-						!open ||
+						!canReply ||
 						history === undefined ||
 						model.sending ||
 						model.readingImages ||
@@ -918,7 +921,7 @@ export const SessionDetail = Html.component({
 					)
 				}
 				case "Interrupt": {
-					if (!open || model.interrupting || activity === "idle") {
+					if (!canReply || model.interrupting || activity === "idle") {
 						return model
 					}
 					const interruptKey = submission(
@@ -972,7 +975,7 @@ export const SessionDetail = Html.component({
 						: $.evolve({ archive: "pending" }).run(write(SessionWrite.Archive()))
 				case "EditAnswer": {
 					const answer = answerOf(model.answers, message.id)
-					return !open || !waiting.has(message.id) || answer.state !== "editing"
+					return !canReply || !waiting.has(message.id) || answer.state !== "editing"
 						? model
 						: $.evolve({
 								answers: {
@@ -991,7 +994,7 @@ export const SessionDetail = Html.component({
 					const value = message.reply ?? answer.draft
 					if (
 						model.signInRequired ||
-						!open ||
+						!canReply ||
 						!waiting.has(id) ||
 						answer.state !== "editing" ||
 						(kind === "answer" &&
@@ -1142,9 +1145,11 @@ export const SessionDetail = Html.component({
 			const { fold, waiting, unseen } = calls
 			const activity = sessionActivity(session, calls)
 			const { end } = sessionEnd(session.id, session, history?.items, model.tail)
+			const writable = mayWrite(h.queries.role)
 			const open = end === undefined
+			const canReply = open && writable
 			const archived = end === "archived"
-			const rename = archived ? null : model.rename
+			const rename = !writable || archived ? null : model.rename
 			const title = sessionTitle(session) ?? ""
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
 
@@ -1206,7 +1211,8 @@ export const SessionDetail = Html.component({
 					props: {
 						session: open ? session : { ...session, status: "terminated" },
 						returnHref: origin.href,
-						canChange: open && activity === "idle" && !model.sending,
+						writable,
+						canChange: canReply && activity === "idle" && !model.sending,
 						eventView: showingEvents,
 					},
 					fallback: (result) => loadingPart(h, result, "session details"),
@@ -1253,7 +1259,7 @@ export const SessionDetail = Html.component({
 				activity !== "waiting" &&
 				(model.draft.trim() !== "" || model.images.length > 0) &&
 				draftError === undefined
-			const pendingTool = open
+			const pendingTool = canReply
 				? [...waiting].find(
 						(id) => fold.calls.has(id) && answerOf(model.answers, id).state === "editing",
 					)
@@ -1266,7 +1272,7 @@ export const SessionDetail = Html.component({
 							.children(waiting.size === 1 ? "Review tool request" : "Review next tool request")
 			const conversationReview = showingEvents ? null : reviewTool
 			const answer = (id: string) => {
-				if (!open || !waiting.has(id)) {
+				if (!canReply || !waiting.has(id)) {
 					return undefined
 				}
 				const state = answerOf(model.answers, id)
@@ -1318,38 +1324,44 @@ export const SessionDetail = Html.component({
 						onEmit: { Link: ({ href }) => to(href) },
 						fallback: (result) => loadingPart(h, result, "session summary"),
 					}),
-					h.div
-						.attrs({ role: "group", "aria-label": "Session actions", ...sx(styles.sessionActions) })
-						.children(
-							routeLink(h, reuseHref, to(reuseHref))
-								.attrs(sx(ui.underlined, styles.workspaceAction))
-								.children("Copy setup"),
-							routeLink(h, scheduleHref, to(scheduleHref))
-								.attrs(sx(ui.underlined, styles.workspaceAction))
-								.children("Schedule this session"),
-							archived
-								? null
-								: h.div.attrs(sx(styles.lifecycleActions)).children(
-										Button(h, { variant: "ghost", size: "sm" })
-											.ref(RenameTrigger)
-											.attrs({
-												"aria-expanded": rename !== null ? "true" : "false",
-												"aria-controls": rename === null ? undefined : renameFormId,
-											})
-											.disabled(reviewingArchive || rename !== null)
-											.on("click", Message.OpenRename())
-											.children("Rename"),
-										Button(h, { variant: "ghost", size: "sm" })
-											.ref(ArchiveTrigger)
-											.attrs({
-												"aria-expanded": reviewingArchive ? "true" : "false",
-												"aria-controls": reviewingArchive ? archiveConfirmationId : undefined,
-											})
-											.disabled(reviewingArchive || rename !== null)
-											.on("click", Message.ReviewArchive())
-											.children("Archive"),
-									),
-						),
+					!writable
+						? null
+						: h.div
+								.attrs({
+									role: "group",
+									"aria-label": "Session actions",
+									...sx(styles.sessionActions),
+								})
+								.children(
+									routeLink(h, reuseHref, to(reuseHref))
+										.attrs(sx(ui.underlined, styles.workspaceAction))
+										.children("Copy setup"),
+									routeLink(h, scheduleHref, to(scheduleHref))
+										.attrs(sx(ui.underlined, styles.workspaceAction))
+										.children("Schedule this session"),
+									archived
+										? null
+										: h.div.attrs(sx(styles.lifecycleActions)).children(
+												Button(h, { variant: "ghost", size: "sm" })
+													.ref(RenameTrigger)
+													.attrs({
+														"aria-expanded": rename !== null ? "true" : "false",
+														"aria-controls": rename === null ? undefined : renameFormId,
+													})
+													.disabled(reviewingArchive || rename !== null)
+													.on("click", Message.OpenRename())
+													.children("Rename"),
+												Button(h, { variant: "ghost", size: "sm" })
+													.ref(ArchiveTrigger)
+													.attrs({
+														"aria-expanded": reviewingArchive ? "true" : "false",
+														"aria-controls": reviewingArchive ? archiveConfirmationId : undefined,
+													})
+													.disabled(reviewingArchive || rename !== null)
+													.on("click", Message.ReviewArchive())
+													.children("Archive"),
+											),
+								),
 				),
 				rename === null
 					? null
@@ -1362,7 +1374,7 @@ export const SessionDetail = Html.component({
 							},
 							fallback: (result) => loadingPart(h, result, "title field"),
 						}),
-				!archived && reviewingArchive
+				writable && !archived && reviewingArchive
 					? ArchiveConfirmation(h, {
 							props: {
 								id: archiveConfirmationId,
@@ -1456,7 +1468,7 @@ export const SessionDetail = Html.component({
 												.attrs(sx(styles.conversationHeader))
 												.children(
 													h.h2.attrs(sx(ui.medium)).children("Conversation"),
-													open ? null : jumpToLatest,
+													canReply ? null : jumpToLatest,
 													conversationReview,
 													Button(h, { variant: "ghost", size: "sm" })
 														.ref(FindTrigger)
@@ -1509,6 +1521,7 @@ export const SessionDetail = Html.component({
 							? SessionQueue(h, {
 									props: {
 										sessionId: session.id,
+										writable,
 										senders: Object.fromEntries(
 											unprocessed.flatMap(({ id, actor }) =>
 												actor === undefined ? [] : [[id, actor]],
@@ -1526,10 +1539,10 @@ export const SessionDetail = Html.component({
 											),
 								})
 							: null,
-						open && unseen.length > 0
+						canReply && unseen.length > 0
 							? missingToolCall(h, olderError, blocked, more?._tag !== "End")
 							: null,
-						open && activity === "waiting" && waiting.size === 0
+						canReply && activity === "waiting" && waiting.size === 0
 							? Callout(h, "info", [
 									h.p.children(
 										"A tool request is pending. Refresh to see it, or interrupt the turn.",
@@ -1539,7 +1552,7 @@ export const SessionDetail = Html.component({
 										.children("Refresh tool request"),
 								])
 							: null,
-						open && waiting.size > 0 && unseen.length === 0
+						canReply && waiting.size > 0 && unseen.length === 0
 							? Callout(h, "info", [
 									h.p.children(
 										`Answer ${waiting.size === 1 ? "the pending tool request" : `the ${waiting.size} pending tool requests`} before sending another message, or interrupt to end the turn.`,
@@ -1547,9 +1560,13 @@ export const SessionDetail = Html.component({
 									conversationReview,
 								])
 							: null,
-						!open && hasReply(model)
+						!canReply && hasReply(model)
 							? Callout(h, "info", [
-									h.p.children("This session is closed. Copy your unsent draft before leaving."),
+									h.p.children(
+										open
+											? "This session is read-only. Copy your unsent draft before leaving."
+											: "This session is closed. Copy your unsent draft before leaving.",
+									),
 									model.draft.trim() === ""
 										? null
 										: Textarea(h, { style: styles.composerInput })
@@ -1588,7 +1605,7 @@ export const SessionDetail = Html.component({
 										.children("Discard draft"),
 								])
 							: null,
-						open
+						canReply
 							? h.form
 									.attrs({ "data-reply-form": "", ...sx(styles.composer) })
 									.onMount(MeasureComposer({}))
@@ -1700,7 +1717,7 @@ export const SessionDetail = Html.component({
 								props: {
 									sessionId: session.id,
 									running: open && session.status === "running",
-									readOnly: !open,
+									readOnly: !canReply,
 									...(session.model_spend_limit_micro_usd === undefined
 										? {}
 										: { limit: session.model_spend_limit_micro_usd }),
@@ -1717,7 +1734,7 @@ export const SessionDetail = Html.component({
 										.attrs({ "aria-label": "Session resources", tabindex: "-1" })
 										.children(
 											SessionResources(h, {
-												props: { session, open, expanded: model.resourcesOpen },
+												props: { session, open: canReply, expanded: model.resourcesOpen },
 												onEmit: {
 													Toggled: ({ open }) => Message.ToggleResources({ open }),
 													Changed: () => Message.RetrySession(),
@@ -1732,6 +1749,7 @@ export const SessionDetail = Html.component({
 								.children(
 									SessionOutput(h, {
 										props: {
+											writable,
 											sessionId: session.id,
 											turn: outputTurn,
 											recovery: model.recovery,
@@ -1749,6 +1767,7 @@ export const SessionDetail = Html.component({
 	})
 	.pipe(
 		Component.provide([
+			ReadRole.layer,
 			ReadSession.layer,
 			ReadSessionEnvironmentName.layer,
 			ReadSessionHistory.layer,

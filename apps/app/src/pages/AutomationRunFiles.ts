@@ -1,3 +1,4 @@
+import { ReadRole, mayWrite } from "../effect-ui/WorkspaceRole.ts"
 import { sessionsOutputsHistory } from "@checkfu/sdk/fetch"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -78,6 +79,7 @@ export const AutomationRunFiles = Html.component({
 	message: Message,
 	restore: false,
 	queries: {
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
 		runOutput: {
 			query: ReadRunOutputs,
 			args: ({ model, props: { sessionId, step } }) =>
@@ -126,6 +128,7 @@ export const AutomationRunFiles = Html.component({
 						: h.div.attrs(sx(styles.fileBody)).children(
 								SessionOutput(h, {
 									props: {
+										writable: mayWrite(h.queries.role),
 										sessionId,
 										from: withAnchor(runHref, anchor),
 										turn: isStep
@@ -146,4 +149,11 @@ export const AutomationRunFiles = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ReadRunOutputs.layer, ReadOutputs.layer, ReadRunSessionStatus.layer]))
+	.pipe(
+		Component.provide([
+			ReadRole.layer,
+			ReadRunOutputs.layer,
+			ReadOutputs.layer,
+			ReadRunSessionStatus.layer,
+		]),
+	)
