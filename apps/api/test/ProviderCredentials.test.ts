@@ -8,6 +8,8 @@ import {
 } from "@checkfu/pi/catalog-providers"
 import { createProviderModels } from "@checkfu/pi/provider-runtime"
 import {
+	AutomationModelNode,
+	AutomationConsolidateNode,
 	DEFAULT_WORKSPACE_ID,
 	HOST_CREDENTIAL_PROVIDER,
 	ProviderCredentialId,
@@ -15,6 +17,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import { FIREWORKS_MODELS } from "@earendil-works/pi-ai/providers/fireworks.models"
+import * as Schema from "effect/Schema"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"
 import {
@@ -22,6 +25,35 @@ import {
 	PROVIDER_CREDENTIALS_TABLE,
 } from "../src/Connection/ProviderCredentials.ts"
 import { makeCustodyDatabase, testCustodyEncryption } from "./helpers/CustodyDatabase.ts"
+
+it("accepts nested catalog IDs in model and consolidate steps without empty or malformed segments", () => {
+	const listed = Object.values(FIREWORKS_MODELS).filter(
+		({ api, cost }) => api === "openai-completions" && cost.input > 0,
+	)
+	expect(listed.length).toBeGreaterThan(0)
+	for (const node of [AutomationModelNode, AutomationConsolidateNode]) {
+		const accepts = Schema.is(node.fields.model)
+		for (const { id } of listed) {
+			expect(accepts(id), id).toBe(true)
+			expect(accepts("fireworks-ai/" + id), id).toBe(true)
+		}
+		expect(accepts("openai/gpt-4o:free")).toBe(true)
+		expect(accepts("p/" + "a".repeat(126))).toBe(true)
+		for (const invalid of [
+			"p",
+			"/p/m",
+			"p/m/",
+			"p//m",
+			"p/a//b",
+			"p/a/..",
+			"p/a/-m",
+			"p/a/m?x",
+			"p/" + "a".repeat(127),
+		]) {
+			expect(accepts(invalid), invalid).toBe(false)
+		}
+	}
+})
 
 const encryption = testCustodyEncryption("provider-credentials")
 
