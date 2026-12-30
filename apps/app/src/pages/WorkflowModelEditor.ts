@@ -1,3 +1,4 @@
+import { CATALOG_PROVIDERS, chatCompletionsRoute } from "@checkfu/pi/catalog-providers"
 import { isWorkflowOutputSchema } from "@checkfu/domain/Automation"
 import {
 	AutomationModelNode,
@@ -8,6 +9,7 @@ import { Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import type { Html } from "effect/ui/html"
 import { Schema } from "effect"
+import { credentialLabels } from "../model-provider-credentials.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { workflowTextSample } from "./WorkflowSampleArgument.ts"
 import type { WorkflowSampleField } from "./WorkflowSampleArgument.ts"
@@ -68,7 +70,12 @@ export const workflowModelFields = <Message>(
 	edit: (draft: ModelDraft) => Message,
 	samples: ReadonlyArray<WorkflowSampleField>,
 ) => {
-	const choices = credentials.filter(({ provider }) => provider === "openrouter")
+	const choices = credentials.filter(({ provider, format }) =>
+		format === undefined
+			? chatCompletionsRoute(CATALOG_PROVIDERS.get(provider)) !== undefined
+			: format === "openai-completions",
+	)
+	const label = credentialLabels(choices)
 	const invalidSchema = outputSchemaOf(draft.outputSchema) === undefined
 	return [
 		Field(h, { id: `${field}-model`, label: "Model ID" }, (attrs) => [
@@ -78,22 +85,30 @@ export const workflowModelFields = <Message>(
 				.disabled(busy)
 				.on("input", ({ value }) => edit({ ...draft, model: value })),
 		]),
-		Field(h, { id: `${field}-credential`, label: "OpenRouter credential" }, (attrs) => [
-			Select(h)
-				.attrs(attrs)
-				.value(draft.credential)
-				.disabled(busy)
-				.on("change", ({ value }) => edit({ ...draft, credential: value }))
-				.children(
-					h.option.attr("value", "").children("Select a credential"),
-					draft.credential !== "" && !choices.some(({ id }) => id === draft.credential)
-						? h.option.attr("value", draft.credential).children("Saved credential unavailable")
-						: null,
-					choices.map(({ id, display_name }) =>
-						h.option.key(id).attr("value", id).children(display_name),
+		Field(
+			h,
+			{
+				id: `${field}-credential`,
+				label: "Model credential",
+				description: "Choose a key that supports Chat Completions.",
+			},
+			(attrs) => [
+				Select(h)
+					.attrs(attrs)
+					.value(draft.credential)
+					.disabled(busy)
+					.on("change", ({ value }) => edit({ ...draft, credential: value }))
+					.children(
+						h.option.attr("value", "").children("Select a credential"),
+						draft.credential !== "" && !choices.some(({ id }) => id === draft.credential)
+							? h.option.attr("value", draft.credential).children("Saved credential unavailable")
+							: null,
+						choices.map((choice) =>
+							h.option.key(choice.id).attr("value", choice.id).children(label(choice)),
+						),
 					),
-				),
-		]),
+			],
+		),
 		Field(h, { id: `${field}-prompt`, label: "Model prompt" }, (attrs) => [
 			Textarea(h)
 				.attrs({ ...attrs, maxlength: String(MAX_AUTOMATION_TEMPLATE_LENGTH), rows: "4" })
