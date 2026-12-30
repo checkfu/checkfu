@@ -464,35 +464,44 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				resources.push({ file, kind, resource })
 			}
 		}
-		const uses = new Map<string, ReadonlyArray<string>>(
-			resources.flatMap(({ resource }) =>
-				resource.type === "automation"
-					? [[resource.id, automationDependencyIds(resource)] as const]
-					: [],
-			),
-		)
-		// apply creates a named file first, so automations that start each other keep their IDs.
-		const filesFor = (id: string) => {
-			const circular = (uses.get(id) ?? []).filter((used) => {
+		const uses = new Map<string, ReadonlyArray<string>>()
+		for (const { resource } of resources) {
+			if (resource.type === "automation") {
+				uses.set(resource.id, automationDependencyIds(resource))
+			} else if (resource.type === "agent" && resource.subagents?.agents !== undefined) {
+				uses.set(
+					resource.id,
+					resource.subagents.agents.map(({ agent_id }) => agent_id),
+				)
+			}
+		}
+		const notes = [...exportNotes(resources)]
+		const planned = resources.map(({ file, kind, resource }): PlannedFile => {
+			// Apply needs a creation order. Pinned older versions can form cycles between files.
+			const circular = (uses.get(resource.id) ?? []).filter((used) => {
 				const reached = new Set([used])
 				for (const from of reached) {
 					for (const next of uses.get(from) ?? []) {
 						reached.add(next)
 					}
 				}
-				return reached.has(id)
+				return reached.has(resource.id)
 			})
-			return circular.length === 0
-				? files
-				: new Map([...files].filter(([other]) => !circular.includes(other)))
-		}
-		const planned = resources.map(({ file, kind, resource }): PlannedFile => {
+			if (kind === "agent" && circular.length > 0) {
+				notes.push(
+					`./${file} keeps pinned subagent IDs to avoid a file reference cycle. Before applying elsewhere, replace them with subagent IDs and versions from the destination workspace.`,
+				)
+			}
+			const references =
+				circular.length === 0
+					? files
+					: new Map([...files].filter(([other]) => !circular.includes(other)))
 			const { body } = remoteBody(resource)
 			const document: Schema.JsonObject = Object.fromEntries([
 				["type", kind],
 				...Object.entries(toJsonObject(body)),
 			])
-			const contents = stringify(withFileReferences(kind, document, filesFor(resource.id)))
+			const contents = stringify(withFileReferences(kind, document, references))
 			return { file, contents, entry: { kind, id: resource.id, hash: hashOf(resource) } }
 		})
 		if (named.includes("channels")) {
@@ -598,7 +607,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 						return yield* usageError(`${target} already exists. Export into an empty folder.`)
 					}
 				}
-				yield* Effect.forEach(exportNotes(resources), writeStderrLine)
+				yield* Effect.forEach(notes, writeStderrLine)
 				for (const { file, contents, entry } of planned) {
 					const target = path.join(root, file)
 					yield* fs

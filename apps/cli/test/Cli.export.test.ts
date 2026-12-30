@@ -824,6 +824,66 @@ describe("checkfu export (KIR-876)", () => {
 			),
 	)
 
+	it("keeps pinned subagent cycles readable alongside ordinary file references", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const target = yield* fs.makeTempDirectoryScoped()
+					const options = { fileSystem: NodeFileSystem.layer }
+					const create = (name: string) =>
+						cli.run(["agents", "create", "--name", name, "--model", "gpt-4o-mini"]).pipe(
+							Effect.map((result) => {
+								expect(result.exitCode, result.stderr).toBe(0)
+								return (JSON.parse(result.stdout) as { readonly id: string }).id
+							}),
+						)
+					const list = (id: string, ...children: Array<string>) =>
+						cli
+							.run(["agents", "update", "--agent-id", id], {
+								stdin: JSON.stringify({
+									version: 1,
+									subagents: {
+										max_concurrent: 1,
+										agents: children.map((agent_id) => ({ agent_id, version: 1 })),
+									},
+								}),
+							})
+							.pipe(Effect.map((result) => expect(result.exitCode, result.stderr).toBe(0)))
+					const lead = yield* create("Lead")
+					const helper = yield* create("Helper")
+					const reader = yield* create("Reader")
+					yield* list(lead, lead, helper, reader)
+					yield* list(helper, lead)
+
+					const exported = yield* cli.run(["export", target, "--include", "agents"], options)
+					expect(rows(exported)).toHaveLength(3)
+					const plan = rows(yield* cli.run(["apply", "--dry-run", target], options))
+					expect(plan.map(({ action }) => action)).toEqual(["unchanged", "unchanged", "unchanged"])
+					const read = (file: string) => fs.readFileString(path.join(target, "agents", file))
+					expect(parse(yield* read("lead.yaml"))).toMatchObject({
+						subagents: {
+							agents: [
+								{ agent_id: lead, version: 1 },
+								{ agent_id: helper, version: 1 },
+								{ agent_id: "../agents/reader.yaml" },
+							],
+						},
+					})
+					expect(parse(yield* read("helper.yaml"))).toMatchObject({
+						subagents: { agents: [{ agent_id: lead, version: 1 }] },
+					})
+					expect(exported.stderr).toContain("./agents/lead.yaml")
+					expect(exported.stderr).toContain("./agents/helper.yaml")
+					expect(exported.stderr).not.toContain("./agents/reader.yaml")
+					expect(exported.stderr).not.toContain(lead)
+					expect(exported.stderr).not.toContain(helper)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("applies an agent that lists another's file as its subagent, and exports it the same way", () =>
 		Effect.runPromise(
 			Effect.scoped(
