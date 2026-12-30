@@ -272,6 +272,7 @@ it(
 						...unnamed,
 						senders: { type: "listed", ids: ["654321", "654322"] },
 					})
+					expect(binding).not.toHaveProperty("has_session_inputs")
 					expect(binding).toMatchObject({ identity_id: "123456", bot_user_id: "123456" })
 					const detail = yield* api("GET", `/v1/inbound_channels/${binding.id}`)
 					const listedChannels = yield* api("GET", "/v1/inbound_channels")
@@ -7107,6 +7108,7 @@ it(
 				registration: { status: "pending" },
 				setup: { values: { receiver_url: created.receiver_url } },
 			})
+			expect(created).not.toHaveProperty("has_session_inputs")
 			expect(created).not.toHaveProperty("bot_user_id")
 			expect(credentialChecks()).toBe(0)
 			const setup = created.setup ?? { steps: [] }
@@ -7180,6 +7182,7 @@ it(
 			const finished = yield* update({ credential, signing_secret: "slack-pending-signing-secret" })
 			const channel = yield* Effect.promise(() => finished.json())
 			expect(finished.status, JSON.stringify(channel)).toBe(200)
+			expect(channel).not.toHaveProperty("has_session_inputs")
 			expect(channel).toMatchObject({
 				id: created.id,
 				credential,

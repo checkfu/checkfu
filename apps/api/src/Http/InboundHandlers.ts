@@ -425,6 +425,9 @@ const rejectPending = (action: string) =>
 		`The channel is pending. Finish it with its credential and signing secret before ${action}.`,
 	)
 
+// A keyed create can replay through a read. Keep read-only metadata out of every write receipt.
+const writeReceipt = ({ has_session_inputs: _, ...channel }: ChannelRecord) => channel
+
 const presentChannel = (channel: ChannelRecord, origin: string | undefined): InboundChannel => {
 	const { refused_agent_update: refused, agent_updates = "keep", ...stored } = channel
 	const receiverUrl =
@@ -706,7 +709,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							}
 							return pending === null
 								? yield* reject(404, "Active agent or environment not found.")
-								: yield* present(pending, yield* publicOrigin, workspace)
+								: yield* present(writeReceipt(pending), yield* publicOrigin, workspace)
 						}
 						const input = { ...rest, credential }
 						const resource = input.resource_subscription !== undefined
@@ -755,7 +758,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return created === null
 							? yield* reject(404, "Active agent or environment not found.")
-							: yield* present(created, yield* publicOrigin, workspace)
+							: yield* present(writeReceipt(created), yield* publicOrigin, workspace)
 					}),
 				)
 				.handle("list", ({ query }) =>
@@ -837,7 +840,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return updated === null
 							? yield* channelNotFound(params.channel_id)
-							: yield* present(updated, yield* publicOrigin, workspace)
+							: yield* present(writeReceipt(updated), yield* publicOrigin, workspace)
 					}),
 				)
 				.handle("revoke", ({ params }) =>
