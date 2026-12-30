@@ -536,6 +536,61 @@ describe("runWithLocalTools", () => {
 		transport: "websocket",
 	} as const
 
+	it.each(["sse", "websocket"] as const)(
+		"skips calls answered by a peer during a handler and follows later pauses over %s",
+		async (transport) => {
+			const executed: Array<string> = []
+			const receive = (event: LocalToolOutgoingEvent, push: Push) => {
+				if (event.type === "user.message") {
+					push(
+						running(2),
+						call("a"),
+						call("b"),
+						call("c"),
+						call("d"),
+						paused(2, "a", "b", "c", "d"),
+					)
+				} else if (event.custom_tool_use_id === "a") {
+					push(paused(2, "d"))
+				} else if (event.custom_tool_use_id === "d") {
+					push({ ...idle("end_turn"), turn: 2 })
+				}
+			}
+			const session = fakeSession(receive, [], 1, queued)
+			const client =
+				transport === "sse"
+					? session.client
+					: overSocket(session, async (result) => {
+							receive({ ...result, type: "user.custom_tool_result" }, session.push)
+							return "result"
+						})
+			const result = await runWithLocalTools(client, {
+				...options,
+				transport,
+				tools: [
+					{
+						...addTool,
+						execute: (_input, { callId }) => {
+							executed.push(callId)
+							if (callId === "a") {
+								session.push(
+									{ type: "user.custom_tool_result", custom_tool_use_id: "b" },
+									paused(2, "a", "c", "d"),
+									{ type: "user.custom_tool_result", custom_tool_use_id: "c" },
+									paused(2, "a", "d"),
+								)
+							}
+							return 3
+						},
+					},
+				],
+			})
+			expect(executed).toEqual(["a", "d"])
+			expect(result.toolRuns.map((run) => run.callId)).toEqual(executed)
+			expect(result.stopReason).toBe("end_turn")
+		},
+	)
+
 	it("keeps a result the session socket carried off HTTP", async () => {
 		const session = fakeSession(adding)
 		const client = overSocket(session, async (result) => {
