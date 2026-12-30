@@ -4077,7 +4077,7 @@ const enrollmentHost = Effect.gen(function* () {
 	return { ...base, layer, during, directory: directory.storage }
 })
 
-const channelPoll = (fire: Effect.Effect<void>, times: number) =>
+const channelPoll = (fire: Effect.Effect<void>, timeoutMs: number) =>
 	Effect.gen(function* () {
 		vi.useFakeTimers({ toFake: ["Date"] })
 		yield* Effect.addFinalizer(() =>
@@ -4086,11 +4086,11 @@ const channelPoll = (fire: Effect.Effect<void>, times: number) =>
 			}),
 		)
 		const tick = 150
-		return (done: (elapsedMs: number) => boolean) =>
+		return (done: (elapsedMs: number) => boolean, withinMs = timeoutMs) =>
 			Effect.gen(function* () {
 				yield* fire
-				for (let step = 0; !done(step * tick); step++) {
-					if (step === times) {
+				for (let elapsed = 0; !done(elapsed); elapsed += tick) {
+					if (elapsed >= withinMs) {
 						return yield* Effect.die(new Error("Channel did not reach the expected state"))
 					}
 					// Only Date is simulated. Give pending model I/O a timer turn before moving it forward.
@@ -4121,7 +4121,7 @@ const installationFixture =
 			readonly outcomes: Array<ChannelSendOutcome | "crash">
 			readonly attempts: Array<string>
 			readonly events: Array<WebhookEventPublication>
-			readonly until: (done: () => boolean) => Effect.Effect<void>
+			readonly until: (done: () => boolean, withinMs?: number) => Effect.Effect<void>
 			readonly channels: NonNullable<typeof InboundChannels.Service>
 			readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 		}) => Effect.Effect<void>,
@@ -4264,7 +4264,7 @@ const installationFixture =
 						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
 						...body,
 					})
-					const until = yield* channelPoll(host.fire, 45)
+					const until = yield* channelPoll(host.fire, 6750)
 					yield* run({
 						inputs,
 						replies,
@@ -4598,9 +4598,9 @@ it(
 				Effect.flatMap(issueComment(index), (delivery) => post(binding.path, delivery)),
 			)
 			expect(answers.map(({ status }) => status)).toEqual(comments.map(() => 200))
-			for (const index of comments) {
-				yield* until(() => inputs.length >= index)
-			}
+			// Jobs run in delivery ID order. A job polled before the head can sleep two seconds
+			// per predecessor, even if all those predecessors are admitted in the same pass.
+			yield* until(() => inputs.length === comments.length, 6750 + 2000 * (comments.length - 1))
 			expect(inputs).toEqual(comments.map((index) => `Comment ${index}`))
 			expect(yield* channelEvents(api, binding.id)).not.toContain("failed queue_full")
 		}),
@@ -6330,7 +6330,7 @@ const approvalFixture =
 							),
 						)
 					// The channel's jobs run only here, so everything that waits for one waits through this.
-					const until = yield* channelPoll(host.fire, 60)
+					const until = yield* channelPoll(host.fire, 9000)
 					yield* run({
 						prompts,
 						updates,
