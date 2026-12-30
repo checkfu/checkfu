@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema"
 import * as YAML from "yaml"
 import { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { formatProjectLockfile, projectLockfileName } from "./Lockfile.ts"
 import {
@@ -162,13 +163,16 @@ const projectFiles = async (
 	definition: { readonly kind: string; readonly body: object },
 	baseUrl: string,
 	text: string,
+	workspaceId?: WorkspaceId,
 ) => {
 	const hash = await crypto.subtle.digest(
 		"SHA-256",
 		new TextEncoder().encode(lockedProjectJson(definition)),
 	)
 	const lock = {
-		version: 1 as const,
+		...(workspaceId === undefined
+			? { version: 1 as const }
+			: { version: 3 as const, workspace_id: workspaceId }),
 		base_url: baseUrl,
 		resources: {
 			[`./${file}`]: {
@@ -190,6 +194,7 @@ const projectFiles = async (
 export const agentProjectFiles = (
 	agent: CreateAgentBody & { readonly id: string },
 	baseUrl: string,
+	workspaceId?: WorkspaceId,
 ) => {
 	const stem = nameStem(agent.name, "agent")
 	const definition = agentProjectDefinition(agent)
@@ -205,10 +210,15 @@ export const agentProjectFiles = (
 			"---\n",
 			`---\n# yaml-language-server: $schema=${apiUrl}/schemas/apply/agent.json\n`,
 		),
+		workspaceId,
 	)
 }
 
-export const automationProjectFiles = (automation: JsonAutomation, baseUrl: string) => {
+export const automationProjectFiles = (
+	automation: JsonAutomation,
+	baseUrl: string,
+	workspaceId?: WorkspaceId,
+) => {
 	if (automation.archived_at !== null) {
 		throw new Error("Archived automations cannot be exported.")
 	}
@@ -229,5 +239,6 @@ export const automationProjectFiles = (automation: JsonAutomation, baseUrl: stri
 		definition,
 		apiUrl,
 		`# yaml-language-server: $schema=${apiUrl}/schemas/apply/automation.json\n${text}`,
+		workspaceId,
 	)
 }
