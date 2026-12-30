@@ -93,7 +93,7 @@ export const catalogChannels = (client: CheckfuClient) =>
 			.pipe(Effect.mapError(formatClientError)),
 	)
 
-export const resolveVault = (client: CheckfuClient, requested: string | undefined) =>
+export const resolveVault = (client: CheckfuClient, requested: string | undefined, key?: string) =>
 	Effect.gen(function* () {
 		if (requested !== undefined) {
 			const id = yield* decodePayload(VaultId, requested, "--vault")
@@ -113,7 +113,7 @@ export const resolveVault = (client: CheckfuClient, requested: string | undefine
 		}
 		const created = yield* client.api.vaults
 			.create({
-				headers: { "idempotency-key": yield* client.generateIdempotencyKey },
+				headers: { "idempotency-key": key ?? (yield* client.generateIdempotencyKey) },
 				payload: { display_name: CHANNEL_VAULT_NAME },
 			})
 			.pipe(Effect.mapError(formatClientError))
@@ -181,7 +181,7 @@ export const channelCredential = (entry: ChannelCatalogEntry) => {
 }
 
 /** Checks the token with the vendor and stores it in the vault, answering the credential's ID. */
-export const storeChannelToken = (
+export const storeChannelToken = <R = never>(
 	client: CheckfuClient,
 	input: {
 		readonly name: string
@@ -192,13 +192,15 @@ export const storeChannelToken = (
 		readonly settings?: Readonly<Record<string, string>>
 		/** What to do when the vendor refuses the token, in place of running the command again. */
 		readonly whenRefused?: string
+		readonly key?: string
+		readonly onRejected?: Effect.Effect<void, CliFailure, R>
 	},
 ) =>
 	Effect.gen(function* () {
 		const stored = yield* client.api.vaults
 			.createCatalogCredential({
 				params: { vault_id: input.vaultId },
-				headers: { "idempotency-key": yield* client.generateIdempotencyKey },
+				headers: { "idempotency-key": input.key ?? (yield* client.generateIdempotencyKey) },
 				payload: {
 					service: input.service,
 					credential: input.credential,
@@ -209,16 +211,26 @@ export const storeChannelToken = (
 				},
 			})
 			.pipe(
-				Effect.mapError((error) => {
-					const refusal = formatClientError(error)
-					return isApiErrorEnvelope(error) && error.error.code === ERROR_CODES.credentialRefused
-						? nextStep(
-								refusal,
-								input.whenRefused ??
-									`The token was not stored. Copy it again from ${input.name} and run the command again.`,
-							)
-						: refusal
-				}),
+				Effect.catch((error) =>
+					Effect.gen(function* () {
+						if (
+							input.onRejected &&
+							isApiErrorEnvelope(error) &&
+							!isTransientHttpStatus(apiErrorStatus(error))
+						) {
+							yield* input.onRejected
+						}
+						const refusal = formatClientError(error)
+						return yield* isApiErrorEnvelope(error) &&
+						error.error.code === ERROR_CODES.credentialRefused
+							? nextStep(
+									refusal,
+									input.whenRefused ??
+										`The token was not stored. Copy it again from ${input.name} and run the command again.`,
+								)
+							: refusal
+					}),
+				),
 			)
 		return stored.id
 	})
@@ -247,17 +259,26 @@ export const forgetChannelToken = (
 export const attachChannelToken = <R>(
 	client: CheckfuClient,
 	vaultId: VaultId,
-	acquire: Effect.Effect<CredentialId, CliFailure>,
+	acquire: Effect.Effect<CredentialId, CliFailure, R>,
 	attach: (
 		id: CredentialId,
 	) => Effect.Effect<InboundChannel, Parameters<typeof formatClientError>[0]>,
 	advice: (message: string) => string,
 	prepare: Effect.Effect<void, CliFailure, R>,
+	recoveryState?: {
+		readonly replay: boolean
+		readonly discard: (id: CredentialId) => Effect.Effect<void, CliFailure, R>
+	},
 ) =>
 	Effect.uninterruptibleMask((restore) =>
 		Effect.gen(function* () {
 			const id = yield* saysItsOwnStop(acquire)
-			const cleanup = forgetChannelToken(client, vaultId, id)
+			const cleanup =
+				recoveryState === undefined
+					? forgetChannelToken(client, vaultId, id)
+					: recoveryState.replay
+						? Effect.void
+						: recoveryState.discard(id)
 			const prepared = yield* Effect.exit(restore(prepare))
 			if (Exit.isFailure(prepared)) {
 				yield* cleanup.pipe(Effect.tapError((error) => Console.error(error.message)))
@@ -270,6 +291,12 @@ export const attachChannelToken = <R>(
 					Effect.gen(function* () {
 						if (isApiErrorEnvelope(error) && !isTransientHttpStatus(apiErrorStatus(error))) {
 							const refusal = formatClientError(error)
+							if (recoveryState?.replay) {
+								return yield* nextStep(
+									refusal,
+									"Restore the original secrets and retry with the same lock file. The previous create may already have succeeded.",
+								)
+							}
 							const step = advice(refusal.message)
 							const removal = yield* Effect.result(cleanup)
 							return yield* nextStep(
@@ -282,13 +309,13 @@ export const attachChannelToken = <R>(
 								.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
 								.pipe(Effect.mapError(formatClientError)),
 						).pipe(Effect.mapError(() => failure(recovery)))
-						const attached = channels.find(
+						const attached = channels.filter(
 							(row) => row.credential?.vault_id === vaultId && row.credential.credential_id === id,
 						)
-						if (attached === undefined) {
+						if (attached.length !== 1 || attached[0] === undefined) {
 							return yield* failure(recovery)
 						}
-						return attached
+						return attached[0]
 					}),
 				),
 			)

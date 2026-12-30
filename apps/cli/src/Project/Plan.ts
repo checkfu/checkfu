@@ -20,6 +20,7 @@ import {
 	invalidSkill,
 	keptSettings,
 	savedFields,
+	omitsCredential,
 	unnamedCredential,
 	listLiveAutomations,
 	listResources,
@@ -82,7 +83,7 @@ const openHashOf = (remote: Resource): string =>
 
 /** The hash the lock file keeps for a resource that matches its file. */
 export const lockHashOf = (remote: Resource, desired: Definition): string =>
-	unnamedCredential(remote, desired.body) === undefined ? hashOf(remote) : openHashOf(remote)
+	desired.kind === "agent" && omitsCredential(desired.body) ? openHashOf(remote) : hashOf(remote)
 
 /** Whether a resource is still as the last apply left it. */
 const isAsApplied = (remote: Resource, hash: string, desired?: Definition): boolean =>

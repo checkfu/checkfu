@@ -3,10 +3,16 @@ import {
 	channelSecretSources,
 	channelSenderSettings,
 } from "@checkfu/authoring/channel"
-import type { ChannelLockEntry, LockEntry, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import type {
+	ChannelLockEntry,
+	LockEntry,
+	PendingCreate,
+	ProjectLockfile,
+} from "@checkfu/authoring/lockfile"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import { looksLikeProjectPath } from "@checkfu/authoring/schemas"
 import type { InboundChannel } from "@checkfu/sdk/Api"
+import type { CredentialId } from "@checkfu/sdk/Schemas"
 import { AgentId, EnvironmentId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -38,6 +44,21 @@ interface Requirements {
 	readonly inputs: ReadonlyArray<string>
 	readonly apiSettings: ReadonlySet<string>
 }
+
+type ChannelCreate = Extract<PendingCreate, { kind: "channel" }>
+
+const creationHash = (
+	source: ProjectChannel,
+	requirements: Requirements,
+	previous?: ChannelLockEntry,
+) =>
+	hashJson({
+		definition: source.definition,
+		previous,
+		credential: requirements.credential,
+		inputs: requirements.inputs,
+		settings: [...requirements.apiSettings].sort(),
+	})
 
 export interface PlannedChannel {
 	readonly row: PlanRow
@@ -215,7 +236,8 @@ export const planChannels = (
 				channels.push(blocked(`File changed type from ${entry.kind} to channel.`, entry.id))
 				continue
 			}
-			if (state.pending_creates?.[file] !== undefined) {
+			const pending = state.pending_creates?.[file]
+			if (pending !== undefined && pending.kind !== "channel") {
 				channels.push(
 					blocked(
 						"A create is awaiting confirmation. Restore the original definition and its references, then apply it once.",
@@ -250,6 +272,34 @@ export const planChannels = (
 				const unset = yield* missingSecrets(source)
 				return unset.length === 0 ? plan(row) : blocked(unsetReason(unset), row.id ?? lock?.id)
 			})
+			if (pending !== undefined) {
+				if (
+					pending.hash !== creationHash(source, requirements, lock) ||
+					pending.replacing !== lock?.id ||
+					!("id" in agent) ||
+					agent.id !== pending.agent_id ||
+					!("id" in environment) ||
+					environment.id !== pending.environment_id ||
+					(remote !== null &&
+						(remote.has_session_inputs || pending.remote_hash !== channelHash(remote)))
+				) {
+					channels.push(
+						blocked(
+							"A channel create is awaiting confirmation. Restore the original definition, channel and references before retrying.",
+						),
+					)
+				} else {
+					channels.push(
+						yield* create({
+							file,
+							action: "create",
+							reason:
+								"Resume the pending channel setup with its original secrets and request keys.",
+						}),
+					)
+				}
+				continue
+			}
 			if (lock === undefined) {
 				channels.push(yield* create({ file, action: "create" }))
 				continue
@@ -340,6 +390,19 @@ export const planChannels = (
 			if (lock?.kind !== "channel") {
 				continue
 			}
+			if (state.pending_creates?.[file] !== undefined) {
+				removed.push({
+					row: {
+						file,
+						action: "blocked",
+						reason:
+							"A channel create is awaiting confirmation. Restore its file and apply it once.",
+					},
+					lock,
+					remote: null,
+				})
+				continue
+			}
 			if (!options.prune) {
 				removed.push({
 					row: {
@@ -410,6 +473,15 @@ export const channelDependents = (
 					set.add(label)
 					dependents.set(file, set)
 				}
+			}
+		}
+		for (const [file, pending] of Object.entries(state.pending_creates ?? {})) {
+			if (pending.kind === "channel") {
+				uses(file, [
+					pending.agent_id,
+					pending.environment_id,
+					...(pending.vault === undefined ? [] : [pending.vault.id]),
+				])
 			}
 		}
 		const planned = new Set<string>()
@@ -531,6 +603,7 @@ export const executeChannels = <R>(
 	applied: (path: string) => string | undefined,
 	lock: {
 		readonly resources: Record<string, LockEntry>
+		readonly pendingCreates: Record<string, PendingCreate>
 		readonly save: Effect.Effect<void, CliFailure, R>
 	},
 ) =>
@@ -569,8 +642,10 @@ export const executeChannels = <R>(
 			if (!entry.external_credential) {
 				yield* forgetChannelToken(client, entry.credential.vault_id, entry.credential.credential_id)
 			}
-			delete lock.resources[file]
-			yield* lock.save
+			if (lock.pendingCreates[file] === undefined) {
+				delete lock.resources[file]
+				yield* lock.save
+			}
 		})
 
 		for (const planned of plan.channels) {
@@ -630,13 +705,60 @@ export const executeChannels = <R>(
 				if (token === undefined) {
 					return yield* usageError(`${file}: name the bot token's variable with token_env.`)
 				}
-				const agentUpdates = definition.agent_updates ?? remote?.agent_updates
+				const previous = lock.pendingCreates[file]
+				const saved = previous?.kind === "channel" ? previous : undefined
+				const pending = saved?.vault?.credential?.action === "discard" ? undefined : saved
+				if (saved?.vault?.credential?.action === "discard") {
+					yield* forgetChannelToken(client, saved.vault.id, saved.vault.credential.id)
+				}
+				const agentUpdates =
+					saved?.agent_updates ?? definition.agent_updates ?? remote?.agent_updates
+				const request: ChannelCreate = pending ?? {
+					kind: "channel",
+					key: yield* client.generateIdempotencyKey,
+					credential_key: yield* client.generateIdempotencyKey,
+					...(saved?.vault === undefined ? {} : { vault: { id: saved.vault.id } }),
+					hash: creationHash(source, requirements, planned.lock),
+					agent_id: AgentId.make(agentId),
+					environment_id: EnvironmentId.make(environmentId),
+					...(agentUpdates === undefined ? {} : { agent_updates: agentUpdates }),
+					...(planned.lock === undefined ? {} : { replacing: planned.lock.id }),
+					...(remote === null ? {} : { remote_hash: channelHash(remote) }),
+				}
+				if (pending === undefined) {
+					lock.pendingCreates[file] = request
+					yield* lock.save
+				}
+				const clear = Effect.gen(function* () {
+					// A lost revoke reply can leave only the pending entry to authorize replacement
+					// and carry the old channel's update policy into the next apply.
+					if (planned.lock !== undefined && (yield* readChannel(api, planned.lock.id)) === null) {
+						return
+					}
+					delete lock.pendingCreates[file]
+					yield* lock.save
+				})
 				const settings = definition.settings ?? {}
 				const credentialSettings = Object.fromEntries(
 					Object.entries(settings).filter(([id]) => requirements.apiSettings.has(id)),
 				)
-				const vaultId = yield* resolveVault(client, undefined)
+				const vaultId =
+					request.vault?.id ?? (yield* resolveVault(client, undefined, request.key + "_vault"))
+				if (request.vault === undefined) {
+					lock.pendingCreates[file] = { ...request, vault: { id: vaultId } }
+					yield* lock.save
+				}
+				const saveCredential = (action: "attach" | "discard", id: CredentialId) =>
+					Effect.suspend(() => {
+						lock.pendingCreates[file] = {
+							...request,
+							vault: { id: vaultId, credential: { action, id } },
+						}
+						return lock.save
+					})
 				const acquire = storeChannelToken(client, {
+					key: request.credential_key,
+					...(pending?.vault === undefined ? { onRejected: clear } : {}),
 					name: requirements.name,
 					service: definition.channel,
 					credential: requirements.credential,
@@ -644,8 +766,22 @@ export const executeChannels = <R>(
 					token,
 					settings: credentialSettings,
 					whenRefused: `${file}: the token in ${definition.token_env} was not stored. Copy it again from ${requirements.name} and apply again.`,
-				})
-				const keyed = { headers: { "idempotency-key": yield* client.generateIdempotencyKey } }
+				}).pipe(
+					Effect.tap((id) => {
+						const stored = pending?.vault?.credential
+						if (stored === undefined) {
+							return saveCredential("attach", id)
+						}
+						return stored.id === id
+							? Effect.void
+							: Effect.fail(
+									usageError(
+										`${file}: The original credential could not be confirmed. Check the pending create before retrying.`,
+									),
+								)
+					}),
+				)
+				const keyed = { headers: { "idempotency-key": request.key } }
 				const { channel: created, credential } = yield* attachChannelToken(
 					client,
 					vaultId,
@@ -655,8 +791,8 @@ export const executeChannels = <R>(
 							...keyed,
 							payload: {
 								type: definition.channel,
-								agent_id: AgentId.make(agentId),
-								environment_id: EnvironmentId.make(environmentId),
+								agent_id: request.agent_id,
+								environment_id: request.environment_id,
 								credential: { vault_id: vaultId, credential_id: credentialId },
 								...(agentUpdates === undefined ? {} : { agent_updates: agentUpdates }),
 								...(definition.senders === undefined ? {} : { senders: definition.senders }),
@@ -678,8 +814,19 @@ export const executeChannels = <R>(
 						}),
 					() => `${file}: fix the field named above and apply again.`,
 					planned.lock === undefined ? Effect.void : revoke(file, planned.lock, remote),
+					{
+						replay: pending?.vault?.credential !== undefined,
+						discard: (id) =>
+							Effect.gen(function* () {
+								// Once deleted, replay of this credential key returns a tombstone.
+								yield* saveCredential("discard", id)
+								yield* forgetChannelToken(client, vaultId, id)
+								yield* clear
+							}),
+					},
 				)
 				channel = created
+				delete lock.pendingCreates[file]
 				lock.resources[file] = {
 					kind: "channel",
 					id: created.id,

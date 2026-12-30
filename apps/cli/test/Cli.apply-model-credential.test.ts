@@ -245,21 +245,49 @@ it("takes a credential that fits when the file moves the Agent to another provid
 		}),
 	))
 
-it("archives with --prune an Agent whose unnamed credential was changed", () =>
-	inProject(({ cli, fs, path, root, row, save, choose }) =>
-		Effect.gen(function* () {
-			yield* save("Review models")
-			const { id = "" } = yield* row(unnamed, "--yes")
-			yield* choose(id, yield* save("Other key"))
-			yield* fs.remove(path.join(root, file))
-			const pruned = yield* cli.run(
-				["apply", root, "--lock-file", path.join(root, "checkfu-lock.json"), "--prune", "--yes"],
-				{ fileSystem: ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer)) },
-			)
-			expect(pruned.exitCode, pruned.stderr).toBe(0)
-			expect(JSON.parse(pruned.stdout)).toMatchObject([{ file, action: "archive", id }])
-		}),
-	))
+it.each(["first", "replaced", "explicit ID", "explicit null", "legacy", "reapplied", "other edit"])(
+	"prunes only when the lock leaves a changed credential unmanaged (%s)",
+	(mode) =>
+		inProject(({ cli, fs, path, root, row, save, choose, agent, json }) =>
+			Effect.gen(function* () {
+				const original =
+					mode === "replaced" || mode === "explicit ID" ? yield* save("Review models") : undefined
+				// Earlier versions kept the same lock for an unassigned omitted credential and explicit null.
+				const source =
+					mode === "explicit ID"
+						? naming(original ?? "")
+						: mode === "explicit null" || mode === "legacy" || mode === "reapplied"
+							? naming("null")
+							: unnamed
+				const { id = "" } = yield* row(source, "--yes")
+				expect(credentialOf(yield* agent(id))).toBe(original)
+				if (mode === "legacy" || mode === "reapplied") {
+					const flag = mode === "reapplied" ? "--yes" : "--dry-run"
+					expect((yield* row(unnamed, flag)).action).toBe("unchanged")
+				}
+				yield* choose(id, yield* save("Other key"))
+				if (mode === "other edit") {
+					const { version } = yield* agent(id)
+					yield* json(["agents", "update", "--agent-id", id], {
+						version,
+						system: "New instructions.",
+					})
+				}
+				yield* fs.remove(path.join(root, file))
+				const pruned = yield* cli.run(
+					["apply", root, "--lock-file", path.join(root, "checkfu-lock.json"), "--prune", "--yes"],
+					{ fileSystem: ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer)) },
+				)
+				if (mode === "first" || mode === "replaced" || mode === "reapplied") {
+					expect(pruned.exitCode, pruned.stderr).toBe(0)
+					expect(JSON.parse(pruned.stdout)).toMatchObject([{ file, action: "archive", id }])
+				} else {
+					expect(pruned.exitCode, pruned.stdout).toBe(USAGE_EXIT_CODE)
+					expect(pruned.stderr).toContain("Remote configuration changed")
+				}
+			}),
+		),
+)
 
 it("shows only the ID to a key that may not read model credentials", () =>
 	inProject(({ cli, path, root, row, save }) =>
