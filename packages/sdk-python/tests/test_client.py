@@ -599,6 +599,41 @@ class Calls(BothClients):
                 self.assertEqual(result, {"id": "agent_1"})
                 self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
 
+    async def test_interrupted_receipts_keep_retry_advice(self):
+        class Interrupted(httpx.SyncByteStream, httpx.AsyncByteStream):
+            def __iter__(self):
+                yield b'{"id":"private'
+                raise httpx.ReadError("connection reset")
+
+            async def __aiter__(self):
+                for chunk in self:
+                    yield chunk
+
+        create = lambda api: api.sessions.create(body={})
+        done = dict(status_code=201, json={"id": "ses_1"})
+        stopped = dict(status_code=201, headers={"x-should-retry": "false"}, stream=Interrupted())
+        delayed = dict(status_code=201, headers={"Retry-After": "7"}, stream=Interrupted())
+        for result, sent, waits in await self.both([stopped, done], create):
+            with self.subTest(refused=True):
+                self.assertIsInstance(result, httpx.ReadError)
+                self.assertEqual((len(sent), waits), (1, []))
+                self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+                self.assertNotIn("private", str(result))
+        for result, sent, waits in await self.both([delayed, done], create):
+            with self.subTest(delayed=True):
+                self.assertEqual(result, {"id": "ses_1"})
+                self.assertEqual(waits, [7])
+                self.assertEqual(len({request.headers["Idempotency-Key"] for request in sent}), 1)
+        update = lambda api: api.agents.update("agent_1", body={})
+        for result, sent, waits in await self.both([delayed], update):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual((len(sent), waits), (1, []))
+            self.assertIn("Check before you send it again", result.__notes__[0])
+        download = lambda api: api.files.download("file_1")
+        for result, _, _ in await self.both([dict(status_code=200, stream=Interrupted())], download, max_retries=0):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual(str(result), "connection reset")
+
     async def test_corrupt_compressed_receipts_keep_retry_advice_and_recovery_notes(self):
         create = lambda api: api.sessions.create(body={})
         lost = dict(
