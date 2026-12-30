@@ -164,8 +164,8 @@ export const AutomationExportReady = Html.component({
 		h.p
 			.attrs({ role: "status", ...sx(ui.hint) })
 			.children(
-				"Unzip the project and preview changes with ",
+				"Unzip the project, then preview changes with ",
 				h.code.attrs(sx(ui.code)).children("checkfu apply . --dry-run"),
-				".",
+				". Use the same API and workspace you exported from. Version 3 lockfiles require a CLI that supports workspace locks.",
 			),
 })

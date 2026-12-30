@@ -13,6 +13,7 @@ import {
 	DASHBOARD_SCOPE_REQUEST,
 } from "../session-scope.ts"
 import { DASHBOARD_KEY_HEADER } from "../tab-key.ts"
+import { visitWithKey } from "../src/signed-in-key.ts"
 import { agentWrites, automationWrites, environmentWrites } from "../src/resource-writes-api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { BrowserHost } from "effect/ui/html"
@@ -1912,7 +1913,7 @@ it("keeps input on a network failure and sends no update after cancelling and re
 	}
 })
 
-it.each(["available", "missing", "changed"] as const)(
+it.each(["available", "legacy", "missing", "changed", "other tab"] as const)(
 	"exports the saved agent pin only when the historical agent and environment are %s",
 	async (status) => {
 		let zip: Blob | undefined
@@ -1926,6 +1927,17 @@ it.each(["available", "missing", "changed"] as const)(
 		vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
 		const saved = { ...automation, agent: { ...automation.agent, version: 1 } }
 		const sent = stubApi(({ path }) => {
+			if (path === "/auth/session") {
+				return { status: 204, body: null }
+			}
+			if (path === "/v1/auth/verify") {
+				return {
+					body: {
+						type: "authentication_verified",
+						...(status === "legacy" ? {} : { workspace_id: "ws_books" }),
+					},
+				}
+			}
 			if (path === "/auth/deployment") {
 				return { body: { api_url: "https://api.example.test" } }
 			}
@@ -1950,9 +1962,17 @@ it.each(["available", "missing", "changed"] as const)(
 			path === "/v1/agents/agent_1?version=1"
 		try {
 			await waitFor(() => expect(sent.filter(pinnedRead)).toHaveLength(1))
+			if (status === "other tab") {
+				visitWithKey(new Response(null, { headers: { [DASHBOARD_KEY_HEADER]: "another" } }))
+			}
 			const beforeExport = sent.length
 			await click(button(page.container, "Export as code"))
-			if (status !== "available") {
+			if (status === "other tab") {
+				await waitFor(() => expect(page.container.textContent).toContain("Reload"))
+				expect(clicked).not.toHaveBeenCalled()
+				return
+			}
+			if (status !== "available" && status !== "legacy") {
 				await waitFor(() =>
 					expect(page.container.textContent).toContain("Agent agent_1 version 1 is unavailable."),
 				)
@@ -1963,6 +1983,22 @@ it.each(["available", "missing", "changed"] as const)(
 					throw new Error("Expected a project ZIP.")
 				}
 				const files = unzipSync(new Uint8Array(await zip.arrayBuffer()))
+				const lock = JSON.parse(
+					strFromU8(files["checkfu-lock.json"] ?? new Uint8Array()),
+				) as unknown
+				if (status === "legacy") {
+					expect(lock).toMatchObject({ version: 1 })
+					expect(lock).not.toHaveProperty("workspace_id")
+				} else {
+					expect(lock).toMatchObject({ version: 3, workspace_id: "ws_books" })
+					expect(
+						sent
+							.slice(beforeExport)
+							.filter(({ headers }) => headers.get("x-checkfu-workspace") === "ws_books")
+							.map(({ path }) => path)
+							.sort(),
+					).toEqual([endpoint, "/v1/agents/agent_1?version=1", "/v1/environments/env_1"].sort())
+				}
 				const entry = files["automations/morning-report--auto_1.yaml"]
 				if (entry === undefined) {
 					throw new Error("Expected the automation definition in the ZIP.")

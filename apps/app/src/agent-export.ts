@@ -1,7 +1,9 @@
 import { agentProjectFiles } from "@checkfu/authoring/document"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { strToU8, zipSync } from "fflate"
-import { deploymentApiUrl } from "./deployment-api-url.ts"
+import { agentsRetrieve } from "@checkfu/sdk/fetch"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { projectTarget } from "./project-export.ts"
 
 export const archiveProject = (project: {
 	readonly stem: string
@@ -13,8 +15,11 @@ export const archiveProject = (project: {
 	return { filename: `${project.stem}.zip`, contents: zipSync(files) }
 }
 
-export const agentProjectArchive = async (agent: JsonAgent, baseUrl: string) =>
-	archiveProject(await agentProjectFiles(agent, baseUrl))
+export const agentProjectArchive = async (
+	agent: JsonAgent,
+	baseUrl: string,
+	workspaceId?: WorkspaceId,
+) => archiveProject(await agentProjectFiles(agent, baseUrl, workspaceId))
 
 export const downloadProject = (archive: ReturnType<typeof archiveProject>): void => {
 	const url = URL.createObjectURL(
@@ -30,5 +35,14 @@ export const downloadProject = (archive: ReturnType<typeof archiveProject>): voi
 	}
 }
 
-export const downloadAgentProject = async (agent: JsonAgent): Promise<void> =>
-	downloadProject(await agentProjectArchive(agent, await deploymentApiUrl()))
+export const downloadAgentProject = async (agent: JsonAgent): Promise<void> => {
+	const { apiUrl, workspaceId, request } = await projectTarget()
+	const saved = await request(agentsRetrieve, {
+		path: { agent_id: agent.id },
+		query: { version: agent.version },
+	})
+	if (saved.id !== agent.id || saved.version !== agent.version || saved.archived_at !== null) {
+		throw new Error("Reload this tab to export an available Agent version.")
+	}
+	downloadProject(await agentProjectArchive(saved, apiUrl, workspaceId))
+}

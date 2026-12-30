@@ -1,7 +1,8 @@
 import { automationProjectFiles } from "@checkfu/authoring/document"
 import { archiveProject, downloadProject } from "./agent-export.ts"
-import { ApiError, checkfu } from "./api.ts"
-import { deploymentApiUrl } from "./deployment-api-url.ts"
+import { agentsRetrieve, automationsRetrieve, environmentsRetrieve } from "@checkfu/sdk/fetch"
+import { ApiError } from "./api.ts"
+import { projectTarget } from "./project-export.ts"
 
 const requireExportDependency = <T>(read: Promise<T>, unavailable: string) =>
 	read.catch((error: unknown) => {
@@ -12,10 +13,8 @@ const requireExportDependency = <T>(read: Promise<T>, unavailable: string) =>
 	})
 
 export const exportSavedAutomation = async (id: string): Promise<void> => {
-	const [automation, apiUrl] = await Promise.all([
-		checkfu.automations.retrieve(id),
-		deploymentApiUrl(),
-	])
+	const { request, apiUrl, workspaceId } = await projectTarget()
+	const automation = await request(automationsRetrieve, { path: { automation_id: id } })
 	if (automation.archived_at !== null) {
 		throw new Error("Archived automations cannot be exported.")
 	}
@@ -27,7 +26,10 @@ export const exportSavedAutomation = async (id: string): Promise<void> => {
 			: (async () => {
 					const message = `Agent ${pin.id} version ${pin.version} is unavailable.`
 					const agent = await requireExportDependency(
-						checkfu.agents.retrieve(pin.id, { version: pin.version }),
+						request(agentsRetrieve, {
+							path: { agent_id: pin.id },
+							query: { version: pin.version },
+						}),
 						message,
 					)
 					if (agent.id !== pin.id || agent.version !== pin.version || agent.archived_at !== null) {
@@ -39,7 +41,7 @@ export const exportSavedAutomation = async (id: string): Promise<void> => {
 			: (async () => {
 					const message = `Environment ${environmentId} is unavailable.`
 					const environment = await requireExportDependency(
-						checkfu.environments.retrieve(environmentId),
+						request(environmentsRetrieve, { path: { environment_id: environmentId } }),
 						message,
 					)
 					if (environment.id !== environmentId || environment.archived_at !== null) {
@@ -47,5 +49,5 @@ export const exportSavedAutomation = async (id: string): Promise<void> => {
 					}
 				})(),
 	])
-	downloadProject(archiveProject(await automationProjectFiles(automation, apiUrl)))
+	downloadProject(archiveProject(await automationProjectFiles(automation, apiUrl, workspaceId)))
 }

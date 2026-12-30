@@ -31,6 +31,10 @@ const unpackProject = async (zip: string, project: string, file: string) => {
 	const definition = strFromU8(bytes)
 	expect(definition).not.toContain(TEST_API_KEY)
 	expect(strFromU8(lock)).not.toContain(TEST_API_KEY)
+	expect(JSON.parse(strFromU8(lock)) as unknown).toMatchObject({
+		version: 3,
+		workspace_id: "ws_default",
+	})
 	const path = join(project, file)
 	await mkdir(dirname(path), { recursive: true })
 	await writeFile(join(project, projectLockfileName), lock)
