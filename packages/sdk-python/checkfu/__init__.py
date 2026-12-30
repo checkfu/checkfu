@@ -441,8 +441,10 @@ def _hurry(response):
     timeout["read"] = min(timeout.get("read") or _ERROR_BODY_SECONDS, _ERROR_BODY_SECONDS)
 
 
-def _without_body(response):
-    """An error whose body did not arrive."""
+def _unreadable(response, error, raw):
+    """Keep the HTTP status and retry advice when the body cannot be decoded."""
+    if response.is_success and (raw or isinstance(error, httpx.TransportError)):
+        raise error
     headers = {name: value for name, value in response.headers.items() if name != "content-encoding"}
     return httpx.Response(
         response.status_code, headers=headers, content=b"", request=response.request, extensions={_BODY_LOST: True}
@@ -881,15 +883,13 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
     def close(self) -> None:
         self._http.close()
 
-    def _read(self, response):
-        if response.is_success:
-            response.read()
-            return response
-        _hurry(response)
+    def _read(self, response, *, raw=False):
+        if not response.is_success:
+            _hurry(response)
         try:
             response.read()
-        except httpx.TransportError:
-            return _without_body(response)
+        except (httpx.TransportError, httpx.DecodingError) as error:
+            return _unreadable(response, error, raw)
         return response
 
     def _send(self, request, repeatable=True, *, raw=False):
@@ -897,7 +897,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         for attempt in count():
             try:
                 with self._http.stream(**request) as response:
-                    outcome = self._read(response)
+                    outcome = self._read(response, raw=raw)
                     result = _decode(outcome) if outcome.is_success and not raw else outcome
             except httpx.TransportError as error:
                 outcome, result = error, None
@@ -1018,15 +1018,13 @@ class AsyncCheckfu(
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def _read(self, response):
-        if response.is_success:
-            await response.aread()
-            return response
-        _hurry(response)
+    async def _read(self, response, *, raw=False):
+        if not response.is_success:
+            _hurry(response)
         try:
             await response.aread()
-        except httpx.TransportError:
-            return _without_body(response)
+        except (httpx.TransportError, httpx.DecodingError) as error:
+            return _unreadable(response, error, raw)
         return response
 
     async def _send(self, request, repeatable=True, *, raw=False):
@@ -1034,7 +1032,7 @@ class AsyncCheckfu(
         for attempt in count():
             try:
                 async with self._http.stream(**request) as response:
-                    outcome = await self._read(response)
+                    outcome = await self._read(response, raw=raw)
                     result = _decode(outcome) if outcome.is_success and not raw else outcome
             except httpx.TransportError as error:
                 outcome, result = error, None
