@@ -6224,9 +6224,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
 					const stub = sessions.forSession(params.session_id)
-					const waiting = yield* stub.listPendingInputs()
+					const waiting = yield* stub.listPendingInputs("steering")
 					const scheduled = yield* stub.listScheduledInputs()
 					const queue = waiting.length === 0 ? null : yield* queueOf(params.session_id)
+					const active =
+						queue?.reason === "running_turn" &&
+						waiting.some((input) => input.canSteer) &&
+						!(yield* tenants.workspacePaused(yield* CurrentWorkspace))
 					const item = (
 						payload: (typeof waiting)[number]["payload"],
 						createdAt: number,
@@ -6247,7 +6251,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 					return listPage(
 						[
-							...waiting.map((input) => item(input.payload, input.createdAt, null, null)),
+							...waiting.map((input) => ({
+								...item(input.payload, input.createdAt, null, null),
+								can_steer: active && input.canSteer === true,
+							})),
 							...scheduled.map((input) =>
 								// Rows of a session object of v0.0.9 have no `repeat`.
 								item(input.payload, input.createdAt, input.scheduledFor, input.repeat ?? null),

@@ -749,6 +749,10 @@ it("keeps one copy of a waiting message that is repeated in a paused workspace, 
 				expect(others).toEqual([])
 				forget()
 				expect((yield* pause(call, workspace)).status).toBe(200)
+				expect((yield* call("GET", `${path}/inputs`, undefined, headers)).body).toMatchObject({
+					data: [{ id: input, can_steer: false }],
+				})
+				expect(yield* post(`${path}/inputs/${input}/steer`, {})).toMatchObject(PAUSED)
 				expect(yield* say("behind")).toMatchObject({
 					status: 200,
 					body: { data: [{ queued: true, turn: 3 }] },

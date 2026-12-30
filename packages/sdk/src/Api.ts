@@ -5255,6 +5255,12 @@ export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
 /** Schema for a message waiting behind a session's running turn. */
 export const SessionQueuedInput = Schema.Struct({
 	type: Schema.Literal("session_input"),
+	can_steer: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Whether this waiting message can be offered to the running turn now. The turn may stop accepting messages before the request arrives.",
+		}),
+	),
 	id: Schema.String.annotate({ description: "The ID of the message's user.message event." }),
 	turn: Schema.NullOr(PositiveInt).annotate({
 		description:
@@ -6194,6 +6200,13 @@ const Auth = HttpApiGroup.make("auth")
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
 			success: Schema.Struct({
 				type: Schema.Literal("authentication_verified"),
+				permissions: Schema.optionalKey(
+					Schema.Struct({
+						workspace_default_models_write: Schema.Boolean.annotate({
+							description: "Whether this credential can change the workspace's default models.",
+						}),
+					}),
+				),
 				workspace_id: Schema.optionalKey(
 					WorkspaceId.annotate({
 						description: "Effective workspace selected by this credential and request.",

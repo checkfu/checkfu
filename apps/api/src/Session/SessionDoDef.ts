@@ -374,7 +374,7 @@ export type SessionObjectShape = {
 	readonly archive: () => Effect.Effect<SessionArchiving | null>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
-	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
+	readonly listPendingInputs: (hints?: "steering") => Effect.Effect<ReadonlyArray<PendingInputRow>>
 	/** Removes a message still waiting behind the running turn or scheduled for later. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<PendingInputCancellation>
 	/** Moves the session to another version of its agent, once no turn runs or waits for an answer, and publishes the event. */

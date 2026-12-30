@@ -210,7 +210,7 @@ it(
 						}),
 					])
 					const train = yield* send("By train", "alice")
-					expect((yield* waiting()).data).toMatchObject([{ id: train, turn: 2 }])
+					expect((yield* waiting()).data).toMatchObject([{ id: train, turn: 2, can_steer: true }])
 					const steered = yield* steer(train)
 					expect(steered.status).toBe(200)
 					expect(yield* json(steered)).toEqual({
@@ -223,6 +223,10 @@ it(
 
 					const bob = yield* send("What about me?", "bob")
 					const later = yield* send("Pack light", "alice")
+					expect((yield* waiting()).data).toMatchObject([
+						{ id: bob, can_steer: false },
+						{ id: later, can_steer: true },
+					])
 					const others = yield* steer(bob)
 					expect(others.status).toBe(409)
 					expect(JSON.stringify(yield* json(others))).toContain("another actor's")
@@ -494,6 +498,7 @@ it(
 					const run = (body: {
 						readonly prompt: string
 						readonly actor?: string
+						readonly model_spend_limit_micro_usd?: number
 						readonly output_schema?: { readonly type: string }
 					}) =>
 						sendRequest(fetch, {
@@ -508,6 +513,10 @@ it(
 					expect((yield* run({ prompt: "Alice's", actor: "alice" })).status).toBe(201)
 					const checked = { prompt: "Checked", output_schema: { type: "object" } }
 					expect((yield* run(checked)).status).toBe(201)
+					expect((yield* run({ prompt: "Separate turn", actor: "bob" })).status).toBe(201)
+					expect(
+						(yield* run({ prompt: "Limited", model_spend_limit_micro_usd: 1_000_000 })).status,
+					).toBe(201)
 					const listed = yield* Effect.flatMap(
 						sendRequest(fetch, {
 							method: "GET",
@@ -522,6 +531,13 @@ it(
 									}>,
 							),
 					)
+					expect(listed.data).toMatchObject([
+						{ can_steer: true },
+						{ can_steer: false },
+						{ can_steer: false },
+						{ can_steer: false },
+						{ can_steer: false },
+					])
 					const steer = (id: string | undefined) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {
@@ -543,12 +559,16 @@ it(
 						409,
 						expect.stringContaining("a turn of its own"),
 					])
+					expect(yield* steer(listed.data[4]?.id)).toEqual([
+						409,
+						expect.stringContaining("a turn of its own"),
+					])
 					expect((yield* steer("sevt_missing"))[0]).toBe(404)
 					resume.resolve()
 					yield* waitForSession(
 						fetch,
 						session.id,
-						({ status, turn }) => status === "idle" && turn === 4,
+						({ status, turn }) => status === "idle" && turn === 6,
 					)
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)

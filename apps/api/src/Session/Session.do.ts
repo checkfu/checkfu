@@ -2290,7 +2290,7 @@ export const makeSessionObjectController = (
 				}
 				return result
 			}),
-		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
+		listPendingInputs: (hints) => Effect.sync(() => store().listPendingInputs(hints)),
 		dropLateInputs: (nowMs) =>
 			Effect.promise(async () => {
 				const error = store().dropLateInputs(nowMs)

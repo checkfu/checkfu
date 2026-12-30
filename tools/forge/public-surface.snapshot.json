@@ -3491,9 +3491,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["role", "type", "workspace_id"],
+						"fields": ["permissions", "role", "type", "workspace_id"],
 						"requiredFields": ["type"],
-						"schemaHash": "8fd1e4d5f6eed634dcf1e85d86bdc903d657ee5a52b4a8238582da668a47d418"
+						"schemaHash": "6cf4d47b8394388525c2807a5a30684a282f0b78d2ec943a9e762083f832495d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8693,7 +8693,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "650fc138a1f8593d46eb06dd840ea2e0d97754908c1fb9c19bdf527e09951d46"
+						"schemaHash": "9b235745a4c9b903a4f02bff867ff800f5cd3f3b20c84239f8dda8ed54fb158b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

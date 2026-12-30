@@ -155,6 +155,7 @@ describe("Named API keys", () => {
 				const headers = bearer(token)
 				expect((yield* call("GET", "/v1/auth/verify", undefined, headers)).body).toEqual({
 					type: "authentication_verified",
+					permissions: { workspace_default_models_write: false },
 					workspace_id: "ws_default",
 					role: "viewer",
 				})
@@ -311,7 +312,13 @@ describe("Named API keys", () => {
 				expect(listed.data.map((k) => k.id)).toEqual([key.id])
 				expect(listed.data[0]).not.toHaveProperty("secret")
 
-				expect((yield* call("GET", "/v1/auth/verify", undefined, bearer(secret))).status).toBe(200)
+				const verified = yield* call("GET", "/v1/auth/verify", undefined, bearer(secret))
+				expect(verified.status).toBe(200)
+				expect(verified.body).toEqual({
+					type: "authentication_verified",
+					workspace_id: "ws_default",
+					permissions: { workspace_default_models_write: false },
+				})
 				expect((yield* call("GET", "/v1/agents", undefined, { "x-api-key": secret })).status).toBe(
 					200,
 				)

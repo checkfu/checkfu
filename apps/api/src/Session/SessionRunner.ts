@@ -148,7 +148,12 @@ import {
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
-import { MAX_EVENT_PAGE_LIMIT, queuedInputEventId } from "./SessionStore.ts"
+import {
+	acceptsSteering,
+	needsOwnTurn,
+	MAX_EVENT_PAGE_LIMIT,
+	queuedInputEventId,
+} from "./SessionStore.ts"
 import type {
 	EndTurnSegmentInput,
 	SessionEventRow,
@@ -2338,14 +2343,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		eventId: string,
 		text: string,
 	): Effect.Effect<number | undefined> => {
-		if (
-			turnExecutor === undefined ||
-			state.status !== "running" ||
-			isStoppedBySpend(state) ||
-			state.turn === 0 ||
-			details.archived ||
-			details.interrupted
-		) {
+		if (turnExecutor === undefined || !acceptsSteering({ state, details })) {
 			return Effect.undefined
 		}
 		const { turn } = state
@@ -2388,17 +2386,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				if (yield* tenants.workspacePaused(input.workspace_id)) {
 					return { status: "workspace_paused" as const }
 				}
-				const { turn: ownTurn, images, text } = waiting.payload
+				const { turn: ownTurn, text } = waiting.payload
 				const asked = decodeSessionExtendedContext(snapshot.details.system_context_json)
-				if (
-					images.length > 0 ||
-					[
-						asked.output_contracts,
-						asked.verify_steps,
-						asked.run_spend_limits,
-						asked.replay_calls,
-					].some((byTurn) => byTurn?.[String(ownTurn)] !== undefined)
-				) {
+				if (needsOwnTurn(waiting.payload, asked)) {
 					return { status: "needs_own_turn" as const }
 				}
 				if (snapshot.state.status !== "running") {
