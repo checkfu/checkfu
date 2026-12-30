@@ -263,10 +263,9 @@ jobs:
       CHECKFU_MACHINE_CACHE_WRITE: ${{ matrix.leg.name == 'machines' }}
     strategy:
       fail-fast: false
-      # These legs used 153–161 runner-minutes per main run on 2026-12-30, up from 84 when we
-      # chose five runners (#1544). Using eight leaves 12 of 20 slots for PRs and other jobs.
-      # Start the longest legs first by median job duration across the three measured runs.
-      max-parallel: 8
+      # Seven Workers leave 13 of 20 runners for PRs and the other main jobs.
+      # Start the longest legs first and save four short groups for runners as they free up.
+      max-parallel: 7
       # Limits come from measured durations: `bun tools/release/LegDurations.ts` prints each leg's
       # median and 95th percentile on main. A step limit is about 1.5x the 95th percentile and the
       # job limit 15 minutes more. The leg-durations workflow opens an issue weekly when a leg's
@@ -309,6 +308,13 @@ jobs:
             mode: --full
             timeout: 20
             jobTimeout: 35
+          - name: machines
+            group: machines
+            mode: --full
+          - name: examples
+            group: examples
+          - name: sandboxes
+            group: sandboxes
           - name: provider-turns
             group: provider-turns
             timeout: 16
@@ -319,16 +325,9 @@ jobs:
             group: tool-contract
             timeout: 30
             jobTimeout: 45
-          - name: machines
-            group: machines
-            mode: --full
-          - name: examples
-            group: examples
           - name: coding-sdk-mcp
             group: coding-sdk-mcp
             timeout: 16
-          - name: sandboxes
-            group: sandboxes
           - name: coding-cli-yaml
             group: coding-cli-yaml
           - name: harness-connections
@@ -493,9 +492,12 @@ jobs:
       - run: bun run verify ${{ matrix.group }}
         timeout-minutes: ${{ startsWith(matrix.group, 'browser') && 30 || 10 }}
 
+  # Wait for journeys to release their runners. Only static and typecheck must pass.
   cli-platforms:
-    needs: [static, typecheck]
-    if: github.event_name == 'push'
+    needs: [static, typecheck, journeys]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          needs.static.result == 'success' && needs.typecheck.result == 'success' }}
     uses: ./.github/workflows/npm-packages.yml
 
   # Runs last in every main run that was not cancelled or replaced. The Main triage workflow reads a
