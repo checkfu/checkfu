@@ -330,6 +330,62 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live.each([
+		{ reason: "refusal", polls: 0 },
+		{ reason: "budget_reached", polls: 1 },
+		{ reason: "budget_unavailable", polls: 0 },
+	])("stops waiting for a queued message held by $reason", ({ reason, polls }) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const initial = JSON.parse((yield* cli.run(["run", "first"], { env })).stdout) as RunOutput
+				const runsPath = `/v1/sessions/${initial.session_id}/runs`
+				let reads = 0
+				let sends = 0
+				const result = yield* cli.run(
+					["run", "--session", initial.session_id, "--timeout", "2", "queued"],
+					{
+						env,
+						interceptFetch: async (next, request) => {
+							const path = new URL(request.url).pathname
+							const response = await next(request)
+							if (request.method === "POST" && path === runsPath) {
+								sends++
+							} else if (request.method === "GET" && path.startsWith(runsPath + "/")) {
+								reads++
+							} else {
+								return response
+							}
+							const body = (await response.json()) as RunOutput
+							return Response.json(
+								{
+									...body,
+									status: "queued",
+									stop_reason: null,
+									text: null,
+									held_by: reads >= polls ? { type: reason } : null,
+								},
+								{ status: response.status },
+							)
+						},
+					},
+				)
+				expect(result.exitCode, result.stderr).toBe(1)
+				expect(JSON.parse(result.stdout)).toMatchObject({
+					status: "queued",
+					held_by: { type: reason },
+				})
+				expect(result.stderr).toContain(reason)
+				expect(result.stderr).toContain("Send another message")
+				if (reason !== "refusal") {
+					expect(result.stderr).toContain("limit")
+				}
+				expect({ reads, sends }).toEqual({ reads: polls, sends: 1 })
+			}),
+		),
+	)
+
 	it.live("keeps waiting through a gateway error and reads any other unknown status plainly", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
