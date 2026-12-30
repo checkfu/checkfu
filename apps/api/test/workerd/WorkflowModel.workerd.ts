@@ -51,7 +51,10 @@ const proxy = createServer((request, response) => {
 		response.writeHead(200, { "content-type": "application/json" }).end(
 			JSON.stringify({
 				choices: [{ finish_reason: "stop", message: { content: reply } }],
-				usage: { prompt_tokens: 8, completion_tokens: 3 },
+				usage: {
+					prompt_tokens: Number(content.match(/tokens for budget (\d+)/)?.[1] ?? 8),
+					completion_tokens: 3,
+				},
 			}),
 		)
 	})().catch(() => {
@@ -328,6 +331,99 @@ it.each(["raise", "add", "keep"] as const)(
 			expect(await sdk.budgets.retrieve(active.id)).toMatchObject({
 				blocked_by_unpriced_request: true,
 			})
+		} finally {
+			await sdk.close()
+			await root.workspaces.archive(workspace.id)
+		}
+	},
+)
+
+it.each([
+	{ tokens: 1000, budget: "tokens", stops: false },
+	{ tokens: 1999, budget: "tokens", stops: false },
+	{ tokens: 2000, budget: "tokens", stops: true },
+	{ tokens: 2101, budget: "tokens", stops: true },
+	{ tokens: 2101, budget: "both", stops: true },
+	{ tokens: 2101, budget: "none", stops: false },
+] as const)(
+	"checks $budget before saving an Artifact after a $tokens token request",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async ({ tokens, budget, stops }) => {
+		const workspace = await root.workspaces.create({ name: "Runaway token spend" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const credential = await sdk.providerCredentials.create({
+				provider: "openrouter",
+				display_name: "Workflow model",
+				key: secret("workflow-provider-fixture"),
+			})
+			const artifact = await sdk.artifacts.create({
+				name: "Report",
+				files: [{ path: "report.txt", content: "Draft" }],
+			})
+			const cap = {
+				name: "Workspace tokens",
+				scope_kind: "workspace",
+				window_kind: "lifetime",
+				soft_limit: 0,
+				hard_limit: 1000,
+				action: "block",
+			} as const
+			const limit =
+				budget === "none" ? null : await sdk.budgets.create({ ...cap, metric: "total_tokens" })
+			if (budget === "both") {
+				await sdk.budgets.create({
+					...cap,
+					name: "Workspace spend",
+					metric: "total_spend_micro_usd",
+					hard_limit: 1_000_000,
+				})
+			}
+			const automation = await sdk.automations.create({
+				name: "Save model output",
+				start: "report",
+				nodes: {
+					report: {
+						type: "model",
+						model: "lab/small",
+						provider_credential_id: credential.id,
+						prompt: `plain report, tokens for budget ${tokens - 3}`,
+						then: { out: "save", error: null },
+					},
+					save: {
+						type: "artifact",
+						action: "save",
+						artifact_id: artifact.id,
+						expected_version: 1,
+						files: [{ path: "report.txt", content: "Published" }],
+						then: { out: "done", conflict: null, error: null },
+					},
+					done: { type: "end" },
+				},
+			})
+			const calls = modelRequests.length
+			const queued = await sdk.automations.run(automation.id)
+			const result = await outcome(sdk, queued.id)
+			expect(modelRequests).toHaveLength(calls + 1)
+			if (limit !== null) {
+				expect(await sdk.budgets.retrieve(limit.id)).toMatchObject({
+					spent_units: tokens,
+					blocked_by_unpriced_request: false,
+				})
+			}
+			if (stops) {
+				expect(result).toMatchObject({
+					status: "failed",
+					error: { type: "budget_exceeded" },
+					steps: [{ node: "report", exit: "out" }],
+				})
+			} else {
+				expect(result).toMatchObject({
+					status: "succeeded",
+					steps: [{ node: "report", exit: "out" }, { node: "save", exit: "out" }, { node: "done" }],
+				})
+			}
+			expect((await sdk.artifacts.retrieve(artifact.id)).version).toBe(stops ? 1 : 2)
 		} finally {
 			await sdk.close()
 			await root.workspaces.archive(workspace.id)

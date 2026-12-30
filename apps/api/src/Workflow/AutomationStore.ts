@@ -119,6 +119,11 @@ export interface RunBudgetUse extends RunBudgetSpend {
 /** `stored` is false for a request the run already had. v0.0.9 does not say. */
 export interface RecordedModelRequest extends ModelSpendTotals {
 	readonly stored?: boolean
+	/** The original debit when the workspace has not yet acknowledged the usage row. */
+	readonly pending_delivery?: Pick<
+		RunModelUsage,
+		"total_tokens" | "cost_micro_usd" | "occurred_at_ms" | "unpriced"
+	>
 	readonly previous?: Pick<
 		RunModelUsage,
 		"input_tokens" | "output_tokens" | "cost_micro_usd" | "unpriced"
@@ -1536,6 +1541,21 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			}
 		})
 
+	const pendingModelDebit = (id: string): RecordedModelRequest["pending_delivery"] => {
+		const row = sqlOne(
+			sql,
+			"SELECT payload_json FROM run_model_requests WHERE request_id = ? AND next_attempt_at IS NOT NULL",
+			id,
+		)
+		if (row === undefined) {
+			return undefined
+		}
+		const { total_tokens, cost_micro_usd, occurred_at_ms, unpriced } = decodeRunModelUsage(
+			rowString(row, "payload_json"),
+		)
+		return { total_tokens, cost_micro_usd, occurred_at_ms, unpriced: unpriced ?? false }
+	}
+
 	const nextUsageAttemptAt = (): number | null => {
 		const row = sqlOne(sql, "SELECT MIN(next_attempt_at) AS at FROM run_model_requests")
 		return row === undefined ? null : rowNullableNumber(row, "at")
@@ -1775,6 +1795,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		reportBudgetSpend,
 		getBudgetUse,
 		recordModelRequest,
+		pendingModelDebit,
 		nextUsageAttemptAt,
 		flushUsageOutbox,
 		finishRun: dropping(finishRun),

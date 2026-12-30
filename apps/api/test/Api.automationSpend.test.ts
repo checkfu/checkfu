@@ -12,7 +12,7 @@ import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionRunner, makeSessionRunnerRemote } from "../src/Session/SessionRunner.ts"
@@ -66,7 +66,7 @@ it.each([
 	async ({ malformed }) => {
 		const prompts: Array<string> = []
 		const alerts: Array<string> = []
-		const { layer, closeAll, tenantClient } = makePiDurableTestLayer(
+		const { layer, closeAll, tenantClient, automationClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
 			{
 				// From the fourth model call on, no run answers about its budget.
@@ -483,6 +483,49 @@ it.each([
 							`budget.exceeded ${small.body.id}`,
 						].toSorted(),
 					)
+					expect((yield* call("POST", `/v1/budgets/${small.body.id}/archive`)).status).toBe(200)
+					const tokenCap = (name: string) =>
+						call<{ readonly id: string }>("POST", "/v1/budgets", {
+							name,
+							scope_kind: "workspace",
+							metric: "total_tokens",
+							window_kind: "lifetime",
+							soft_limit: 0,
+							hard_limit: 5,
+							action: "block",
+						})
+					const tokens = yield* tokenCap("Token limit")
+					expect(tokens.status).toBe(201)
+					expect(yield* runOnce(single.body.id)).toMatchObject({
+						status: "failed",
+						error: { type: "budget_exceeded" },
+						steps: [{ node: "summarise", exit: "out" }],
+					})
+					expect(yield* spent(tokens.body.id)).toBe(11)
+					expect(prompts).toHaveLength(6)
+					expect((yield* call("POST", `/v1/budgets/${tokens.body.id}/archive`)).status).toBe(200)
+					const delayed = yield* tokenCap("Delayed token ledger")
+					expect(delayed.status).toBe(201)
+					const unavailable = vi.spyOn(store, "recordUsageSettlement").mockImplementation(() => {
+						throw new Error("Usage ledger unavailable")
+					})
+					const delayedRun = yield* runOnce(single.body.id)
+					expect(unavailable).toHaveBeenCalled()
+					unavailable.mockRestore()
+					expect(delayedRun).toMatchObject({
+						status: "failed",
+						error: { type: "budget_exceeded" },
+						steps: [{ node: "summarise", exit: "out" }],
+					})
+					expect(yield* spent(delayed.body.id)).toBe(11)
+					const notice = () => alerts.filter((body) => body.includes(delayed.body.id))
+					expect(notice()).toHaveLength(0)
+					const alarm = automationClient.getScheduledRunAlarm(delayedRun.id)
+					expect(alarm).not.toBeNull()
+					yield* Effect.promise(() => automationClient.fireRunAlarm(delayedRun.id, alarm ?? 0))
+					expect(yield* spent(delayed.body.id)).toBe(11)
+					expect(notice()).toHaveLength(1)
+					expect(prompts).toHaveLength(7)
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(
@@ -797,7 +840,7 @@ it.each([
 								})
 							: Effect.die("delayed"),
 					)
-					const add = (id: string, occurred_at_ms: number) =>
+					const add = (id: string, occurred_at_ms: number, input_tokens = 6) =>
 						root.recordModelUsage(
 							{
 								id,
@@ -807,9 +850,9 @@ it.each([
 								automation_id: "auto_1",
 								automation_run_id: rootRunId,
 								model: "lab/small",
-								input_tokens: 6,
+								input_tokens,
 								output_tokens: 1,
-								total_tokens: 7,
+								total_tokens: input_tokens + 1,
 								cost_micro_usd: 0,
 								occurred_at_ms,
 							},
@@ -925,6 +968,21 @@ it.each([
 							? expect.objectContaining({ error_type: "budget_unavailable" })
 							: result,
 					)
+					if (scenario === "token") {
+						// Recovery reports a lost reply without tokens. The original charge still takes this budget to twice its limit.
+						const marker = `${rootRunId}/interrupted`
+						expect(yield* root.claimDispatch(marker)).toBe(true)
+						runs.setUsageDelivery(() => Effect.die("delayed"))
+						yield* add(marker, now, 1992)
+						expect((yield* root.getDetails()).spend_stopped).toBe(false)
+						expect(yield* usage.countLostRequest("interrupted", "lab/small")).toMatchObject({
+							stored: false,
+						})
+						expect((yield* root.getDetails()).spend_stopped).toBe(true)
+						expect(store.getWorkspaceBudget(budget.id)?.spent_units).toBe(2000)
+						yield* deliver
+						expect(store.getWorkspaceBudget(budget.id)?.spent_units).toBe(2000)
+					}
 				}),
 			)
 		} finally {
@@ -982,7 +1040,17 @@ it("delivers a run's model usage again from its alarm when the workspace did not
 				true,
 			),
 		)
-		expect(spend).toEqual({ spent_micro_usd: 2500, unpriced_requests: 0, stored: true })
+		expect(spend).toEqual({
+			spent_micro_usd: 2500,
+			unpriced_requests: 0,
+			stored: true,
+			pending_delivery: {
+				total_tokens: 11,
+				cost_micro_usd: 2500,
+				occurred_at_ms: now,
+				unpriced: false,
+			},
+		})
 		expect(delivered).toEqual([])
 		for (let attempt = 2; attempt <= 12; attempt += 1) {
 			expect(stuck).toBe(0)

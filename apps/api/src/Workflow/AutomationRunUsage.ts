@@ -187,20 +187,43 @@ export const makeRunUsage = ({
 						),
 					)
 				}
-				if (admission === "open") {
+				// "open" rules out a blocking dollar budget, but not a token limit.
+				const pending = receipt.pending_delivery
+				if (
+					admission === "open" &&
+					pending === undefined &&
+					input_tokens + output_tokens === 0 &&
+					receipt.stored === true
+				) {
 					return receipt
 				}
-				// A request the run had already is settled by its own delivery, at the price it had.
-				if (!priced && receipt.stored !== false) {
+				if (
+					pending === undefined &&
+					admission === "guarded" &&
+					!priced &&
+					receipt.stored !== false
+				) {
 					yield* flagUnknown(id, now_ms).pipe(Effect.catchDefect(() => Effect.void))
 				}
-				const runaway = yield* tenants
-					.forTenant(params.workspaceId)
-					.isRunawayOverWorkspaceBudget({
-						...workspaceBudgets,
-						now_ms: yield* Clock.currentTimeMillis,
-					})
-					.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+				const tenant = tenants.forTenant(params.workspaceId)
+				// A delayed usage row still owns alert delivery. Its replay deduplicates this debit by request ID.
+				const runaway =
+					pending === undefined
+						? yield* tenant.isRunawayOverWorkspaceBudget({
+								...workspaceBudgets,
+								now_ms: yield* Clock.currentTimeMillis,
+							})
+						: (yield* tenant.settleWorkspaceBudgets({
+								...workspaceBudgets,
+								request_id: id,
+								now_ms: pending.occurred_at_ms,
+								total_tokens: pending.total_tokens,
+								cost_micro_usd: pending.cost_micro_usd,
+								priced: !pending.unpriced,
+								record_spend: true,
+								check_runaway: true,
+								max_count: MAX_SETTLEMENT_BUDGETS,
+							})).runaway
 				if (runaway) {
 					// Calls already sent finish; the run and the branch that spent stop at their next step.
 					yield* rootStub.patchDetails({ spend_stopped: true })
