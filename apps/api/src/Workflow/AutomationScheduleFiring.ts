@@ -123,6 +123,7 @@ export const scheduleRearm = (input: {
 
 /** The Automation a schedule alarm came due for, as its object stores it. */
 export interface ScheduleTickInput {
+	readonly revision?: number
 	readonly automationId: string
 	readonly workspaceId: string
 	readonly status: AutomationConfigRecord["status"]
@@ -148,6 +149,7 @@ export const fireScheduleTick =
 				automation_id: AutomationId.make(input.automationId),
 				workspace_id: WorkspaceId.make(input.workspaceId),
 				trigger_type: "schedule",
+				...(input.revision === undefined ? {} : { tickRevision: input.revision }),
 				scheduled_at: input.scheduledAt,
 			}).pipe(
 				Effect.catchCause((cause) =>

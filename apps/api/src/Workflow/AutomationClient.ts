@@ -143,8 +143,7 @@ export const AutomationClientLive = Layer.effect(
 					call("armMcpEventRecovery", (s) => s.armMcpEventRecovery(input)),
 				getPollingCursor: (cursorKey) =>
 					call("getPollingCursor", (s) => s.getPollingCursor(cursorKey)),
-				setPollingCursor: (cursorKey, cursorValue) =>
-					call("setPollingCursor", (s) => s.setPollingCursor(cursorKey, cursorValue)),
+				setPollingCursor: (...args) => call("setPollingCursor", (s) => s.setPollingCursor(...args)),
 				admitRun: (input) => call("admitRun", (s) => s.admitRun(input)),
 				forgetRunInput: (runId) => call("forgetRunInput", (s) => s.forgetRunInput(runId)),
 				runOfSlot: (slotId) =>
@@ -375,8 +374,7 @@ export const makeAutomationClientFromStores = (
 			getRecord: (cursorKeys) => runSync(() => s().getRecord(cursorKeys)),
 			armMcpEventRecovery: () => Effect.void,
 			getPollingCursor: (cursorKey) => runSync(() => s().getPollingCursor(cursorKey)),
-			setPollingCursor: (cursorKey, cursorValue) =>
-				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
+			setPollingCursor: (...args) => runSync(() => s().setPollingCursor(...args)),
 			admitRun: (input) => runSync(() => s().admitRun(input)),
 			forgetRunInput: (runId) => Effect.promise(() => s().forgetRunInput(runId)),
 			runOfSlot: (slotId) => runSync(() => s().runOfSlot(slotId)),

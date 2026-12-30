@@ -1,3 +1,5 @@
+import { makeAutomationPoll } from "../../src/Workflow/AutomationPolling.ts"
+import { makeRunStart } from "../../src/Workflow/AutomationRunStart.ts"
 import { withRuntimeDrivers, automationDrivers } from "../../src/RuntimeDrivers.ts"
 import * as Schema from "effect/Schema"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -5,6 +7,7 @@ import {
 	AutomationId,
 	McpEventRegistration,
 	automationRunId,
+	WorkflowHttp,
 	decodeAutomationPolling,
 	encodeAutomationPolling,
 } from "@checkfu/domain/Automation"
@@ -209,7 +212,14 @@ const fixtureExecutorLayer = Layer.effect(
 		const automations = yield* AutomationClient
 		const visitProvider = Effect.fnUntraced(function* (path: string) {
 			const provider = yield* Config.String("OAUTH_PROVIDER_URL").pipe(Effect.orDie)
-			yield* Effect.promise(() => visit(`${provider}/${path}`))
+			return yield* Effect.promise(() => visit(`${provider}/${path}`))
+		})
+		const startPollRun = makeRunStart({
+			automations,
+			tenants: yield* TenantClient,
+			nextUuid: unavailableRunExecutor,
+			syncRunListing: () => Effect.void,
+			driveInBackground: unavailableRunExecutor,
 		})
 		return {
 			startRun: ({ automation_id }) =>
@@ -229,15 +239,31 @@ const fixtureExecutorLayer = Layer.effect(
 			eraseAutomation: unavailableRunExecutor,
 			eraseRun: unavailableRunExecutor,
 			recoverRun: unavailableRunExecutor,
-			// Each poll reads the test's provider, which can hold it, and asks for no other poll of its own.
-			pollAutomation: ({ pollingJson, scheduledAt }) =>
-				Effect.suspend(() => {
-					const polling = decodeAutomationPolling(pollingJson ?? undefined)
-					const label = polling && "cursor_parameter" in polling ? polling.cursor_parameter : ""
-					return Effect.as(visitProvider(label ?? ""), {
-						type: "arm" as const,
-						dueAt: scheduledAt + 3_600_000,
-					})
+			pollAutomation: (input) =>
+				Effect.gen(function* () {
+					const polling = decodeAutomationPolling(input.pollingJson ?? undefined)
+					const label =
+						polling && "cursor_parameter" in polling ? (polling.cursor_parameter ?? "") : ""
+					const makePoll = yield* makeAutomationPoll.pipe(
+						Effect.provideService(WorkflowHttp, {
+							send: () =>
+								Effect.gen(function* () {
+									const response = yield* visitProvider(label)
+									const body = yield* Effect.promise(() => response.json()).pipe(
+										Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
+										Effect.orDie,
+									)
+									return { output: { status: response.status, body } }
+								}),
+						}),
+					)
+					return yield* makePoll(automations, (request) =>
+						startPollRun(request).pipe(
+							Effect.tap((result) =>
+								result.status === "started" ? visitProvider(label + "-run") : Effect.void,
+							),
+						),
+					)(input)
 				}),
 			fireMcpEvent: (input) =>
 				Effect.gen(function* () {
@@ -478,7 +504,14 @@ export default ScheduleArmingFixture.make(
 										revision: 1,
 										allowArchived: false,
 										scheduleCron: null,
-										definition: { ...definition, schedule_json: null },
+										definition: {
+											...definition,
+											schedule_json: null,
+											graph_json: JSON.stringify({
+												start: "new",
+												nodes: { new: { type: "end", result: "edited" } },
+											}),
+										},
 									})
 						if (written.kind !== "created" && written.kind !== "committed") {
 							return HttpServerResponse.empty({ status: 409 })

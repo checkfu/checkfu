@@ -143,6 +143,9 @@ export const makeRunStart = ({
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
 			}
+			if (input.tickRevision !== undefined && input.tickRevision !== current.revision) {
+				return { status: "starting" as const, retry_at_ms: (yield* Clock.currentTimeMillis) + 5000 }
+			}
 			const scheduledAt = input.scheduled_at
 			const slotId =
 				scheduledAt === undefined
@@ -189,6 +192,7 @@ export const makeRunStart = ({
 					? (input.platformAttempt ?? (yield* nextUuid()))
 					: undefined
 			const request = {
+				...(input.tickRevision === undefined ? {} : { expectedRevision: input.tickRevision }),
 				...(attempt === undefined ? {} : { platformAttempt: attempt }),
 				...(input.run_id === undefined ? {} : { runId: input.run_id }),
 				slotId,
@@ -224,6 +228,9 @@ export const makeRunStart = ({
 				}
 			}
 			if (!admission.admitted) {
+				if (admission.reason === "changed") {
+					return { status: "starting" as const, retry_at_ms: nowMs + 5000 }
+				}
 				if (admission.reason === "paused") {
 					return { status: "paused" as const }
 				}

@@ -5,6 +5,15 @@ export const acceptedCallChanges: ReadonlyArray<{
 }> = [
 	{
 		reason:
+			"The Automation that fires a poll or schedule supplies its own revision. Only callers that send the optional revision can receive changed, and they retry the slot. Previous callers omit it and keep their existing behavior. Previous objects ignore the extra arguments. New callers also check the revision against the graph snapshot before admission.",
+		changes: [
+			'AdmitRunResult.reason may now be "changed"',
+			"AutomationDO.admitRun argument 1.expectedRevision is new and optional",
+			"AutomationDO.setPollingCursor argument 3 (expectedRevision) is new and optional",
+		],
+	},
+	{
+		reason:
 			"Previous callers send no session cursor moves. New callers release the run slot first and retry settlement from the run alarm while the Automation lacks commitSessionCursor. The previous run object stores the supplied alarm payload. If its older driver handles a lost reply and ignores the optional moves, the next read may repeat sessions without skipping any.",
 		changes: [
 			"AutomationDO.commitSessionCursor is new",
