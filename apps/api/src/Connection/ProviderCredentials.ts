@@ -93,11 +93,16 @@ const workflowModelRequest = (provider: string, body: string) => {
 		return undefined
 	}
 	const prefix = `${provider}/`
+	// OpenRouter lists both auto and openrouter/auto as native IDs.
+	const qualified =
+		named.startsWith(prefix) && (provider !== "openrouter" || named.includes("/", prefix.length))
+	const model = qualified ? named.slice(prefix.length) : named
 	if (provider === "openrouter") {
 		return {
-			model: named,
+			model,
 			body: JSON.stringify({
 				...chat,
+				model,
 				usage: { include: true },
 				provider: {
 					allow_fallbacks: false,
@@ -106,7 +111,6 @@ const workflowModelRequest = (provider: string, body: string) => {
 			}),
 		}
 	}
-	const model = named.startsWith(prefix) ? named.slice(prefix.length) : named
 	return { model, body: JSON.stringify({ ...chat, model }) }
 }
 

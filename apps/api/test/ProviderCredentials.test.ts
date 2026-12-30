@@ -17,6 +17,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import { FIREWORKS_MODELS } from "@earendil-works/pi-ai/providers/fireworks.models"
+import { OPENROUTER_MODELS } from "@earendil-works/pi-ai/providers/openrouter.models"
 import * as Schema from "effect/Schema"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"
@@ -264,6 +265,20 @@ it("sends a workflow model step to its credential's provider when that provider 
 			},
 		})
 
+		for (const id of [
+			"vendor/family/model",
+			...Object.values(OPENROUTER_MODELS).map(({ id }) => id),
+		]) {
+			// The catalog has both auto and openrouter/auto. A native ID takes precedence.
+			for (const model of id === "auto" ? [id] : [id, "openrouter/" + id]) {
+				const reply = await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, router, body(model))
+				expect(reply.status).toBe(200)
+				expect(reply.listed_price).toBeUndefined()
+				expect(await sent(), model).toMatchObject({
+					body: { model: id, usage: { include: true }, provider: { allow_fallbacks: false } },
+				})
+			}
+		}
 		const groq = await store.dispatchWorkflowModel(
 			DEFAULT_WORKSPACE_ID,
 			curated,

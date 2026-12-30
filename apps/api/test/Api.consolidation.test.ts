@@ -99,10 +99,17 @@ it(
 						}
 					},
 				}),
-				workflowModelDispatch: (_workspace, _credential, body) =>
+				workflowModelDispatch: (workspace, credential, body) =>
 					Effect.gen(function* () {
-						const prompt = (JSON.parse(body) as { messages: [{ content: string }] }).messages[0]
-							.content
+						const sent = yield* Effect.promise(() =>
+							credentials.store.dispatchWorkflowModel(workspace, credential, body),
+						)
+						const { model, messages } = JSON.parse(sent.text) as {
+							model: string
+							messages: [{ content: string }]
+						}
+						models.push(model)
+						const prompt = messages[0].content
 						prompts.push(prompt)
 						if (duringRead) {
 							yield* duringRead()
@@ -153,7 +160,14 @@ it(
 					}),
 			},
 		)
-		const credentials = makeProviderCredentialTestStore()
+		const models: Array<string> = []
+		// Echo the provider request so the fixture answers the same prompt the wire carries.
+		const credentials = makeProviderCredentialTestStore(async (input, init) => {
+			const request = new Request(input, init)
+			return request.method === "POST"
+				? new Response(await request.text())
+				: Response.json({ data: [] })
+		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -289,7 +303,7 @@ it(
 								agent_id: agent.body.id,
 								memory_store_id: store.body.id,
 								path,
-								model: "lab/small",
+								model: "openrouter/anthropic/claude-sonnet-5.5",
 								provider_credential_id: credential.body.id,
 								...(cap === null ? {} : { max_cost_micro_usd: cap }),
 								then: { out: "done", none: "idle", conflict: "clash", error: null },
@@ -362,6 +376,16 @@ it(
 					const interrupted = yield* cutAndTakeUp(automation.body.id, "committed")
 					expect(interrupted.spend).toEqual({ spent_micro_usd: 1000, unpriced_requests: 0 })
 					expect(prompts).toHaveLength(1)
+					expect(models).toEqual(["anthropic/claude-sonnet-5.5"])
+					expect(
+						tenant.listUsageLedgerRows({ workspace_id: DEFAULT_WORKSPACE_ID }).entries,
+					).toContainEqual(
+						expect.objectContaining({
+							automation_run_id: interrupted.id,
+							model: "openrouter/anthropic/claude-sonnet-5.5",
+							cost_micro_usd: 1000,
+						}),
+					)
 					const first = (yield* call<RunBody>("GET", `/v1/automation_runs/${interrupted.id}`)).body
 					expect(first).toMatchObject({ status: "succeeded", result: "folded" })
 					expect(foldStep(first)).toMatchObject({
@@ -562,7 +586,7 @@ it(
 						nodes: {
 							ask: {
 								type: "model",
-								model: "lab/small",
+								model: "openrouter/openai/gpt-4o-mini",
 								provider_credential_id: credential.body.id,
 								prompt: "Hello",
 								then: { out: "done", error: "lost" },
@@ -580,6 +604,7 @@ it(
 					expect(yield* runOnce(ask.body.id)).toMatchObject({
 						result: "answered",
 					})
+					expect(models.at(-1)).toBe("openai/gpt-4o-mini")
 					free = false
 
 					// A request the budget refused was never sent, so a run cut there counts none.
