@@ -7,7 +7,7 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { ApiError } from "../api.ts"
+import { isWriteConflict } from "../api.ts"
 import { artifactDetails } from "../artifact-details-api.ts"
 import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { artifactSearch } from "../artifact-search.ts"
@@ -95,8 +95,7 @@ class DeleteArtifact extends Command.Service<DeleteArtifact>()("dashboard/Delete
 			} catch (error) {
 				return Message.DeleteFailed({
 					error: archiveFailureOf(error),
-					refresh:
-						error instanceof ApiError && error.status === 409 && error.automationId === undefined,
+					refresh: isWriteConflict(error) && error.automationId === undefined,
 				})
 			}
 		}),

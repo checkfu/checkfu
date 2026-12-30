@@ -1250,6 +1250,38 @@ describe("sending a message from a session's page", () => {
 		}
 	})
 
+	it("allows retrying a pending answer after workspace restoration", async () => {
+		let archived = true
+		const page = await open(waitingOnACall, undefined, {
+			reply: ({ method }) =>
+				archived && method === "POST"
+					? {
+							status: 409,
+							body: {
+								error: {
+									type: "conflict_error",
+									code: "resource_archived",
+									message: "Restore the archived workspace.",
+								},
+							},
+						}
+					: undefined,
+		})
+		try {
+			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			button(page.container, "Allow").click()
+			await waitFor(() =>
+				expect(page.container.textContent).toContain("Restore the archived workspace."),
+			)
+			expect(page.container.textContent).not.toContain("no longer waiting")
+			archived = false
+			button(page.container, "Allow").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(2))
+			expect(page.messages()[1]?.body).toEqual(page.messages()[0]?.body)
+		} finally {
+			await page.unmount()
+		}
+	})
 	it("keeps a terminal refusal locked while the stream still shows approval", async () => {
 		const page = await open(waitingOnACall, 409)
 		try {

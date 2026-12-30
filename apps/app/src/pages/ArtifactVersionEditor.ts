@@ -10,7 +10,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
-import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
+import { isWriteConflict, ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import {
 	Artifact,
 	ArtifactFile,
@@ -117,7 +117,7 @@ class SaveVersion extends Command.Service<SaveVersion>()("dashboard/SaveArtifact
 					? "sign-in"
 					: status === 0 || isTransientHttpStatus(status)
 						? "unknown"
-						: status === 409
+						: isWriteConflict(error)
 							? "conflict"
 							: "invalid"
 				return { kind, message: errorMessage(error) }

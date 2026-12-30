@@ -62,6 +62,7 @@ it.skipIf(!required && !chrome)(
 						}
 						const skill = await upload("SKILL.md", replacement)
 						const appendix = await upload("appendix.txt", "Read the appendix as well.")
+						let archived = true
 						const attempts: Array<{ body: unknown; status: number }> = []
 						const proxy: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
@@ -72,6 +73,19 @@ it.skipIf(!required && !chrome)(
 								return apiFetch(request)
 							}
 							const body: unknown = await request.clone().json()
+							if (archived && attempts.length === 1) {
+								archived = false
+								return Response.json(
+									{
+										error: {
+											type: "conflict_error",
+											code: "resource_archived",
+											message: "Restore the archived workspace.",
+										},
+									},
+									{ status: 409 },
+								)
+							}
 							const result = await apiFetch(request)
 							attempts.push({ body, status: result.status })
 							if (attempts.length !== 2 || !result.ok) {
@@ -164,6 +178,10 @@ it.skipIf(!required && !chrome)(
 								await choose(appendix.id)
 								await click("Use file")
 								await click("Add to draft")
+								await click("Save v3")
+								await shows("Restore the archived workspace.")
+								await shows("Replacement")
+								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(2)
 								await click("Save v3")
 								await shows("Check the save by retrying the same version.")
 								expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(3)
