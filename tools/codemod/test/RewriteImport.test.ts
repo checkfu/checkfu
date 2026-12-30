@@ -34,6 +34,43 @@ describe("RewriteImport", () => {
 		])
 	})
 
+	it("requires the default and every imported name, regardless of aliases", () => {
+		const mixed = `import File, { CreateFile as Make, type FileCreated } from "${from}"`
+		const names = ["CreateFile", "FileCreated"]
+		expect(rewriteImport("a.ts", mixed, { from, to, names })).toEqual({
+			source: mixed,
+			skipped: [`a.ts: ${mixed}`],
+		})
+		const source = `${mixed}\nexport { default as File } from "${from}"\n`
+		const options = { from, to, names: [...names, "default"] }
+		const result = rewriteImport("a.ts", source, options)
+		expect(result).toEqual({ source: source.replaceAll(from, to), skipped: [] })
+		expect(rewriteImport("a.ts", result.source, options)).toEqual(result)
+	})
+
+	it("keeps namespaces, star exports and side effects out of named rewrites", () => {
+		const mixed = `import File, * as Files from "${from}"`
+		const source = `${mixed}\nexport * as Files from "${from}"\nexport * from "${from}"\nimport "${from}"\n`
+		expect(rewriteImport("a.ts", source, { from, to, names: ["default"] })).toEqual({
+			source,
+			skipped: [`a.ts: ${mixed}`],
+		})
+		expect(rewriteImport("a.ts", source, { from, to }).source).toBe(source.replaceAll(from, to))
+	})
+
+	it("keeps import comments attached to their original declarations", () => {
+		const source = `import { /* keep */ CreateFile } from "${from}"
+import { FileId } from "${to}"
+// explanation
+import { Other } from "${from}"
+import type { FileCreated } from "${from}" // event
+import type { Another } from "${to}"
+`
+		const result = rewriteImport("a.ts", source, { from, to })
+		expect(result.source).toBe(source.replaceAll(from, to))
+		expect(rewriteImport("a.ts", result.source, { from, to })).toEqual(result)
+	})
+
 	it("joins the value imports and the type imports that now name the same module", () => {
 		const others = "@checkfu/domain/File/File.id"
 		const source = `import { CreateFile } from "${from}"\nimport { Other } from "x"\nimport type { FileCreated } from "${from}"\nimport { FileId } from "${to}"\nimport type { FileIdType } from "${others}"\n`
