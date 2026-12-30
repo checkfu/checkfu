@@ -110,9 +110,10 @@ it.each(["Help the person.", null])(
 		await within(picker).findByRole("option", { name: "Questions" })
 		;(picker as HTMLSelectElement).value = SET
 		picker.dispatchEvent(new Event("change", { bubbles: true }))
-		await within(
-			await page.findByRole("table", { name: "Suggested instruction changes" }),
-		).findByText("Not tested")
+		await waitFor(() => {
+			const selected = page.getByRole("table", { name: "Suggested instruction changes" })
+			expect(within(selected).getByText("Not tested")).toBeDefined()
+		})
 		await click(page.getByRole("button", { name: "Test changes" }))
 		await page.findByText("Current instructions: 0/2 passed.")
 		const after = await page.findByRole("table", { name: "Suggested instruction changes" })
@@ -161,7 +162,10 @@ it("runs a test again when no case finished, and says what it costs", async () =
 	const started: Array<unknown> = []
 	const keys: Array<string | null> = []
 	let lost = true
-	stubApi(({ path, method, body, headers }) => {
+	const other = "evset_1123456789abcdef01234567"
+	const loading = Promise.withResolvers<void>()
+	const reply = Promise.withResolvers<void>()
+	stubApi(async ({ path, method, body, headers }) => {
 		const url = new URL(path, "https://dashboard.test")
 		const runId = url.pathname.slice("/v1/eval_runs/".length)
 		const run = runs.get(runId)
@@ -190,7 +194,15 @@ it("runs a test again when no case finished, and says what it costs", async () =
 			case "/v1/agents/agent_1":
 				return { body: agentAt(1, "Help the person.") }
 			case "/v1/eval_sets":
-				return { body: { data: [{ id: SET, name: "Questions" }], next_page: null } }
+				return {
+					body: {
+						data: [
+							{ id: SET, name: "Questions" },
+							{ id: other, name: "Other" },
+						],
+						next_page: null,
+					},
+				}
 			case "/v1/eval_runs":
 				started.push(body)
 				keys.push(headers.get("idempotency-key"))
@@ -202,6 +214,11 @@ it("runs a test again when no case finished, and says what it costs", async () =
 				newest = "evrun_again"
 				return { status: 202, body: {} }
 			case "/v1/agents/agent_1/instruction_suggestions": {
+				if (url.searchParams.get("eval_set_id") === other) {
+					loading.resolve()
+					await reply.promise
+					return { body: { agent_version: 1, data: [], baseline: null } }
+				}
 				const chosen = url.searchParams.has("eval_set_id")
 				return {
 					body: {
@@ -259,64 +276,120 @@ it("runs a test again when no case finished, and says what it costs", async () =
 	await page.findByRole("button", { name: "Run the test of the current instructions again" })
 	expect(page.getAllByText("Not compared")).toHaveLength(2)
 	expect(page.queryByText("Better")).toBeNull()
-})
 
-it("says why a running test waits, for the current instructions and for a change", async () => {
-	const reason =
-		"A budget that applies to the workspace is spent, so the decision model was not asked."
-	stubApi(({ path, method }) => {
-		const url = new URL(path, "https://dashboard.test")
-		const running = (id: string) => ({ eval_run_id: id, ...totals(0, "running") })
-		switch (url.pathname) {
-			case "/auth/session":
-				return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
-			case "/v1/agents/agent_1":
-				return { body: agentAt(1, "Help the person.") }
-			case "/v1/eval_sets":
-				return { body: { data: [{ id: SET, name: "Questions" }], next_page: null } }
-			case "/v1/eval_runs/evrun_waits":
-				return {
-					body: {
-						results: [
-							{ run_status: "running" },
-							{ run_status: "completed", waiting_reason: reason },
-						],
-					},
-				}
-			case "/v1/eval_runs/evrun_runs":
-				return { body: { results: [{ run_status: "running" }] } }
-			case "/v1/agents/agent_1/instruction_suggestions": {
-				const chosen = url.searchParams.has("eval_set_id")
-				return {
-					body: {
-						agent_version: 1,
-						baseline: chosen ? running("evrun_waits") : null,
-						data: ["evrun_waits", "evrun_runs"].map((id) => ({
-							issue_id: `iss_${id}`,
-							error_type: id,
-							change: CHANGE,
-							system: id,
-							test: chosen ? { ...running(id), better: "undecided" } : null,
-						})),
-					},
-				}
-			}
-			default:
-				throw new Error(`Unexpected request ${method} ${path}`)
-		}
-	})
-	const page = await mountRoute("/agents/agent_1?view=suggestions")
-	const picker = await page.findByRole<HTMLSelectElement>("combobox", { name: "Eval set" })
-	await within(picker).findByRole("option", { name: "Questions" })
-	picker.value = SET
+	picker.value = other
 	picker.dispatchEvent(new Event("change", { bubbles: true }))
-
-	await page.findByText(`Current instructions: 2/2 done. ${reason}`)
-	const rowOf = (error: string) => page.getByText(error).closest("tr")?.textContent ?? ""
-	expect(rowOf("evrun_waits")).toContain(`Waiting 2/2 done. ${reason}`)
-	expect(rowOf("evrun_runs")).toContain("Running 2/2 done")
-	expect(rowOf("evrun_runs")).not.toContain("Waiting")
+	await loading.promise
+	try {
+		expect(page.queryByRole("button", { name: /^Run .* again$/u })).toBeNull()
+		expect(page.queryByText("No answer")).toBeNull()
+		expect(page.queryAllByText("Not compared")).toHaveLength(0)
+		expect(page.getByRole<HTMLButtonElement>("button", { name: "Test changes" }).disabled).toBe(
+			true,
+		)
+	} finally {
+		reply.resolve()
+	}
+	await page.findByText(/No open failure issue/u)
+	expect(started).toEqual([request, request])
 })
+
+it.each(["baseline", "change", "unmounted"])(
+	"refreshes running instruction tests until settled or unmounted (%s)",
+	async (last) => {
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
+		let stage: "both" | "one" | "done" = "both"
+		const reason =
+			"A budget that applies to the workspace is spent, so the decision model was not asked."
+		const requests = stubApi(({ path, method }) => {
+			const url = new URL(path, "https://dashboard.test")
+			const progress = (id: string, kind: string) => ({
+				eval_run_id: id,
+				...(stage === "both" || (stage === "one" && last === kind)
+					? totals(0, "running")
+					: totals(2)),
+			})
+			switch (url.pathname) {
+				case "/auth/session":
+					return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
+				case "/v1/agents/agent_1":
+					return { body: agentAt(1, "Help the person.") }
+				case "/v1/eval_sets":
+					return { body: { data: [{ id: SET, name: "Questions" }], next_page: null } }
+				case "/v1/eval_runs/evrun_base":
+				case "/v1/eval_runs/evrun_waits":
+					return {
+						body: {
+							results: [
+								{ run_status: "running" },
+								{ run_status: "completed", waiting_reason: reason },
+							],
+						},
+					}
+				case "/v1/eval_runs/evrun_runs":
+					return { body: { results: [{ run_status: "running" }] } }
+				case "/v1/agents/agent_1/instruction_suggestions": {
+					const chosen = url.searchParams.has("eval_set_id")
+					return {
+						body: {
+							agent_version: 1,
+							baseline: chosen ? progress("evrun_base", "baseline") : null,
+							data: ["evrun_waits", "evrun_runs", "evrun_runs"].map((id, index) => ({
+								issue_id: `iss_${index}`,
+								error_type: index === 2 ? "same suggestion" : id,
+								change: CHANGE,
+								system: id,
+								test: chosen
+									? { ...progress(id, "change"), better: stage === "done" ? "tie" : "undecided" }
+									: null,
+							})),
+						},
+					}
+				}
+				default:
+					throw new Error(`Unexpected request ${method} ${path}`)
+			}
+		})
+		const page = await mountRoute("/agents/agent_1?view=suggestions")
+		try {
+			const picker = await page.findByRole<HTMLSelectElement>("combobox", { name: "Eval set" })
+			await within(picker).findByRole("option", { name: "Questions" })
+			picker.value = SET
+			picker.dispatchEvent(new Event("change", { bubbles: true }))
+
+			await page.findByText(`Current instructions: 2/2 done. ${reason}`)
+			const rowOf = (error: string) => page.getByText(error).closest("tr")?.textContent ?? ""
+			expect(rowOf("evrun_waits")).toContain(`Waiting 2/2 done. ${reason}`)
+			expect(rowOf("evrun_runs")).toContain("Running 2/2 done")
+			expect(rowOf("evrun_runs")).not.toContain("Waiting")
+
+			const reads = (part: string) => requests.filter(({ path }) => path.includes(part)).length
+			expect(reads("/eval_runs/evrun_runs")).toBe(1)
+			if (last === "unmounted") {
+				const count = reads("/instruction_suggestions")
+				await page.unmount()
+				await vi.advanceTimersByTimeAsync(15_000)
+				expect(reads("/instruction_suggestions")).toBe(count)
+				return
+			}
+			stage = "one"
+			await vi.advanceTimersByTimeAsync(5500)
+			await waitFor(() => expect(page.container.textContent).toContain("2/2 passed"))
+			stage = "done"
+			await vi.advanceTimersByTimeAsync(5500)
+			await waitFor(() => expect(page.getAllByText("Same")).toHaveLength(3))
+			expect(reads("/eval_runs/evrun_runs")).toBe(last === "change" ? 2 : 1)
+			expect(reads("/eval_runs/evrun_base")).toBe(last === "baseline" ? 2 : 1)
+			const count = reads("/instruction_suggestions")
+			await vi.advanceTimersByTimeAsync(15_000)
+			expect(reads("/instruction_suggestions")).toBe(count)
+			expect(requests.filter(({ method }) => method === "POST")).toEqual([])
+		} finally {
+			await page.unmount()
+			vi.useRealTimers()
+		}
+	},
+)
 
 it("requires a new review when the agent changes during confirmation", async () => {
 	let agent = agentAt(1, "First")

@@ -3,7 +3,7 @@ import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -74,6 +74,30 @@ it.skipIf(!required && !chrome)(
 											),
 										value,
 									)
+								const leave = async (answer: "Keep editing" | "Discard and leave") => {
+									await openDashboardLink(evaluate, "/artifacts")
+									await until(
+										() =>
+											evaluate<boolean>(
+												`document.querySelector('dialog:modal')?.textContent.includes('Your artifact changes will be lost') || location.pathname === '/artifacts'`,
+											),
+										"the artifact draft question or navigation",
+									)
+									expect(await evaluate<string>("location.pathname")).toBe(artifactPath)
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll("dialog:modal button")].some(b => {
+											if (b.disabled || b.textContent.trim() !== ${JSON.stringify(answer)}) return false
+											b.click()
+											return true
+										})`),
+										answer,
+									)
+									await until(
+										() => evaluate<boolean>("document.querySelector('dialog:modal') === null"),
+										"the draft answer",
+									)
+								}
 								const artifactPath = `/artifacts/${artifact.id}`
 								await send("Page.navigate", {
 									url: origin + artifactPath + "?path=" + oldFile.path,
@@ -92,6 +116,8 @@ it.skipIf(!required && !chrome)(
 									),
 								).toBe(true)
 								await action(`Remove ${oldFile.path} from v2`)
+								await contains("Removed")
+								await leave("Keep editing")
 								await contains("Removed")
 								await contains(oldFile.content)
 								expect(writes).toHaveLength(0)
@@ -129,6 +155,14 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(await evaluate<string>("location.pathname + location.search")).toBe(
 									artifactPath + `?version=2&path=${plan.path}`,
+								)
+								await action("New version")
+								await action(`Remove ${plan.path} from v3`)
+								await contains("Removed")
+								await leave("Discard and leave")
+								await until(
+									() => evaluate<boolean>("location.pathname === '/artifacts'"),
+									"return to artifacts",
 								)
 							}),
 						)

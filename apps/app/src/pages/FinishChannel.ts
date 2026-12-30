@@ -12,6 +12,9 @@ import {
 	attemptKey,
 	findOrCreateChannelVault,
 	removeRefusedToken,
+	removalWarning,
+	RetryTokenRemoval,
+	TokenPath,
 	wasRefused,
 } from "../channel-vault.ts"
 import { GetAgentChannel, ListAgentChannels } from "../effect-ui/ChannelData.ts"
@@ -26,7 +29,10 @@ const styles = stylex.create({
 const Message = UiSchema.TaggedEnum({
 	Submit: { token: Schema.Redacted(Schema.String), secret: Schema.Redacted(Schema.String) },
 	Finished: {},
+	RetryRemoval: {},
+	RemovalChecked: { pending: Schema.NullOr(TokenPath) },
 	Failed: {
+		cleanup: Schema.optionalKey(Schema.NullOr(TokenPath)),
 		retryStore: Schema.Boolean,
 		field: Schema.NullOr(Schema.String),
 		message: Schema.String,
@@ -57,9 +63,15 @@ class FinishPendingChannel extends Command.Service<FinishPendingChannel>()(
 		Effect.promise(async (signal) => {
 			const token = Redacted.value(input.token)
 			const secret = Redacted.value(input.secret)
-			const refused = (error: unknown, fallback: string | null, retryStore = false) => {
+			const refused = (
+				error: unknown,
+				fallback: string | null,
+				retryStore = false,
+				cleanup: typeof TokenPath.Type | null = null,
+			) => {
 				const message = redact(errorMessage(error), [token, secret])
 				return Message.Failed({
+					cleanup,
 					retryStore,
 					field: refusalField(message, FIELDS) ?? fallback,
 					message,
@@ -91,8 +103,13 @@ class FinishPendingChannel extends Command.Service<FinishPendingChannel>()(
 				})
 				return Message.Finished()
 			} catch (error) {
-				return (await removeRefusedToken(error, { vault_id: vault, credential_id: credential }))
-					? refused(error, null)
+				return wasRefused(error)
+					? refused(
+							error,
+							null,
+							false,
+							await removeRefusedToken({ vault_id: vault, credential_id: credential }),
+						)
 					: Message.Failed({
 							retryStore: false,
 							field: null,
@@ -114,6 +131,7 @@ export const FinishChannel = Html.component({
 	}),
 	model: Schema.Struct({
 		attempt: Schema.NullOr(Schema.String),
+		cleanup: Schema.NullOr(TokenPath),
 		busy: Schema.Boolean,
 		error: Schema.NullOr(
 			Schema.Struct({ field: Schema.NullOr(Schema.String), message: Schema.String }),
@@ -123,10 +141,10 @@ export const FinishChannel = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({ attempt: null, busy: false, error: null }),
+		init: () => ({ attempt: null, cleanup: null, busy: false, error: null }),
 		update: {
 			Submit: ($, { token, secret }) => {
-				if ($.model.busy) {
+				if ($.model.busy || $.model.cleanup !== null) {
 					return $.model
 				}
 				const missing =
@@ -153,11 +171,17 @@ export const FinishChannel = Html.component({
 				)
 			},
 			Finished: ($) => $.evolve({ attempt: null, busy: false, error: null }),
-			Failed: ($, { field, message, retryStore }) =>
+			RetryRemoval: ($) =>
+				$.model.cleanup === null || $.model.busy
+					? $.model
+					: $.evolve({ busy: true }).run(RetryTokenRemoval.make($.model.cleanup)),
+			RemovalChecked: ($, { pending }) => $.evolve({ cleanup: pending, busy: false }),
+			Failed: ($, { field, message, cleanup = null, retryStore }) =>
 				$.evolve({
 					attempt: retryStore ? $.model.attempt : null,
 					busy: false,
 					error: { field, message },
+					cleanup,
 				}),
 		},
 		view: (h, model) => {
@@ -194,7 +218,7 @@ export const FinishChannel = Html.component({
 				.children(
 					h.fieldset
 						.attrs(sx(styles.form))
-						.disabled(model.busy)
+						.disabled(model.busy || model.cleanup !== null)
 						.children(
 							secretInput(
 								TOKEN_FIELD,
@@ -211,11 +235,12 @@ export const FinishChannel = Html.component({
 						? Callout(h, "error", [model.error.message])
 						: null,
 					h.div.children(
+						removalWarning(h, model.cleanup, model.busy, Message.RetryRemoval()),
 						Button(h, { type: "submit" })
-							.disabled(model.busy)
-							.children(model.busy ? "Finishing…" : "Finish"),
+							.disabled(model.busy || model.cleanup !== null)
+							.children(model.busy && model.cleanup === null ? "Finishing…" : "Finish"),
 					),
 				)
 		},
 	})
-	.pipe(Component.provide([FinishPendingChannel.layer]))
+	.pipe(Component.provide([FinishPendingChannel.layer, RetryTokenRemoval.layer]))

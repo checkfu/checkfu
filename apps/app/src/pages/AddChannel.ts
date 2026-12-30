@@ -14,6 +14,9 @@ import {
 	attemptKey,
 	findOrCreateChannelVault,
 	removeRefusedToken,
+	removalWarning,
+	RetryTokenRemoval,
+	TokenPath,
 	wasRefused,
 } from "../channel-vault.ts"
 import {
@@ -85,7 +88,13 @@ const Message = UiSchema.TaggedEnum({
 	CreateApp: {},
 	Existing: { value: Schema.Boolean },
 	Created: { agent: Schema.String, id: Schema.String },
-	Failed: { ...Refusal.fields, unsure: Schema.Boolean },
+	RetryRemoval: {},
+	RemovalChecked: { pending: Schema.NullOr(TokenPath) },
+	Failed: {
+		cleanup: Schema.optionalKey(Schema.NullOr(TokenPath)),
+		...Refusal.fields,
+		unsure: Schema.Boolean,
+	},
 })
 
 const open = (rows: ReadonlyArray<WorkspaceItem> = []) =>
@@ -128,9 +137,14 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 				Object.entries(input.secrets).map(([key, value]) => [key, Redacted.value(value)]),
 			)
 			const hidden = [token, ...Object.values(secrets)]
-			const refused = (error: unknown, fallback: string | null) => {
+			const refused = (
+				error: unknown,
+				fallback: string | null,
+				cleanup: typeof TokenPath.Type | null = null,
+			) => {
 				const message = redact(errorMessage(error), hidden)
 				return Message.Failed({
+					cleanup,
 					field: refusalField(message, input.fields) ?? fallback,
 					message,
 					unsure: false,
@@ -193,8 +207,12 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 				})
 				return Message.Created({ agent: input.agent, id: channel.id })
 			} catch (error) {
-				return (await removeRefusedToken(error, { vault_id: vault, credential_id: credential }))
-					? refused(error, null)
+				return wasRefused(error)
+					? refused(
+							error,
+							null,
+							await removeRefusedToken({ vault_id: vault, credential_id: credential }),
+						)
 					: Message.Failed({
 							field: null,
 							message: `${redact(errorMessage(error), hidden)} ${UNSURE}`,
@@ -258,6 +276,7 @@ export const AddChannel = Html.component({
 		busy: Schema.Boolean,
 		/** Kept while it is not known whether the last try added the channel. */
 		attempt: Schema.NullOr(Schema.String),
+		cleanup: Schema.NullOr(TokenPath),
 		error: Schema.NullOr(Refusal),
 	}),
 	message: Message,
@@ -308,6 +327,7 @@ export const AddChannel = Html.component({
 			existing: false,
 			busy: false,
 			attempt: null,
+			cleanup: null,
 			error: null,
 		}),
 		update: {
@@ -324,6 +344,7 @@ export const AddChannel = Html.component({
 				const environment = model.environment || onlyOpen(valueOf(queries.environments))
 				if (
 					model.busy ||
+					model.cleanup !== null ||
 					props.source === undefined ||
 					form?._tag !== "Form" ||
 					agent === "" ||
@@ -368,7 +389,13 @@ export const AddChannel = Html.component({
 				const { model, props, queries } = $
 				const agent = props.agent ?? (model.agent || onlyOpen(valueOf(queries.agents)))
 				const environment = model.environment || onlyOpen(valueOf(queries.environments))
-				if (model.busy || props.source === undefined || agent === "" || environment === "") {
+				if (
+					model.busy ||
+					model.cleanup !== null ||
+					props.source === undefined ||
+					agent === "" ||
+					environment === ""
+				) {
 					return model
 				}
 				const attempt = model.attempt ?? newIdempotencyKey()
@@ -377,14 +404,22 @@ export const AddChannel = Html.component({
 				)
 			},
 			Existing: ($, { value }) =>
-				$.model.busy ? $.model : $.evolve({ existing: value, error: null }),
+				$.model.busy || $.model.cleanup !== null
+					? $.model
+					: $.evolve({ existing: value, error: null }),
 			Created: ($, { agent, id }) =>
 				$.run(Navigate.make({ href: agentChannelsPath(agent, { channel: id }) })),
-			Failed: ($, { field, message, unsure }) =>
+			RetryRemoval: ($) =>
+				$.model.cleanup === null || $.model.busy
+					? $.model
+					: $.evolve({ busy: true }).run(RetryTokenRemoval.make($.model.cleanup)),
+			RemovalChecked: ($, { pending }) => $.evolve({ cleanup: pending, busy: false }),
+			Failed: ($, { field, message, cleanup = null, unsure }) =>
 				$.evolve({
 					busy: false,
 					attempt: unsure ? $.model.attempt : null,
 					error: { field, message },
+					cleanup,
 				}),
 		},
 		view: (h, model) => {
@@ -521,7 +556,8 @@ export const AddChannel = Html.component({
 				more("environments", environments),
 			]
 			const createFirst = entry.channel?.create_without_credential === true
-			const unready = model.busy || environment === "" || chosenAgent === ""
+			const unready =
+				model.busy || model.cleanup !== null || environment === "" || chosenAgent === ""
 			if (createFirst && !model.existing) {
 				return h.section.attrs(sx(styles.page)).children(
 					PageHeader(h, {
@@ -571,7 +607,7 @@ export const AddChannel = Html.component({
 					.children(
 						h.fieldset
 							.attrs(sx(styles.fields))
-							.disabled(model.busy)
+							.disabled(model.busy || model.cleanup !== null)
 							.children(
 								h.legend.attrs(sx(ui.label)).children(entry.name),
 								Field(
@@ -643,7 +679,7 @@ export const AddChannel = Html.component({
 							),
 						h.fieldset
 							.attrs(sx(styles.fields))
-							.disabled(model.busy)
+							.disabled(model.busy || model.cleanup !== null)
 							.children(
 								h.legend.attrs(sx(ui.label)).children("Runs as"),
 								runsAs,
@@ -665,12 +701,13 @@ export const AddChannel = Html.component({
 							),
 						general === undefined ? null : Callout(h, "error", [general]),
 						h.div.attrs(sx(styles.actions)).children(
+							removalWarning(h, model.cleanup, model.busy, Message.RetryRemoval()),
 							Button(h, { type: "submit" })
 								.disabled(unready)
-								.children(model.busy ? "Connecting…" : "Connect"),
+								.children(model.busy && model.cleanup === null ? "Connecting…" : "Connect"),
 							createFirst
 								? Button(h, { type: "button", variant: "ghost" })
-										.disabled(model.busy)
+										.disabled(model.busy || model.cleanup !== null)
 										.on("click", Message.Existing({ value: false }))
 										.children(`Create a new ${entry.name} app instead`)
 								: null,
@@ -685,6 +722,7 @@ export const AddChannel = Html.component({
 			GetChannelEntry.layer,
 			ListWorkspaceItems.layer,
 			CreateChannel.layer,
+			RetryTokenRemoval.layer,
 			CreatePendingChannel.layer,
 		]),
 	)

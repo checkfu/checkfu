@@ -1,7 +1,11 @@
 import { pageCursor } from "./page-cursor.ts"
 import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
 import { vaultsCreate, vaultsCredentialsDelete, vaultsList } from "@checkfu/sdk/fetch"
-import type { Schema } from "effect"
+import { Button, ButtonLink, Callout } from "@checkfu/ui/controls"
+import type { Html } from "effect/ui/html"
+import { vaultCredentialPath } from "./effect-ui/Navigation.ts"
+import { Effect, Schema } from "effect"
+import { Command, UiSchema } from "effect/ui"
 import * as Hex from "effect/encoding/Hex"
 import { ApiError, apiRequest, newIdempotencyKey } from "./api.ts"
 import { CHANNEL_VAULT_NAME } from "./channel-setup.ts"
@@ -49,17 +53,46 @@ export const attemptKey = async (attempt: string, values: Schema.Json) => {
 	return Hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
 }
 
-/**
- * Removes the token stored for a channel that Checkfu refused, and says whether it did refuse.
- * Without an answer, or once the page is left, the channel may already use the token, so it stays.
- */
-export const removeRefusedToken = async (
-	error: unknown,
-	path: { readonly vault_id: string; readonly credential_id: string },
-): Promise<boolean> => {
-	const refused = wasRefused(error)
-	if (refused) {
-		await apiRequest(vaultsCredentialsDelete, { path }).catch(() => undefined)
+export const TokenPath = Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String })
+
+export const removalWarning = <M>(
+	h: Html.H<M>,
+	path: typeof TokenPath.Type | null,
+	busy: boolean,
+	retry: M,
+) =>
+	path === null
+		? null
+		: Callout(h, "error", [
+				"The token may still be in the vault. Retry removal before you submit again.",
+				Button(h, { type: "button" })
+					.disabled(busy)
+					.on("click", retry)
+					.children(busy ? "Removing…" : "Retry removal"),
+				ButtonLink(h, vaultCredentialPath(path.vault_id, path.credential_id), {
+					variant: "outline",
+				})
+					.attrs({ target: "_blank", rel: "noopener" })
+					.children("Open credential in Vault (new tab)"),
+			])
+
+/** Only after a definite refusal. A lost response may mean the channel is using this token. */
+export const removeRefusedToken = async (path: typeof TokenPath.Type) => {
+	try {
+		await apiRequest(vaultsCredentialsDelete, { path })
+		return null
+	} catch (error) {
+		return error instanceof ApiError && error.status === 404 ? null : path
 	}
-	return refused
+}
+
+const Result = UiSchema.TaggedEnum({ RemovalChecked: { pending: Schema.NullOr(TokenPath) } })
+
+export class RetryTokenRemoval extends Command.Service<RetryTokenRemoval>()(
+	"dashboard/RetryTokenRemoval",
+	{ args: TokenPath.fields, success: Result },
+) {
+	static readonly layer = this.toLayer((path) =>
+		Effect.promise(async () => Result.RemovalChecked({ pending: await removeRefusedToken(path) })),
+	)
 }

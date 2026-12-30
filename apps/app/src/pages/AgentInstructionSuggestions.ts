@@ -167,6 +167,7 @@ export const AgentInstructionSuggestions = Html.component({
 	queries: {
 		suggestions: {
 			query: SuggestInstructions,
+			dropPrevious: true,
 			args: ({ props, model }) => ({ agent: props.agent, evalSet: model.evalSet }),
 		},
 		sets: { query: ListEvalSets, args: () => ({}) },
