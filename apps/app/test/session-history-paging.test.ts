@@ -4,6 +4,7 @@ import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { BrowserHost } from "effect/ui/html"
 import { fireEvent, waitFor } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { holds } from "../src/effect-ui/DraftGuard.ts"
 import { SessionDetail } from "../src/pages/SessionDetail.ts"
 import { button, click, flush, mountView, settle, stubApi } from "./native-dom.ts"
 import { previewEvents } from "./transcript-fixture.ts"
@@ -305,6 +306,9 @@ it.each(["live answer", "termination", "navigation"] as const)(
 				await waitFor(() => expect(source).toBeDefined())
 				await flush(async () => {
 					if (stop === "termination") {
+						fireEvent.input(page.getByRole("textbox", { name: "Message" }), {
+							target: { value: "Keep this reply" },
+						})
 						const type = "session.status_terminated"
 						source?.dispatchEvent(
 							new MessageEvent(type, {
@@ -334,6 +338,13 @@ it.each(["live answer", "termination", "navigation"] as const)(
 			}
 			pending.resolve(Response.json({ data: [], next_page: "much-older" }))
 			await settle()
+			if (stop === "termination") {
+				expect(page.getByRole("textbox", { name: "Unsent message" })).toHaveProperty(
+					"value",
+					"Keep this reply",
+				)
+				expect(holds.has("session-reply")).toBe(true)
+			}
 			expect(requests).toHaveLength(1)
 		} finally {
 			if (stop !== "navigation") {
@@ -701,6 +712,16 @@ it.each(["snapshot", "history", "live"])("archive refresh with %s first", async 
 		await click(button(page.container, "Try again"))
 		await waitFor(() => expect(page.queryByText(/Refresh failed/)).toBeNull())
 		expect(reads).toBe(3)
+		await readOnly()
+	}
+	if (first !== "history") {
+		const draft = page.getByRole("textbox", { name: "Unsent message" })
+		expect(draft).toHaveProperty("readOnly", true)
+		expect(draft).toHaveProperty("value", "Still working?")
+		expect(holds.has("session-reply")).toBe(true)
+		await click(button(page.container, "Discard draft"))
+		await waitFor(() => expect(holds.has("session-reply")).toBe(false))
+		expect(page.queryByRole("textbox", { name: "Unsent message" })).toBeNull()
 		await readOnly()
 	}
 })

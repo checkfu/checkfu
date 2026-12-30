@@ -567,7 +567,11 @@ it("can send the retained image after sign-in interrupts another file read", asy
 				expired = false
 				return { status: 204, body: null }
 			}
-			if (expired && path === `/v1/sessions/${session.id}`) {
+			if (
+				expired &&
+				method === "HEAD" &&
+				path.startsWith(`/v1/sessions/${session.id}/events/stream?`)
+			) {
 				return { status: 401, body: { error: { message: "Sign in again." } } }
 			}
 			return undefined

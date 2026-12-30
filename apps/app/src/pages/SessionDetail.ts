@@ -340,16 +340,15 @@ const emptyAnswer: Answer = {
 }
 const answerOf = (answers: Readonly<Record<string, Answer>>, id: string) =>
 	Object.hasOwn(answers, id) ? (answers[id] ?? emptyAnswer) : emptyAnswer
+const hasAnswerDraft = (answer: Answer) =>
+	answer.state !== "locked" &&
+	(answer.draft !== "" ||
+		Object.values(answer.fields).some((value) => value !== "") ||
+		answer.failed ||
+		answer.selection.length > 0 ||
+		answer.submission !== null)
 const draftedAnswer = (answers: Readonly<Record<string, Answer>>) =>
-	Object.entries(answers).find(
-		([, answer]) =>
-			answer.state !== "locked" &&
-			(answer.draft !== "" ||
-				Object.values(answer.fields).some((value) => value !== "") ||
-				answer.failed ||
-				answer.selection.length > 0 ||
-				answer.submission !== null),
-	)?.[0]
+	Object.entries(answers).find(([, answer]) => hasAnswerDraft(answer))?.[0]
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
@@ -373,6 +372,7 @@ const Message = UiSchema.TaggedEnum({
 	SearchTranscript: { text: Schema.String },
 	MoveTranscriptMatch: { step: Schema.Literals([-1, 1]) },
 	SetDraft: { text: Schema.String },
+	DiscardReply: {},
 	ShowImages: {},
 	ImagesChanged: { images: Schema.Array(SessionImageDraft), reading: Schema.Boolean },
 	Send: { candidate: Schema.String },
@@ -605,11 +605,9 @@ export const SessionDetail = Html.component({
 		subscriptions: ({ props: { sessionId }, queries, model }) => {
 			const session = valueOf(queries.session)
 			const history = valueOf(queries.history)
-			const { end, storedArchive } = sessionEnd(sessionId, session, history?.items, model.tail)
+			const { storedArchive } = sessionEnd(sessionId, session, history?.items, model.tail)
 			return [
-				end === undefined &&
-					hasReply(model) &&
-					holdDraft(draftKey, { resource: "session", saving: model.sending }),
+				hasReply(model) && holdDraft(draftKey, { resource: "session", saving: model.sending }),
 				!model.signInRequired &&
 					history !== undefined &&
 					// Live endings schedule one last refresh, which unsubscribing would cancel.
@@ -665,8 +663,7 @@ export const SessionDetail = Html.component({
 				href: hrefWith("/sign-in", signInSearch(path)),
 				replace: true,
 			})
-			const hasDraft = () =>
-				(canManage && model.rename !== null) || (end === undefined && hasReply(model))
+			const hasDraft = () => (canManage && model.rename !== null) || hasReply(model)
 			const requestSignIn = () =>
 				model.signInRequired
 					? model
@@ -704,6 +701,10 @@ export const SessionDetail = Html.component({
 					{ details: mode },
 				).pipe(Command.asNoop)
 			switch (message._tag) {
+				case "DiscardReply":
+					return open || model.sending
+						? model
+						: $.evolve({ draft: "", images: [], answers: {}, readingImages: false, sendKey: null })
 				case "Navigate":
 					return $.run(Navigate.make({ href: message.href }))
 				case "ToggleDetails": {
@@ -733,7 +734,9 @@ export const SessionDetail = Html.component({
 					) {
 						return requestSignIn()
 					}
-					const current = observed().evolve({ answers: unresolvedAnswers(model.answers, fold) })
+					const current = observed().evolve({
+						answers: end === undefined ? unresolvedAnswers(model.answers, fold) : model.answers,
+					})
 					const more = history?.more._tag
 					if (model.searchingEarlier && more !== "Loading") {
 						const searchingEarlier = more === "Available"
@@ -780,7 +783,10 @@ export const SessionDetail = Html.component({
 					const first = firstUnselected(loaded)
 					const incomingEnd = endIn(sessionId, incoming)
 					const updated = $.evolve({
-						answers: unresolvedAnswers(model.answers, calls.fold),
+						answers:
+							end === undefined && incomingEnd === undefined
+								? unresolvedAnswers(model.answers, calls.fold)
+								: model.answers,
 						tail,
 						...(incomingEnd === "archived" ? closeDialogs : {}),
 						selectedMatch: first?.seq ?? model.selectedMatch,
@@ -1539,6 +1545,47 @@ export const SessionDetail = Html.component({
 										`Answer ${waiting.size === 1 ? "the pending tool request" : `the ${waiting.size} pending tool requests`} before sending another message, or interrupt to end the turn.`,
 									),
 									conversationReview,
+								])
+							: null,
+						!open && hasReply(model)
+							? Callout(h, "info", [
+									h.p.children("This session is closed. Copy your unsent draft before leaving."),
+									model.draft.trim() === ""
+										? null
+										: Textarea(h, { style: styles.composerInput })
+												.attrs({ "aria-label": "Unsent message", readonly: "" })
+												.value(model.draft),
+									...model.images.map((image) =>
+										h.a
+											.attrs({
+												href: `data:${image.mediaType};base64,${image.data}`,
+												download: image.name,
+											})
+											.children(`Save ${image.name}`),
+									),
+									...Object.entries(model.answers).flatMap(([id, answer]) =>
+										!hasAnswerDraft(answer)
+											? []
+											: [
+													Textarea(h, { style: styles.composerInput })
+														.attrs({ "aria-label": `Unsent answer for ${id}`, readonly: "" })
+														.value(
+															[
+																answer.draft,
+																...Object.entries(answer.fields).map(
+																	([key, value]) => `${key}: ${value}`,
+																),
+																...answer.selection,
+															]
+																.filter(Boolean)
+																.join("\n"),
+														),
+												],
+									),
+									Button(h, { type: "button", variant: "outline", size: "sm" })
+										.disabled(model.sending)
+										.on("click", Message.DiscardReply())
+										.children("Discard draft"),
 								])
 							: null,
 						open
