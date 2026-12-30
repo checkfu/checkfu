@@ -495,7 +495,8 @@ const makeCodeMode = (
 	const searchableCatalog =
 		includesOperation === undefined ? catalog : catalog.filter(includesOperation)
 
-	const modelHint = searchableCatalog.some(({ name }) => name === "models_listModels")
+	const offers = (operation: string) => searchableCatalog.some(({ name }) => name === operation)
+	const modelHint = offers("models_listModels")
 		? " For IDs containing a slash, use GET /v1/models with query.search set to the full provider/model ID. Set query.include_unusable to true to include unavailable models. Check the returned provider and ID because search matches substrings."
 		: ""
 	const modelPathHint = (path: string) => (path.startsWith("/v1/models/") ? modelHint : "")
@@ -703,7 +704,12 @@ const makeCodeMode = (
 					const events = `${session}/events`
 					return {
 						...answer,
-						next: `The agent waits for an answer to a tool call. Read it with GET ${events}: stop_reason.event_ids of the newest session.status_idle names it. Answer with POST ${events}: user.tool_confirmation for an approval, user.custom_tool_result for a custom tool. Then read what the agent says with GET ${session}/runs/${String(answer["run_id"])} until its status is no longer queued or running. Another message ends the wait without running the call.`,
+						next:
+							offers("sessions_listEvents") &&
+							offers("sessions_sendSessionEvents") &&
+							offers("sessions_getRun")
+								? `The agent waits for a tool response. Find the calls in stop_reason.event_ids with GET ${events} using query { order: "desc" }. If needed, use the newest session.status_idle for the IDs and follow next_page as query.page with the same order until you find each call. POST ${events} with user.tool_confirmation for an approval, user.answer for ask_user (question_id is the call event ID, selection is the chosen values), or user.custom_tool_result for other custom tools. Then read what the agent says with GET ${session}/runs/${String(answer["run_id"])} until its status is no longer queued or running. Another message ends the wait without running the call.`
+								: "The agent waits for a tool response. Continue in a client with permission to read and answer Session events. Another message ends the wait without running the call.",
 					}
 				}),
 

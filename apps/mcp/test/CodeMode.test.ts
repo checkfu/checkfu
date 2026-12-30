@@ -76,6 +76,14 @@ describe("Code Mode MCP", () => {
 		}
 		const { next } = await answered("requires_action")
 		expect(next).toContain("GET /v1/sessions/sess_1/events")
+		expect(next).toContain('order: "desc"')
+		expect(next).toContain("next_page")
+		expect(next).toContain("stop_reason.event_ids")
+		expect(next).toContain("ask_user")
+		expect(next).toContain("user.answer")
+		expect(next).toContain("question_id")
+		expect(next).toContain("selection")
+		expect(next).toContain("user.custom_tool_result for other custom tools")
 		expect(next).toContain("user.tool_confirmation")
 		expect(next).toContain(
 			"read what the agent says with GET /v1/sessions/sess_1/runs/srun_1 until",
