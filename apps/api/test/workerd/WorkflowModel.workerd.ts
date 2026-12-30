@@ -106,18 +106,18 @@ afterAll(async () => {
 	}
 }, 120_000)
 
-const outcome = async (sdk: Checkfu, id: string, timeout = 40_000) => {
+const outcome = async (sdk: Checkfu, id: string, check = expect, timeout = 40_000) => {
 	const read = () => sdk.automationRuns.retrieve(id)
-	await expect
+	await check
 		.poll(async () => (await read()).status, { timeout, interval: 500 })
 		.toMatch(/^(succeeded|skipped|started|failed|cancelled)$/)
 	return read()
 }
 
-it(
+it.concurrent(
 	"starts one run for each occurrence of a schedule when its alarm fires",
 	{ timeout: 240_000, tags: ["acceptance"] },
-	async () => {
+	async ({ expect }) => {
 		const automation = await root.automations.create({
 			name: "Every minute",
 			start: "done",
@@ -137,7 +137,7 @@ it(
 		expect(second - first).toBe(60_000)
 		const runs = await root.automations.runs.list(automation.id)
 		for (const run of runs.data) {
-			expect(await outcome(root, run.id)).toMatchObject({
+			expect(await outcome(root, run.id, expect)).toMatchObject({
 				status: "succeeded",
 				result: "The scheduled workflow finished.",
 			})
@@ -146,6 +146,93 @@ it(
 		expect(saved).toMatchObject({ status: "active" })
 		expect(saved.run_count).toBeGreaterThanOrEqual(2)
 		await root.automations.archive(automation.id)
+	},
+)
+
+it.concurrent(
+	"starts a one-time run once, by its alarm, after the workspace resumes",
+	{ timeout: 180_000, tags: ["acceptance"] },
+	async ({ expect }) => {
+		const workspace = await root.workspaces.create({ name: "Paused at the due time" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		const at = new Date(Date.now() + 15_000).toISOString()
+		const automation = await sdk.automations.create({
+			name: "Once",
+			start: "done",
+			nodes: { done: { type: "end", result: "The one-time workflow finished." } },
+			schedule: { type: "once", at },
+		})
+		const runs = async () => (await sdk.automations.runs.list(automation.id)).data
+		await root.workspaces.update(workspace.id, { admission: { new_work: "paused" } })
+		await sleep(Date.parse(at) + 10_000 - Date.now())
+		expect(await runs()).toEqual([])
+		await root.workspaces.update(workspace.id, { admission: { new_work: "allowed" } })
+		// The alarm tries again a minute after the due time. Nothing else starts this run.
+		await expect.poll(runs, { timeout: 100_000, interval: 1000 }).toHaveLength(1)
+		const [run] = await runs()
+		expect(run?.trigger).toMatchObject({ type: "schedule", scheduled_at: at })
+		expect(await outcome(sdk, run?.id ?? "", expect)).toMatchObject({
+			status: "succeeded",
+			result: "The one-time workflow finished.",
+		})
+		expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
+			status: "paused",
+			pause_reason: "schedule_exhausted",
+			run_count: 1,
+		})
+		await root.workspaces.archive(workspace.id)
+	},
+)
+
+it.concurrent(
+	"finishes a run whose steps take longer than three recovery intervals",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async ({ expect }) => {
+		const workspace = await root.workspaces.create({ name: "Slow model requests" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const credential = await sdk.providerCredentials.create({
+				provider: "openrouter",
+				display_name: "Slow workflow fixture",
+				key: secret("workflow-provider-fixture"),
+			})
+			const slow = {
+				type: "model",
+				model: "openai/gpt-4o-mini",
+				provider_credential_id: credential.id,
+			} as const
+			const automation = await sdk.automations.create({
+				name: "Read two long reports",
+				start: "first",
+				nodes: {
+					first: {
+						...slow,
+						prompt: "Please take your time with the first plain report.",
+						then: { out: "second", error: null },
+					},
+					second: {
+						...slow,
+						prompt: "Please take your time with the second plain report.",
+						then: { out: "done", error: null },
+					},
+					done: { type: "end" },
+				},
+			})
+			const calls = modelRequests.length
+			const queued = await sdk.automations.run(automation.id)
+			// The first settled status a reader sees: a run failed part way through stops here.
+			expect(await outcome(sdk, queued.id, expect, 3 * SLOW_REPLY_MS)).toMatchObject({
+				status: "succeeded",
+				steps: [
+					{ node: "first", exit: "out" },
+					{ node: "second", exit: "out" },
+					{ node: "done", type: "end" },
+				],
+			})
+			expect(modelRequests).toHaveLength(calls + 2)
+		} finally {
+			await sdk.close()
+		}
 	},
 )
 
@@ -218,41 +305,6 @@ it(
 			],
 		})
 		expect(orders).toEqual([{ url: orderOrigin + "/issues/42", authorization: "Bearer " + token }])
-	},
-)
-
-it(
-	"starts a one-time run once, by its alarm, after the workspace resumes",
-	{ timeout: 180_000, tags: ["acceptance"] },
-	async () => {
-		const workspace = await root.workspaces.create({ name: "Paused at the due time" })
-		const sdk = root.withOptions({ workspace: workspace.id })
-		const at = new Date(Date.now() + 15_000).toISOString()
-		const automation = await sdk.automations.create({
-			name: "Once",
-			start: "done",
-			nodes: { done: { type: "end", result: "The one-time workflow finished." } },
-			schedule: { type: "once", at },
-		})
-		const runs = async () => (await sdk.automations.runs.list(automation.id)).data
-		await root.workspaces.update(workspace.id, { admission: { new_work: "paused" } })
-		await sleep(Date.parse(at) + 10_000 - Date.now())
-		expect(await runs()).toEqual([])
-		await root.workspaces.update(workspace.id, { admission: { new_work: "allowed" } })
-		// The alarm tries again a minute after the due time. Nothing else starts this run.
-		await expect.poll(runs, { timeout: 100_000, interval: 1000 }).toHaveLength(1)
-		const [run] = await runs()
-		expect(run?.trigger).toMatchObject({ type: "schedule", scheduled_at: at })
-		expect(await outcome(sdk, run?.id ?? "")).toMatchObject({
-			status: "succeeded",
-			result: "The one-time workflow finished.",
-		})
-		expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
-			status: "paused",
-			pause_reason: "schedule_exhausted",
-			run_count: 1,
-		})
-		await root.workspaces.archive(workspace.id)
 	},
 )
 
@@ -596,58 +648,6 @@ it(
 )
 
 it(
-	"finishes a run whose steps take longer than three recovery intervals",
-	{ timeout: 240_000, tags: ["acceptance"] },
-	async () => {
-		const workspace = await root.workspaces.create({ name: "Slow model requests" })
-		const sdk = root.withOptions({ workspace: workspace.id })
-		try {
-			const credential = await sdk.providerCredentials.create({
-				provider: "openrouter",
-				display_name: "Slow workflow fixture",
-				key: secret("workflow-provider-fixture"),
-			})
-			const slow = {
-				type: "model",
-				model: "openai/gpt-4o-mini",
-				provider_credential_id: credential.id,
-			} as const
-			const automation = await sdk.automations.create({
-				name: "Read two long reports",
-				start: "first",
-				nodes: {
-					first: {
-						...slow,
-						prompt: "Please take your time with the first plain report.",
-						then: { out: "second", error: null },
-					},
-					second: {
-						...slow,
-						prompt: "Please take your time with the second plain report.",
-						then: { out: "done", error: null },
-					},
-					done: { type: "end" },
-				},
-			})
-			const calls = modelRequests.length
-			const queued = await sdk.automations.run(automation.id)
-			// The first settled status a reader sees: a run failed part way through stops here.
-			expect(await outcome(sdk, queued.id, 3 * SLOW_REPLY_MS)).toMatchObject({
-				status: "succeeded",
-				steps: [
-					{ node: "first", exit: "out" },
-					{ node: "second", exit: "out" },
-					{ node: "done", type: "end" },
-				],
-			})
-			expect(modelRequests).toHaveLength(calls + 2)
-		} finally {
-			await sdk.close()
-		}
-	},
-)
-
-it(
 	"does not repeat an unconfirmed model request after a Worker restart",
 	{ timeout: 480_000, tags: ["acceptance"] },
 	async () => {
@@ -687,7 +687,7 @@ it(
 		})
 		const restarted = root.withOptions({ workspace: workspace.id })
 		try {
-			expect(await outcome(restarted, queued.id, 100_000)).toMatchObject({
+			expect(await outcome(restarted, queued.id, expect, 100_000)).toMatchObject({
 				status: "failed",
 				error: { type: "workflow_model_outcome_unconfirmed" },
 				steps: [
