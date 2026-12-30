@@ -312,6 +312,36 @@ describe("PiRequestPricing usage accounting", () => {
 		expect(providerReportedCost(MAX_QUERY_INTEGER)).toEqual({ type: "unknown", micro_usd: null })
 	})
 
+	it.each([
+		{ cost: 0.000001, cost_details: { upstream_inference_cost: 0.00002 }, expected: 21 },
+		{
+			cost: 0,
+			cost_details: {
+				upstream_inference_cost: null,
+				upstream_inference_prompt_cost: 0.000001,
+				upstream_inference_completions_cost: 0.00002,
+			},
+			expected: 21,
+		},
+		{
+			cost: 0.0000002,
+			cost_details: {
+				upstream_inference_cost: null,
+				upstream_inference_prompt_cost: 0.0000003,
+				upstream_inference_completions_cost: 0.0000006,
+			},
+			expected: 2,
+		},
+	])(
+		"rounds the OpenRouter fee $cost and upstream $cost_details once",
+		({ cost, cost_details, expected }) => {
+			expect(openRouterReplyCost({ cost, is_byok: true, cost_details })).toEqual({
+				type: "provider_reported",
+				micro_usd: expected,
+			})
+		},
+	)
+
 	it("reads what OpenRouter billed for a reply, counting the upstream key's cost when it used one", () => {
 		expect(openRouterReplyCost({ cost: 1.23e-5, is_byok: false })).toEqual({
 			type: "provider_reported",

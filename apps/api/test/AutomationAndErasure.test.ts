@@ -695,6 +695,14 @@ describe("AutomationDO and AutomationRunDO", () => {
 		const answered = { content: "All green", finish: "stop" }
 		expect(
 			await complete(answered, {
+				...usage,
+				is_byok: true,
+				cost: 0.000001,
+				cost_details: { upstream_inference_cost: 0.00002 },
+			}),
+		).toEqual(Exit.succeed({ output: "All green", ...billed, cost_micro_usd: 21 }))
+		expect(
+			await complete(answered, {
 				prompt_tokens: 10,
 				completion_tokens: 4,
 				cost: 1.23e-5,
