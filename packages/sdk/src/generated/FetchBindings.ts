@@ -17583,6 +17583,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly data: ReadonlyArray<{
 				readonly type: "session_input"
+				readonly can_steer?: boolean
 				readonly id: string
 				readonly turn: number | null
 				readonly queued_at: string
