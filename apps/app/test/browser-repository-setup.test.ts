@@ -43,11 +43,13 @@ it.skipIf(!required && !chrome)(
 							)
 						const pending = Promise.withResolvers<void>()
 						let refreshing = false
+						let delayedCheck = false
 						const delayed: typeof fetch = async (input, init) => {
 							if (
 								refreshing &&
 								new URL(new Request(input, init).url).pathname === "/v1/auth/verify"
 							) {
+								delayedCheck = true
 								await pending.promise
 							}
 							return apiFetch(input, init)
@@ -166,6 +168,13 @@ it.skipIf(!required && !chrome)(
 								await click("Sessions", "#dashboard-navigation a")
 								await click("New session", "main a")
 								await openSessionContext(evaluate)
+								// The draft is editable during verification. Start from a writable page so the
+								// visibility change asks for a new check instead of joining one already in flight.
+								await until(
+									() =>
+										evaluate<boolean>(`${control("Start session")}?.matches(":enabled") === true`),
+									"the verified Session form before the workspace access refresh",
+								)
 								refreshing = true
 								await evaluate<void>(`(() => {
 									for (const value of ["hidden", "visible"]) {
@@ -176,10 +185,11 @@ it.skipIf(!required && !chrome)(
 								})()`)
 								try {
 									await until(
-										() =>
-											evaluate<boolean>(
+										async () =>
+											delayedCheck &&
+											(await evaluate<boolean>(
 												'document.body.innerText.includes("Checking workspace access")',
-											),
+											)),
 										"the workspace access refresh",
 									)
 									expect(
