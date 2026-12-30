@@ -793,6 +793,129 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		)
 	})
 
+	it("keeps an inline Sessions read as a timed-out child rearms the parallel wait", async () => {
+		let now = 1_700_003_000_000
+		const cluster = makeSharedAutomationCluster(() => now)
+		const parent = AutomationId.make("auto_partial_timeout")
+		const child = AutomationId.make("auto_slow_child")
+		registerAutomation(cluster.getAutomationStore(child), child, "Slow child", {
+			start: "hold",
+			nodes: { hold: { type: "wait", for: 600, then: { out: null } } },
+		})
+		const store = cluster.getAutomationStore(parent)
+		const graph: AutomationGraph = {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: {
+						slow: { automation_id: child, timeout: 1 },
+						read: { type: "inline", start: "recent" },
+					},
+					then: { out: null, error: "handled" },
+				},
+				recent: {
+					type: "sessions",
+					agent_id: "agent_a",
+					limit: 1,
+					then: { out: "pause", none: null, error: null },
+				},
+				pause: { type: "wait", for: 30, then: { out: "done" } },
+				done: { type: "end", result: "read" },
+				handled: { type: "end", result: "handled" },
+			},
+		}
+		expect(graphProblems(graph)).toEqual([])
+		registerAutomation(store, parent, "Partial timeout", graph)
+		const key = JSON.stringify(["recent", "agent_a", null])
+		const cursor = { after: "session_a", pending: [] }
+		let reading = false
+		let rearming = false
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const run = cluster.client.forRun(id)
+				return {
+					...run,
+					patchDetails: (patch) =>
+						Effect.gen(function* () {
+							const join = parseRunPosition(patch.position_json ?? "{}").pending_join
+							if (join?.kind === "parallel" && join.timeout_round === 1 && !rearming) {
+								rearming = true
+								const root = cluster.getRunEntry(id).controller.store
+								yield* waitUntil(
+									() =>
+										parseRunPosition(root.getDetails().position_json).session_cursors?.[key] !==
+										undefined,
+									"the sibling read to stage",
+								)
+							}
+							return yield* run.patchDetails(patch)
+						}),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => now,
+			({ executor }) =>
+				Effect.gen(function* () {
+					cluster.setDriver({
+						...executor,
+						resumeAfterWait: (input) =>
+							executor.resumeAfterWait(input).pipe(Effect.provideService(LocalAutomationRun, null)),
+					})
+					const { run_id } = yield* startByHand(executor, parent)
+					const { controller } = cluster.getRunEntry(run_id)
+					yield* waitUntil(() => reading, "the sibling to read Sessions")
+					now += 1000
+					yield* Effect.promise(() => controller.fireAlarm(now))
+					const position = parseRunPosition(controller.store.getDetails().position_json)
+					expect(rearming).toBe(true)
+					const join = position.pending_join
+					if (join?.kind !== "parallel") {
+						throw new Error("Expected the parent to wait for its inline branch")
+					}
+					expect(join.timeout_round).toBe(1)
+					const childId = join.branches.find((b) => b.kind === "child")?.run_id
+					expect(cluster.getRunEntry(childId ?? "").controller.store.getRun()?.status).toBe(
+						"cancelled",
+					)
+					yield* executor.resumeAfterWait({
+						runId: run_id,
+						waitId: join.fork_node_id,
+						resolution: "timed_out",
+						timedOut: true,
+					})
+					expect(controller.store.getWait(join.wait_id)?.status).toBe("open")
+					expect(position.session_cursors?.[key]).toEqual(cursor)
+					const sibling = cluster.getRunEntry(position.branch_ids?.[0] ?? "").controller
+					yield* waitUntil(
+						() => sibling.store.getRun()?.status === "waiting",
+						"the sibling to pause",
+					)
+					now += 30_000
+					yield* Effect.promise(() => sibling.fireAlarm(now))
+					yield* waitUntil(
+						() => controller.store.getRun()?.status === "completed",
+						"the fork to finish",
+					)
+					expect(store.getSessionCursor(key)).toBe(JSON.stringify(cursor))
+				}),
+			{
+				client,
+				resources: {
+					execute: () =>
+						Effect.gen(function* () {
+							reading = true
+							yield* waitUntil(() => rearming, "the fork to rearm")
+							return { exit: "out" as const, output: { count: 1 }, position: cursor }
+						}),
+				},
+			},
+		)
+	})
+
 	it("resumes parent inline parallel fork across isolates when a branch wait resolves on Isolate B", async () => {
 		const clockMs = 1_700_003_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs)

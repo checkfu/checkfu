@@ -33,6 +33,7 @@ import {
 	commitAutomationUserState,
 } from "./AutomationRunRecords.ts"
 import type { StoredRunPosition } from "./AutomationRunRecords.ts"
+import { changeSharedPosition } from "./AutomationRunDrive.ts"
 import type { ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
 import type { RunUsage } from "./AutomationRunUsage.ts"
 
@@ -401,22 +402,6 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 				// The run stages its cursor moves and the Automation keeps them only if the run
 				// does not fail, so a failed run leaves the same Sessions for the next one.
 				const cursorRun = automations.forRun(params.rootRunId)
-				const patchCursorRun = (change: (current: StoredRunPosition) => StoredRunPosition) =>
-					Effect.gen(function* () {
-						// Parallel inline branches stage their cursors on the same root run.
-						let { position_json: current } = yield* cursorRun.getDetails()
-						while (true) {
-							const next = JSON.stringify(change(parseRunPosition(current)))
-							const saved = yield* cursorRun.patchDetails({
-								expectedPosition: current,
-								position_json: next,
-							})
-							if (saved.cancel_requested || saved.position_json === next) {
-								return
-							}
-							current = saved.position_json
-						}
-					})
 				const cursorVisit = `${params.runId}/${
 					graph.nodes[nodeId]?.type === "each" ? step.slice(0, step.lastIndexOf("/")) : step
 				}`
@@ -445,7 +430,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 						: Option.getOrUndefined(decodeSessionPositionJson(rawPosition)))
 				// A read that fails this time must not leave the cursor where the cut one moved it.
 				if (cursorKey !== null && takenUpAgain) {
-					yield* patchCursorRun((current) => {
+					yield* changeSharedPosition(cursorRun, (current) => {
 						const { [cursorKey]: _moved, ...others } = current.session_cursors ?? {}
 						return {
 							...current,
@@ -491,7 +476,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 				}
 				if (cursorKey !== null && res.position !== undefined) {
 					const moved = res.position
-					yield* patchCursorRun((current) => ({
+					yield* changeSharedPosition(cursorRun, (current) => ({
 						...current,
 						session_cursors: { ...current.session_cursors, [cursorKey]: moved },
 						session_cursor_bases: {

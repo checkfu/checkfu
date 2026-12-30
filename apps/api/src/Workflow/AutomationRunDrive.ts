@@ -25,6 +25,28 @@ import type { StoredRunTrigger, StoredRunPosition } from "./AutomationRunRecords
 
 const utf8 = new TextEncoder()
 
+/** The parent and its inline branches share one position. Retry a conflict only while the change still applies. */
+export const changeSharedPosition = (
+	run: ReturnType<AutomationClientService["forRun"]>,
+	change: (position: StoredRunPosition) => StoredRunPosition | undefined,
+	initial?: AutomationRunDetailsRecord,
+) =>
+	Effect.gen(function* () {
+		let current = initial ?? (yield* run.getDetails())
+		while (!current.cancel_requested) {
+			const next = change(parseRunPosition(current.position_json))
+			if (next === undefined) {
+				return false
+			}
+			const position_json = JSON.stringify(next)
+			current = yield* run.patchDetails({ expectedPosition: current.position_json, position_json })
+			if (current.position_json === position_json) {
+				return !current.cancel_requested
+			}
+		}
+		return false
+	})
+
 export type WaitResolution =
 	| "approved"
 	| "declined"

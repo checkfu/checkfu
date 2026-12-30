@@ -1928,29 +1928,34 @@ describe("automation workflows through native Workers", () => {
 		},
 	)
 
+	const sessionForParallelReads = async (signal: AbortSignal) => {
+		const agent = await apiJson<{ readonly id: string }>("/v1/agents", {
+			method: "POST",
+			body: { name: "Parallel reads", model: TEST_MODEL },
+			signal,
+		})
+		expect(agent.status, JSON.stringify(agent.body)).toBe(201)
+		const session = await apiJson<{ readonly id: string }>("/v1/sessions", {
+			method: "POST",
+			body: {
+				agent: agent.body.id,
+				environment_id: resources().environmentId,
+				initial_events: [userMessage("Review this Session in both branches.")],
+			},
+			signal,
+		})
+		expect(session.status, JSON.stringify(session.body)).toBe(201)
+		return { agentId: agent.body.id, sessionId: session.body.id }
+	}
+
 	it(
 		"advances both inline Sessions reads before the next run",
 		{ timeout: 90_000, tags: ["acceptance"] },
 		async ({ signal }) => {
-			const agent = await apiJson<{ readonly id: string }>("/v1/agents", {
-				method: "POST",
-				body: { name: "Parallel reads", model: TEST_MODEL },
-				signal,
-			})
-			expect(agent.status, JSON.stringify(agent.body)).toBe(201)
-			const session = await apiJson<{ readonly id: string }>("/v1/sessions", {
-				method: "POST",
-				body: {
-					agent: agent.body.id,
-					environment_id: resources().environmentId,
-					initial_events: [userMessage("Review this Session in both branches.")],
-				},
-				signal,
-			})
-			expect(session.status, JSON.stringify(session.body)).toBe(201)
+			const { agentId, sessionId } = await sessionForParallelReads(signal)
 			const read = (out: string, none: string) => ({
 				type: "sessions" as const,
-				agent_id: agent.body.id,
+				agent_id: agentId,
 				limit: 1,
 				then: { out, none, error: null },
 			})
@@ -1981,7 +1986,7 @@ describe("automation workflows through native Workers", () => {
 				},
 				signal,
 			)
-			for (const expected of [session.body.id, "none"]) {
+			for (const expected of [sessionId, "none"]) {
 				const run = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
 					method: "POST",
 					signal,
@@ -1990,6 +1995,72 @@ describe("automation workflows through native Workers", () => {
 				await expect
 					.poll(() => runAt(`/v1/automation_runs/${run.body.id}`, signal), { timeout: 20_000 })
 					.toMatchObject({ status: "succeeded", result: `${expected} / ${expected}` })
+			}
+		},
+	)
+
+	it(
+		"keeps a sibling Sessions cursor after handling a parallel child timeout",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const { agentId, sessionId } = await sessionForParallelReads(signal)
+			const child = await createWorkflow(
+				{
+					name: "Wait for a slow resource",
+					start: "hold",
+					nodes: { hold: { type: "wait", for: 600, then: { out: null } } },
+				},
+				signal,
+			)
+			const id = await createWorkflow(
+				{
+					name: "Read Sessions while waiting for a child",
+					start: "fork",
+					nodes: {
+						fork: {
+							type: "parallel",
+							branches: {
+								slow: { automation_id: child, timeout: 1 },
+								read: { type: "inline", start: "recent" },
+							},
+							then: { out: null, error: "handled" },
+						},
+						recent: {
+							type: "sessions",
+							agent_id: agentId,
+							limit: 1,
+							then: { out: "pause", none: "empty", error: null },
+						},
+						pause: { type: "wait", for: 2, then: { out: "read_id" } },
+						read_id: { type: "end", result: "{{nodes.recent.output.sessions.0.id}}" },
+						empty: { type: "end", result: "none" },
+						handled: { type: "end", result: "handled" },
+					},
+				},
+				signal,
+			)
+			for (const expected of [sessionId, "none"]) {
+				const run = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+					method: "POST",
+					signal,
+				})
+				expect(run.status, JSON.stringify(run.body)).toBe(201)
+				const path = `/v1/automation_runs/${run.body.id}`
+				await expect
+					.poll(() => runAt(path, signal), { timeout: 20_000 })
+					.toMatchObject({
+						status: "succeeded",
+						result: "handled",
+					})
+				expect((await runAt(path, signal)).steps).toMatchObject([
+					{
+						node: "fork",
+						exit: "error",
+						branch_exits: { slow: "error", read: "out" },
+						output: { read: { status: "succeeded", result: expected } },
+					},
+					{ node: "handled" },
+				])
 			}
 		},
 	)
