@@ -373,14 +373,15 @@ export const configurationFields = (
 				}
 			: { metadata: {}, ...body }
 
+export const omitsCredential = (desired: Definition["body"]): boolean =>
+	"model" in desired && normalizeAgentModel(desired.model).provider_credential_id === undefined
+
 /** The saved credential of an Agent whose file names none: the API chose it, or a person did. */
 export const unnamedCredential = (
 	current: Resource,
 	desired: Definition["body"],
 ): string | undefined =>
-	current.type === "agent" &&
-	"model" in desired &&
-	normalizeAgentModel(desired.model).provider_credential_id === undefined
+	current.type === "agent" && omitsCredential(desired)
 		? (current.model.provider_credential_id ?? undefined)
 		: undefined
 
@@ -393,10 +394,7 @@ export const savedFields = (current: Resource, desired: Definition["body"]) => {
 	const { provider_credential_id = null, ...model } = normalizeAgentModel(saved.model)
 	return {
 		...saved,
-		model:
-			normalizeAgentModel(desired.model).provider_credential_id === undefined
-				? model
-				: { ...model, provider_credential_id },
+		model: omitsCredential(desired) ? model : { ...model, provider_credential_id },
 	}
 }
 
