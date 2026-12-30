@@ -36,6 +36,7 @@ interface ChannelInput {
 
 interface Channel extends Omit<ChannelInput, "signing_secret"> {
 	readonly id: string
+	readonly has_session_inputs?: boolean
 	readonly bot_user_id: string
 	readonly path: string
 	readonly receiver_url: string
@@ -283,7 +284,7 @@ describe("checkfu apply with channel files", () => {
 					// A channel finished in the dashboard learns its application ID on first delivery.
 					for (const [id, { application_id: _application, ...channel }] of fake.channels) {
 						if (channel.type === "slack") {
-							fake.channels.set(id, channel)
+							fake.channels.set(id, { ...channel, has_session_inputs: true })
 						}
 					}
 					const exported = yield* cli.run(
@@ -291,6 +292,10 @@ describe("checkfu apply with channel files", () => {
 						options,
 					)
 					expect(rows(exported)).toHaveLength(4)
+					expect(exported.stderr).toContain("./channels/slack.yaml")
+					expect(exported.stderr).toContain("mounted resources")
+					expect(exported.stderr).toContain("./channels/telegram.yaml")
+					expect(exported.stderr).toContain("cannot report")
 					const read = (file: string) => fs.readFileString(path.join(target, file))
 					const locked = yield* read("checkfu-lock.json")
 					const yaml = yield* read("channels/slack.yaml")
@@ -543,7 +548,7 @@ describe("checkfu apply with channel files", () => {
 					},
 				})
 				const lock = JSON.parse(yield* files.lock) as Lock
-				expect(lock.version).toBe(2)
+				expect(lock.version).toBe(3)
 				expect(lock.resources[file]).toMatchObject({
 					kind: "channel",
 					id: created?.id,
@@ -724,9 +729,11 @@ describe("checkfu apply with channel files", () => {
 					})
 				const file = "./channels/support.yaml"
 				const first = row(yield* apply([]), file)
+				expect(fake.channels.get(first?.id ?? "")?.agent_updates).toBe("follow")
 				expect(row(yield* apply([]), file)).toMatchObject({ action: "unchanged" })
 				const before = yield* files.lock
 				const refused = yield* apply(["--rotate-secrets"])
+				expect(refused.stderr).toContain("cannot report mounted resources")
 				expect(refused.exitCode).not.toBe(0)
 				expectNoSecrets(refused.stdout, refused.stderr, before)
 				expect(yield* files.lock).toBe(before)
@@ -737,6 +744,7 @@ describe("checkfu apply with channel files", () => {
 					(JSON.parse(before) as Lock).resources[file]?.credential.credential_id,
 				)
 				refuseRevoke = false
+				fake.edit(first?.id ?? "", { has_session_inputs: false })
 				const rotated = row(yield* apply(["--rotate-secrets"]), file)
 				expect(rotated?.action).toBe("create")
 				expect(rotated?.reason).toContain("--rotate-secrets")
@@ -813,7 +821,7 @@ describe("checkfu apply with channel files", () => {
 					const files = yield* project
 					const options = {
 						fileSystem: NodeFileSystem.layer,
-						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN, NEW_TOKEN: TOKEN }),
 						interceptFetch: fake.intercept,
 					}
 					const args = ["apply", "--lock-file", files.lockFile]
@@ -822,14 +830,22 @@ describe("checkfu apply with channel files", () => {
 					const plain =
 						"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\n"
 					yield* files.write("channels/support.yaml", `${plain}agent_updates: keep\n`)
-					const id = row(yield* apply, file)?.id ?? ""
-					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+					const first = row(yield* apply, file)?.id ?? ""
+					expect(fake.channels.get(first)?.agent_updates).toBe("keep")
 
 					yield* files.write("channels/support.yaml", plain)
 					expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
-					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+					expect(fake.channels.get(first)?.agent_updates).toBe("keep")
 
-					yield* files.write("channels/support.yaml", `${plain}agent_updates: follow\n`)
+					const rotate = cli.run([...args, "--yes", "--rotate-secrets", files.root], options)
+					const rotated = row(yield* rotate, file)
+					expect(rotated?.action).toBe("create")
+					expect(fake.channels.get(rotated?.id ?? "")?.agent_updates).toBe("keep")
+					const renamed = plain.replace("TELEGRAM_BOT_TOKEN", "NEW_TOKEN")
+					yield* files.write("channels/support.yaml", renamed)
+					const id = row(yield* apply, file)?.id ?? ""
+					expect(fake.channels.get(id)?.agent_updates).toBe("keep")
+					yield* files.write("channels/support.yaml", `${renamed}agent_updates: follow\n`)
 					const preview = yield* cli.run([...args, "--dry-run", files.root], options)
 					expect(row(preview, file)).toMatchObject({
 						action: "update",
@@ -846,6 +862,13 @@ describe("checkfu apply with channel files", () => {
 							.map(({ body }) => JSON.parse(body ?? "{}") as unknown),
 					).toEqual([{ agent_updates: "follow" }])
 					expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
+					yield* files.write("channels/support.yaml", `${plain}agent_updates: keep\n`)
+					expect(fake.channels.get(row(yield* apply, file)?.id ?? "")?.agent_updates).toBe("keep")
+					expect(
+						fake
+							.calls("POST", /^\/v1\/inbound_channels$/u)
+							.map(({ body }) => (JSON.parse(body ?? "{}") as ChannelInput).agent_updates),
+					).toEqual(["keep", "keep", "keep", "keep"])
 				}).pipe(Effect.provide(layer)),
 			),
 	)
@@ -1062,6 +1085,7 @@ describe("checkfu apply with channel files", () => {
 				const file = "./channels/support.yaml"
 				const id = row(yield* plan(["--yes"]), file)?.id ?? ""
 				const rotate = ["--rotate-secrets", "--dry-run"]
+				expect(row(yield* plan(rotate), file)?.reason).toContain("mounted resources")
 				expect(row(yield* plan(rotate), file)?.reason).toContain(
 					"Its open pairing codes stop working.",
 				)
@@ -1069,11 +1093,31 @@ describe("checkfu apply with channel files", () => {
 				expect(row(yield* plan(rotate), file)?.reason).toContain(
 					"Its 2 linked senders lose their link and its open pairing codes stop working.",
 				)
+				fake.edit(id, { has_session_inputs: true })
+				expect(row(yield* plan(["--dry-run"]), file)?.action).toBe("unchanged")
+				expect(row(yield* plan(rotate), file)?.action).toBe("blocked")
+				fake.edit(id, { has_session_inputs: false })
+				expect(row(yield* plan(rotate), file)?.action).toBe("create")
+				expect(row(yield* plan(rotate), file)?.reason).not.toContain("mounted resources")
 				yield* files.write(
 					"channels/support.yaml",
 					"channel: telegram\nagent: ../agents/support.md\ntoken_env: OTHER_TOKEN\n",
 				)
 				expect(row(yield* plan(["--dry-run"]), file)?.reason).toContain("Its 2 linked senders")
+				fake.edit(id, { has_session_inputs: true })
+				const before = yield* files.lock
+				const posts = fake.calls("POST", /./u).length
+				for (const flags of [[], ["--rotate-secrets", "--force"]]) {
+					const preview = row(yield* plan(["--dry-run", ...flags]), file)
+					expect(preview?.action).toBe("blocked")
+					expect(preview?.reason).toContain("mounted resources")
+					const refused = yield* plan(["--yes", ...flags])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expectNoSecrets(refused.stdout, refused.stderr)
+				}
+				expect(fake.calls("DELETE", /./u)).toHaveLength(0)
+				expect(fake.calls("POST", /./u)).toHaveLength(posts)
+				expect(yield* files.lock).toBe(before)
 			}).pipe(Effect.provide(layer)),
 		),
 	)

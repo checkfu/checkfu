@@ -3,6 +3,7 @@ import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import type { LockEntry } from "@checkfu/authoring/lockfile"
 import { resourceKinds } from "@checkfu/authoring/project"
 import type { ResourceKind } from "@checkfu/authoring/project"
+import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -16,7 +17,7 @@ import { listAll } from "../ChannelSetup.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { channelHash, channelRequirements } from "../Project/Channels.ts"
-import { withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
+import { projectTarget, withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
 import {
 	automationDependencyIds,
@@ -104,18 +105,30 @@ const agentReference = (
 const idReference = (id: Schema.Json | undefined, files: ReadonlyMap<string, Exported>) =>
 	typeof id === "string" ? (files.get(id)?.reference ?? id) : id
 
-const withVaultFiles = (
+const withAttachmentFiles = (
 	object: Schema.JsonObject,
 	files: ReadonlyMap<string, Exported>,
 ): Schema.JsonObject => {
 	const ids = object["vault_ids"]
-	return isJsonArray(ids)
+	const resources = object["resources"]
+	const linked = isJsonArray(ids)
 		? withField(
 				object,
 				"vault_ids",
 				ids.map((id) => idReference(id, files) ?? id),
 			)
 		: object
+	return isJsonArray(resources)
+		? withField(
+				linked,
+				"resources",
+				resources.map((mount) =>
+					isJsonObject(mount) && mount["type"] === "memory_store"
+						? withField(mount, "memory_store_id", idReference(mount["memory_store_id"], files))
+						: mount,
+				),
+			)
+		: linked
 }
 
 const stepWithReferences = (
@@ -142,15 +155,14 @@ const stepWithReferences = (
 					)
 				: step
 		case "agent":
-		case "batch":
-			return withVaultFiles(
-				withField(
-					withField(step, "agent", agentReference(step["agent"], files)),
-					"environment_id",
-					idReference(step["environment_id"], files),
-				),
-				files,
+		case "batch": {
+			const linked = withField(
+				withField(step, "agent", agentReference(step["agent"], files)),
+				"environment_id",
+				idReference(step["environment_id"], files),
 			)
+			return step["type"] === "agent" ? withAttachmentFiles(linked, files) : linked
+		}
 		case "memory":
 			return withField(step, "memory_store_id", idReference(step["memory_store_id"], files))
 		case "sessions":
@@ -244,20 +256,10 @@ const withFileReferences = (
 	if (kind !== "automation") {
 		return body
 	}
-	const { agent, environment_id, resources, nodes } = body
+	const { agent, environment_id, nodes } = body
 	const linked = [
 		["agent", agentReference(agent, files)],
 		["environment_id", idReference(environment_id, files)],
-		[
-			"resources",
-			isJsonArray(resources)
-				? resources.map((mount) =>
-						isJsonObject(mount) && mount["type"] === "memory_store"
-							? withField(mount, "memory_store_id", idReference(mount["memory_store_id"], files))
-							: mount,
-					)
-				: resources,
-		],
 		[
 			"nodes",
 			isJsonObject(nodes)
@@ -272,7 +274,7 @@ const withFileReferences = (
 	] as const
 	return linked.reduce<Schema.JsonObject>(
 		(object, [field, value]) => withField(object, field, value),
-		withVaultFiles(body, files),
+		withAttachmentFiles(body, files),
 	)
 }
 
@@ -284,6 +286,12 @@ interface ExportedResource {
 	readonly resource: Resource
 }
 
+const hasCredentialBindings = ({
+	mcp_server_credentials,
+	machine_credentials,
+}: Partial<Pick<AutomationSessionInputs, "mcp_server_credentials" | "machine_credentials">>) =>
+	(mcp_server_credentials?.length ?? 0) > 0 || (machine_credentials?.length ?? 0) > 0
+
 /** What the files cannot carry, or carry in plain text. Names only: a variable's value may be a secret. */
 const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<string> => {
 	const names = (kept: (resource: Resource) => boolean) =>
@@ -294,6 +302,47 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 	const inactiveHooks = resources.flatMap(({ file, resource }) =>
 		resource.type === "webhook" && resource.status !== "active" ? [`./${file}`] : [],
 	)
+	const profiles: Array<string> = []
+	const credentials: Array<string> = []
+	const providers: Array<string> = []
+	for (const { file, resource } of resources) {
+		if (resource.type === "agent" && typeof resource.model.provider_credential_id === "string") {
+			providers.push(`./${file}`)
+		}
+		if (resource.type !== "automation") {
+			continue
+		}
+		if (
+			Object.values(resource.nodes).some((node) => {
+				const action = node.type === "each" ? node.do : node
+				return (
+					("provider_credential_id" in action && action.provider_credential_id !== undefined) ||
+					("guard" in action && action.guard?.provider_credential_id !== undefined) ||
+					(action.type === "agent" && action.criteria?.provider_credential_id !== undefined)
+				)
+			})
+		) {
+			providers.push(`./${file}`)
+		}
+		if (resource.agent?.profile !== undefined) {
+			profiles.push(`./${file}`)
+		}
+		if (
+			hasCredentialBindings(resource) ||
+			resource.polling?.credential !== undefined ||
+			Object.values(resource.nodes).some((node) => {
+				const action = node.type === "each" ? node.do : node
+				return (
+					action.type === "tool" ||
+					(action.type === "agent" && hasCredentialBindings(action)) ||
+					(action.type === "http" && action.credential !== undefined) ||
+					(action.type === "code" && Object.keys(action.tools ?? {}).length > 0)
+				)
+			})
+		) {
+			credentials.push(`./${file}`)
+		}
+	}
 	const variables = resources.flatMap(({ file, resource }) => {
 		if (resource.type !== "environment") {
 			return []
@@ -327,10 +376,25 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 			: [
 					`Paused or disabled Webhooks are written without their delivery status. Applying to another workspace creates them active. Move these files out of the project before applying to keep deliveries off: ${inactiveHooks.join(", ")}.`,
 				]),
+		...(profiles.length === 0
+			? []
+			: [
+					`Agent profiles are not exported. Create the named profiles on the destination Agents before applying ${profiles.join(", ")}.`,
+				]),
+		...(credentials.length === 0
+			? []
+			: [
+					`Before applying to another workspace, replace literal Vault and credential IDs with destination IDs in ${credentials.join(", ")}.`,
+				]),
+		...(providers.length === 0
+			? []
+			: [
+					`Before applying to another workspace, replace provider credential IDs with destination IDs in ${providers.join(", ")}.`,
+				]),
 		...(variables.length === 0
 			? []
 			: [
-					`These files hold the values of environment variables in plain text: ${variables.join(", ")}. Check them before you commit. Keep secrets in a Vault instead.`,
+					`Export writes environment variable values in plain text to these files: ${variables.join(", ")}. Check them before you commit. Keep secrets in a Vault instead.`,
 				]),
 	]
 }
@@ -374,7 +438,8 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 		}
 		const kinds = resourceKinds.filter((kind) => named.includes(directories[kind]))
 		const client = yield* getClient
-		const { api, baseUrl } = client
+		const { api } = client
+		const binding = yield* projectTarget(client)
 		const files = new Map<string, Exported>()
 		const taken = new Set<string>()
 		const resources: Array<ExportedResource> = []
@@ -471,6 +536,13 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					name = `${base}-${index}`
 				}
 				taken.add(`channel/${name}`)
+				if (channel.has_session_inputs !== false) {
+					const note =
+						channel.has_session_inputs === true
+							? "This file omits mounted resources, shared Vaults or MCP credential bindings. Recreate these settings through the API before moving the channel."
+							: "This server cannot report mounted resources, shared Vaults or MCP credential bindings. Check the original channel before copying it."
+					yield* writeStderrLine(`./channels/${name}.yaml: ${note}`)
+				}
 				const prefix = name
 					.toUpperCase()
 					.replaceAll("-", "_")
@@ -526,6 +598,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 						return yield* usageError(`${target} already exists. Export into an empty folder.`)
 					}
 				}
+				yield* Effect.forEach(exportNotes(resources), writeStderrLine)
 				for (const { file, contents, entry } of planned) {
 					const target = path.join(root, file)
 					yield* fs
@@ -543,7 +616,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					lock[`./${file}`] = entry
 					rows.push({ file: `./${file}`, kind: entry.kind, id: entry.id })
 				}
-				yield* writeLockfile(physicalFile, { version: 1, base_url: baseUrl, resources: lock })
+				yield* writeLockfile(physicalFile, { ...binding, resources: lock })
 				return rows
 			}),
 		)
@@ -552,7 +625,6 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				"Not exported: Artifacts, Files, Eval Sets, Goals and incoming integrations. References to them keep this workspace's IDs.",
 			)
 		}
-		yield* Effect.forEach(exportNotes(resources), writeStderrLine)
 		return yield* renderOutput(written)
 	})
 

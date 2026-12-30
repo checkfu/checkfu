@@ -452,6 +452,7 @@ type NodeResourceReference = {
 	| { readonly kind: "automation"; readonly key: "automation_id" }
 	| { readonly kind: "memory_store"; readonly key: "memory_store_id" }
 	| { readonly kind: "environment"; readonly key: "environment_id" }
+	| { readonly kind: "memory_store"; readonly key: "resources"; readonly index: number }
 	| { readonly kind: "vault"; readonly key: "vault_ids"; readonly index: number }
 )
 
@@ -534,8 +535,17 @@ const withFieldAt = (
 	value: Schema.Json,
 ): Schema.JsonObject => {
 	const inner = object[field]
-	if (isJsonArray(inner) && rest.length === 1) {
-		return withField(object, field, inner.with(Number(rest[0]), value))
+	if (isJsonArray(inner)) {
+		const index = Number(rest[0])
+		const item = inner[index]
+		return withField(
+			object,
+			field,
+			inner.with(
+				index,
+				rest.length > 1 && isJsonObject(item) ? withFieldAt(item, rest.slice(1), value) : value,
+			),
+		)
 	}
 	return withField(
 		object,
@@ -545,7 +555,11 @@ const withFieldAt = (
 }
 
 const stepPath = (reference: NodeResourceReference): ReadonlyArray<string> =>
-	reference.key === "vault_ids" ? [reference.key, String(reference.index)] : [reference.key]
+	reference.key === "resources"
+		? ["resources", String(reference.index), "memory_store_id"]
+		: reference.key === "vault_ids"
+			? [reference.key, String(reference.index)]
+			: [reference.key]
 
 /** The body with an ID in place of each subagent and memory store named by its file, so it decodes before those exist. */
 export const withPendingAgentReferences = (body: Schema.JsonObject): Schema.JsonObject => {
@@ -574,6 +588,13 @@ export const withPendingAgentReferences = (body: Schema.JsonObject): Schema.Json
 	return withField(mounted, "subagents", withField(body.subagents, "agents", agents))
 }
 
+const memoryFiles = (resources: Schema.Json | undefined) =>
+	(isJsonArray(resources) ? resources : []).flatMap((mount, index) =>
+		isJsonObject(mount) && mount.type === "memory_store" && resourceFile(mount.memory_store_id)
+			? [{ target: mount.memory_store_id, index, object: mount }]
+			: [],
+	)
+
 const stepResources = (
 	node: string,
 	within: NodeResourceReference["within"],
@@ -586,6 +607,10 @@ const stepResources = (
 	const { type, memory_store_id, agent_id, automation_id, environment_id, vault_ids } = action
 	if (type === "agent" || type === "batch") {
 		return [
+			...memoryFiles(type === "agent" ? action.resources : undefined).map(
+				({ target, index }) =>
+					({ ...at, kind: "memory_store", key: "resources", target, index }) as const,
+			),
 			...(resourceFile(environment_id)
 				? [{ ...at, kind: "environment", key: "environment_id", target: environment_id } as const]
 				: []),
@@ -692,23 +717,8 @@ const referencesFor = (source: Source) =>
 				}
 			}
 		}
-		if (isJsonArray(source.body.resources)) {
-			for (const [index, mount] of source.body.resources.entries()) {
-				if (
-					isJsonObject(mount) &&
-					mount.type === "memory_store" &&
-					typeof mount.memory_store_id === "string" &&
-					looksLikePath(mount.memory_store_id)
-				) {
-					references.push({
-						field: "resources",
-						kind: "memory_store",
-						target: mount.memory_store_id,
-						index,
-						object: mount,
-					})
-				}
-			}
+		for (const mount of memoryFiles(source.body.resources)) {
+			references.push({ field: "resources", kind: "memory_store", ...mount })
 		}
 		if (isJsonObject(source.body.nodes)) {
 			for (const [node, spec] of Object.entries(source.body.nodes)) {
@@ -794,7 +804,7 @@ export interface AppliedReference {
 }
 
 const referencedId = (
-	{ key }: Exclude<NodeResourceReference, { readonly key: "vault_ids" }>,
+	{ key }: Exclude<NodeResourceReference, { readonly key: "vault_ids" | "resources" }>,
 	id: string,
 ) => {
 	switch (key) {
@@ -809,11 +819,25 @@ const referencedId = (
 	}
 }
 
+const withMemoryStoreId = <Mount extends { readonly type: string }>(
+	resources: ReadonlyArray<Mount> | undefined,
+	index: number | undefined,
+	id: string,
+) =>
+	(resources ?? []).map((mount, i) =>
+		i === index && mount.type === "memory_store" ? { ...mount, memory_store_id: id } : mount,
+	)
+
 const withStepId = (
 	node: AutomationNode,
 	reference: NodeResourceReference,
 	id: string,
 ): AutomationNode => {
+	if (reference.key === "resources") {
+		return node.type === "agent"
+			? { ...node, resources: withMemoryStoreId(node.resources, reference.index, id) }
+			: node
+	}
 	if (reference.key === "vault_ids") {
 		return node.type === "agent"
 			? { ...node, vault_ids: node.vault_ids?.with(reference.index, VaultId.make(id)) ?? [] }
@@ -952,12 +976,7 @@ export const withReferenceIds = (
 					index === reference.index ? VaultId.make(matched.id) : id,
 				) ?? []
 		} else if (reference.field === "resources") {
-			body.resources =
-				body.resources?.map((mount, index) =>
-					index === reference.index && mount.type === "memory_store"
-						? { ...mount, memory_store_id: matched.id }
-						: mount,
-				) ?? []
+			body.resources = withMemoryStoreId(body.resources, reference.index, matched.id)
 		} else {
 			if (typeof body.agent === "object" && body.agent.profile !== undefined) {
 				body.agent = { ...body.agent, id: matched.id }

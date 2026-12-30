@@ -29,6 +29,27 @@ const rows = (result: CliRunResult) => {
 
 const secret = "s3cret-token-never-in-a-file"
 
+const createCredential = (
+	cli: Effect.Success<typeof makeProjectTestServer>,
+	vaultId: string,
+	scope = { match: "exact", targets: ["https://status.example.com/mcp"] },
+) =>
+	Effect.gen(function* () {
+		const credential = yield* cli.run(["vaults:credentials", "create", "--vault-id", vaultId], {
+			stdin: JSON.stringify({
+				display_name: "Status",
+				auth: {
+					type: "static_secret",
+					scope,
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: secret,
+				},
+			}),
+		})
+		expect(credential.exitCode, credential.stderr).toBe(0)
+		return (JSON.parse(credential.stdout) as { readonly id: string }).id
+	})
+
 describe("checkfu export (KIR-876)", () => {
 	it("names what arrives empty or active and which files hold variable values, and stays quiet without them", () =>
 		Effect.runPromise(
@@ -55,7 +76,13 @@ describe("checkfu export (KIR-876)", () => {
 					expect(yield* notes()).not.toMatch(/without their|variable/u)
 
 					yield* create(["memory-stores"], { name: "Customer notes", description: "VIPs" })
-					yield* create(["vaults"], { display_name: "Shop keys" })
+					const vault = yield* create(["vaults"], { display_name: "Shop keys" })
+					const vaultId = (JSON.parse(vault.stdout) as { readonly id: string }).id
+					const credentialId = yield* createCredential(cli, vaultId)
+					const machineId = yield* createCredential(cli, vaultId, {
+						match: "prefix",
+						targets: ["https://api.example.com/"],
+					})
 					const office = yield* create(["environments"], {
 						name: "Office",
 						config: {
@@ -66,9 +93,33 @@ describe("checkfu export (KIR-876)", () => {
 							},
 						},
 					})
-					const agent = yield* create(["agents"], { name: "Helper", model: "fixture-model" })
+					const failed = yield* cli.run(
+						["export", yield* fs.makeTempDirectoryScoped(), "--include", "environments"],
+						{
+							fileSystem: Layer.succeed(FileSystem.FileSystem, {
+								...fs,
+								writeFileString: (file, contents, options) =>
+									fs.writeFileString(
+										file.endsWith(".yaml") ? file + "/missing" : file,
+										contents,
+										options,
+									),
+							}),
+						},
+					)
+					expect(failed.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(failed.stderr).toContain("Could not write")
+					expect(failed.stderr).toContain("./environments/office.yaml (REGION, MODE)")
+					expect(failed.stderr).not.toContain("value-of-")
+					const agent = yield* create(["agents"], {
+						name: "Helper",
+						model: "fixture-model",
+						mcp_servers: [{ type: "url", name: "status", url: "https://status.example.com/mcp" }],
+					})
 					const nightly = yield* create(["automations"], {
 						name: "Nightly report",
+						vault_ids: [vaultId],
+						mcp_server_credentials: [{ mcp_server_name: "status", credential_id: credentialId }],
 						agent: JSON.parse(agent.stdout).id,
 						environment_id: JSON.parse(office.stdout).id,
 						schedule: { type: "cron", expression: "0 2 * * *", timezone: "UTC" },
@@ -84,12 +135,52 @@ describe("checkfu export (KIR-876)", () => {
 						JSON.parse(nightly.stdout).id,
 					])
 					expect(paused.exitCode, paused.stderr).toBe(0)
+					yield* create(["automations"], {
+						name: "Publish",
+						start: "publish",
+						nodes: {
+							publish: {
+								type: "http",
+								method: "GET",
+								url: "https://status.example.com/mcp",
+								credential: {
+									vault_id: vaultId,
+									credential_id: credentialId,
+								},
+								then: { out: null, error: null },
+							},
+						},
+					})
+					yield* create(["automations"], {
+						name: "Worker",
+						agent: JSON.parse(agent.stdout).id,
+						environment_id: JSON.parse(office.stdout).id,
+						start: "run",
+						nodes: {
+							run: {
+								type: "agent",
+								prompt: "Report",
+								vault_ids: [vaultId],
+								machine_credentials: [{ env: "REPORT_TOKEN", credential_id: machineId }],
+								then: { done: null, error: null, needs_action: null },
+							},
+						},
+					})
 					const all = yield* notes()
+					const credentialNote =
+						all.split("\n").find((line) => line.includes("Vault and credential IDs")) ?? ""
+					expect(credentialNote.split("./automations/worker.yaml")).toHaveLength(2)
+					expect(credentialNote.split("./automations/nightly-report.yaml")).toHaveLength(2)
+					expect(all).toContain("Vault and credential IDs")
+					expect(all).toContain("./automations/publish.yaml")
+					expect(all).not.toContain(credentialId)
+					expect(all).not.toContain(machineId)
+					expect(all).not.toContain(secret)
 					expect(all).toContain("Memory Stores are written without their memories: Customer notes.")
 					expect(all).toContain("checkfu memory-stores:memories create")
 					expect(all).toContain("Vaults are written without their credentials: Shop keys.")
 					expect(all).toContain("checkfu vaults:credentials create")
-					expect(all).toContain("./environments/office.yaml (REGION, MODE)")
+					expect(all.split("./environments/office.yaml (REGION, MODE)")).toHaveLength(2)
 					expect(all).toContain("Paused Automations are written without the pause: Nightly report.")
 					expect(all).toContain("creates them active")
 					expect(all).not.toContain("plain.yaml")
@@ -168,21 +259,7 @@ describe("checkfu export (KIR-876)", () => {
 					const vault = yield* cli.run(["vaults", "create", "--display-name", "Keys"])
 					expect(vault.exitCode, vault.stderr).toBe(0)
 					const { id: vaultId } = JSON.parse(vault.stdout) as { readonly id: string }
-					const credential = yield* cli.run(
-						["vaults:credentials", "create", "--vault-id", vaultId],
-						{
-							stdin: JSON.stringify({
-								display_name: "Status",
-								auth: {
-									type: "static_secret",
-									scope: { match: "exact", targets: ["https://status.example.com/mcp"] },
-									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: secret,
-								},
-							}),
-						},
-					)
-					expect(credential.exitCode, credential.stderr).toBe(0)
+					yield* createCredential(cli, vaultId)
 
 					const target = yield* fs.makeTempDirectoryScoped()
 					const requests: Array<string> = []
@@ -259,6 +336,7 @@ describe("checkfu export (KIR-876)", () => {
 					expect(requests.sort()).toEqual([
 						"/v1/agents",
 						"/v1/agents",
+						"/v1/auth/verify",
 						"/v1/automations",
 						"/v1/budgets",
 						"/v1/environments",
@@ -281,6 +359,81 @@ describe("checkfu export (KIR-876)", () => {
 					expect(fresh.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
 						exported.map(({ file }) => `create ${file}`).sort(),
 					)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("refuses a new selected file under another workspace's lock on the same host", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const first = path.join(root, "first.yaml")
+					const next = path.join(root, "next.yaml")
+					const fileSystem = NodeFileSystem.layer
+					const create = yield* cli.run(["workspaces", "create", "--name", "second"])
+					expect(create.exitCode, create.stderr).toBe(0)
+					const workspace = (JSON.parse(create.stdout) as { readonly id: string }).id
+					const issued = yield* cli.run(["api-keys", "create"], {
+						stdin: JSON.stringify({ name: "Scoped", workspace_id: workspace }),
+					})
+					expect(issued.exitCode, issued.stderr).toBe(0)
+					const key = (JSON.parse(issued.stdout) as { readonly secret: string }).secret
+					expect(key).toBeDefined()
+					const scoped = { fileSystem, env: { CHECKFU_API_KEY: key } }
+					yield* fs.writeFileString(first, "type: environment\nname: Original\n")
+					yield* fs.writeFileString(next, "type: environment\nname: Another\n")
+					const apply = ["apply", "--lock-file", lock]
+					rows(yield* cli.run([...apply, "--yes", first], scoped))
+					const before = yield* fs.readFileString(lock)
+					const refused = yield* cli.run([...apply, "--yes", "--force", next], { fileSystem })
+					expect(refused.exitCode, refused.stderr).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("another workspace")
+					expect(yield* fs.readFileString(lock)).toBe(before)
+					expect(JSON.parse(before)).toMatchObject({ version: 3, workspace_id: workspace })
+					expect(before).not.toContain(key)
+					expect(
+						rows(yield* cli.run([...apply, "--dry-run", "--force", next], { fileSystem })),
+					).toMatchObject([{ action: "blocked" }])
+					expect(JSON.parse((yield* cli.run(["environments", "list"])).stdout)).toMatchObject({
+						data: [],
+					})
+					const oldServer = {
+						...scoped,
+						interceptFetch: (
+							nextRequest: (request: Request) => Promise<Response>,
+							request: Request,
+						) =>
+							new URL(request.url).pathname === "/v1/auth/verify"
+								? Promise.resolve(Response.json({ type: "authentication_verified" }))
+								: nextRequest(request),
+					}
+					const unknown = yield* cli.run([...apply, "--yes", next], oldServer)
+					expect(unknown.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(unknown.stderr).toContain("did not identify its workspace")
+					expect(yield* fs.readFileString(lock)).toBe(before)
+					const legacy = JSON.stringify({
+						...JSON.parse(before),
+						version: 1,
+						workspace_id: undefined,
+					})
+					yield* fs.writeFileString(lock, legacy)
+					const wrong = yield* cli.run([...apply, "--yes", "--force", next], { fileSystem })
+					expect(wrong.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(wrong.stderr).toContain("Cannot verify")
+					expect(yield* fs.readFileString(lock)).toBe(legacy)
+					expect(rows(yield* cli.run([...apply, "--dry-run", first], oldServer))).toMatchObject([
+						{ action: "unchanged" },
+					])
+					rows(yield* cli.run([...apply, "--yes", next], scoped))
+					expect(JSON.parse(yield* fs.readFileString(lock))).toMatchObject({
+						version: 3,
+						workspace_id: workspace,
+					})
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))
@@ -347,6 +500,7 @@ describe("checkfu export (KIR-876)", () => {
 								yield* fs.makeDirectory(path.dirname(path.join(source, file)), { recursive: true })
 								yield* fs.writeFileString(path.join(source, file), stringify(body))
 							})
+						yield* write("memory_stores/notes.yaml", { name: "Notes" })
 						yield* write("agents/writer.yaml", { name: "Writer", model: "fixture-model" })
 						yield* write("environments/base.yaml", { name: "Base" })
 						yield* write("environments/step.yaml", { name: "Step" })
@@ -367,6 +521,9 @@ describe("checkfu export (KIR-876)", () => {
 									type: "agent",
 									agent: "../agents/writer.yaml",
 									prompt: "Write about {{trigger.body.title}}",
+									resources: [
+										{ type: "memory_store", memory_store_id: "../memory_stores/notes.yaml" },
+									],
 									environment_id: "../environments/step.yaml",
 									vault_ids: ["../vaults/ops.yaml", "../vaults/step.yaml"],
 									then: { done: "many", needs_action: null, error: null },
@@ -431,6 +588,12 @@ describe("checkfu export (KIR-876)", () => {
 							nodes: {
 								write: {
 									agent: { id: idOf(copied, "./agents/writer.yaml") },
+									resources: [
+										{
+											type: "memory_store",
+											memory_store_id: idOf(copied, "./memory_stores/notes.yaml"),
+										},
+									],
 									environment_id: idOf(copied, "./environments/step.yaml"),
 									vault_ids: [
 										idOf(copied, "./vaults/ops.yaml"),
@@ -464,8 +627,10 @@ describe("checkfu export (KIR-876)", () => {
 					const fileSystem = NodeFileSystem.layer
 					const incomplete = yield* cli.run(args, {
 						fileSystem,
-						interceptFetch: () =>
-							Promise.resolve(Response.json({ type: "list", data: [], next_page: "1:more" })),
+						interceptFetch: (next, request) =>
+							new URL(request.url).pathname === "/v1/agents"
+								? Promise.resolve(Response.json({ type: "list", data: [], next_page: "1:more" }))
+								: next(request),
 					})
 					expect(incomplete.exitCode, incomplete.stderr).toBe(USAGE_EXIT_CODE)
 					expect(incomplete.stderr).toContain("Listing exceeded")
@@ -575,7 +740,10 @@ describe("checkfu export (KIR-876)", () => {
 								const yaml = yield* fs.readFileString(path.join(dir, "automations/report.yaml"))
 								return (parse(yaml) as { readonly agent: unknown }).agent
 							})
-						const exported = rows(yield* cli.run(["export", "--path", target], options))
+						const result = yield* cli.run(["export", "--path", target], options)
+						const exported = rows(result)
+						expect(result.stderr).toContain("Agent profiles")
+						expect(result.stderr).toContain("./automations/report.yaml")
 						expect(yield* readAgent(target)).toEqual({
 							path: "../agents/reporter.yaml",
 							profile: "stable",

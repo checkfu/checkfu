@@ -100,6 +100,25 @@ describe("project locks with channels", () => {
 		).toMatchObject({ version: 1 })
 	})
 
+	it("requires version 3 and the workspace ID together, including after the last channel is removed", () => {
+		const state = {
+			version: 3,
+			base_url: "https://api.example",
+			workspace_id: "ws_one",
+			resources: { "./channels/support.yaml": channelEntry },
+		}
+		const decoded = decodeLock(JSON.stringify(state))
+		expect(decoded).toEqual(state)
+		expect(decodeLock(formatProjectLockfile({ ...decoded, resources: {} }))).toEqual({
+			...state,
+			resources: {},
+		})
+		expect(() => decodeLock(JSON.stringify({ ...state, version: 2 }))).toThrow(/workspace/u)
+		expect(() => decodeLock(JSON.stringify({ ...state, workspace_id: undefined }))).toThrow(
+			/workspace/u,
+		)
+	})
+
 	it("refuses a version 1 lock that records a channel", () => {
 		expect(() =>
 			decodeLock(

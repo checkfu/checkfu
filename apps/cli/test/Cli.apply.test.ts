@@ -26,7 +26,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { fingerprint } from "../src/Project/Resources.ts"
-import { makeTestServer } from "./helpers/CliHarness.ts"
+import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
 
 const makeProjectTestServer = (pendingProjectWrites = false) =>
@@ -2319,7 +2319,11 @@ describe("YAML projects", () => {
 					expect(plan(yield* cli.run([...apply, "--dry-run", root], options))).toMatchObject([
 						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "unchanged" },
 					])
-					expect(requests).toEqual([`GET /v1/automations/${snapshot.id}`])
+					expect(requests).toEqual([
+						"GET /v1/auth/verify",
+						`GET /v1/automations/${snapshot.id}`,
+						`GET /v1/automations/${snapshot.id}`,
+					])
 
 					const file = path.join(root, project.definitionFile)
 					yield* fs.writeFileString(
@@ -2773,7 +2777,11 @@ describe("YAML projects", () => {
 						expect(plan(yield* cli.run(apply, options))).toMatchObject([
 							{ file: `./${file}`, id: saved.id, action: "unchanged" },
 						])
-						expect(requests).toEqual([`GET /v1/environments/${saved.id}`])
+						expect(requests).toEqual([
+							"GET /v1/auth/verify",
+							`GET /v1/environments/${saved.id}`,
+							`GET /v1/environments/${saved.id}`,
+						])
 						if (networking === limited) {
 							const changed = yield* cli.run(
 								["environments", "update", "--environment-id", saved.id],
@@ -2799,7 +2807,11 @@ describe("YAML projects", () => {
 									),
 								},
 							])
-							expect(requests).toEqual([`GET /v1/environments/${saved.id}`])
+							expect(requests).toEqual([
+								"GET /v1/auth/verify",
+								`GET /v1/environments/${saved.id}`,
+								`GET /v1/environments/${saved.id}`,
+							])
 							requests.length = 0
 							const foreign = yield* cli.run(
 								["--base-url", "https://alternate.example.test", ...apply],
@@ -2824,7 +2836,11 @@ describe("YAML projects", () => {
 							expect(plan(reconciled)).toMatchObject([
 								{ file: `./${file}`, id: saved.id, action: "unchanged" },
 							])
-							expect(requests).toEqual([`GET /v1/environments/${saved.id}`])
+							expect(requests).toEqual([
+								"GET /v1/auth/verify",
+								`GET /v1/environments/${saved.id}`,
+								`GET /v1/environments/${saved.id}`,
+							])
 							const adoptedLock = yield* Schema.decodeEffect(ProjectLockfile)(
 								yield* fs.readFileString(lock),
 							)
@@ -3373,6 +3389,31 @@ describe("YAML projects", () => {
 					}
 					expect((yield* cli.run(attempts, options)).exitCode).toBe(RETRY_EXIT_CODE)
 					const pendingText = yield* fs.readFileString(lockFile)
+					const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+					expect(second.exitCode, second.stderr).toBe(0)
+					const wrongWorkspace = yield* cli.run([...attempts, "--force"], {
+						...options,
+						env: {
+							CHECKFU_API_KEY: TEST_API_KEY,
+							CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+						},
+					})
+					expect(wrongWorkspace.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(wrongWorkspace.stderr).toContain("another workspace")
+					expect(keys).toHaveLength(1)
+					expect(yield* fs.readFileString(lockFile)).toBe(pendingText)
+					const legacy = JSON.stringify({
+						...JSON.parse(pendingText),
+						version: 1,
+						workspace_id: undefined,
+					})
+					yield* fs.writeFileString(lockFile, legacy)
+					const ambiguous = yield* cli.run(attempts, options)
+					expect(ambiguous.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(ambiguous.stderr).toContain("unconfirmed creates")
+					expect(keys).toHaveLength(1)
+					expect(yield* fs.readFileString(lockFile)).toBe(legacy)
+					yield* fs.writeFileString(lockFile, pendingText)
 					const pendingLock = yield* Schema.decodeEffect(ProjectLockfile)(pendingText)
 					const original = "./agent.yaml"
 					const copied = "./copy.yaml"
