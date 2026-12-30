@@ -500,6 +500,8 @@ it.each([
 	// 600 tokens at $0.40, 400 from the cache at $0.10 and 100 of output at $1.60 a million.
 	{ provider: "openai", model: "openai/gpt-4.1-mini", cost: 440 },
 	{ provider: "groq", model: "openai/gpt-oss-120b", cost: 337 },
+	{ provider: "fireworks-ai", model: "accounts/fireworks/models/glm-5p3", cost: 1384 },
+	{ provider: "fireworks-ai", model: "fireworks-ai/accounts/fireworks/models/glm-5p3", cost: 1384 },
 	// Its list has no cached price: all 1000 at $0.80 and 100 of output at $4 a million.
 	{ provider: "groq", model: "qwen/qwen3.8-27b", cost: 1200 },
 	{ provider: "openai", model: "openai/a-model-no-list-has", cost: undefined },
@@ -567,6 +569,7 @@ it.each([
 							...ends,
 						},
 					})
+					expect(automation).toHaveProperty("id")
 					const budget = yield* call<{ readonly id: string }>("POST", "/v1/budgets", {
 						name: "Cap",
 						scope_kind: "workspace",

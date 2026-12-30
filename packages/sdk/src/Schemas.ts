@@ -4210,7 +4210,7 @@ export const AutomationModelNode = Schema.Struct({
 	type: Schema.Literal("model"),
 	model: Schema.String.check(
 		Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH),
-		Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._:-]*$/, {
+		Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9._:-]*)+$/, {
 			expected: "a model ID such as provider/model",
 		}),
 	),
