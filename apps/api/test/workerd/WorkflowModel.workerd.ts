@@ -253,6 +253,88 @@ it(
 	},
 )
 
+it.each(["raise", "add", "keep"] as const)(
+	"rechecks the workspace budget on a run resumed after an unpriced call (%s)",
+	{ timeout: 90_000, tags: ["acceptance"] },
+	async (action) => {
+		const workspace = await root.workspaces.create({ name: `Budget ${action}` })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const credential = await sdk.providerCredentials.create({
+				provider: "openrouter",
+				display_name: "Unpriced model",
+				key: secret("workflow-provider-fixture"),
+			})
+			const createBudget = () =>
+				sdk.budgets.create({
+					name: "Spending",
+					scope_kind: "workspace",
+					metric: "total_spend_micro_usd",
+					window_kind: "lifetime",
+					hard_limit: 1000,
+					soft_limit: 0,
+					action: "block",
+				})
+			const budget = action === "add" ? null : await createBudget()
+			const model = {
+				type: "model",
+				model: "lab/small",
+				provider_credential_id: credential.id,
+			} as const
+			const automation = await sdk.automations.create({
+				name: "Resume after an unpriced request",
+				start: "first",
+				nodes: {
+					first: { ...model, prompt: "First plain report", then: { out: "review", error: null } },
+					review: {
+						type: "approve",
+						message: "Proceed?",
+						then: { approved: "second", declined: null, timed_out: null },
+					},
+					second: { ...model, prompt: "Second plain report", then: { out: "done", error: null } },
+					done: { type: "end" },
+				},
+			})
+			const calls = modelRequests.length
+			const run = await sdk.automations.run(automation.id)
+			await expect
+				.poll(() => sdk.automationRuns.retrieve(run.id), { timeout: 40_000, interval: 500 })
+				.toMatchObject({ status: "waiting" })
+			expect(modelRequests).toHaveLength(calls + 1)
+			if (budget !== null) {
+				expect(await sdk.budgets.retrieve(budget.id)).toMatchObject({
+					blocked_by_unpriced_request: true,
+				})
+				if (action === "raise") {
+					expect(await sdk.budgets.update(budget.id, { hard_limit: 2000 })).toMatchObject({
+						blocked_by_unpriced_request: false,
+					})
+				}
+			}
+			const active = budget ?? (await createBudget())
+			await sdk.automationRuns.resolveApproval(run.id, { node: "review", resolution: "approved" })
+			const resumed = await outcome(sdk, run.id)
+			if (action === "keep") {
+				expect(resumed.status).toBe("failed")
+				expect(resumed.steps?.[2]).toMatchObject({
+					node: "second",
+					error: { type: "budget_unavailable" },
+				})
+				expect(modelRequests).toHaveLength(calls + 1)
+			} else {
+				expect(resumed).toMatchObject({ status: "succeeded" })
+				expect(modelRequests).toHaveLength(calls + 2)
+			}
+			expect(await sdk.budgets.retrieve(active.id)).toMatchObject({
+				blocked_by_unpriced_request: true,
+			})
+		} finally {
+			await sdk.close()
+			await root.workspaces.archive(workspace.id)
+		}
+	},
+)
+
 it(
 	"completes text and validated JSON with a workspace model credential and no Session",
 	{ timeout: 90_000, tags: ["acceptance"] },

@@ -5,6 +5,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 }> = [
 	{
 		reason:
+			"Previous callers check all unpriced requests and ignore the optional delivery state. With a previous AutomationRun object the new caller keeps that conservative check. With a current one it asks the workspace about the active window after accounting for any unconfirmed price.",
+		changes: ["RunModelSpend.pending_unpriced is new and optional"],
+	},
+	{
+		reason:
 			"Only the consolidation precommit check asks for a deleted memory's version. Deletion clears its text. Previous callers omit the flag and see only present memories. Previous Tenants ignore it, so a lost acknowledgement after recreating a deleted path still fails closed if its version cannot be confirmed.",
 		changes: ["TenantDO.getMemoryByPathV2 argument 3 (includeDeleted) is new and optional"],
 	},

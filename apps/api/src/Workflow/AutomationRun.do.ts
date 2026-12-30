@@ -643,7 +643,7 @@ export const makeAutomationRunObjectController = (
 					return spend
 				}),
 			),
-		getModelSpend: () => Effect.sync(() => store().getModelSpend()),
+		getModelSpend: () => Effect.sync(() => store().getWorkspaceModelSpend()),
 		reportBudgetSpend: (report) => Effect.sync(() => store().reportBudgetSpend(report)),
 		getBudgetUse: () => Effect.sync(() => store().getBudgetUse()),
 		endRun: ({ settlement, ...finish }) =>

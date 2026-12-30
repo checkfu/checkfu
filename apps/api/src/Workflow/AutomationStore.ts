@@ -94,14 +94,19 @@ interface RunUsageOutboxItem {
 	readonly attempts: number
 }
 
-/** The model spend an Automation run and its branches settled, and its requests of unknown price. */
-export interface RunModelSpend {
+interface ModelSpendTotals {
 	readonly spent_micro_usd: number
 	readonly unpriced_requests: number
 }
 
+/** The run's model totals and any unknown price still awaiting workspace delivery. */
+export interface RunModelSpend extends ModelSpendTotals {
+	/** Latest pending request. Null when all arrived, absent on older objects. */
+	readonly pending_unpriced?: Pick<RunModelUsage, "id" | "occurred_at_ms"> | null
+}
+
 /** What counts toward a run's budget. A request of unknown cost counts at the most it was expected to cost. */
-interface RunBudgetSpend extends RunModelSpend {
+interface RunBudgetSpend extends ModelSpendTotals {
 	/** That most, for all unpriced requests. Null when it is not known for one of them. */
 	readonly unpriced_micro_usd: number | null
 }
@@ -112,7 +117,7 @@ export interface RunBudgetUse extends RunBudgetSpend {
 }
 
 /** `stored` is false for a request the run already had. v0.0.9 does not say. */
-export interface RecordedModelRequest extends RunModelSpend {
+export interface RecordedModelRequest extends ModelSpendTotals {
 	readonly stored?: boolean
 	readonly previous?: Pick<
 		RunModelUsage,
@@ -124,7 +129,7 @@ export interface RecordedModelRequest extends RunModelSpend {
  * Everything a payer has spent so far for a run: one turn of a Session, or a child run. The totals only grow, so a
  * report sent twice or late does no harm.
  */
-export interface RunBudgetReport extends RunModelSpend {
+export interface RunBudgetReport extends ModelSpendTotals {
 	readonly payer_id: string
 	/** Left out by an object on older code, which cannot say. */
 	readonly unpriced_micro_usd?: number | null
@@ -1381,7 +1386,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		sqlOne(sql, "SELECT 1 AS claimed FROM run_dispatch_claims WHERE marker = ?", marker) !==
 		undefined
 
-	const getModelSpend = (): RunModelSpend => {
+	const getModelSpend = (): ModelSpendTotals => {
 		const row = sqlOne(
 			sql,
 			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS spent, COALESCE(SUM(1 - priced), 0) AS unpriced FROM run_model_requests",
@@ -1389,6 +1394,24 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		return row === undefined
 			? { spent_micro_usd: 0, unpriced_requests: 0 }
 			: { spent_micro_usd: rowNumber(row, "spent"), unpriced_requests: rowNumber(row, "unpriced") }
+	}
+	const getWorkspaceModelSpend = (): RunModelSpend => {
+		const totals = getModelSpend()
+		if (totals.unpriced_requests === 0) {
+			return totals
+		}
+		// Every applicable window and reset that covers an earlier unpriced request covers the latest one too.
+		const pending = sqlOne(
+			sql,
+			"SELECT request_id, json_extract(payload_json, '$.occurred_at_ms') AS at FROM run_model_requests WHERE priced = 0 AND next_attempt_at IS NOT NULL ORDER BY at DESC LIMIT 1",
+		)
+		return {
+			...totals,
+			pending_unpriced:
+				pending === undefined
+					? null
+					: { id: rowString(pending, "request_id"), occurred_at_ms: rowNumber(pending, "at") },
+		}
 	}
 
 	const getTotalSpend = (): RunBudgetSpend => {
@@ -1748,6 +1771,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		claimDispatch,
 		isDispatchClaimed,
 		getModelSpend,
+		getWorkspaceModelSpend,
 		reportBudgetSpend,
 		getBudgetUse,
 		recordModelRequest,
