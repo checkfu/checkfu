@@ -472,52 +472,67 @@ it.skipIf(!required && !chrome)(
 								"Keep my follow-up while I read the latest reply.\n" +
 								"Another line.\n".repeat(7) +
 								"Last line."
-							await focus('textarea[aria-label="Message"]')
-							await send("Input.insertText", { text: draft })
-							await evaluate(
-								`document.querySelector('[aria-label="Session transcript"]').scrollIntoView({ block: "start" })`,
-							)
 							const reply = `[...document.querySelectorAll('[aria-label="Session transcript"] > li')]
 								.find(row => row.textContent.includes(${JSON.stringify(`Echo: ${newer}`)}))`
-							await until(
-								() => evaluate<boolean>(`(${reply})?.getBoundingClientRect().top > innerHeight`),
-								"the latest reply below the viewport while reading older messages",
-							)
-							const documentTime = await evaluate<number>("performance.timeOrigin")
-							await until(
-								() =>
-									evaluate<boolean>(`(() => {
+							const keyboardJump = async () => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
 									const button = [...document.querySelectorAll('main form button')]
 										.find(button => button.textContent === 'Jump to latest')
 									if (!button?.getClientRects().length) return false
 									button.focus()
 									return document.activeElement === button
 								})()`),
-								"keyboard focus on Jump to latest in the composer",
-							)
-							await send("Input.dispatchKeyEvent", {
-								type: "keyDown",
-								key: "Enter",
-								code: "Enter",
-								text: "\r",
-								windowsVirtualKeyCode: 13,
-							})
-							await send("Input.dispatchKeyEvent", {
-								type: "keyUp",
-								key: "Enter",
-								code: "Enter",
-								windowsVirtualKeyCode: 13,
-							})
-							await until(
-								() =>
-									evaluate<boolean>(`(() => {
+									"keyboard focus on Jump to latest in the composer",
+								)
+								await send("Input.dispatchKeyEvent", {
+									type: "keyDown",
+									key: "Enter",
+									code: "Enter",
+									text: "\r",
+									windowsVirtualKeyCode: 13,
+								})
+								await send("Input.dispatchKeyEvent", {
+									type: "keyUp",
+									key: "Enter",
+									code: "Enter",
+									windowsVirtualKeyCode: 13,
+								})
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
 									const reply = ${reply}
 									const form = document.querySelector('textarea[aria-label="Message"]')?.form
 									const end = reply?.getBoundingClientRect().bottom
 									return document.activeElement === reply && end > 0 && end <= form?.getBoundingClientRect().top
 								})()`),
-								"the latest saved reply focused above the sticky composer",
+									"the latest saved reply focused above the sticky composer",
+								)
+							}
+							// Deliver the click in the same frame as a growing draft, before resize notifications.
+							await evaluate(`window.addEventListener("click", () => {
+								const field = document.querySelector('textarea[aria-label="Message"]')
+								field.value = ${JSON.stringify(draft)}
+								field.dispatchEvent(new Event("input", { bubbles: true }))
+							}, { capture: true, once: true })`)
+							await keyboardJump()
+							await evaluate(`(() => {
+								const field = document.querySelector('textarea[aria-label="Message"]')
+								field.value = ""
+								field.dispatchEvent(new Event("input", { bubbles: true }))
+							})()`)
+							await focus('textarea[aria-label="Message"]')
+							await send("Input.insertText", { text: draft })
+							await evaluate(
+								`document.querySelector('[aria-label="Session transcript"]').scrollIntoView({ block: "start" })`,
 							)
+							await until(
+								() => evaluate<boolean>(`(${reply})?.getBoundingClientRect().top > innerHeight`),
+								"the latest reply below the viewport while reading older messages",
+							)
+							const documentTime = await evaluate<number>("performance.timeOrigin")
+							await keyboardJump()
 							expect(await evaluate<number>("performance.timeOrigin")).toBe(documentTime)
 							expect(
 								await evaluate<string>(

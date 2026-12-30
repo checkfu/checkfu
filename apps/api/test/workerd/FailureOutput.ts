@@ -1,7 +1,7 @@
-import { afterEach } from "vitest"
+import { afterAll, afterEach } from "vitest"
 import { reportWorkerOutput, requestNotes, stackOutputs } from "./FailureTail.ts"
 
-requestNotes.watch()
+afterAll(requestNotes.watch())
 
 const write = (message: string) => {
 	process.stderr.write(message)
