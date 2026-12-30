@@ -442,8 +442,8 @@ def _hurry(response):
 
 
 def _unreadable(response, error, raw):
-    """Keep the HTTP status and retry advice when the body cannot be decoded."""
-    if response.is_success and (raw or isinstance(error, httpx.TransportError)):
+    """Keep the HTTP status and retry advice when the body cannot be read or decoded."""
+    if response.is_success and raw:
         raise error
     headers = {name: value for name, value in response.headers.items() if name != "content-encoding"}
     return httpx.Response(
