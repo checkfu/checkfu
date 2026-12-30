@@ -5,6 +5,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 }> = [
 	{
 		reason:
+			"Previous callers send no session cursor moves. New callers release the run slot first and retry settlement from the run alarm while the Automation lacks commitSessionCursor. The previous run object stores the supplied alarm payload. If its older driver handles a lost reply and ignores the optional moves, the next read may repeat sessions without skipping any.",
+		changes: [
+			"AutomationDO.commitSessionCursor is new",
+			"AutomationRunSettlement.session_cursors is new and optional",
+		],
+	},
+	{
+		reason:
 			"Only a Tenant that returns a pending event can receive confirmResourceEvent. The previous Tenant ignores the optional write fields and its row decoders return no marker, so a new caller publishes once on creation and skips confirmation and replay. A previous caller requests no marker from a new Tenant and publishes as before. Existing rows start without markers. A previous caller appending a version cannot revive an older event because the pending version must match the current version.",
 		changes: [
 			"TenantDO.addArtifactVersionV2 argument 1.publish_version is new and optional",

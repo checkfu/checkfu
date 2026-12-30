@@ -102,16 +102,23 @@ export const makeRunSettlement = ({
 			const runStub = automations.forRun(params.runId)
 			const details = metaOptions?.details ?? (yield* runStub.getDetails())
 			const pos = parseRunPosition(details.position_json)
-			if (!params.isInlineBranch && doStatus === "completed" && pos.session_cursors !== undefined) {
-				const autoStub = automations.forAutomation(params.automationId)
-				for (const [cursorKey, position] of Object.entries(pos.session_cursors)) {
-					yield* autoStub.setSessionCursor(cursorKey, JSON.stringify(position))
-				}
-			}
 			const meteredSteps = params.isInlineBranch
 				? undefined
 				: (metaOptions?.steps ?? stepsKnown(details.progress_json))
+			const cursors: Record<string, { expected: string | null; next: string }> = {}
+			if (!params.isInlineBranch && doStatus === "completed") {
+				for (const [key, position] of Object.entries(pos.session_cursors ?? {})) {
+					// Runs started before the first-read snapshot have only the most recent visit's position.
+					const prior = pos.session_cursor_starts?.[key]?.position
+					const base = pos.session_cursor_bases?.[key]
+					cursors[key] = {
+						expected: base === undefined ? (prior ? JSON.stringify(prior) : null) : base,
+						next: JSON.stringify(position),
+					}
+				}
+			}
 			const settlement: AutomationRunSettlement = {
+				...(Object.keys(cursors).length === 0 ? {} : { session_cursors: cursors }),
 				public_status: publicStatus,
 				...(meteredSteps === undefined
 					? {}
@@ -127,6 +134,7 @@ export const makeRunSettlement = ({
 			}
 			const {
 				session_cursors: _settled,
+				session_cursor_bases: _bases,
 				session_cursor_starts: _starts,
 				script_result: _applied,
 				decision: _decided,
@@ -188,6 +196,9 @@ export const makeRunSettlement = ({
 			if (!run.isInlineBranch) {
 				const autoStub = automations.forAutomation(run.automationId)
 				yield* autoStub.releaseRun(run.runId, run.status)
+				for (const [key, { expected, next }] of Object.entries(settlement.session_cursors ?? {})) {
+					yield* autoStub.commitSessionCursor(key, expected, next)
+				}
 				// A run that ended by opening its last session ends as that session's first turn does.
 				if (publicStatus !== "started" && publicStatus !== "skipped") {
 					yield* autoStub.recordRunEnd(run.runId, publicStatus)

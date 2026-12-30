@@ -295,6 +295,9 @@ export const StoredRunPositionSchema = Schema.Struct({
 			input_tokens: Schema.optionalKey(Schema.Finite),
 		}),
 	),
+	session_cursor_bases: Schema.optionalKey(
+		Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+	),
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
@@ -552,6 +555,8 @@ export interface StoredRunPosition {
 	readonly script_result?: typeof StoredScriptResultSchema.Type
 	/** The last decision answered, kept until its step is recorded: a step taken up again asks nothing. */
 	readonly decision?: StoredDecision
+	/** The shared cursor before this run's first read, across all visits and inline paths. */
+	readonly session_cursor_bases?: Readonly<Record<string, string | null>>
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
 	/** The step that last moved each cursor and where it began: taken up again, it reads from there. */
 	readonly session_cursor_starts?: Readonly<

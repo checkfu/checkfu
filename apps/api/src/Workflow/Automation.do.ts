@@ -197,6 +197,11 @@ export type AutomationObjectShape = {
 	) => Effect.Effect<void>
 	readonly eraseDecisionFeedback: () => Effect.Effect<void>
 	readonly getSessionCursor: (cursorKey: string) => Effect.Effect<string | null>
+	readonly commitSessionCursor: (
+		key: string,
+		expected: string | null,
+		next: string,
+	) => Effect.Effect<void>
 	readonly setSessionCursor: (cursorKey: string, cursorJson: string) => Effect.Effect<void>
 	readonly recordMcpEventFiring: (input: {
 		readonly firing_id: string
@@ -494,6 +499,8 @@ export const AutomationDOLive = AutomationDO.make(
 				Effect.sync(() => store().recordDecisionAnswers(decisionKey, question, answers)),
 			eraseDecisionFeedback: () => Effect.sync(() => store().eraseDecisionFeedback()),
 			getSessionCursor: (cursorKey) => Effect.sync(() => store().getSessionCursor(cursorKey)),
+			commitSessionCursor: (key, expected, next) =>
+				Effect.sync(() => store().commitSessionCursor(key, expected, next)),
 			setSessionCursor: (cursorKey, cursorJson) =>
 				Effect.sync(() => store().setSessionCursor(cursorKey, cursorJson)),
 			recordMcpEventFiring: (input) => Effect.sync(() => store().recordMcpEventFiring(input)),

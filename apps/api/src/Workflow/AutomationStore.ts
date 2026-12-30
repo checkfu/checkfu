@@ -880,6 +880,12 @@ export interface InitializedAutomationRun extends AutomationRunMeta {
 
 /** What is left to tell others once a run has ended, kept until all of them have heard. */
 export const AutomationRunSettlement = Schema.Struct({
+	session_cursors: Schema.optionalKey(
+		Schema.Record(
+			Schema.String,
+			Schema.Struct({ expected: Schema.NullOr(Schema.String), next: Schema.String }),
+		),
+	),
 	public_status: Schema.Literals(["started", "succeeded", "skipped", "failed", "cancelled"]),
 	usage: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, tool_calls: Schema.Int })),
 	/** the error type that also pauses the Automation */

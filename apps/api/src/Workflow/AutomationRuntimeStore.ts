@@ -505,6 +505,14 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		)
 	}
 
+	// Compare the entire position: a status change can drain pending sessions without moving after.
+	const commitSessionCursor = (key: string, expected: string | null, next: string): void =>
+		sql.transaction(() => {
+			if (getSessionCursor(key) === expected) {
+				setSessionCursor(key, next)
+			}
+		})
+
 	const recordMcpEventFiring = (input: {
 		readonly firing_id: string
 		readonly subscription_id: string
@@ -596,6 +604,7 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		forgetDecisionAnswers,
 		eraseDecisionFeedback,
 		getSessionCursor,
+		commitSessionCursor,
 		setSessionCursor,
 		recordMcpEventFiring,
 		getMcpEventFiring,

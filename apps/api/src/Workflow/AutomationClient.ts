@@ -197,6 +197,8 @@ export const AutomationClientLive = Layer.effect(
 					call("eraseDecisionFeedback", (s) => s.eraseDecisionFeedback()),
 				getSessionCursor: (cursorKey) =>
 					call("getSessionCursor", (s) => s.getSessionCursor(cursorKey)),
+				commitSessionCursor: (key, expected, next) =>
+					call("commitSessionCursor", (s) => s.commitSessionCursor(key, expected, next)),
 				setSessionCursor: (cursorKey, cursorJson) =>
 					call("setSessionCursor", (s) => s.setSessionCursor(cursorKey, cursorJson)),
 				recordMcpEventFiring: (input) =>
@@ -404,6 +406,8 @@ export const makeAutomationClientFromStores = (
 				runSync(() => s().recordDecisionAnswers(decisionKey, question, answers)),
 			eraseDecisionFeedback: () => runSync(() => s().eraseDecisionFeedback()),
 			getSessionCursor: (cursorKey) => runSync(() => s().getSessionCursor(cursorKey)),
+			commitSessionCursor: (key, expected, next) =>
+				runSync(() => s().commitSessionCursor(key, expected, next)),
 			setSessionCursor: (cursorKey, cursorJson) =>
 				runSync(() => s().setSessionCursor(cursorKey, cursorJson)),
 			recordMcpEventFiring: (input) => runSync(() => s().recordMcpEventFiring(input)),
