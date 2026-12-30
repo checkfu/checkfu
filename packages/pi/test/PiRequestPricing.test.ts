@@ -58,9 +58,9 @@ describe("PiRequestPricing usage accounting", () => {
 			explicitlyFree: false,
 		})
 		// 1,000 input tokens written to the hour-long cache at twice $3/M, and 8,192 output tokens at $15/M.
-		const bound = possibleRequestCost(pricing, 1000, 8192)
+		const bound = possibleRequestCost(pricing, 1000, 8192, "anthropic-messages")
 		expect(bound).toBe(6000 + 122_880)
-		expect(possibleRequestCost(pricing, 999.2, 0)).toBe(6000)
+		expect(possibleRequestCost(pricing, 999.2, 0, "anthropic-messages")).toBe(6000)
 		for (const usage of [
 			{ input: 1000 },
 			{ cacheRead: 1000 },
@@ -76,9 +76,14 @@ describe("PiRequestPricing usage accounting", () => {
 			source: "builtin_catalog",
 			explicitlyFree: false,
 		})
-		expect(possibleRequestCost(freeWrites, 1000, 8192)).toBe(125_880)
+		expect(possibleRequestCost(freeWrites, 1000, 8192, "openai-responses")).toBe(125_880)
 		expect(
-			possibleRequestCost({ type: "unknown", reason: "price_unavailable" }, 1000, 8192),
+			possibleRequestCost(
+				{ type: "unknown", reason: "price_unavailable" },
+				1000,
+				8192,
+				"openai-responses",
+			),
 		).toBeUndefined()
 	})
 
@@ -101,7 +106,7 @@ describe("PiRequestPricing usage accounting", () => {
 			[2000, 16_100],
 			[3000, 27_100],
 		] as const) {
-			const bound = possibleRequestCost(pricing, input, 100)
+			const bound = possibleRequestCost(pricing, input, 100, "anthropic-messages")
 			expect(bound).toBe(expected)
 			for (const usage of [
 				{ input },
@@ -124,8 +129,8 @@ describe("PiRequestPricing usage accounting", () => {
 			}),
 			{ type: "catalog", source: "builtin_catalog", explicitlyFree: false },
 		)
-		expect(possibleRequestCost(pricing, 1000, 100)).toBe(8000)
-		expect(possibleRequestCost(pricing, 2000, 100)).toBe(5000)
+		expect(possibleRequestCost(pricing, 1000, 100, "openai-responses")).toBe(8000)
+		expect(possibleRequestCost(pricing, 2000, 100, "openai-responses")).toBe(5000)
 	})
 
 	it("prices cached tokens as input where a list has no cache price, and keeps an operator's zero", () => {
@@ -143,13 +148,15 @@ describe("PiRequestPricing usage accounting", () => {
 		const listed = priced("builtin_catalog")
 		expect(requestCost(listed, cached(1000)).micro_usd).toBe(6000)
 		expect(requestCost(listed, cached(200_000)).micro_usd).toBe(1_206_000)
-		expect(possibleRequestCost(listed, 1000, 0)).toBe(3000)
+		expect(possibleRequestCost(listed, 1000, 0, "openai-responses")).toBe(3000)
+		expect(possibleRequestCost(listed, 1000, 0, "anthropic-messages")).toBe(6000)
+		expect(possibleRequestCost(listed, 1000, 0, "bedrock-converse-stream")).toBe(6000)
 		expect(requestCost(priced("operator"), cached(1000)).micro_usd).toBe(0)
 		const equal = snapshotRequestPricing(
 			{ cost: { ...cost, cacheWrite: 3, tiers: [] } },
 			{ type: "catalog", source: "operator", explicitlyFree: false },
 		)
-		expect(possibleRequestCost(equal, 1000, 0)).toBe(6000)
+		expect(possibleRequestCost(equal, 1000, 0, "anthropic-messages")).toBe(6000)
 	})
 
 	it("snapshots catalog pricing immutably and rejects unpriced or invalid rate tables", () => {
@@ -459,11 +466,11 @@ describe("the newest Anthropic models", () => {
 })
 
 describe("an operator's price for a custom provider's model", () => {
-	const manifest = (price?: unknown) =>
+	const manifest = (price?: unknown, format = "openai-responses") =>
 		JSON.stringify({
 			gateway: {
 				name: "Gateway",
-				format: "openai-responses",
+				format,
 				base_url: "https://gateway.example/v1",
 				api_key_env: "CHECKFU_PROVIDER_SECRET_GATEWAY_API_KEY",
 				models: {
@@ -477,6 +484,34 @@ describe("an operator's price for a custom provider's model", () => {
 		env: { CHECKFU_PROVIDER_SECRET_GATEWAY_API_KEY: "k" },
 		customProviders,
 	})
+
+	it.each([
+		{ format: "anthropic-messages", cache_write: 0, reserved: 17_184 },
+		{ format: "anthropic-messages", cache_write: 2, reserved: 17_184 },
+		{ format: "anthropic-messages", cache_write: 2.5, reserved: 17_184 },
+		{ format: "anthropic-messages", cache_write: 5, reserved: 21_280 },
+		{ format: "openai-responses", cache_write: 0, reserved: 8992 },
+		{ format: "openai-completions", cache_write: 0, reserved: 8992 },
+	])(
+		"reserves $format with an ordinary write rate of $cache_write",
+		({ format, cache_write, reserved }) => {
+			const providers = parseCustomProvidersManifest(manifest({ ...price, cache_write }, format))
+			const [spec] = providers
+			const model = spec && synthesizeProviderModel(spec, "house-1", config(providers))
+			if (!model) {
+				throw new Error("Expected a model")
+			}
+			expect(model.api).toBe(format)
+			const pricing = snapshotRequestPricing(model, modelPriceEvidence(config(providers), model))
+			const cost = (cacheWrite1h: number) =>
+				requestCost(pricing, makeUsage({ cacheWrite: 4096, cacheWrite1h, output: 100 })).micro_usd
+			expect(cost(0)).toBe(4096 * cache_write + 800)
+			if (format === "anthropic-messages") {
+				expect(cost(4096)).toBe(17_184)
+			}
+			expect(possibleRequestCost(pricing, 4096, 100, model.api)).toBe(reserved)
+		},
+	)
 
 	it("prices the model's requests as a catalog estimate from the operator, and leaves an unpriced one unknown", () => {
 		const custom = parseCustomProvidersManifest(manifest(price))
