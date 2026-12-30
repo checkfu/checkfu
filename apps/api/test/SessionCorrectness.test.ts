@@ -339,7 +339,8 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 						// v0.0.9 gave every waiting message the next turn.
 						db.exec("UPDATE events SET turn = 2 WHERE turn = 3")
 						db.exec("UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 2)")
-						const [bob, alice] = store.listPendingInputs()
+						const [bob, alice] = store.listPendingInputs("steering")
+						expect([bob, alice]).toMatchObject([{ canSteer: false }, { canSteer: true }])
 						const steer = (inputId: string | undefined) =>
 							runner.steerQueuedMessage({
 								session_id: sessionId,

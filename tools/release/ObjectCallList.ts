@@ -15,6 +15,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 	},
 	{
 		reason:
+			"Previous callers request the ordinary queue and receive the same rows. Previous Session objects ignore the steering hint request. Callers treat missing hints as unavailable and the action checks eligibility independently.",
+		changes: [
+			"PendingInputRow.canSteer is new and optional",
+			"SessionDO.listPendingInputs argument 1 (hints) is new and optional",
+		],
+	},
+	{
+		reason:
 			"Previous callers ignore the optional request totals returned on a duplicate usage record. A new caller with a previous run object gets no request totals and stops if the run has spent money and it cannot confirm the interrupted request's price.",
 		changes: ["RecordedModelRequest.previous is new and optional"],
 	},

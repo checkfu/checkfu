@@ -518,11 +518,34 @@ export const queuedInputEventId = (sessionId: string, inputId: string): string =
 
 /** Persisted row returned when listing queued user inputs from `SessionDO.pending_inputs`. */
 export interface PendingInputRow {
+	readonly canSteer?: boolean
 	readonly seq: number
 	readonly inputId: string
 	readonly payload: SessionPendingInputPayload
 	readonly createdAt: number
 }
+
+/** A turn must be active and able to accept more work. */
+export const acceptsSteering = ({ state, details }: Pick<SessionSnapshot, "state" | "details">) =>
+	state.status === "running" &&
+	!isStoppedBySpend(state) &&
+	state.turn > 0 &&
+	!details.archived &&
+	!details.interrupted
+
+/** A message with its own run settings must keep its turn. */
+export const needsOwnTurn = (
+	{ images, turn }: SessionPendingInputPayload,
+	context: SessionExtendedContext,
+) =>
+	images.length > 0 ||
+	[
+		context.output_contracts,
+		context.verify_steps,
+		context.run_spend_limits,
+		context.replay_calls,
+	].some((byTurn) => byTurn?.[String(turn)] !== undefined)
+
 /** One call of a history import, as the session object took it. */
 export type ImportHistoryResult =
 	| { readonly status: "imported"; readonly imported: number }
@@ -1784,16 +1807,40 @@ export const makeSessionStore = (
 		}
 	}
 
-	const listPendingInputs = (): ReadonlyArray<PendingInputRow> =>
-		sqlAll(
+	const listPendingInputs = (hints?: "steering"): ReadonlyArray<PendingInputRow> => {
+		const rows = sqlAll(
 			sql,
-			"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
-		).map((row) => ({
-			seq: rowNumber(row, "seq"),
-			inputId: rowString(row, "input_id"),
-			payload: decodeSessionPendingInputPayload(rowString(row, "payload_json")),
-			createdAt: rowNumber(row, "created_at"),
-		}))
+			hints === undefined
+				? "SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC"
+				: "SELECT p.seq, p.input_id, p.payload_json, p.created_at, e.turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id AND e.type = 'user.message' ORDER BY p.seq ASC",
+		)
+		const snapshot = hints === undefined || rows.length === 0 ? null : getSnapshot()
+		const target =
+			snapshot !== null && acceptsSteering(snapshot)
+				? {
+						actor: getTurnActor(snapshot.state.turn),
+						context: decodeSessionExtendedContext(snapshot.details.system_context_json),
+					}
+				: null
+		return rows.map((row) => {
+			const payload = decodeSessionPendingInputPayload(rowString(row, "payload_json"))
+			return {
+				seq: rowNumber(row, "seq"),
+				inputId: rowString(row, "input_id"),
+				payload,
+				createdAt: rowNumber(row, "created_at"),
+				...(hints === undefined
+					? {}
+					: {
+							canSteer:
+								target !== null &&
+								rowNullableNumber(row, "turn") === payload.turn &&
+								rowNullableString(row, "actor") === target.actor &&
+								!needsOwnTurn(payload, target.context),
+						}),
+			}
+		})
+	}
 
 	const listScheduledInputs = (): ReadonlyArray<ScheduledInputRow> =>
 		sqlAll(

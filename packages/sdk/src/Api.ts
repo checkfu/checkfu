@@ -5255,6 +5255,12 @@ export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
 /** Schema for a message waiting behind a session's running turn. */
 export const SessionQueuedInput = Schema.Struct({
 	type: Schema.Literal("session_input"),
+	can_steer: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Whether this waiting message can be offered to the running turn now. The turn may stop accepting messages before the request arrives.",
+		}),
+	),
 	id: Schema.String.annotate({ description: "The ID of the message's user.message event." }),
 	turn: Schema.NullOr(PositiveInt).annotate({
 		description:

@@ -59,7 +59,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			archive: () => call("archive", (s) => s.archive()),
 			applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
 			submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
-			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
+			listPendingInputs: (hints) => call("listPendingInputs", (s) => s.listPendingInputs(hints)),
 			cancelPendingInput: (inputId) =>
 				call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
 			moveAgentVersion: (move) => call("moveAgentVersion", (s) => s.moveAgentVersion(move)),
