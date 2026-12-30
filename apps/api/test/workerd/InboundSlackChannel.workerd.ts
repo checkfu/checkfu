@@ -223,7 +223,12 @@ it(
 				readonly next_page: string | null
 			}>("/v1/inbound_channels", { signal })
 			expect(bindings.status).toBe(200)
-			expect(bindings.body).toEqual({ data: [created.body], next_page: null })
+			expect(created.body).not.toHaveProperty("has_session_inputs")
+			const listed = { ...created.body, has_session_inputs: false }
+			expect(bindings.body).toEqual({ data: [listed], next_page: null })
+			const retrieved = await api.apiJson(`/v1/inbound_channels/${created.body.id}`, { signal })
+			expect(retrieved.status).toBe(200)
+			expect(retrieved.body).toEqual(listed)
 			expect(JSON.stringify(bindings.body)).not.toContain(secret)
 			expect(JSON.stringify(bindings.body)).not.toContain(token)
 			const post = (payload: JsonObject, tampered = false, path = created.body.path) => {
