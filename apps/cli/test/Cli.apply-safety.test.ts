@@ -124,6 +124,52 @@ const standardProject = ({ write }: Fixture) =>
 		yield* write(report, reportSource("Morning report"))
 	})
 
+it("blocks a missing step Skill before creating dependencies or applying a node-only edit", () =>
+	Effect.runPromise(
+		testProject(({ apply, run, write }) =>
+			Effect.gen(function* () {
+				const missing = "art_00000000000000000000abcd"
+				const workflow = (mount: boolean) =>
+					JSON.stringify({
+						name: "Report",
+						start: "write",
+						nodes: {
+							write: {
+								type: "agent",
+								agent: "../agents/reporter.yaml",
+								environment_id: "../environments/cloud.yaml",
+								prompt: "Report",
+								resources: mount ? [{ type: "skill", artifact_id: missing, version: 1 }] : [],
+								then: { done: null, error: null, needs_action: null },
+							},
+						},
+					})
+				yield* write(cloud, "name: Cloud\n")
+				yield* write(reporter, agentSource("Reporter"))
+				const blocked = Effect.gen(function* () {
+					yield* write(report, workflow(true))
+					const plan = yield* apply([report], ["--dry-run"])
+					expect(plan.exitCode, plan.stderr).toBe(0)
+					expect(JSON.parse(plan.stdout)).toContainEqual(
+						expect.objectContaining({
+							file: `./${report}`,
+							action: "blocked",
+							reason: `Artifact ${missing} not found.`,
+						}),
+					)
+					const refused = yield* apply([report])
+					expect(refused.exitCode).not.toBe(0)
+					expect(refused.stderr).toContain(missing)
+				})
+				yield* blocked
+				expect(JSON.parse((yield* run(["environments", "list"])).stdout).data).toEqual([])
+				yield* write(report, workflow(false))
+				rows(yield* apply([report]))
+				yield* blocked
+			}),
+		),
+	))
+
 it("creates nothing when an Agent names a Skill this workspace does not have", () =>
 	Effect.runPromise(
 		testProject(({ apply, run, write }) =>

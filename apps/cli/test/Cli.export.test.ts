@@ -423,6 +423,7 @@ describe("checkfu export (KIR-876)", () => {
 								yield* fs.makeDirectory(path.dirname(path.join(source, file)), { recursive: true })
 								yield* fs.writeFileString(path.join(source, file), stringify(body))
 							})
+						yield* write("memory_stores/notes.yaml", { name: "Notes" })
 						yield* write("agents/writer.yaml", { name: "Writer", model: "fixture-model" })
 						yield* write("environments/base.yaml", { name: "Base" })
 						yield* write("environments/step.yaml", { name: "Step" })
@@ -443,6 +444,9 @@ describe("checkfu export (KIR-876)", () => {
 									type: "agent",
 									agent: "../agents/writer.yaml",
 									prompt: "Write about {{trigger.body.title}}",
+									resources: [
+										{ type: "memory_store", memory_store_id: "../memory_stores/notes.yaml" },
+									],
 									environment_id: "../environments/step.yaml",
 									vault_ids: ["../vaults/ops.yaml", "../vaults/step.yaml"],
 									then: { done: "many", needs_action: null, error: null },
@@ -507,6 +511,12 @@ describe("checkfu export (KIR-876)", () => {
 							nodes: {
 								write: {
 									agent: { id: idOf(copied, "./agents/writer.yaml") },
+									resources: [
+										{
+											type: "memory_store",
+											memory_store_id: idOf(copied, "./memory_stores/notes.yaml"),
+										},
+									],
 									environment_id: idOf(copied, "./environments/step.yaml"),
 									vault_ids: [
 										idOf(copied, "./vaults/ops.yaml"),

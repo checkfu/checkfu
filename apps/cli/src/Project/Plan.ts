@@ -542,12 +542,18 @@ export const planProject = (
 							(field) =>
 								field === "agent" ||
 								field === "environment_id" ||
+								field === "nodes" ||
 								Object.hasOwn(AutomationSessionInputs.fields, field),
 						)))
 			) {
 				const reason = yield* invalidSkill(
 					api,
-					(desired.body.resources ?? []).filter((resource) => resource.type === "skill"),
+					[
+						...(desired.body.resources ?? []),
+						...Object.values(desired.body.nodes ?? {}).flatMap((node) =>
+							node.type === "agent" ? (node.resources ?? []) : [],
+						),
+					].filter((resource) => resource.type === "skill"),
 				)
 				if (reason !== undefined) {
 					row = { ...row, action: "blocked", reason }

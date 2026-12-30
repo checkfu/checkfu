@@ -104,18 +104,30 @@ const agentReference = (
 const idReference = (id: Schema.Json | undefined, files: ReadonlyMap<string, Exported>) =>
 	typeof id === "string" ? (files.get(id)?.reference ?? id) : id
 
-const withVaultFiles = (
+const withAttachmentFiles = (
 	object: Schema.JsonObject,
 	files: ReadonlyMap<string, Exported>,
 ): Schema.JsonObject => {
 	const ids = object["vault_ids"]
-	return isJsonArray(ids)
+	const resources = object["resources"]
+	const linked = isJsonArray(ids)
 		? withField(
 				object,
 				"vault_ids",
 				ids.map((id) => idReference(id, files) ?? id),
 			)
 		: object
+	return isJsonArray(resources)
+		? withField(
+				linked,
+				"resources",
+				resources.map((mount) =>
+					isJsonObject(mount) && mount["type"] === "memory_store"
+						? withField(mount, "memory_store_id", idReference(mount["memory_store_id"], files))
+						: mount,
+				),
+			)
+		: linked
 }
 
 const stepWithReferences = (
@@ -142,15 +154,14 @@ const stepWithReferences = (
 					)
 				: step
 		case "agent":
-		case "batch":
-			return withVaultFiles(
-				withField(
-					withField(step, "agent", agentReference(step["agent"], files)),
-					"environment_id",
-					idReference(step["environment_id"], files),
-				),
-				files,
+		case "batch": {
+			const linked = withField(
+				withField(step, "agent", agentReference(step["agent"], files)),
+				"environment_id",
+				idReference(step["environment_id"], files),
 			)
+			return step["type"] === "agent" ? withAttachmentFiles(linked, files) : linked
+		}
 		case "memory":
 			return withField(step, "memory_store_id", idReference(step["memory_store_id"], files))
 		case "sessions":
@@ -244,20 +255,10 @@ const withFileReferences = (
 	if (kind !== "automation") {
 		return body
 	}
-	const { agent, environment_id, resources, nodes } = body
+	const { agent, environment_id, nodes } = body
 	const linked = [
 		["agent", agentReference(agent, files)],
 		["environment_id", idReference(environment_id, files)],
-		[
-			"resources",
-			isJsonArray(resources)
-				? resources.map((mount) =>
-						isJsonObject(mount) && mount["type"] === "memory_store"
-							? withField(mount, "memory_store_id", idReference(mount["memory_store_id"], files))
-							: mount,
-					)
-				: resources,
-		],
 		[
 			"nodes",
 			isJsonObject(nodes)
@@ -272,7 +273,7 @@ const withFileReferences = (
 	] as const
 	return linked.reduce<Schema.JsonObject>(
 		(object, [field, value]) => withField(object, field, value),
-		withVaultFiles(body, files),
+		withAttachmentFiles(body, files),
 	)
 }
 
