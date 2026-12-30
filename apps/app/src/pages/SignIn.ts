@@ -100,7 +100,7 @@ export const SignIn = Html.component({
 						key,
 						overPage: $.props.embedded === true,
 						next: $.props.redirect ?? "/sessions",
-					}),
+					}).pipe(Command.afterRefetch("5 seconds")),
 				),
 			SucceededAuthenticate: ($) =>
 				$.props.embedded === true
