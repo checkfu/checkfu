@@ -3355,6 +3355,119 @@ it("archives an agent and environment after a create that wrote no automation", 
 		},
 	))
 
+it.each(["removed", "retained"])(
+	"rechecks a %s trigger after a platform receipt read races publication",
+	(mode) =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const target = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Original",
+					platform_triggers: [{ event: "file.created" }],
+					start: "done",
+					nodes: { done: { type: "end" } },
+				})
+				expect(target.status).toBe(201)
+				const id = target.body.id
+				const clients = yield* AutomationClient
+				const stub = clients.forAutomation(id)
+				const executor = yield* makeAutomationRunExecutor.pipe(
+					Effect.provideService(AutomationClient, {
+						...clients,
+						forAutomation: () => ({
+							...stub,
+							getPollingCursor: (key) =>
+								stub
+									.getPollingCursor(key)
+									.pipe(
+										Effect.tap(() =>
+											call(
+												apiFetch,
+												"POST",
+												"/v1/automations/" + id,
+												mode === "removed" ? { platform_triggers: [] } : { name: "Edited" },
+											),
+										),
+									),
+						}),
+					}),
+				)
+				const page = {
+					event: {
+						workspaceId: DEFAULT_WORKSPACE_ID,
+						eventId: "race",
+						eventType: "file.created",
+						resourceType: "file",
+						resourceId: "file",
+						occurredAt: Date.parse(NOW),
+					},
+					attempt: "same",
+					after: "",
+					first: [{ id, epoch: null }],
+				}
+				const retries = yield* executor.dispatchPlatformPage(page)
+				expect((yield* stub.getDetails()).runs_count).toBe(0)
+				expect(retries).toHaveLength(1)
+				const normal = yield* AutomationRunExecutor
+				for (const next of retries) {
+					expect(yield* normal.dispatchPlatformPage(next)).toEqual([])
+					expect(yield* normal.dispatchPlatformPage(next)).toEqual([])
+				}
+				expect((yield* stub.getDetails()).runs_count).toBe(mode === "removed" ? 0 : 1)
+			}),
+		),
+)
+
+it.each(["new", "duplicate"])("checks the start revision for a %s rerun at admission", (mode) =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const target = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Original",
+				start: "done",
+				nodes: { done: { type: "end" } },
+			})
+			const path = "/v1/automations/" + target.body.id
+			const first = yield* call<RunBody>(apiFetch, "POST", path + "/run")
+			const replay = "/v1/automation_runs/" + first.body.id + "/rerun"
+			const clients = yield* AutomationClient
+			const stub = clients.forAutomation(target.body.id)
+			const headers = { "idempotency-key": "race" }
+			const send = (fetch: ApiFetch) => call(fetch, "POST", replay, undefined, headers)
+			const edit = Effect.gen(function* () {
+				if (mode === "duplicate") {
+					expect((yield* send(apiFetch)).status).toBe(201)
+				}
+				const result = yield* call(apiFetch, "POST", path, {
+					start: "changed",
+					nodes: { changed: { type: "end" } },
+				})
+				expect(result.status).toBe(200)
+			})
+			const executor = yield* makeAutomationRunExecutor.pipe(
+				Effect.provideService(AutomationClient, {
+					...clients,
+					forAutomation: () => ({
+						...stub,
+						admitRun: (input) => Effect.andThen(edit, stub.admitRun(input)),
+					}),
+				}),
+			)
+			const raced = yield* makeApiHandler.pipe(
+				Effect.provideService(AutomationRunExecutor, executor),
+			)
+			const result = yield* send(raced.fetch)
+			expect(result.status).toBe(mode === "new" ? 409 : 201)
+			expect((yield* stub.getDetails()).runs_count).toBe(mode === "new" ? 1 : 2)
+			const retry = yield* send(apiFetch)
+			expect(retry.status).toBe(201)
+			if (mode === "duplicate") {
+				expect(result).toEqual(retry)
+			}
+			expect(yield* send(apiFetch)).toEqual(retry)
+			expect((yield* stub.getDetails()).runs_count).toBe(2)
+		}),
+	),
+)
+
 it(
 	"dispatches bounded platform pages and skips unrelated automations after backfill",
 	{ timeout: 60_000 },

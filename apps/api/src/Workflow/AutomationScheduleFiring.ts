@@ -149,7 +149,7 @@ export const fireScheduleTick =
 				automation_id: AutomationId.make(input.automationId),
 				workspace_id: WorkspaceId.make(input.workspaceId),
 				trigger_type: "schedule",
-				...(input.revision === undefined ? {} : { tickRevision: input.revision }),
+				...(input.revision === undefined ? {} : { expectedRevision: input.revision }),
 				scheduled_at: input.scheduledAt,
 			}).pipe(
 				Effect.catchCause((cause) =>

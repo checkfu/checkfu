@@ -143,14 +143,30 @@ export const makeRunStart = ({
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
 			}
-			if (input.tickRevision !== undefined && input.tickRevision !== current.revision) {
-				return { status: "starting" as const, retry_at_ms: (yield* Clock.currentTimeMillis) + 5000 }
-			}
 			const scheduledAt = input.scheduled_at
 			const slotId =
 				scheduledAt === undefined
 					? (input.slot_id ?? null)
 					: deterministicScheduleSlotId(input.automation_id, scheduledAt)
+			// An existing run still answers its own slot after publication or a pause.
+			const existing = Effect.gen(function* () {
+				const held = slotId === null ? null : yield* autoStub.runOfSlot(slotId)
+				return held !== null && (yield* automations.forRun(held).getRun()) !== null
+					? { status: "duplicate" as const, run_id: held }
+					: undefined
+			})
+			const changed = Effect.gen(function* () {
+				return (
+					(yield* existing) ?? {
+						status: "starting" as const,
+						revisionChanged: true as const,
+						retry_at_ms: (yield* Clock.currentTimeMillis) + 5000,
+					}
+				)
+			})
+			if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
+				return yield* changed
+			}
 			const allowPaused = input.trigger_type === "manual" || input.trigger_type === "replay"
 			const refusal =
 				config.status === "archived"
@@ -166,11 +182,7 @@ export const makeRunStart = ({
 								}
 							: undefined
 			if (refusal !== undefined) {
-				// A copy of an event that has its run is answered with it, whatever was stopped since.
-				const held = slotId === null ? null : yield* autoStub.runOfSlot(slotId)
-				return held !== null && (yield* automations.forRun(held).getRun()) !== null
-					? { status: "duplicate" as const, run_id: held }
-					: refusal
+				return (yield* existing) ?? refusal
 			}
 			const source = extra?.source
 			const saved = source === undefined ? current : detailsAtStart(current, source.trigger)
@@ -192,7 +204,9 @@ export const makeRunStart = ({
 					? (input.platformAttempt ?? (yield* nextUuid()))
 					: undefined
 			const request = {
-				...(input.tickRevision === undefined ? {} : { expectedRevision: input.tickRevision }),
+				...(input.expectedRevision === undefined
+					? {}
+					: { expectedRevision: input.expectedRevision }),
 				...(attempt === undefined ? {} : { platformAttempt: attempt }),
 				...(input.run_id === undefined ? {} : { runId: input.run_id }),
 				slotId,
@@ -229,7 +243,7 @@ export const makeRunStart = ({
 			}
 			if (!admission.admitted) {
 				if (admission.reason === "changed") {
-					return { status: "starting" as const, retry_at_ms: nowMs + 5000 }
+					return yield* changed
 				}
 				if (admission.reason === "paused") {
 					return { status: "paused" as const }

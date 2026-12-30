@@ -2193,6 +2193,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* rateLimited(AUTOMATION_AT_CAPACITY, result.retry_at_ms)
 			}
 			if (result.status === "starting") {
+				if (result.revisionChanged) {
+					return yield* reject(
+						409,
+						"The automation changed before the run could start. Review the current workflow and retry.",
+					)
+				}
 				return yield* rateLimited("Another request is still starting this run.", result.retry_at_ms)
 			}
 			if (result.status === "duplicate") {
@@ -2226,7 +2232,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		) {
 			yield* requireEmptyBody(request, "run takes no body. Send input to run_with_input.")
 			const workspaceId = yield* CurrentWorkspace
-			const { config } = yield* loadAutomation(id, workspaceId)
+			const { config, details } = yield* loadAutomation(id, workspaceId)
 			return yield* queueRunWithIdempotency({
 				id,
 				workspaceId,
@@ -2237,6 +2243,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				start: (slot) =>
 					executor.startRun({
 						slot_id: slot,
+						expectedRevision: details.revision,
 						automation_id: id,
 						workspace_id: workspaceId,
 						trigger_type: "manual",
@@ -2253,9 +2260,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			id: AutomationId,
 			key: string | undefined,
 			input: Schema.Json,
+			expectedRevision?: number,
 		) {
 			const workspaceId = yield* CurrentWorkspace
-			const { config } = yield* loadAutomation(id, workspaceId)
+			const { config, details } = yield* loadAutomation(id, workspaceId)
 			const body = canonicalJson(input)
 			if (new TextEncoder().encode(body).byteLength > MAX_AUTOMATION_DELIVERY_BODY_LENGTH) {
 				return yield* reject(400, "The automation input exceeds 64 KiB.")
@@ -2273,6 +2281,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				start: (slot) =>
 					executor.startRun({
 						slot_id: slot,
+						expectedRevision: expectedRevision ?? details.revision,
 						automation_id: id,
 						workspace_id: workspaceId,
 						trigger_type: "manual",
@@ -2319,6 +2328,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							workspace_id: workspaceId,
 							trigger_type: "replay",
 							resume_from_run_id: original,
+							expectedRevision: current.details.revision,
 							start_node: start,
 							...(origTrigger?.delivery === undefined ? {} : { delivery: origTrigger.delivery }),
 						})
@@ -2339,7 +2349,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (meta.status === "running" || meta.status === "waiting") {
 				return yield* reject(409, "Wait for the run to end before you retry its failed items.")
 			}
-			const { config } = yield* loadAutomation(position.id, workspaceId)
+			const { config, details: published } = yield* loadAutomation(position.id, workspaceId)
 			return yield* queueRunWithIdempotency({
 				id: position.id,
 				workspaceId,
@@ -2406,6 +2416,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							workspace_id: workspaceId,
 							trigger_type: "replay",
 							resume_from_run_id: original,
+							expectedRevision: published.revision,
 							start_node: node,
 							done_items: { node, indexes },
 							...(trigger?.delivery === undefined ? {} : { delivery: trigger.delivery }),
@@ -2481,7 +2492,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					automation.revision === 1 &&
 					(automation.agent?.version ?? 0) >= wantedVersion
 				if (isCurrent || (key !== undefined && (yield* hasRunWithInput(id, key)))) {
-					return yield* runWithInput(id, key, { items })
+					return yield* runWithInput(id, key, { items }, 1)
 				}
 			}
 		})
