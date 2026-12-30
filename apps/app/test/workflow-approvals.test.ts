@@ -30,11 +30,35 @@ const inbox = (visit = 1) =>
 		next_page: null,
 	})
 
+it.each(["viewer", "member", "owner"])(
+	"shows the waiting requests to a %s with the permitted actions",
+	async (role) => {
+		vi.stubGlobal("fetch", (url: string) =>
+			Promise.resolve(url === "/v1/auth/verify" ? Response.json({ role }) : inbox()),
+		)
+		const page = await mountView("/automations/approvals", (container) =>
+			BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+		)
+		try {
+			await page.findByText("Inventory")
+			await settle()
+			expect(page.queryAllByRole("button", { name: /^(Approve|Decline) /u })).toHaveLength(
+				role === "viewer" ? 0 : 4,
+			)
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
 it("keeps both decided visits disabled through a slow reload, a failed reload and a stale result", async () => {
 	const held = Promise.withResolvers<Response>()
 	const posts: Array<unknown> = []
 	let reads = 0
-	vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+		if (url === "/v1/auth/verify") {
+			return Promise.resolve(Response.json({ role: "member" }))
+		}
 		if (init.method === "POST") {
 			posts.push(JSON.parse(String(init.body)))
 			return Promise.resolve(Response.json({}))
@@ -155,7 +179,10 @@ it("names the values an approval message is missing", async () => {
 it("shows until when each approval can be answered, and an expired one without its buttons", async () => {
 	const later = "2099-12-27T14:32:00.000Z"
 	let reads = 0
-	vi.stubGlobal("fetch", () => {
+	vi.stubGlobal("fetch", (url: string) => {
+		if (url === "/v1/auth/verify") {
+			return Promise.resolve(Response.json({ role: "member" }))
+		}
 		reads++
 		const soon = new Date(Date.now() + 1500).toISOString()
 		return Promise.resolve(
@@ -240,7 +267,10 @@ it("shows an approval as expired within a minute after the computer slept past i
 it("allows a refused visit to be retried while the list reloads", async () => {
 	const held = Promise.withResolvers<Response>()
 	let submits = 0
-	vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+		if (url === "/v1/auth/verify") {
+			return Promise.resolve(Response.json({ role: "member" }))
+		}
 		if (init.method === "POST") {
 			submits++
 			return Promise.resolve(

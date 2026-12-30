@@ -1,3 +1,4 @@
+import { ReadRole, mayAdminister } from "../effect-ui/WorkspaceRole.ts"
 import { AgentTestAccount, AgentTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { CatalogChanged, CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
@@ -460,6 +461,7 @@ export const AgentForm = Html.component({
 	events: AgentEditorEvents,
 	restore: false,
 	queries: {
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
 		review: {
 			query: ReviewAgentDraft,
 			args: ({ model: { base, draft }, props: { current } }) =>
@@ -999,7 +1001,11 @@ export const AgentForm = Html.component({
 												emptyModelCatalog
 													? h.p
 															.attrs({ role: "status", ...sx(ui.controlHint) })
-															.children("No models found. Add a provider key, or enter a model ID.")
+															.children(
+																mayAdminister(h.queries.role)
+																	? "No models found. Add a provider key, or enter a model ID."
+																	: "No models found. Enter a model ID.",
+															)
 													: null,
 												errorOf(h.queries.models) !== undefined ||
 													suggestions?.more._tag === "Failed"
@@ -1061,6 +1067,7 @@ export const AgentForm = Html.component({
 													),
 											AgentModelCredential(h, {
 												props: {
+													canAdd: mayAdminister(h.queries.role),
 													selected: draft.modelCredential,
 													creating: base === null,
 													model: draft.model,
@@ -1216,6 +1223,7 @@ export const AgentForm = Html.component({
 	})
 	.pipe(
 		Component.provide([
+			ReadRole.layer,
 			AgentCredentials.layer,
 			LoadDuplicateCheck.layer,
 			RetryDuplicateCheck.layer,

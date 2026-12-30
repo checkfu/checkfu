@@ -1,3 +1,4 @@
+import { ReadRole, mayWrite, RetryRole, accessFailure } from "../effect-ui/WorkspaceRole.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, ButtonLink, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -120,6 +121,7 @@ const Model = Schema.Struct({
 })
 const StepLink = { href: Schema.String, anchor: Schema.String }
 const Message = UiSchema.TaggedEnum({
+	RetryAccess: {},
 	Link: { href: Schema.String },
 	OpenStep: StepLink,
 	Retry: {},
@@ -310,6 +312,12 @@ export const AutomationRun = Html.component({
 	message: Message,
 	restore: false,
 	queries: {
+		role: {
+			query: ReadRole,
+			args: ({ queries }) =>
+				approvalWaits(valueOf(queries.run)).length > 0 ? { visit: 0 } : undefined,
+			restore: false,
+		},
 		automation: {
 			query: GetAutomation,
 			args: ({ props }) => ({ id: props.id }),
@@ -395,6 +403,7 @@ export const AutomationRun = Html.component({
 			]
 		},
 		update: {
+			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			ToggleTask: ($, { open }) => $.evolve({ taskOpen: open }),
 			SessionDisconnected: ($, { sessionId }) =>
 				valueOf($.queries.run)?.session_id === sessionId
@@ -445,6 +454,7 @@ export const AutomationRun = Html.component({
 				const prior = $.model.approval
 				const wait = approvalWaits(run).find((candidate) => sameVisit(answer, candidate))
 				if (
+					!mayWrite($.queries.role) ||
 					run?.id !== runId ||
 					run.automation_id !== $.props.id ||
 					run.run !== readAutomationRunNumber($.props.run) ||
@@ -636,6 +646,7 @@ export const AutomationRun = Html.component({
 					.attrs({ "aria-label": "Workflow approval", ...sx(styles.resultPanel) })
 					.children(
 						h.h2.attrs(sx(ui.medium)).children("Workflow approval"),
+						accessFailure(h, h.queries.role, Message.RetryAccess()),
 						recorded
 							? h.p
 									.attrs({ role: "status", tabindex: "-1" })
@@ -670,9 +681,11 @@ export const AutomationRun = Html.component({
 									Date.parse(wait.expires_at) <= expired &&
 										!(submitting && sameVisit(answer.answer, wait))
 										? h.p.children("Expired")
-										: h.div
-												.attrs(sx(styles.status))
-												.children(decide(wait, "approved"), decide(wait, "declined")),
+										: !mayWrite(h.queries.role)
+											? null
+											: h.div
+													.attrs(sx(styles.status))
+													.children(decide(wait, "approved"), decide(wait, "declined")),
 								)
 							}),
 						submitting ? h.p.attr("role", "status").children("Recording decision…") : null,
@@ -979,6 +992,8 @@ export const AutomationRun = Html.component({
 	})
 	.pipe(
 		Component.provide([
+			ReadRole.layer,
+			RetryRole.layer,
 			GetAutomation.layer,
 			GetAutomationRun.layer,
 			GetAgent.layer,

@@ -2394,6 +2394,9 @@ it.each(["/agents/new", "/sessions/new"])(
 	async (route) => {
 		const key = "pcrd_" + "3".repeat(32)
 		const sent = stubApi(({ path, method }) => {
+			if (path === "/v1/auth/verify") {
+				return { body: { role: "member" } }
+			}
 			if (path === "/auth/session") {
 				return { status: 204, headers: { "checkfu-dashboard-scope": "fixture" }, body: null }
 			}
@@ -2422,6 +2425,7 @@ it.each(["/agents/new", "/sessions/new"])(
 			const select = await fields.findByLabelText<HTMLSelectElement>("Model credential")
 			await fields.findByRole("option", { name: /Work · OpenAI/u })
 			expect(select.selectedOptions[0]?.textContent).toBe("Automatic")
+			expect(fields.queryByRole("button", { name: "Add provider key" })).toBeNull()
 			const deployment = fields.getByRole<HTMLOptionElement>("option", {
 				name: "Deployment credentials",
 			})

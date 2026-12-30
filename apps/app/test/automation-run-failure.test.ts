@@ -202,6 +202,23 @@ it("shows why the first turn failed like any failed step, with the way to the tu
 	expect(page.container.textContent?.split(rejectedKey.message)).toHaveLength(2)
 })
 
+it("shows a viewer the request without either decision", async () => {
+	const wait = {
+		node: "ask",
+		kind: "approval",
+		message: "Pay?",
+		expires_at: new Date(Date.now() + 60_000).toISOString(),
+	} as const
+	const { page, asked } = await openRun(
+		{ status: "waiting", session_id: null, wait },
+		{ role: "viewer" },
+	)
+	await page.findByText("Pay?")
+	expect(control(page.container, "Approve")).toBeUndefined()
+	expect(control(page.container, "Decline")).toBeUndefined()
+	expect(asked).toContain("/v1/auth/verify")
+})
+
 it("names the values an approval message is missing above its buttons", async () => {
 	const wait = {
 		node: "ask",
@@ -233,7 +250,7 @@ it("retires expired branch approvals while another branch still waits", async ()
 		})),
 	})
 	await page.findByText("Expired")
-	expect(page.getAllByRole("button", { name: "Approve" })).toHaveLength(1)
+	expect(await page.findAllByRole("button", { name: "Approve" })).toHaveLength(1)
 	expect(page.getAllByRole("button", { name: "Decline" })).toHaveLength(1)
 	expect(asked.some((path) => path.endsWith("/approval"))).toBe(false)
 })

@@ -16,6 +16,7 @@ const Event = UiSchema.TaggedEnum({
 export const AgentModelCredential = Html.component({
 	name: "AgentModelCredential",
 	props: Schema.Struct({
+		canAdd: Schema.Boolean,
 		selected: Schema.UndefinedOr(Schema.NullOr(Schema.String)),
 		creating: Schema.Boolean,
 		model: Schema.String,
@@ -49,8 +50,10 @@ export const AgentModelCredential = Html.component({
 				: "Select a saved key for the model’s provider.",
 			change: (id) => Event.Changed({ id }),
 			refresh: Event.Refresh(),
-			keyAction: addProviderKey(h, Event.Add())
-				.onMount(FocusOnMount({ enabled: h.props.restoreFocus, onlyWhenUnfocused: true }))
-				.on("focus", Event.Focused()),
+			keyAction: !h.props.canAdd
+				? null
+				: addProviderKey(h, Event.Add())
+						.onMount(FocusOnMount({ enabled: h.props.restoreFocus, onlyWhenUnfocused: true }))
+						.on("focus", Event.Focused()),
 		}),
 })
