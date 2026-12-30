@@ -1,5 +1,13 @@
 import { AgentProfileName, InboundChannelId } from "@checkfu/sdk/Api"
-import { CredentialId, PositiveInt, ResourceId, VaultId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import {
+	AgentId,
+	EnvironmentId,
+	CredentialId,
+	PositiveInt,
+	ResourceId,
+	VaultId,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { ChannelDefinition } from "./Channel.ts"
 import { duplicateJsonMember } from "./JsonMembers.ts"
@@ -100,6 +108,24 @@ const validDependencyPaths = Schema.makeFilter(
 )
 const PendingCreate = Schema.Union([
 	Schema.Struct({
+		kind: Schema.Literal("channel"),
+		...pendingIdentity,
+		credential_key: pendingIdentity.key,
+		vault: Schema.optionalKey(
+			Schema.Struct({
+				id: VaultId,
+				credential: Schema.optionalKey(
+					Schema.Struct({ action: Schema.Literals(["attach", "discard"]), id: CredentialId }),
+				),
+			}),
+		),
+		agent_id: AgentId,
+		environment_id: EnvironmentId,
+		agent_updates: ChannelDefinition.fields.agent_updates,
+		replacing: Schema.optionalKey(InboundChannelId),
+		remote_hash: Schema.optionalKey(fingerprint),
+	}),
+	Schema.Struct({
 		kind: Schema.Literals(["environment", "memory_store", "vault"]),
 		...pendingIdentity,
 	}),
@@ -157,7 +183,19 @@ export type PendingCreate = typeof PendingCreate.Type
 
 const pendingCreates = Schema.Record(Schema.String, PendingCreate).check(
 	resourceOwners((entry: PendingCreate) => `${entry.kind} create request ${entry.key}`),
+	resourceOwners((entry: PendingCreate) =>
+		entry.kind === "channel"
+			? `credential create request ${entry.credential_key}`
+			: `${entry.kind} create request ${entry.key}`,
+	),
 )
+
+const hasChannels = (
+	resources: Readonly<Record<string, LockEntry>>,
+	pending?: Readonly<Record<string, PendingCreate>>,
+) =>
+	Object.values(resources).some(({ kind }) => kind === "channel") ||
+	Object.values(pending ?? {}).some(({ kind }) => kind === "channel")
 
 export const ProjectLockfile = Schema.String.check(
 	Schema.makeFilter((raw) => {
@@ -187,9 +225,9 @@ export const ProjectLockfile = Schema.String.check(
 						"Only a version 3 project lock can name a workspace, and it must name one.",
 				),
 				Schema.makeFilter(
-					({ version, resources }) =>
+					({ version, resources, pending_creates }) =>
 						version !== 1 ||
-						!Object.values(resources).some(({ kind }) => kind === "channel") ||
+						!hasChannels(resources, pending_creates) ||
 						"A version 1 project lock cannot record channels.",
 				),
 			),
@@ -208,12 +246,7 @@ const sorted = <A>(entries: Readonly<Record<string, A>>) =>
 export const formatProjectLockfile = (state: ProjectLockfile): string => {
 	const { workspace_id, pending_creates, resources, base_url } = state
 	const body = {
-		version:
-			workspace_id !== undefined
-				? 3
-				: Object.values(resources).some(({ kind }) => kind === "channel")
-					? 2
-					: 1,
+		version: workspace_id !== undefined ? 3 : hasChannels(resources, pending_creates) ? 2 : 1,
 		workspace_id,
 		base_url,
 		resources: sorted(resources),

@@ -403,6 +403,7 @@ export const executePlan = (
 			(path) => applied.get(path)?.id,
 			{
 				resources,
+				pendingCreates,
 				save,
 			},
 		)

@@ -88,6 +88,37 @@ describe("channel files", () => {
 })
 
 describe("project locks with channels", () => {
+	it("protects pending channels before a settled channel exists", () => {
+		const pending = {
+			kind: "channel",
+			key: "request",
+			credential_key: "credential",
+			hash: channelEntry.hash,
+			agent_id: "agent_example",
+			environment_id: "env_example",
+		}
+		const state = {
+			version: 2,
+			base_url: "https://api.example",
+			resources: {},
+			pending_creates: { "./channels/support.yaml": pending },
+		}
+		for (const lock of [state, { ...state, version: 3, workspace_id: "ws_one" }]) {
+			expect(decodeLock(formatProjectLockfile(decodeLock(JSON.stringify(lock))))).toEqual(lock)
+		}
+		expect(() => decodeLock(JSON.stringify({ ...state, version: 1 }))).toThrow(/version 1/u)
+		expect(() =>
+			decodeLock(
+				JSON.stringify({
+					...state,
+					pending_creates: {
+						...state.pending_creates,
+						"./channels/copy.yaml": { ...pending, key: "another" },
+					},
+				}),
+			),
+		).toThrow(/credential create request/u)
+	})
 	it("writes version 2 only when the lock records a channel", () => {
 		const resources = { "./channels/support.yaml": channelEntry }
 		const text = formatProjectLockfile({ version: 1, base_url: "https://api.example", resources })

@@ -85,6 +85,10 @@ const fakeChannels = () => {
 		if (catalog !== null && request.method === "POST") {
 			const input = JSON.parse(body ?? "{}") as { readonly token: string }
 			const headers = new Headers({ "content-type": "application/json" })
+			const key = request.headers.get("idempotency-key")
+			if (key !== null) {
+				headers.set("idempotency-key", key)
+			}
 			const authorization = request.headers.get("authorization")
 			if (authorization !== null) {
 				headers.set("authorization", authorization)
@@ -405,6 +409,153 @@ describe("checkfu apply with channel files", () => {
 				}).pipe(Effect.provide(layer)),
 			),
 	)
+	for (const cut of ["reply", "lock write"]) {
+		it.live(`replays a stored channel credential after losing its ${cut}`, () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const files = yield* project
+					const fake = fakeChannels()
+					const stored = new Set<string>()
+					const fs = yield* FileSystem.FileSystem
+					let lost = true
+					const apply = () =>
+						cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
+							fileSystem: Layer.succeed(FileSystem.FileSystem, {
+								...fs,
+								rename: (from, to) =>
+									fs.rename(
+										from,
+										lost &&
+											cut === "lock write" &&
+											stored.size > 0 &&
+											to.endsWith("checkfu-lock.json")
+											? files.root
+											: to,
+									),
+							}),
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+							interceptFetch: async (next, request) => {
+								const response = await fake.intercept(next, request)
+								if (new URL(request.url).pathname.endsWith("/catalog_credentials") && response.ok) {
+									stored.add(((await response.clone().json()) as { readonly id: string }).id)
+									if (lost && cut === "reply") {
+										return new Response("lost receipt", { status: 502 })
+									}
+								}
+								return response
+							},
+						})
+					expect((yield* apply()).exitCode).not.toBe(0)
+					expectNoSecrets(yield* files.lock)
+					expect(stored.size).toBe(1)
+					expect(fake.channels.size).toBe(0)
+					lost = false
+					const id = row(yield* apply(), "./channels/support.yaml")?.id
+					expect(stored.size).toBe(1)
+					expect([...stored]).toEqual([fake.channels.get(id ?? "")?.credential?.credential_id])
+				}).pipe(Effect.provide(layer)),
+			),
+		)
+	}
+	for (const rotate of [false, true]) {
+		it.live(
+			`recovers both creates after losing the final channel lock write (rotate=${rotate})`,
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const fs = yield* FileSystem.FileSystem
+						const cli = yield* makeTestServer()
+						const fake = fakeChannels()
+						const files = yield* project
+						const file = "./channels/support.yaml"
+						let cut = false
+						let failSave = false
+						const receipts = new Map<string, { body: string; response: Response }>()
+						const credentials = new Set<string>()
+						let botToken = TOKEN
+						const apply = (...args: Array<string>) =>
+							cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+								fileSystem: Layer.succeed(FileSystem.FileSystem, {
+									...fs,
+									rename: (from, to) =>
+										fs.rename(from, failSave && to.endsWith("checkfu-lock.json") ? files.root : to),
+								}),
+								env: env({ TELEGRAM_BOT_TOKEN: botToken }),
+								interceptFetch: async (next, request) => {
+									const path = new URL(request.url).pathname
+									if (
+										request.method !== "POST" ||
+										!(path.endsWith("/catalog_credentials") || path === "/v1/inbound_channels")
+									) {
+										return fake.intercept(next, request)
+									}
+									const key = request.headers.get("idempotency-key")
+									if (!key) {
+										throw new Error("Missing request key")
+									}
+									if (path.endsWith("/catalog_credentials")) {
+										const response = await fake.intercept(next, request)
+										if (response.ok) {
+											credentials.add(
+												((await response.clone().json()) as { readonly id: string }).id,
+											)
+										}
+										return response
+									}
+									const body = await request.clone().text()
+									const existing = receipts.get(key)
+									if (existing) {
+										return existing.body === body
+											? existing.response.clone()
+											: errorEnvelope("conflict_error", "Changed channel request", 409)
+									}
+									const response = await fake.intercept(next, request)
+									receipts.set(key, { body, response: response.clone() })
+									if (cut && path === "/v1/inbound_channels") {
+										failSave = true
+									}
+									return response
+								},
+							})
+						const yaml = yield* fs.readFileString(files.root + "/channels/support.yaml")
+						if (rotate) {
+							yield* files.write("channels/support.yaml", yaml + "agent_updates: keep\n")
+						}
+						const prior = rotate ? row(yield* apply(), file)?.id : undefined
+						yield* files.write("channels/support.yaml", yaml)
+						cut = true
+						const interrupted = yield* apply(...(rotate ? ["--rotate-secrets"] : []))
+						expect(interrupted.stderr).toContain("Could not write")
+						expect(fake.channels.size).toBe(1)
+						const pending = yield* files.lock
+						expectNoSecrets(pending, interrupted.stderr)
+						failSave = cut = false
+						yield* files.write("channels/support.yaml", yaml + "agent_updates: keep\n")
+						const changed = yield* apply("--dry-run", "--force")
+						yield* files.write("channels/support.yaml", yaml)
+						botToken = TOKEN + "-changed"
+						const refused = yield* apply()
+						expect(refused.exitCode).not.toBe(0)
+						expect(yield* files.lock).toBe(pending)
+						botToken = TOKEN
+						const recovered = row(yield* apply(), file)
+						expect(fake.channels.size).toBe(1)
+						expect(receipts.size).toBe(rotate ? 2 : 1)
+						expect(credentials.size).toBe(rotate ? 2 : 1)
+						expect(changed.stdout + changed.stderr).toContain("awaiting confirmation")
+						expect((JSON.parse(pending) as Lock).resources[file]?.id).toBe(prior)
+						expect(recovered?.id).not.toBe(prior)
+						expect(fake.channels.get(recovered?.id ?? "")?.agent_updates).toBe(
+							rotate ? "keep" : "follow",
+						)
+						expect([...fake.channels.keys()]).toEqual([recovered?.id])
+						expect(yield* files.lock).not.toContain("pending_creates")
+						expect(row(yield* apply(), file)?.action).toBe("unchanged")
+					}).pipe(Effect.provide(layer)),
+				),
+		)
+	}
 	it.live(
 		"recovers a lost create reply and retains the managed credential until cleanup is confirmed",
 		() =>
@@ -450,6 +601,52 @@ describe("checkfu apply with channel files", () => {
 					expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(2)
 				}).pipe(Effect.provide(layer)),
 			),
+	)
+	it.live("finishes cleanup of a rejected channel when its final save fails", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const cli = yield* makeTestServer()
+				const files = yield* project
+				const fake = fakeChannels()
+				let reject = true
+				let removed = false
+				const apply = () =>
+					cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
+						fileSystem: Layer.succeed(FileSystem.FileSystem, {
+							...fs,
+							rename: (from, to) =>
+								fs.rename(
+									from,
+									removed && reject && to.endsWith("checkfu-lock.json") ? files.root : to,
+								),
+						}),
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: async (next, request) => {
+							const path = new URL(request.url).pathname
+							if (reject && request.method === "POST" && path === "/v1/inbound_channels") {
+								return errorEnvelope(
+									"not_found_error",
+									"Active agent or environment not found.",
+									404,
+								)
+							}
+							const response = await fake.intercept(next, request)
+							if (request.method === "DELETE" && path.includes("/credentials/") && response.ok) {
+								removed = true
+							}
+							return response
+						},
+					})
+				expect((yield* apply()).stderr).toContain("Could not write")
+				expect(removed).toBe(true)
+				expectNoSecrets(yield* files.lock)
+				reject = false
+				const channel = row(yield* apply(), "./channels/support.yaml")
+				expect([...fake.channels.keys()]).toEqual([channel?.id])
+				expect(yield* files.lock).not.toContain("pending_creates")
+			}).pipe(Effect.provide(layer)),
+		),
 	)
 	it.live("shows the API's refusal and removes the stored token when the agent is gone", () =>
 		Effect.scoped(
