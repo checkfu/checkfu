@@ -3,8 +3,9 @@ import type { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import type * as Stream from "effect/Stream"
-import { ResourceEvents } from "../ResourceEvents.ts"
+import { ProducingRun, ResourceEvents, ResourceOrigin } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
 import { FileStore } from "./FileStore.ts"
@@ -52,11 +53,41 @@ export interface FileCommit {
 	readonly image_of_session?: SessionId
 }
 
+const creationOrigin = Schema.fromJsonString(Schema.NullOr(ResourceOrigin))
+const encodeOrigin = Schema.encodeSync(creationOrigin)
+const decodeOrigin = Schema.decodeUnknownSync(creationOrigin)
+
 /** Writes the file record for bytes stored under a reservation, and announces it. */
 export const makeCommitFile = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* FileStore
 	const publishEvent = yield* ResourceEvents
+
+	const announceCreation = Effect.fn("Files.announceCreation")(function* (
+		state: TenantFileRecord,
+		workspaceId: WorkspaceId,
+		original?: string,
+	) {
+		const pending = state.pending_creation_origin
+		const encoded = pending ?? original
+		if (encoded === undefined || state.internal) {
+			return
+		}
+		yield* publishEvent(
+			{
+				event_id: `evt_file_${state.id}_${state.created_at}`,
+				event_type: "file.created",
+				resource_type: "file",
+				resource_id: state.id,
+				workspace_id: workspaceId,
+				occurred_at: state.created_at,
+			},
+			decodeOrigin(encoded),
+		)
+		if (pending !== undefined) {
+			yield* tenants.forTenant(workspaceId).confirmResourceEvent(state.id, "file.created", 1)
+		}
+	})
 
 	const releaseReservation = (workspaceId: WorkspaceId, id: FileId, reserved: number) =>
 		Effect.gen(function* () {
@@ -76,6 +107,7 @@ export const makeCommitFile = Effect.gen(function* () {
 		const { id, origin, reservation, bytes } = file
 		const workspaceId = file.workspace_id
 		const tenant = tenants.forTenant(workspaceId)
+		const encoded = encodeOrigin(origin ?? (yield* ProducingRun) ?? null)
 		// A cut after the create leaves a record that a retry finds complete, so its row comes first.
 		const created = yield* tenants.directory.registerFileDirectory(id, workspaceId).pipe(
 			Effect.andThen(
@@ -92,6 +124,7 @@ export const makeCommitFile = Effect.gen(function* () {
 					origin_path: origin?.path ?? "",
 					expires_in_seconds: file.expires_in_seconds,
 					internal: file.internal,
+					...(file.internal ? {} : { pending_creation_origin: encoded }),
 					...(file.image_of_session === undefined
 						? {}
 						: { image_of_session: file.image_of_session }),
@@ -107,19 +140,7 @@ export const makeCommitFile = Effect.gen(function* () {
 			return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))
 		}
 		if (created.status === "created") {
-			if (!created.file.internal) {
-				yield* publishEvent(
-					{
-						event_id: `evt_file_${id}_${created.file.created_at}`,
-						event_type: "file.created",
-						resource_type: "file",
-						resource_id: id,
-						workspace_id: workspaceId,
-						occurred_at: created.file.created_at,
-					},
-					origin ?? undefined,
-				)
-			}
+			yield* announceCreation(created.file, workspaceId, encoded)
 		}
 		return null
 	})
@@ -138,11 +159,12 @@ export const makeCommitFile = Effect.gen(function* () {
 		) {
 			return taken
 		}
+		yield* announceCreation(state, file.workspace_id)
 		const stored: StoreFileOutcome = { _tag: "Stored", state }
 		return stored
 	})
 
-	return { commit, settled, releaseReservation }
+	return { commit, settled, releaseReservation, announceCreation }
 })
 
 export const makeStoreFile = Effect.gen(function* () {

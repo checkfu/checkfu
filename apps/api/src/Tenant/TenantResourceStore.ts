@@ -71,6 +71,7 @@ type TenantFileStatus = "" | "ready" | "deleted"
 
 /** Persisted tenant file metadata and upload reservation row. */
 export interface TenantFileRecord {
+	readonly pending_creation_origin?: string
 	readonly id: string
 	readonly workspace_id: string
 	readonly status: TenantFileStatus
@@ -328,6 +329,8 @@ type TenantArtifactPublicAccess = "" | "view" | "read" | "write"
 
 /** Persisted metadata, publication settings, and reservation state for a tenant artifact. */
 export interface TenantArtifactRecord {
+	readonly pending_creation?: boolean
+	readonly pending_version_at?: number
 	readonly id: string
 	readonly workspace_id: string
 	readonly status: TenantArtifactStatus
@@ -530,10 +533,12 @@ export interface TenantMemoryIndexPage {
 // ─── Row Decoders ────────────────────────────────────────────────────────────
 
 const decodeFileRow = (row: SqlRow): TenantFileRecord => {
+	const pending = rowNullableString(row, "pending_creation_origin")
 	const status = rowString(row, "status")
 	return {
 		id: rowString(row, "id"),
 		workspace_id: rowString(row, "workspace_id"),
+		...(pending === null ? {} : { pending_creation_origin: pending }),
 		status: status === "ready" || status === "deleted" ? status : "",
 		filename: rowString(row, "filename"),
 		content_type: rowString(row, "content_type"),
@@ -634,6 +639,7 @@ const decodeAgentVersionRow = (row: SqlRow): TenantAgentVersionRecord => ({
 })
 
 const decodeArtifactRow = (row: SqlRow): TenantArtifactRecord => {
+	const pending = rowNullableNumber(row, "pending_version_at")
 	const status = rowString(row, "status")
 	const access = rowString(row, "public_access")
 	const visibility = rowString(row, "publication_visibility")
@@ -647,6 +653,10 @@ const decodeArtifactRow = (row: SqlRow): TenantArtifactRecord => {
 		capabilities: rowString(row, "capabilities"),
 		made_from: rowString(row, "made_from"),
 		creation_request: rowString(row, "creation_request"),
+		...(rowNumber(row, "pending_creation") ? { pending_creation: true } : {}),
+		...(pending !== null && rowNullableNumber(row, "pending_version") === rowNumber(row, "version")
+			? { pending_version_at: pending }
+			: {}),
 		version_request: rowString(row, "version_request"),
 		file_count: rowNumber(row, "file_count"),
 		total_bytes: rowNumber(row, "total_bytes"),
@@ -842,6 +852,28 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		sqlOne(sql, "SELECT 1 FROM workspace_byte_erasure WHERE workspace_id = ?", workspaceId) !==
 		undefined
 
+	const confirmResourceEvent = (
+		id: string,
+		event: "file.created" | "artifact.created" | "artifact.version_added",
+		version: number,
+	) => {
+		switch (event) {
+			case "file.created":
+				sql.exec("UPDATE files_v2 SET pending_creation_origin = NULL WHERE id = ?", id)
+				break
+			case "artifact.created":
+				sql.exec("UPDATE artifacts_v2 SET pending_creation = 0 WHERE id = ?", id)
+				break
+			case "artifact.version_added":
+				sql.exec(
+					"UPDATE artifacts_v2 SET pending_version = NULL, pending_version_at = NULL WHERE id = ? AND pending_version = ?",
+					id,
+					version,
+				)
+				break
+		}
+	}
+
 	const getFile = (id: string): TenantFileRecord | null => {
 		const row = sqlOne(sql, "SELECT * FROM files_v2 WHERE id = ?", id)
 		return row === undefined ? null : decodeFileRow(row)
@@ -910,6 +942,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		})
 
 	const createFile = (input: {
+		readonly pending_creation_origin?: string
 		readonly id: string
 		readonly workspace_id: string
 		readonly reservation: number
@@ -958,7 +991,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			const expiresAt = input.expires_in_seconds > 0 ? ts + input.expires_in_seconds * 1000 : null
 			sql.exec(
-				"UPDATE files_v2 SET workspace_id = ?, status = 'ready', filename = ?, filename_search = ?, content_type = ?, size = ?, sha256 = ?, origin_session_id = ?, origin_turn = ?, origin_path = ?, open_reservation = 0, created_at = ?, updated_at = ?, expires_in_seconds = ?, expires_at = ?, internal = ? WHERE id = ?",
+				"UPDATE files_v2 SET workspace_id = ?, status = 'ready', filename = ?, filename_search = ?, content_type = ?, size = ?, sha256 = ?, origin_session_id = ?, origin_turn = ?, origin_path = ?, open_reservation = 0, created_at = ?, updated_at = ?, expires_in_seconds = ?, expires_at = ?, internal = ?, pending_creation_origin = ? WHERE id = ?",
 				input.workspace_id,
 				input.filename,
 				normalizeSearch(input.filename),
@@ -975,6 +1008,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.expires_in_seconds,
 				expiresAt,
 				input.internal ? 1 : 0,
+				input.pending_creation_origin ?? null,
 				input.id,
 			)
 			if (expiresAt !== null) {
@@ -1910,6 +1944,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		})
 
 	const createArtifactV2 = (input: {
+		readonly pending_creation?: boolean
 		readonly id: string
 		readonly workspace_id: string
 		readonly reservation: number
@@ -1936,7 +1971,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "reservation_lapsed" as const }
 			}
 			sql.exec(
-				"UPDATE artifacts_v2 SET workspace_id = ?, status = 'active', version = 1, name = ?, name_search = ?, manifest = ?, capabilities = ?, made_from = ?, creation_request = ?, file_count = ?, total_bytes = ?, open_reservation = 0, created_at = ?, updated_at = ? WHERE id = ?",
+				"UPDATE artifacts_v2 SET workspace_id = ?, status = 'active', version = 1, name = ?, name_search = ?, manifest = ?, capabilities = ?, made_from = ?, creation_request = ?, pending_creation = ?, file_count = ?, total_bytes = ?, open_reservation = 0, created_at = ?, updated_at = ? WHERE id = ?",
 				input.workspace_id,
 				input.name,
 				normalizeSearch(input.name),
@@ -1944,6 +1979,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.capabilities,
 				input.made_from,
 				input.creation_request,
+				input.pending_creation ? 1 : 0,
 				input.file_count,
 				input.total_bytes,
 				ts,
@@ -1969,6 +2005,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		})
 
 	const addArtifactVersionV2 = (input: {
+		readonly publish_version?: boolean
 		readonly id: string
 		readonly expected_version: number
 		readonly manifest: string
@@ -1990,12 +2027,14 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			const ts = input.now_ms ?? now()
 			const nextVersion = existing.version + 1
 			sql.exec(
-				"UPDATE artifacts_v2 SET version = ?, manifest = ?, capabilities = ?, made_from = ?, version_request = ?, file_count = ?, total_bytes = ?, updated_at = ? WHERE id = ?",
+				"UPDATE artifacts_v2 SET version = ?, manifest = ?, capabilities = ?, made_from = ?, version_request = ?, pending_version = ?, pending_version_at = ?, file_count = ?, total_bytes = ?, updated_at = ? WHERE id = ?",
 				nextVersion,
 				input.manifest,
 				input.capabilities,
 				input.made_from,
 				input.version_request,
+				input.publish_version ? nextVersion : null,
+				input.publish_version ? ts : null,
 				input.file_count,
 				input.total_bytes,
 				ts,
@@ -2862,6 +2901,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		getFiles,
 		reserveFile,
 		expireFileReservation,
+		confirmResourceEvent,
 		createFile,
 		deleteFile,
 		keepFile,
