@@ -1,4 +1,4 @@
-import { subscribe } from "node:diagnostics_channel"
+import { subscribe, unsubscribe } from "node:diagnostics_channel"
 import type { WorkerOutput } from "./FailureTail.ts"
 
 const KEPT_NOTES = 50
@@ -36,9 +36,6 @@ interface Sent {
 	readonly line: string
 	readonly connection: Connection
 }
-
-const connections = new WeakMap<FetchSocket, Connection>()
-const sent = new WeakMap<FetchRequest, Sent>()
 
 const hasRequest = (value: unknown): value is { readonly request: FetchRequest } =>
 	typeof value === "object" &&
@@ -79,17 +76,6 @@ export const pathWords = (target: string) =>
 
 const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(2)} s`
 
-const connectionOf = (socket: FetchSocket) => {
-	const known = connections.get(socket)
-	if (known !== undefined) {
-		return known
-	}
-	const now = performance.now()
-	const opened = { openedAt: now, requests: 0, idleSince: now }
-	connections.set(socket, opened)
-	return opened
-}
-
 export const makeRequestNotes = (outputs: ReadonlySet<WorkerOutput>) => {
 	const notes: Array<RequestNote> = []
 	const add = (note: RequestNote) => {
@@ -102,12 +88,33 @@ export const makeRequestNotes = (outputs: ReadonlySet<WorkerOutput>) => {
 		add,
 		// Node's own fetch reports each request on these channels.
 		watch: () => {
-			subscribe("undici:client:connected", (message) => {
+			notes.length = 0
+			const connections = new WeakMap<FetchSocket, Connection>()
+			const sent = new WeakMap<FetchRequest, Sent>()
+
+			const connectionOf = (socket: FetchSocket) => {
+				const known = connections.get(socket)
+				if (known !== undefined) {
+					return known
+				}
+				const now = performance.now()
+				const opened = { openedAt: now, requests: 0, idleSince: now }
+				connections.set(socket, opened)
+				return opened
+			}
+
+			const subscriptions = new Map<string, (message: unknown) => void>()
+			const listen = (name: string, listener: (message: unknown) => void) => {
+				subscribe(name, listener)
+				subscriptions.set(name, listener)
+			}
+
+			listen("undici:client:connected", (message) => {
 				if (hasSocket(message)) {
 					connectionOf(message.socket)
 				}
 			})
-			subscribe("undici:client:sendHeaders", (message) => {
+			listen("undici:client:sendHeaders", (message) => {
 				if (!hasRequest(message) || !hasSocket(message)) {
 					return
 				}
@@ -121,13 +128,13 @@ export const makeRequestNotes = (outputs: ReadonlySet<WorkerOutput>) => {
 				connection.requests++
 				connection.idleSince = now
 			})
-			subscribe("undici:request:trailers", (message) => {
+			listen("undici:request:trailers", (message) => {
 				const known = hasRequest(message) ? sent.get(message.request) : undefined
 				if (known !== undefined) {
 					known.connection.idleSince = performance.now()
 				}
 			})
-			subscribe("undici:request:headers", (message) => {
+			listen("undici:request:headers", (message) => {
 				if (!hasRequest(message) || !hasResponse(message)) {
 					return
 				}
@@ -142,7 +149,7 @@ export const makeRequestNotes = (outputs: ReadonlySet<WorkerOutput>) => {
 					...(output === undefined ? {} : { worker: { output, from: output.logs.length } }),
 				})
 			})
-			subscribe("undici:request:error", (message) => {
+			listen("undici:request:error", (message) => {
 				if (!hasRequest(message) || !hasError(message)) {
 					return
 				}
@@ -155,6 +162,11 @@ export const makeRequestNotes = (outputs: ReadonlySet<WorkerOutput>) => {
 				const cause = [error.code ?? error.name, error.syscall].filter(Boolean).join(" ")
 				add({ text: `no answer (${cause}): ${known.line}` })
 			})
+			return () => {
+				for (const [name, listener] of subscriptions) {
+					unsubscribe(name, listener)
+				}
+			}
 		},
 		// Every test starts without notes; one that failed prints its own first.
 		report: (failedTest: string | undefined, write: (message: string) => void) => {
