@@ -36,6 +36,7 @@ interface ChannelInput {
 
 interface Channel extends Omit<ChannelInput, "signing_secret"> {
 	readonly id: string
+	readonly has_session_inputs?: boolean
 	readonly bot_user_id: string
 	readonly path: string
 	readonly receiver_url: string
@@ -283,7 +284,7 @@ describe("checkfu apply with channel files", () => {
 					// A channel finished in the dashboard learns its application ID on first delivery.
 					for (const [id, { application_id: _application, ...channel }] of fake.channels) {
 						if (channel.type === "slack") {
-							fake.channels.set(id, channel)
+							fake.channels.set(id, { ...channel, has_session_inputs: true })
 						}
 					}
 					const exported = yield* cli.run(
@@ -291,6 +292,10 @@ describe("checkfu apply with channel files", () => {
 						options,
 					)
 					expect(rows(exported)).toHaveLength(4)
+					expect(exported.stderr).toContain("./channels/slack.yaml")
+					expect(exported.stderr).toContain("mounted resources")
+					expect(exported.stderr).toContain("./channels/telegram.yaml")
+					expect(exported.stderr).toContain("cannot report")
 					const read = (file: string) => fs.readFileString(path.join(target, file))
 					const locked = yield* read("checkfu-lock.json")
 					const yaml = yield* read("channels/slack.yaml")
@@ -727,6 +732,7 @@ describe("checkfu apply with channel files", () => {
 				expect(row(yield* apply([]), file)).toMatchObject({ action: "unchanged" })
 				const before = yield* files.lock
 				const refused = yield* apply(["--rotate-secrets"])
+				expect(refused.stderr).toContain("cannot report mounted resources")
 				expect(refused.exitCode).not.toBe(0)
 				expectNoSecrets(refused.stdout, refused.stderr, before)
 				expect(yield* files.lock).toBe(before)
@@ -737,6 +743,7 @@ describe("checkfu apply with channel files", () => {
 					(JSON.parse(before) as Lock).resources[file]?.credential.credential_id,
 				)
 				refuseRevoke = false
+				fake.edit(first?.id ?? "", { has_session_inputs: false })
 				const rotated = row(yield* apply(["--rotate-secrets"]), file)
 				expect(rotated?.action).toBe("create")
 				expect(rotated?.reason).toContain("--rotate-secrets")
@@ -1062,6 +1069,7 @@ describe("checkfu apply with channel files", () => {
 				const file = "./channels/support.yaml"
 				const id = row(yield* plan(["--yes"]), file)?.id ?? ""
 				const rotate = ["--rotate-secrets", "--dry-run"]
+				expect(row(yield* plan(rotate), file)?.reason).toContain("mounted resources")
 				expect(row(yield* plan(rotate), file)?.reason).toContain(
 					"Its open pairing codes stop working.",
 				)
@@ -1069,11 +1077,31 @@ describe("checkfu apply with channel files", () => {
 				expect(row(yield* plan(rotate), file)?.reason).toContain(
 					"Its 2 linked senders lose their link and its open pairing codes stop working.",
 				)
+				fake.edit(id, { has_session_inputs: true })
+				expect(row(yield* plan(["--dry-run"]), file)?.action).toBe("unchanged")
+				expect(row(yield* plan(rotate), file)?.action).toBe("blocked")
+				fake.edit(id, { has_session_inputs: false })
+				expect(row(yield* plan(rotate), file)?.action).toBe("create")
+				expect(row(yield* plan(rotate), file)?.reason).not.toContain("mounted resources")
 				yield* files.write(
 					"channels/support.yaml",
 					"channel: telegram\nagent: ../agents/support.md\ntoken_env: OTHER_TOKEN\n",
 				)
 				expect(row(yield* plan(["--dry-run"]), file)?.reason).toContain("Its 2 linked senders")
+				fake.edit(id, { has_session_inputs: true })
+				const before = yield* files.lock
+				const posts = fake.calls("POST", /./u).length
+				for (const flags of [[], ["--rotate-secrets", "--force"]]) {
+					const preview = row(yield* plan(["--dry-run", ...flags]), file)
+					expect(preview?.action).toBe("blocked")
+					expect(preview?.reason).toContain("mounted resources")
+					const refused = yield* plan(["--yes", ...flags])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expectNoSecrets(refused.stdout, refused.stderr)
+				}
+				expect(fake.calls("DELETE", /./u)).toHaveLength(0)
+				expect(fake.calls("POST", /./u)).toHaveLength(posts)
+				expect(yield* files.lock).toBe(before)
 			}).pipe(Effect.provide(layer)),
 		),
 	)

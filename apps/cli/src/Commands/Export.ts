@@ -506,6 +506,13 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					name = `${base}-${index}`
 				}
 				taken.add(`channel/${name}`)
+				if (channel.has_session_inputs !== false) {
+					const note =
+						channel.has_session_inputs === true
+							? "This file omits mounted resources, shared Vaults or MCP credential bindings. Recreate these settings through the API before moving the channel."
+							: "This server cannot report mounted resources, shared Vaults or MCP credential bindings. Check the original channel before copying it."
+					yield* writeStderrLine(`./channels/${name}.yaml: ${note}`)
+				}
 				const prefix = name
 					.toUpperCase()
 					.replaceAll("-", "_")

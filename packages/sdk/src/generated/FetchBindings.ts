@@ -14762,6 +14762,7 @@ export interface PromiseOperationTypes {
 			readonly verification_token?: JsonSecretInput | undefined
 		}
 		readonly result: {
+			readonly has_session_inputs?: boolean
 			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 			readonly id: string
 			readonly type: string
@@ -14811,6 +14812,7 @@ export interface PromiseOperationTypes {
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
+				readonly has_session_inputs?: boolean
 				readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 				readonly id: string
 				readonly type: string
@@ -14917,6 +14919,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: never
 		readonly result: {
+			readonly has_session_inputs?: boolean
 			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 			readonly id: string
 			readonly type: string
@@ -15048,6 +15051,7 @@ export interface PromiseOperationTypes {
 			readonly team_id?: string | undefined
 		}
 		readonly result: {
+			readonly has_session_inputs?: boolean
 			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
 			readonly id: string
 			readonly type: string

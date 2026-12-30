@@ -23,6 +23,7 @@ import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import type { PlanRow } from "./Plan.ts"
+import { writeStderrLine } from "../TerminalOutput.ts"
 import { hashJson, pageQuery, remoteChanged } from "./Resources.ts"
 import type { ProjectChannel } from "./Source.ts"
 
@@ -58,6 +59,9 @@ export interface ChannelPlan {
 	readonly channels: ReadonlyArray<PlannedChannel>
 	readonly removed: ReadonlyArray<RemovedChannel>
 }
+
+const unknownInputs =
+	"This server cannot report mounted resources, shared Vaults or MCP credential bindings. Replacement drops any of these settings. Upgrade the server and preview again to check."
 
 const anySender = { type: "any" } as const
 
@@ -305,6 +309,13 @@ export const planChannels = (
 						fields: changed,
 					}),
 				)
+			} else if (replaced.length > 0 && remote.has_session_inputs) {
+				channels.push(
+					blocked(
+						`Cannot replace ${remote.id}. Its mounted resources, shared Vaults or MCP credential bindings cannot be copied from a channel file. Keep the existing channel or recreate its settings through the API.`,
+						remote.id,
+					),
+				)
 			} else if (replaced.length > 0) {
 				channels.push(
 					yield* create({
@@ -315,7 +326,7 @@ export const planChannels = (
 							edited.length > 0
 								? `${edited.join(", ")} can only be set when a channel is created`
 								: "--rotate-secrets stores its secrets again"
-						}, so the channel is revoked and created again with a new receiver URL. ${yield* lostLinks(api, remote.id)}`,
+						}, so the channel is revoked and created again with a new receiver URL. ${yield* lostLinks(api, remote.id)}${remote.has_session_inputs === undefined ? " " + unknownInputs : ""}`,
 					}),
 				)
 			} else {
@@ -529,7 +540,11 @@ export const executeChannels = <R>(
 		const setups: Array<ChannelSetup> = []
 		const latest = Effect.fnUntraced(function* (file: string, remote: InboundChannel) {
 			const current = yield* readChannel(api, remote.id)
-			if (current !== null && channelHash(current) !== channelHash(remote)) {
+			if (
+				current !== null &&
+				(channelHash(current) !== channelHash(remote) ||
+					current.has_session_inputs !== remote.has_session_inputs)
+			) {
 				return yield* usageError(`${file}: the channel changed after planning. Run apply again.`)
 			}
 			return current
@@ -606,6 +621,9 @@ export const executeChannels = <R>(
 								})
 								.pipe(Effect.mapError(formatClientError))
 			} else {
+				if (remote !== null && remote.has_session_inputs === undefined) {
+					yield* writeStderrLine(`${file}: ${unknownInputs}`)
+				}
 				const token = yield* readSecret(source, "token_env")
 				const signingSecret = yield* readSecret(source, "signing_secret_env")
 				const verificationToken = yield* readSecret(source, "verification_token_env")

@@ -7206,6 +7206,10 @@ export const CreateInboundChannel = Schema.Struct({
 export type CreateInboundChannel = typeof CreateInboundChannel.Type
 /** Response schema for a bound inbound conversation channel. */
 export const InboundChannel = Schema.Struct({
+	has_session_inputs: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"On list and retrieve, whether conversations inherit mounted resources, shared Vaults or MCP credential bindings from this channel. Older servers omit this field.",
+	}),
 	credential: Schema.NullOr(InboundChannelCredential)
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
 		.annotate({
