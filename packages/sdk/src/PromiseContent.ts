@@ -29,6 +29,7 @@ import {
 	linkSignals,
 	readBodyText,
 	resolveCallIdempotencyKey,
+	resolveTimeoutMs,
 	withKeyHeader,
 } from "./PromiseTransport.ts"
 import type { PreparedRequest, ReadContext, TransportRequestOptions } from "./PromiseTransport.ts"
@@ -257,9 +258,12 @@ export class Files extends FilesResource {
 					).withResponse()
 				}
 				// A file sent in parts takes no key, as an option or a header: each part is retried on its own.
-				const { idempotencyKey: _key, ...keyless } = rawOptions ?? {}
-				const callOptions = { ...keyless, headers: withKeyHeader(keyless.headers, undefined) }
-				const partOptions = snapshotRequestOptions(callOptions)
+				const { idempotencyKey: _key, ...keyless } = options ?? {}
+				const callOptions = {
+					...keyless,
+					timeout: resolveTimeoutMs(keyless.timeout, runtime.config.timeoutMs),
+					headers: withKeyHeader(keyless.headers, undefined),
+				}
 				const upload = await this.createUpload(
 					{
 						filename,
@@ -277,11 +281,11 @@ export class Files extends FilesResource {
 							path: `/v1/files/${encodeURIComponent(upload.id)}/parts/${index + 1}`,
 							body: part,
 							contentType: "application/octet-stream",
-							headers: withKeyHeader(partOptions?.headers, undefined),
+							headers: callOptions.headers,
 							label: "checkfu.files.uploadPart",
 							safety: "idempotent",
 						}),
-						partOptions,
+						callOptions,
 						async (response, { signal }) => {
 							await readBodyText(response, signal)
 						},
