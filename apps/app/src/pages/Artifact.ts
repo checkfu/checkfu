@@ -7,6 +7,7 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
+import { ApiError } from "../api.ts"
 import { artifactDetails } from "../artifact-details-api.ts"
 import { artifactMountPath } from "../artifact-mount-setup.ts"
 import { artifactSearch } from "../artifact-search.ts"
@@ -73,26 +74,30 @@ const Message = UiSchema.TaggedEnum({
 	OpenDraft: { href: Schema.String },
 	Retry: {},
 	RecoverSession: { signedOut: Schema.Boolean, returnTo: Schema.optionalKey(Schema.String) },
-	AskDelete: {},
+	AskDelete: { version: Schema.Finite },
 	Cancel: {},
 	Delete: {},
 	Deleted: {},
-	DeleteFailed: { error: ArchiveFailure },
+	DeleteFailed: { error: ArchiveFailure, refresh: Schema.Boolean },
 })
 type Message = typeof Message.Type
 
 class DeleteArtifact extends Command.Service<DeleteArtifact>()("dashboard/DeleteArtifact", {
-	args: { id: Schema.String },
+	args: { id: Schema.String, version: Schema.Finite },
 	success: Message,
 	invalidates: () => [CatalogChanged],
 }) {
-	static readonly layer = this.toLayer(({ id }) =>
+	static readonly layer = this.toLayer(({ id, version }) =>
 		Effect.promise(async () => {
 			try {
-				await artifactDetails.delete(id)
+				await artifactDetails.deleteIfVersion(id, version)
 				return Message.Deleted()
 			} catch (error) {
-				return Message.DeleteFailed({ error: archiveFailureOf(error) })
+				return Message.DeleteFailed({
+					error: archiveFailureOf(error),
+					refresh:
+						error instanceof ApiError && error.status === 409 && error.automationId === undefined,
+				})
 			}
 		}),
 	)
@@ -102,7 +107,7 @@ const ArtifactDetail = Html.component({
 	name: "ArtifactDetail",
 	props: DetailProps,
 	model: Schema.Struct({
-		confirming: Schema.Boolean,
+		reviewedVersion: Schema.NullOr(Schema.Finite),
 		recoveringSession: Schema.Boolean,
 		deleting: Schema.Boolean,
 		error: Schema.NullOr(ArchiveFailure),
@@ -125,7 +130,7 @@ const ArtifactDetail = Html.component({
 				? []
 				: [Head.title(`${artifact.name} (v${props.version ?? artifact.version}) · Checkfu`)]
 		},
-		init: () => ({ confirming: false, recoveringSession: false, deleting: false, error: null }),
+		init: () => ({ reviewedVersion: null, recoveringSession: false, deleting: false, error: null }),
 		update: {
 			Back: ($) => $.run(Navigate.make({ href: backToArtifacts($.props) })),
 			OpenDraft: ($, { href }) => $.run(Navigate.make({ href })),
@@ -144,21 +149,28 @@ const ArtifactDetail = Html.component({
 							}),
 						)
 			},
-			AskDelete: ($) => $.evolve({ confirming: true }),
+			AskDelete: ($, { version }) => $.evolve({ reviewedVersion: version, error: null }),
 			Cancel: ($) =>
 				$.model.deleting
 					? $.model
-					: $.evolve({ confirming: false }).run(
+					: $.evolve({ reviewedVersion: null }).run(
 							HtmlCommand.focus(DeleteTrigger, () => Component.noop),
 						),
 			Delete: ($) =>
-				$.model.deleting || !$.model.confirming
+				$.model.deleting || $.model.reviewedVersion === null
 					? $.model
-					: $.evolve({ deleting: true, error: null }).run(DeleteArtifact.make({ id: $.props.id })),
+					: $.evolve({ deleting: true, error: null }).run(
+							DeleteArtifact.make({ id: $.props.id, version: $.model.reviewedVersion }),
+						),
 			Deleted: ($) => $.run(AfterSave.make({ key: $.props.id, href: "/artifacts" })),
-			DeleteFailed: ($, { error }) => $.evolve({ deleting: false, error }),
+			DeleteFailed: ($, { error, refresh }) =>
+				refresh
+					? $.evolve({ reviewedVersion: null, deleting: false, error }).run(
+							RefreshArtifact.make({ id: $.props.id }),
+						)
+					: $.evolve({ deleting: false, error }),
 		},
-		view: (h, { confirming, deleting, error }) => {
+		view: (h, { reviewedVersion, deleting, error }) => {
 			const artifact = valueOf(h.queries.artifact)
 			const issue = errorOf(h.queries.artifact)
 			if (artifact === undefined) {
@@ -176,8 +188,6 @@ const ArtifactDetail = Html.component({
 			const pin = { id: artifact.id, version, kind: "artifact" } as const
 			const session = artifactMountPath("/sessions/new", pin)
 			const automation = artifactMountPath("/automations/new", pin)
-			const latestVersion =
-				version < artifact.version ? ` The latest version is v${artifact.version}.` : ""
 			return h.div.attrs(sx(detailStyles.root)).children(
 				PageHeader(h, {
 					title: artifact.name,
@@ -185,7 +195,7 @@ const ArtifactDetail = Html.component({
 					breadcrumb: [
 						routeLink<Message>(h, backToArtifacts(h.props), Message.Back()).children("Artifacts"),
 					],
-					...(confirming
+					...(reviewedVersion !== null
 						? {}
 						: {
 								actions: [
@@ -202,16 +212,17 @@ const ArtifactDetail = Html.component({
 											).children("Use in new automation"),
 									Button(h, { variant: "destructive", size: "sm" })
 										.ref(DeleteTrigger)
-										.on("click", Message.AskDelete())
+										.disabled(h.queries.artifact.waiting)
+										.on("click", Message.AskDelete({ version: artifact.version }))
 										.children("Delete"),
 								],
 							}),
 				}),
-				confirming
+				reviewedVersion !== null
 					? ConfirmAction(h, {
 							id: "artifact-delete",
 							label: "Delete artifact",
-							description: `Delete ${artifact.name} and every version of its files?${latestVersion} This cannot be undone.`,
+							description: `Delete ${artifact.name} and every version of its files? The latest version is v${reviewedVersion}. This cannot be undone.`,
 							pending: deleting,
 							confirm: Message.Delete(),
 							cancel: Message.Cancel(),

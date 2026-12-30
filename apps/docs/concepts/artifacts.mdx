@@ -69,6 +69,14 @@ Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `
 - **List versions**: `client.artifacts.versions.list(artifact.id)` (`GET /v1/artifacts/{artifact_id}/versions`) returns versions newest first with `file_count`, `total_bytes`, and `made_from`.
 - **Download files**: Fetch one file of up to 1 MiB as JSON (UTF-8 text or base64) with `GET /v1/artifacts/{artifact_id}/versions/{version}/file?file=<path>`, stream the raw bytes of a file of any size with `GET /v1/artifacts/{artifact_id}/versions/{version}/content?file=<path>`, or save it locally with `checkfu artifacts download --artifact-id <id> --file <path>`.
 
+## Delete the artifact you reviewed
+
+Deletion removes every version and ends all download links. The Dashboard confirms the latest version even when you are reading an older one. If another writer saves a newer version, review it before confirming again.
+
+For example, if the version you reviewed was 3, use `client.artifacts.deleteIfVersion(artifact.id, { expected_version: 3 })` or `checkfu artifacts delete-if-version --artifact-id <id> --expected-version 3`. Both call `DELETE /v1/artifacts/{artifact_id}/delete_if_version?expected_version=3`.
+
+A 409 means the version changed or the artifact is still in use. If the service is updating, retry the same guarded request. The existing `DELETE /v1/artifacts/{artifact_id}` does not check the latest version.
+
 ## Share a file of a version
 
 `POST /v1/artifacts/{artifact_id}/links` answers a `url` that downloads one file of one version without an API key:
