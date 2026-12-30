@@ -570,6 +570,22 @@ it.skipIf(!required && !chrome)(
 								"the same saved reply focused from the archived Conversation header",
 							)
 
+							expect(
+								await evaluate<string | null>(
+									`document.querySelector('textarea[aria-label="Unsent message"][readonly]')?.value ?? null`,
+								),
+							).toBe(draft)
+							expect(
+								await evaluate<boolean>(
+									`window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`,
+								),
+							).toBe(false)
+							await click("Discard draft")
+							await until(
+								() => evaluate<boolean>(`!document.querySelector('[aria-label="Unsent message"]')`),
+								"the archived draft to be discarded",
+							)
+
 							await evaluate("delete window.clipboardText")
 							await click("Copy link to model request 1")
 							const copiedLink = await until(

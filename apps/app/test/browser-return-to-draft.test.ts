@@ -74,6 +74,11 @@ it.skipIf(!required && !chrome)(
 								expect(
 									await first.evaluate<string>("document.querySelector('main').innerText"),
 								).toContain("Your draft is still here.")
+								expect(
+									await first.evaluate<boolean>(
+										`window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`,
+									),
+								).toBe(false)
 								expect(await first.evaluate<string>("location.pathname")).toBe(path)
 
 								await first.evaluate<void>(

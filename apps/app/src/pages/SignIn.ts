@@ -9,6 +9,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { signIn } from "../auth-actions.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 
 const styles = stylex.create({
@@ -62,6 +63,7 @@ class Authenticate extends Command.Service<Authenticate>()("dashboard/Authentica
 		next: Schema.String,
 	},
 	success: SignInMessage,
+	invalidates: ({ overPage }) => (overPage ? [ReadRole] : []),
 }) {
 	static readonly layer = this.toLayer(({ key, overPage, next }) =>
 		Effect.promise(async () => {
