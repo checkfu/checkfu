@@ -450,3 +450,115 @@ it.each([
 		}
 	},
 )
+
+it.each([
+	{ cost: 0.000001, details: { upstream_inference_cost: 0.00002 }, expected: 21 },
+	{
+		cost: 0,
+		details: {
+			upstream_inference_cost: null,
+			upstream_inference_prompt_cost: 0.000001,
+			upstream_inference_completions_cost: 0.00002,
+		},
+		expected: 21,
+	},
+	{ cost: 0.0000002, details: { upstream_inference_cost: 0.00002 }, expected: 21 },
+	{ cost: 0.000001, details: { upstream_inference_cost: null }, expected: null },
+])(
+	"settles OpenRouter streamed fees $cost plus upstream $details once",
+	async ({ cost, details, expected }) => {
+		const { models, settled } = metered(createProviderModels({ env }))
+		const model = models.getModel("openrouter", "openai/gpt-5.5")
+		if (!model) {
+			throw new Error("Missing model")
+		}
+		let sent = 0
+		const seen: Array<unknown> = []
+		const chunk = {
+			object: "chat.completion.chunk",
+			choices: [{ index: 0, delta: { role: "assistant", content: "Done" }, finish_reason: "stop" }],
+			usage: {
+				prompt_tokens: 12,
+				completion_tokens: 4,
+				total_tokens: 16,
+				cost,
+				is_byok: true,
+				cost_details: details,
+			},
+		}
+		const message = await models.completeSimple(
+			model,
+			{ messages: [{ role: "user", content: "Hello", timestamp: 1 }] },
+			{
+				fetch: async () => {
+					sent++
+					return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+						headers: { "content-type": "text/event-stream" },
+					})
+				},
+				onProviderStreamEvent: (event) => {
+					seen.push(event)
+				},
+				maxRetries: 0,
+			},
+		)
+		expect(sent).toBe(1)
+		expect(seen).toEqual([chunk])
+		expect(message.stopReason).toBe("stop")
+		expect(settled).toHaveLength(1)
+		if (expected === null) {
+			expect(message.usage.cost.totalFromProvider).not.toBe(true)
+			expect(settled[0]?.cost.type).not.toBe("provider_reported")
+		} else {
+			expect(settled[0]?.cost).toEqual({ type: "provider_reported", micro_usd: expected })
+		}
+	},
+)
+
+it("reads the OpenRouter upstream charge from an Anthropic message delta", async () => {
+	const { models, settled } = metered(createProviderModels({ env }))
+	const model = models.getModel("openrouter", "anthropic/claude-sonnet-5.5")
+	if (!model) {
+		throw new Error("Missing model")
+	}
+	const events = [
+		{
+			type: "message_start",
+			message: {
+				id: "msg-test",
+				type: "message",
+				role: "assistant",
+				model: model.id,
+				content: [],
+				usage: { input_tokens: 10, output_tokens: 0 },
+			},
+		},
+		{
+			type: "message_delta",
+			delta: { stop_reason: "end_turn" },
+			usage: {
+				output_tokens: 4,
+				cost: 0.000001,
+				is_byok: true,
+				cost_details: { upstream_inference_cost: 0.00002 },
+			},
+		},
+		{ type: "message_stop" },
+	]
+	const message = await models.completeSimple(
+		model,
+		{ messages: [{ role: "user", content: "Hello", timestamp: 1 }] },
+		{
+			fetch: async () =>
+				new Response(
+					events
+						.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+						.join(""),
+					{ headers: { "content-type": "text/event-stream" } },
+				),
+			maxRetries: 0,
+		},
+	)
+	expect(message.stopReason).toBe("stop")
+	expect(settled).toMatchObject([{ cost: { type: "provider_reported", micro_usd: 21 } }])
+})
