@@ -3434,9 +3434,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["role", "type"],
+						"fields": ["role", "type", "workspace_id"],
 						"requiredFields": ["type"],
-						"schemaHash": "6f194d8d6906d822d06bcc18996b982420375b6e30428fe8998ab9b79f94ea21"
+						"schemaHash": "8fd1e4d5f6eed634dcf1e85d86bdc903d657ee5a52b4a8238582da668a47d418"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6497,7 +6497,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "c7edbab3604b07ef58abe8a73b3ab979e0bfcf94266f40fb9f06b872231d5237"
+						"schemaHash": "9b3cb2999fbc73bd94a1d43b9cfec619e32ba0d69d16f1b73fb8f2261423e0ff"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6554,6 +6554,7 @@
 							"connection_requests",
 							"credential",
 							"environment_id",
+							"has_session_inputs",
 							"id",
 							"identity_id",
 							"path",
@@ -6571,7 +6572,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
+						"schemaHash": "536682e18527c105a68f478059a20ca8f4617620ad5ca1af3ac22680d2fbb625"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16549,6 +16550,7 @@
 							"connection_requests",
 							"credential",
 							"environment_id",
+							"has_session_inputs",
 							"id",
 							"identity_id",
 							"path",
@@ -16566,7 +16568,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
+						"schemaHash": "536682e18527c105a68f478059a20ca8f4617620ad5ca1af3ac22680d2fbb625"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16649,6 +16651,7 @@
 							"connection_requests",
 							"credential",
 							"environment_id",
+							"has_session_inputs",
 							"id",
 							"identity_id",
 							"path",
@@ -16666,7 +16669,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
+						"schemaHash": "536682e18527c105a68f478059a20ca8f4617620ad5ca1af3ac22680d2fbb625"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
