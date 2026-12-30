@@ -126,7 +126,9 @@ it(
 			...verifiedKey,
 			permissions: { workspace_default_models_write: true },
 		})
-		const service = decodeKey((await call("POST", "/v1/api_keys", { name: "CI" })).body)
+		const service = decodeKey(
+			(await call("POST", "/v1/api_keys", { name: "CI", scopes: ["auth:read"] })).body,
+		)
 		expect(await verified(bearer(service.secret ?? ""))).toEqual(verifiedKey)
 		const agent = await call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })
 		const agentId = (agent.body as { id: string }).id
@@ -149,7 +151,9 @@ it(
 				})
 			).body,
 		)
-		expect(await verified(bearer(limited.secret ?? ""))).toEqual({ ...verifiedKey, role: "member" })
+		expect(decodeError(await verified(bearer(limited.secret ?? ""))).error.message).toBe(
+			"This call needs the auth:read scope. The API key was made without it.",
+		)
 		const narrow = await call(
 			"POST",
 			"/v1/sessions",
