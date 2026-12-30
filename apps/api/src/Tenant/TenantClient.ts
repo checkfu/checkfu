@@ -136,6 +136,7 @@ export interface TenantClientService {
 		readonly event_id: string
 		readonly delivery_digest: string
 	}) => Effect.Effect<TenantMcpEventAuthorizeResult>
+	readonly resolveFileWorkspace: (fileId: string) => Effect.Effect<string>
 	readonly getFileById: (fileId: string) => Effect.Effect<TenantFileRecord | null>
 	readonly resolveEnvironmentWorkspace: (environmentId: string) => Effect.Effect<string>
 	readonly getEnvironmentById: (
@@ -245,6 +246,7 @@ const makeClientService = (
 			Effect.flatMap(resolveMcpEventSubscriptionWorkspace(input.subscription_id), (workspaceId) =>
 				forTenant(workspaceId).authorizeMcpEventDelivery(input),
 			),
+		resolveFileWorkspace,
 		getFileById: (fileId) =>
 			Effect.flatMap(resolveFileWorkspace(fileId), (workspaceId) =>
 				forTenant(workspaceId).getFile(fileId),

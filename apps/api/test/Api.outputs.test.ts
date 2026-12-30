@@ -12,9 +12,11 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as TestClock from "effect/testing/TestClock"
+import { vi } from "vitest"
 import { FileStore, FileStoreError } from "../src/Files/FileStore.ts"
 import { OutputsSaveTimeout, makeOutputsSaver } from "../src/Files/OutputsSaverLive.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { MAX_OUTPUT_FILES, MAX_OUTPUT_FILE_BYTES } from "../src/Workspace/SessionOutputs.ts"
@@ -467,6 +469,73 @@ describe("A session's outputs", () => {
 				}),
 		))
 
+	it.for([1, 8, MAX_OUTPUT_FILES])("batches metadata for %i unchanged session outputs", (count) =>
+		withSessions(
+			(
+				_apiFetch,
+				{
+					createSession,
+					executorLayer,
+					workspaceFiles,
+					tenantClient,
+					outputs,
+					outputReads,
+					fileStore,
+				},
+			) =>
+				Effect.gen(function* () {
+					const session = yield* createSession
+					const session_id = SessionId.make(session.id)
+					const workspace = workspaceFiles(session.id)
+					for (let index = 0; index < count; index++) {
+						workspace.set(`${OUTPUTS}/${index}.txt`, String(index))
+					}
+					const saver = yield* makeOutputsSaver.pipe(Effect.provide(executorLayer))
+					yield* saver.save({ session_id, turn: 1 })
+					const first = yield* outputs(session.id)
+					expect(first.files).toHaveLength(count)
+					const reads = outputReads.length
+					const writes = fileStore.writes()
+					const store = tenantClient.storeFor(DEFAULT_WORKSPACE_ID)
+					const directory = vi.spyOn(store, "lookupFileWorkspace")
+					const single = vi.spyOn(store, "getFile")
+					const getFiles = store.getFiles
+					const batch = vi.spyOn(store, "getFiles")
+					yield* saver.save({ session_id, turn: 2 })
+					expect(directory).toHaveBeenCalledTimes(count)
+					expect(single).not.toHaveBeenCalled()
+					expect(batch).toHaveBeenCalledTimes(1)
+					expect(yield* outputs(session.id)).toMatchObject({
+						turn: 2,
+						files: first.files,
+						skipped: [],
+					})
+					single.mockClear()
+					batch.mockImplementationOnce(() => {
+						throw new ObjectUpdating({ method: "getFiles" })
+					})
+					yield* saver.save({ session_id, turn: 3 })
+					expect(single).toHaveBeenCalledTimes(count)
+					expect(yield* outputs(session.id)).toMatchObject({
+						turn: 3,
+						files: first.files,
+						skipped: [],
+					})
+					batch.mockImplementationOnce((ids) =>
+						getFiles(ids).map((file) => ({ ...file, workspace_id: "ws_other" })),
+					)
+					yield* saver.save({ session_id, turn: 4 })
+					expect(yield* outputs(session.id)).toMatchObject({
+						turn: 4,
+						status: "skipped",
+						reason: "The outputs could not be saved.",
+					})
+					expect(outputReads).toHaveLength(reads)
+					expect(fileStore.writes()).toBe(writes)
+				}),
+		),
+	)
+
 	it("bounds delayed metadata reads without rereading saved output bodies", () =>
 		withSessions(
 			(
@@ -501,7 +570,7 @@ describe("A session's outputs", () => {
 						Effect.provide(executorLayer),
 						Effect.provideService(TenantClient, {
 							...tenants,
-							getFileById: (id) =>
+							resolveFileWorkspace: (id) =>
 								Effect.acquireUseRelease(
 									Effect.sync(() => {
 										entered += 1
@@ -512,7 +581,7 @@ describe("A session's outputs", () => {
 									() =>
 										Effect.andThen(
 											stall ? Effect.never : Effect.sleep("2 seconds"),
-											tenants.getFileById(id),
+											tenants.resolveFileWorkspace(id),
 										),
 									() =>
 										Effect.sync(() => {
