@@ -14,7 +14,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
-from contextlib import aclosing, closing, suppress
+from contextlib import aclosing, closing, contextmanager
 from dataclasses import dataclass
 from functools import partial
 from importlib.resources import files
@@ -635,6 +635,16 @@ def _needs_async(name):
 _STARTS_WAITING_MESSAGE = ("end_turn", "interrupted", "retries_exhausted", "tool_limit")
 
 
+@contextmanager
+def _allow_answer_race():
+    try:
+        yield
+    except ConflictError as error:
+        # Already answered calls and ended turns return an uncoded 409. The events say which.
+        if error.code is not None:
+            raise
+
+
 class _LocalTurn:
     """Follows the turn that answers one sent message, and says which calls to answer."""
 
@@ -951,8 +961,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                         outcome = tool(value)
                     except Exception as error:
                         outcome = error
-                    # The call no longer waits: another client answered it or the turn ended. The events say which.
-                    with suppress(ConflictError):
+                    with _allow_answer_race():
                         events.send(session_id, body=turn.answer(call, outcome))
                 if (result := turn.result()) is not None:
                     return result
@@ -1079,8 +1088,7 @@ class AsyncCheckfu(
                             outcome = await outcome
                     except Exception as error:
                         outcome = error
-                    # The call no longer waits: another client answered it or the turn ended. The events say which.
-                    with suppress(ConflictError):
+                    with _allow_answer_race():
                         await events.send(session_id, body=turn.answer(call, outcome))
                 if (result := turn.result()) is not None:
                     return result
