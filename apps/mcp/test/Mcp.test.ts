@@ -1093,6 +1093,42 @@ describe("Checkfu Code Mode MCP server", () => {
 			}).pipe(Effect.scoped),
 	)
 
+	it.live("looks up a provider-qualified model through the suggested catalog search", () =>
+		Effect.gen(function* () {
+			const { fetchWeb } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const client = await connectMcp(fetchWeb)
+				try {
+					const model = { id: "claude-sonnet-5-5", provider: "anthropic" }
+					const answer = await client.callTool({
+						name: "execute_read",
+						arguments: {
+							calls: [
+								{
+									path: "/v1/models",
+									query: { search: model.provider + "/" + model.id, include_unusable: true },
+								},
+								{ path: "/v1/models/" + model.id },
+							],
+						},
+					})
+					expect(answer.isError).not.toBe(true)
+					expect(answer.structuredContent).toMatchObject({
+						results: [
+							{
+								status: 200,
+								body: { data: expect.arrayContaining([expect.objectContaining(model)]) },
+							},
+							{ status: 200, body: model },
+						],
+					})
+				} finally {
+					await client.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	)
+
 	it.live("enforces includesOperation predicate on both search and runtime execution", () =>
 		Effect.gen(function* () {
 			const calls: Array<string> = []
@@ -1139,6 +1175,12 @@ describe("Checkfu Code Mode MCP server", () => {
 					expect(blockedCall.isError).toBe(true)
 					expect(calls).toEqual([])
 
+					const model = await client.callTool({
+						name: "execute_read",
+						arguments: { calls: [{ path: "/v1/models/provider/model" }] },
+					})
+					expect(model.isError).toBe(true)
+					expect(JSON.stringify(model.content)).not.toContain("query.search")
 					const allowedCall = await client.callTool({
 						name: "execute_read",
 						arguments: { calls: [{ method: "GET", path: "/v1/agents" }] },

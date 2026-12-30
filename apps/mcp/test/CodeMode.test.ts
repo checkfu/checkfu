@@ -419,6 +419,27 @@ describe("Code Mode MCP", () => {
 		expect(empty.calls.map(({ body }) => body)).toEqual([undefined])
 	})
 
+	it("guides qualified model IDs to catalog search without accepting slashes in path parameters", async () => {
+		const id = "anthropic/claude-sonnet-5-5"
+		const found = await callServedTool("search", { query: "models_getModel", limit: 1 })
+		expect(found.result.structuredContent).toMatchObject({
+			endpoints: [
+				{
+					name: "models_getModel",
+					description: expect.stringContaining("GET /v1/models with query.search"),
+				},
+			],
+		})
+		for (const value of [id, encodeURIComponent(id)]) {
+			const rejected = await callServedTool("execute_read", {
+				calls: [{ path: "/v1/models/" + value }],
+			})
+			expect(rejected.result.isError).toBe(true)
+			expect(errorText(rejected.result)).toContain("GET /v1/models with query.search")
+			expect(rejected.calls).toEqual([])
+		}
+	})
+
 	it("tells an endpoint left out of MCP from a path that MCP does not know", async () => {
 		const read = async (path: string) => {
 			const { result, calls } = await callServedTool("execute_read", { calls: [{ path }] })
