@@ -4631,6 +4631,70 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it("refuses a torn publication on an older Automation until its version is recorded", async () => {
+		const now = () => 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(now)
+		const id = AutomationId.make("auto_old_start")
+		const store = cluster.getAutomationStore(id)
+		registerAutomation(store, id, "First", { start: "done", nodes: { done: { type: "end" } } }, 1)
+		const first = store.getConfig()
+		if (first === null) {
+			throw new Error("Missing automation")
+		}
+		store.recordVersion({
+			...store.getDetails(),
+			name: first.name,
+			graph_json: first.graphJson,
+			version: 1,
+		})
+		const object = cluster.client.forAutomation(id)
+		const admit = vi.fn(object.admitRun)
+		const config = { ...first, name: "Second" }
+		const details = vi.fn(object.getDetails).mockImplementationOnce(() =>
+			Effect.sync(() => {
+				store.upsertConfig({ ...first, maxConcurrency: 2 })
+				return store.getDetails()
+			}),
+		)
+		const client = {
+			...cluster.client,
+			forAutomation: () => ({
+				...object,
+				getRecord: () => Effect.die(new ObjectUpdating({ method: "getRecord" })),
+				getDetails: details,
+				admitRun: admit,
+			}),
+		}
+		await withExecutor(
+			cluster,
+			now,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const start = startByHand(executor, id)
+					expect((yield* Effect.exit(start))._tag).toBe("Failure")
+					store.upsertConfig(config)
+					expect((yield* Effect.exit(start))._tag).toBe("Failure")
+					store.patchDetails({ revision: 2, text: "Second prompt" })
+					expect((yield* Effect.exit(start))._tag).toBe("Failure")
+					expect(admit).not.toHaveBeenCalled()
+					store.recordVersion({
+						...store.getDetails(),
+						name: config.name,
+						graph_json: config.graphJson,
+						version: 2,
+					})
+					const started = yield* start
+					const run = cluster.getRunEntry(started.run_id).controller.store
+					expect(parseRunTrigger(run.getRun()?.triggerJson ?? "")).toMatchObject({
+						automation_revision: 2,
+						automation_name: "Second",
+						text: "Second prompt",
+					})
+				}),
+			{ client },
+		)
+	})
+
 	it("starts from one revision when a new one is published during the workspace check", async () => {
 		const now = () => 1_700_020_000_000
 		const cluster = makeSharedAutomationCluster(now)

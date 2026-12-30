@@ -6,6 +6,7 @@ import {
 import type { AutomationDelivery } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import { isObjectUpdating } from "../Placement.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
 import type {
@@ -113,7 +114,32 @@ export const makeRunStart = ({
 		// initRun may commit before its reply is lost. Check the run before giving its slot back.
 		let pendingRunId: string | undefined
 		return Effect.gen(function* () {
-			const { config, details: current } = yield* autoStub.getRecord([])
+			const { config, details: current } = yield* autoStub.getRecord([]).pipe(
+				Effect.catchDefect((defect) => {
+					if (!isObjectUpdating(defect) || defect.method !== "getRecord") {
+						return Effect.die(defect)
+					}
+					// The previous release wrote config, details and the published version in separate calls.
+					return Effect.gen(function* () {
+						const before = yield* autoStub.getConfig()
+						const details = yield* autoStub.getDetails()
+						const config = yield* autoStub.getConfig()
+						if (config === null || config.tenantId !== input.workspace_id) {
+							return { config, details }
+						}
+						const published = yield* autoStub.getVersion(details.revision)
+						if (
+							before?.version !== config.version ||
+							published === null ||
+							published.name !== config.name ||
+							published.graph_json !== config.graphJson
+						) {
+							return yield* Effect.die(defect)
+						}
+						return { config, details: { ...details, ...published } }
+					})
+				}),
+			)
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
 			}
