@@ -402,11 +402,21 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 				// does not fail, so a failed run leaves the same Sessions for the next one.
 				const cursorRun = automations.forRun(params.rootRunId)
 				const patchCursorRun = (change: (current: StoredRunPosition) => StoredRunPosition) =>
-					Effect.flatMap(cursorRun.getDetails(), ({ position_json }) =>
-						cursorRun.patchDetails({
-							position_json: JSON.stringify(change(parseRunPosition(position_json))),
-						}),
-					)
+					Effect.gen(function* () {
+						// Parallel inline branches stage their cursors on the same root run.
+						let { position_json: current } = yield* cursorRun.getDetails()
+						while (true) {
+							const next = JSON.stringify(change(parseRunPosition(current)))
+							const saved = yield* cursorRun.patchDetails({
+								expectedPosition: current,
+								position_json: next,
+							})
+							if (saved.cancel_requested || saved.position_json === next) {
+								return
+							}
+							current = saved.position_json
+						}
+					})
 				const cursorVisit = `${params.runId}/${
 					graph.nodes[nodeId]?.type === "each" ? step.slice(0, step.lastIndexOf("/")) : step
 				}`

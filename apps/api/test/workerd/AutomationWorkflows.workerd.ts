@@ -1929,6 +1929,72 @@ describe("automation workflows through native Workers", () => {
 	)
 
 	it(
+		"advances both inline Sessions reads before the next run",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const agent = await apiJson<{ readonly id: string }>("/v1/agents", {
+				method: "POST",
+				body: { name: "Parallel reads", model: TEST_MODEL },
+				signal,
+			})
+			expect(agent.status, JSON.stringify(agent.body)).toBe(201)
+			const session = await apiJson<{ readonly id: string }>("/v1/sessions", {
+				method: "POST",
+				body: {
+					agent: agent.body.id,
+					environment_id: resources().environmentId,
+					initial_events: [userMessage("Review this Session in both branches.")],
+				},
+				signal,
+			})
+			expect(session.status, JSON.stringify(session.body)).toBe(201)
+			const read = (out: string, none: string) => ({
+				type: "sessions" as const,
+				agent_id: agent.body.id,
+				limit: 1,
+				then: { out, none, error: null },
+			})
+			const id = await createWorkflow(
+				{
+					name: "Read independently in parallel",
+					start: "fork",
+					nodes: {
+						fork: {
+							type: "parallel",
+							branches: {
+								left: { type: "inline", start: "first" },
+								right: { type: "inline", start: "second" },
+							},
+							then: { out: "done", error: null },
+						},
+						first: read("left_session", "left_empty"),
+						second: read("right_session", "right_empty"),
+						left_session: { type: "end", result: "{{nodes.first.output.sessions.0.id}}" },
+						right_session: { type: "end", result: "{{nodes.second.output.sessions.0.id}}" },
+						left_empty: { type: "end", result: "none" },
+						right_empty: { type: "end", result: "none" },
+						done: {
+							type: "end",
+							result: "{{nodes.fork.output.left.result}} / {{nodes.fork.output.right.result}}",
+						},
+					},
+				},
+				signal,
+			)
+			for (const expected of [session.body.id, "none"]) {
+				const run = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
+					method: "POST",
+					signal,
+				})
+				expect(run.status, JSON.stringify(run.body)).toBe(201)
+				await expect
+					.poll(() => runAt(`/v1/automation_runs/${run.body.id}`, signal), { timeout: 20_000 })
+					.toMatchObject({ status: "succeeded", result: `${expected} / ${expected}` })
+			}
+		},
+	)
+
+	it(
 		"advances Session cursors after success and only messages the selected Session",
 		{ timeout: 120_000, tags: ["acceptance"] },
 		async ({ signal }) => {

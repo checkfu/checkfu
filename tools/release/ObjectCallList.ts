@@ -5,6 +5,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 }> = [
 	{
 		reason:
+			"Inline branches still send the complete run position. A previous AutomationRun ignores the optional expected position and writes as before. Previous callers omit it. Concurrent updates retry from the returned position once both caller and storage support the check.",
+		changes: ["RunDetailsPatch.expectedPosition is new and optional"],
+	},
+	{
+		reason:
 			"The Automation that fires a poll or schedule supplies its own revision. Only callers that send the optional revision can receive changed, and they retry the slot. Previous callers omit it and keep their existing behavior. Previous objects ignore the extra arguments. New callers also check the revision against the graph snapshot before admission.",
 		changes: [
 			'AdmitRunResult.reason may now be "changed"',
