@@ -41,7 +41,11 @@ it(
 		const notesNow = { read: (): string => "" }
 		let hang = false
 		let free = false
+		let unknown = false
 		let previousObject = false
+		let omitPricingFlag = false
+		let unrelatedCharge = false
+		let mergeUnpriced = false
 		let cutAt: "usage stored" | "committed" | "ack" | "refusal" | undefined
 		const { layer, closeAll, tenantClient, automationClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "Noted.", 1, 1),
@@ -54,20 +58,26 @@ it(
 							...run,
 							recordModelUsage: (usage, priced) =>
 								Effect.tap(
-									run
-										.recordModelUsage(usage, priced)
-										.pipe(
-											Effect.map(({ previous, ...receipt }) =>
-												previousObject || previous === undefined
-													? receipt
-													: { ...receipt, previous },
-											),
-										),
+									run.recordModelUsage(usage, priced).pipe(
+										Effect.map(({ previous, ...receipt }) => {
+											if (previousObject || previous === undefined) {
+												return receipt
+											}
+											const { unpriced: _unpriced, ...legacy } = previous
+											return { ...receipt, previous: omitPricingFlag ? legacy : previous }
+										}),
+									),
 									() => {
 										if (cutAt !== "usage stored") {
 											return Effect.void
 										}
 										cutAt = undefined
+										if (unrelatedCharge) {
+											return Effect.andThen(
+												run.recordModelUsage({ ...usage, id: usage.id + "/other" }, false),
+												Effect.never,
+											)
+										}
 										return Effect.never
 									},
 								),
@@ -128,7 +138,9 @@ it(
 								usage: {
 									prompt_tokens: 100,
 									completion_tokens: 20,
-									cost: free ? 0 : 0.001,
+									...(unknown || (mergeUnpriced && prompt.includes("<edit by a person>"))
+										? {}
+										: { cost: free ? 0 : 0.001 }),
 									is_byok: false,
 								},
 							}),
@@ -263,7 +275,7 @@ it(
 						}
 					}
 
-					const foldInto = (path: string) => ({
+					const foldInto = (path: string, cap: number | null = 1000) => ({
 						name: "Fold support notes",
 						start: "fold",
 						nodes: {
@@ -274,7 +286,7 @@ it(
 								path,
 								model: "lab/small",
 								provider_credential_id: credential.body.id,
-								max_cost_micro_usd: 1000,
+								...(cap === null ? {} : { max_cost_micro_usd: cap }),
 								then: { out: "done", none: "idle", conflict: "clash", error: null },
 							},
 							done: { type: "end", result: "folded" },
@@ -391,10 +403,13 @@ it(
 					expect(merged).toContain("- fact late")
 					expect(factsIn(merged)).toHaveLength(29)
 
+					const other = (path: string, cap: number | null) =>
+						call<{ readonly id: string }>("POST", "/v1/automations", foldInto(path, cap))
+					const twoCalls = yield* other("/notes.md", 2000)
 					// A note added at the same place the job adds its own goes to the model once more.
 					yield* laterTurn(sessions[1] ?? "", "Later: fact clash")
 					handEdits.push((notes) => `${notes}\n- by hand: the office closes at six`)
-					const fifth = yield* runOnce(automation.body.id)
+					const fifth = yield* runOnce(twoCalls.body.id)
 					expect(foldStep(fifth)).toMatchObject({ exit: "out", output: { chunks: 1 } })
 					expect(prompts).toHaveLength(5)
 					expect(prompts[4]).toContain("<edit by a person>")
@@ -409,7 +424,7 @@ it(
 						(notes) => `${notes}\n- by hand: one`,
 						(notes) => `${notes}\n- by hand: two`,
 					)
-					const sixth = yield* runOnce(automation.body.id)
+					const sixth = yield* runOnce(twoCalls.body.id)
 					expect(sixth).toMatchObject({ result: "conflict" })
 					expect(foldStep(sixth)).toMatchObject({
 						exit: "conflict",
@@ -437,27 +452,76 @@ it(
 						[seventh, fifth, fourth, second, first].map(({ id }) => `automation_run:${id}`),
 					)
 
+					const usage = (run: RunBody) => automationClient.runStoreFor(run.id).getModelSpend()
+					const unpriced = yield* other("/unpriced.md", 1000)
+					const initial = prompts.length
+					unknown = true
+					const missing = yield* runOnce(unpriced.body.id)
+					expect(usage(missing)).toEqual({ spent_micro_usd: 0, unpriced_requests: 1 })
+					expect(foldStep(missing)).toMatchObject({
+						exit: "error",
+						error: { type: "budget_unavailable" },
+					})
+					expect(prompts).toHaveLength(initial + 1)
+					expect(
+						factsIn(tenant.getMemoryByPathV2(store.body.id, "/unpriced.md")?.content ?? ""),
+					).toHaveLength(23)
+					const interruptedUnknown = yield* cutAndTakeUp(unpriced.body.id, "ack")
+					expect(interruptedUnknown.spend).toEqual({ spent_micro_usd: 0, unpriced_requests: 1 })
+					expect(interruptedUnknown.status).toBe("failed")
+					expect(prompts).toHaveLength(initial + 2)
+					const chunks = prompts
+						.slice(initial)
+						.map(
+							(prompt) =>
+								between(prompt, "<sessions>", "</sessions>").match(/## Session [^\n]+/g) ?? [],
+						)
+					expect(chunks.map((chunk) => chunk.length)).toEqual([20, 8])
+					expect(new Set(chunks.flat()).size).toBe(28)
+					expect(foldStep(yield* runOnce(unpriced.body.id))).toMatchObject({ exit: "none" })
+					const withoutLimit = yield* other("/notes.md", null)
+					const freeRun = yield* other("/free.md", 1000)
+					unknown = false
+					free = true
+					expect(foldStep(yield* runOnce(freeRun.body.id))).toMatchObject({
+						exit: "out",
+						output: { sessions: 28, chunks: 2, cost_micro_usd: 0, stopped: "caught_up" },
+					})
+					free = false
 					// A run cut while its request is out asks again, and counts the first at an unknown price.
 					yield* laterTurn(sessions[3] ?? "", "Later: fact cut")
-					const sentBefore = prompts.length
-					hang = true
-					const cutRun = (yield* call<RunBody>("POST", `/v1/automations/${automation.body.id}/run`))
-						.body.id
-					yield* until(() => prompts.length > sentBefore)
-
-					const cutStore = automationClient.runStoreFor(cutRun)
-					const meta = cutStore.getRun()
-					if (meta === null) {
-						throw new Error("Expected the cut run")
-					}
-					yield* executor.drivePiece({ runId: cutRun, meta, recovering: true })
-					yield* until(() => cutStore.getRun()?.status === "completed")
-					expect(notesNow.read()).toContain("- fact cut")
-					expect(prompts).toHaveLength(sentBefore + 2)
-					expect(cutStore.getModelSpend()).toEqual({
-						spent_micro_usd: 1000,
-						unpriced_requests: 1,
+					const loseRequest = (automationId: string) =>
+						Effect.gen(function* () {
+							const sentBefore = prompts.length
+							hang = true
+							const cutRun = (yield* call<RunBody>("POST", `/v1/automations/${automationId}/run`))
+								.body.id
+							yield* until(() => prompts.length > sentBefore)
+							const cutStore = automationClient.runStoreFor(cutRun)
+							const meta = cutStore.getRun()
+							if (meta === null) {
+								throw new Error("Expected the cut run")
+							}
+							yield* executor.drivePiece({ runId: cutRun, meta, recovering: true })
+							yield* until(() => cutStore.getRun()?.status !== "running")
+							return {
+								calls: prompts.length - sentBefore,
+								status: cutStore.getRun()?.status,
+								spend: cutStore.getModelSpend(),
+							}
+						})
+					expect(yield* loseRequest(automation.body.id)).toEqual({
+						calls: 1,
+						status: "failed",
+						spend: { spent_micro_usd: 0, unpriced_requests: 1 },
 					})
+					expect(notesNow.read()).not.toContain("- fact cut")
+					expect(yield* loseRequest(withoutLimit.body.id)).toEqual({
+						calls: 2,
+						status: "completed",
+						spend: { spent_micro_usd: 1000, unpriced_requests: 1 },
+					})
+					expect(notesNow.read()).toContain("- fact cut")
 
 					// A request whose usage was stored before the cut keeps its price: a free one leaves a
 					// blocking budget open, for a consolidation and for a model step.
@@ -551,6 +615,59 @@ it(
 					})
 					expect(prompts.at(-1)).toContain("fact first " + "🚀".repeat(4000) + " fact last")
 					expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({ exit: "none" })
+					yield* laterTurn(sessions[7] ?? "", "fact retained")
+					const begin = prompts.length
+					unknown = true
+					const interruptedPrice = yield* cutAndTakeUp(automation.body.id, "usage stored")
+					expect(interruptedPrice.status).toBe("failed")
+					expect(interruptedPrice.spend).toEqual({ spent_micro_usd: 0, unpriced_requests: 1 })
+					expect(prompts).toHaveLength(begin + 1)
+					omitPricingFlag = true
+					const legacyUnknown = yield* cutAndTakeUp(automation.body.id, "usage stored")
+					expect(legacyUnknown.status).toBe("failed")
+					expect(prompts).toHaveLength(begin + 2)
+					omitPricingFlag = false
+					for (const [index, kind] of ["budget_unavailable", "conflict"].entries()) {
+						unknown = kind === "budget_unavailable"
+						handEdits.push((notes) => `${notes}\n- user ${index}`)
+						const merge = yield* runOnce(automation.body.id)
+						expect(prompts).toHaveLength(begin + 3 + index)
+						expect(foldStep(merge)).toMatchObject(
+							unknown
+								? { exit: "error", error: { type: kind } }
+								: { exit: kind, output: { stopped: kind, cost_micro_usd: 1000 } },
+						)
+						expect(notesNow.read()).not.toContain("fact retained")
+					}
+					mergeUnpriced = true
+					handEdits.push(
+						(notes) => notes + "\n- by hand: three",
+						(notes) => notes + "\n- by hand: four",
+					)
+					const mergeUnknown = yield* runOnce(twoCalls.body.id)
+					expect(foldStep(mergeUnknown)).toMatchObject({
+						exit: "error",
+						error: { type: "budget_unavailable" },
+					})
+					expect(usage(mergeUnknown)).toEqual({ spent_micro_usd: 1000, unpriced_requests: 1 })
+					expect(notesNow.read()).not.toContain("fact retained")
+					mergeUnpriced = false
+					unknown = true
+					expect(foldStep(yield* runOnce(withoutLimit.body.id))).toMatchObject({
+						exit: "out",
+						output: { sessions: 1, chunks: 1 },
+					})
+					expect(notesNow.read()).toContain("fact retained")
+					yield* laterTurn(sessions[8] ?? "", "fact distinct")
+					unknown = false
+					free = true
+					unrelatedCharge = true
+					const sameRun = yield* cutAndTakeUp(automation.body.id, "usage stored")
+					expect(sameRun).toMatchObject({
+						status: "completed",
+						spend: { spent_micro_usd: 0, unpriced_requests: 1 },
+					})
+					expect(notesNow.read()).toContain("fact distinct")
 					const askedBefore = prompts.length
 					const reserved = yield* call<{ readonly id: string }>(
 						"POST",
@@ -561,7 +678,14 @@ it(
 					expect(prompts).toHaveLength(askedBefore)
 					expect(tenant.getMemoryByPathV2(store.body.id, "/.checkfu/notes.md")).toBeNull()
 
-					for (const { id } of [automation.body, reserved.body]) {
+					for (const { id } of [
+						automation.body,
+						reserved.body,
+						twoCalls.body,
+						unpriced.body,
+						freeRun.body,
+						withoutLimit.body,
+					]) {
 						expect((yield* call("POST", `/v1/automations/${id}/archive`)).status).toBe(200)
 					}
 					expect((yield* archiveAgent).status).toBe(200)

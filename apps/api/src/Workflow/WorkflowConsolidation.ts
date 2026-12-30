@@ -36,6 +36,7 @@ type ConsolidateNode = Extract<AutomationNode, { readonly type: "consolidate" }>
 /** One model reply and what the provider billed for it. */
 export interface ConsolidationReply {
 	readonly text: string
+	readonly unpriced: boolean
 	readonly cost_micro_usd: number
 	readonly input_tokens: number
 	readonly output_tokens: number
@@ -180,10 +181,18 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 		const sessionsRead = new Set(saved?.sessions)
 		let chunks = saved?.chunks ?? 0
 		let cost = spent.cost_micro_usd
+		let unpriced = spent.unpriced
+		const unavailablePrice = refuse(
+			"budget_unavailable",
+			"A consolidation request has no known price. Use a model with a known price to continue under max_cost_micro_usd.",
+		)
+		const capped = () => node.max_cost_micro_usd !== undefined && cost >= node.max_cost_micro_usd
+		const unknown = () => node.max_cost_micro_usd !== undefined && unpriced
 		let inputTokens = spent.input_tokens
 		let outputTokens = spent.output_tokens
 		const totals = () => ({
 			sessions: [...sessionsRead],
+			...(unpriced ? { unpriced } : {}),
 			chunks,
 			cost_micro_usd: cost,
 			input_tokens: inputTokens,
@@ -216,6 +225,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 		})
 		const ask = (prompt: string) =>
 			Effect.map(complete(prompt), (reply) => {
+				unpriced ||= reply.unpriced
 				cost += reply.cost_micro_usd
 				inputTokens += reply.input_tokens
 				outputTokens += reply.output_tokens
@@ -365,7 +375,10 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 			})
 
 		for (;;) {
-			if (node.max_cost_micro_usd !== undefined && cost >= node.max_cost_micro_usd) {
+			if (unknown()) {
+				return yield* Effect.fail(unavailablePrice)
+			}
+			if (capped()) {
 				return result("out", "budget")
 			}
 			const current = yield* tenant.getMemoryByPathV2(storeId, node.path)
@@ -396,10 +409,13 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				const text =
 					merged.type === "merged"
 						? merged.text
-						: bytesOf(prompt) > MAX_AUTOMATION_DECISION_INPUT_BYTES
+						: unknown() || capped() || bytesOf(prompt) > MAX_AUTOMATION_DECISION_INPUT_BYTES
 							? null
 							: yield* ask(prompt)
 				if (text === null || (yield* write(text, latest, chunk.marks)) === "changed") {
+					if (unknown()) {
+						return yield* Effect.fail(unavailablePrice)
+					}
 					return result("conflict", "conflict")
 				}
 			}

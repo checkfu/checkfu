@@ -573,6 +573,7 @@ it(
 	{ tags: ["acceptance"], timeout: 120_000 },
 	async ({ signal }) => {
 		const text = "first fact " + "🚀".repeat(4000) + " last fact"
+		let reportPrice = true
 		const prompts: Array<string> = []
 		const provider = await startJudgmentProvider((body) => {
 			if (body === "") {
@@ -585,7 +586,12 @@ it(
 			}
 			return {
 				choices: [{ finish_reason: "stop", message: { content: "Both facts" } }],
-				usage: { prompt_tokens: 101, completion_tokens: 12, cost: 0.001, is_byok: false },
+				usage: {
+					prompt_tokens: 101,
+					completion_tokens: 12,
+					...(reportPrice ? { cost: 0.001 } : {}),
+					is_byok: false,
+				},
 			}
 		})
 		const model = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Noted." }))
@@ -678,6 +684,22 @@ it(
 			expect(prompts[0]).toContain(text)
 			expect((await run()).result).toBe("idle")
 			expect(prompts).toHaveLength(1)
+			reportPrice = false
+			const next = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [userMessage("One more completed Session")],
+			})
+			await waitForSession(next.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
+			const unpriced = await run()
+			expect(unpriced.status).toBe("failed")
+			expect(unpriced.steps?.[0]).toMatchObject({
+				exit: "error",
+				error: { type: "budget_unavailable" },
+			})
+			expect(prompts[1]).toContain("One more completed Session")
+			expect((await run()).result).toBe("idle")
+			expect(prompts).toHaveLength(2)
 		} finally {
 			try {
 				await worker?.stop()
