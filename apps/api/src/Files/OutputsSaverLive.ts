@@ -35,6 +35,7 @@ export const OutputsSaveTimeout = Context.Reference<Duration.Input>(
 )
 
 const OUTPUTS_READ_BATCH_BYTES = 2 * 1024 * 1024
+const OUTPUTS_BUFFER_BYTES = 2 * OUTPUTS_READ_BATCH_BYTES
 const OUTPUT_FILE_LOOKUP_CONCURRENCY = 8
 const DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
@@ -46,6 +47,8 @@ const UNSTORED = "It could not be stored."
 const TAKEN = "Another file already holds its id."
 
 const skippedTurn = (reason: string) => ({ status: "skipped" as const, reason })
+
+type Wanted = OutputFile & { readonly id: FileId }
 
 type Changed = { readonly _tag: "Changed" }
 type Unstored = { readonly _tag: "Unstored" }
@@ -114,10 +117,16 @@ export const makeOutputsSaver = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const storeFile = yield* makeStoreFile
 
-	const readBytes = (sessionId: string, turn: number, wanted: ReadonlyArray<OutputFile>) =>
+	const prepareSmall = (
+		sessionId: string,
+		turn: number,
+		wanted: ReadonlyArray<Wanted>,
+		skipped: Array<SkippedOutput>,
+	) =>
 		Effect.gen(function* () {
-			const read = new Map<string, Uint8Array>()
-			let batch: Array<OutputFile> = []
+			const ready: Array<{ readonly file: Wanted; readonly bytes: Uint8Array | undefined }> = []
+			let buffered = 0
+			let batch: Array<Wanted> = []
 			let batchBytes = 0
 			const flush = Effect.gen(function* () {
 				const asked = batch
@@ -134,8 +143,21 @@ export const makeOutputsSaver = Effect.gen(function* () {
 				if (answered === null) {
 					return yield* new OutputsSuperseded()
 				}
-				for (const { path, bytes } of answered) {
-					read.set(path, bytes)
+				const chunks = new Map(answered.map(({ path, bytes }) => [path, bytes]))
+				for (const file of asked) {
+					const bytes = chunks.get(file.path)
+					if (
+						bytes === undefined ||
+						bytes.byteLength !== file.size ||
+						(yield* digest.digestHex(Digest.sha256, bytes)) !== file.sha256
+					) {
+						skipped.push({ path: file.path, reason: CHANGED })
+					} else if (buffered + file.size <= OUTPUTS_BUFFER_BYTES) {
+						buffered += file.size
+						ready.push({ file, bytes })
+					} else {
+						ready.push({ file, bytes: undefined })
+					}
 				}
 			})
 			for (const file of wanted) {
@@ -146,7 +168,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 				batchBytes += file.size
 			}
 			yield* flush
-			return read
+			return ready
 		})
 
 	const capture = Effect.fn("SessionOutputs.capture")(function* (
@@ -187,7 +209,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		}
 		const saved: Array<SavedOutput> = []
 		const skipped: Array<SkippedOutput> = [...listing.skipped]
-		const wanted: Array<OutputFile & { readonly id: FileId }> = []
+		const wanted: Array<Wanted> = []
 		const candidates = yield* Effect.forEach(
 			listing.files,
 			(file) =>
@@ -233,22 +255,15 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		}
 		const smallWanted = wanted.filter((file) => file.size <= OUTPUTS_READ_BATCH_BYTES)
 		const largeWanted = wanted.filter((file) => file.size > OUTPUTS_READ_BATCH_BYTES)
-		const read = yield* readBytes(sessionId, turn, smallWanted)
-		for (const file of smallWanted) {
-			const bytes = read.get(file.path)
-			if (
-				bytes === undefined ||
-				bytes.byteLength !== file.size ||
-				(yield* digest.digestHex(Digest.sha256, bytes)) !== file.sha256
-			) {
-				read.delete(file.path)
-				skipped.push({ path: file.path, reason: CHANGED })
-			}
-		}
+		// Validate the skip budget before writing. Overflow streams through the large-file digest check.
+		const ready = yield* prepareSmall(sessionId, turn, smallWanted, skipped)
 		if (skipped.length > MAX_OUTPUT_FILES) {
 			return skippedTurn(`${skipped.length} outputs could not be saved.`)
 		}
-		if (read.size > 0 || largeWanted.length > 0) {
+		for (const file of largeWanted) {
+			ready.push({ file, bytes: undefined })
+		}
+		if (ready.length > 0) {
 			const meta = yield* sessionClient
 				.forSession(sessionId)
 				.getMeta()
@@ -258,8 +273,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 					? meta.tenantId
 					: yield* tenants.resolveSessionWorkspace(sessionId)
 			const workspaceId = WorkspaceId.make(resolvedWorkspace || DEFAULT_WORKSPACE_ID)
-			for (const file of [...smallWanted.filter(({ path }) => read.has(path)), ...largeWanted]) {
-				const bytes = read.get(file.path)
+			for (const { file, bytes } of ready) {
 				const content_type = Option.getOrElse(
 					Mime.getType(`./${file.path}`),
 					() => DEFAULT_CONTENT_TYPE,

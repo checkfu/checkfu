@@ -18,6 +18,7 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { MAX_OUTPUT_FILES, MAX_OUTPUT_FILE_BYTES } from "../src/Workspace/SessionOutputs.ts"
+import { SessionWorkspaces } from "../src/Workspace/SessionWorkspaces.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -969,6 +970,84 @@ describe("A session's outputs", () => {
 				expect(outputReads.map((read) => read.paths)).toEqual([["a.txt", "b.txt"], ["c.txt"]])
 			}),
 		))
+
+	it("streams small outputs beyond the buffer and skips a file changed after preflight", () =>
+		withSessions(
+			(
+				_apiFetch,
+				{
+					createSession,
+					workspaceFiles,
+					fileStore,
+					outputReads,
+					setBeforeOutputsRead,
+					saveOutputs,
+					outputs,
+				},
+			) =>
+				Effect.gen(function* () {
+					const session = yield* createSession
+					const files = workspaceFiles(session.id)
+					const size = 2 * 1024 * 1024
+					for (const name of ["a", "b", "c", "d"]) {
+						files.set(`${OUTPUTS}/${name}.txt`, name.repeat(size))
+					}
+					setBeforeOutputsRead(() => {
+						if (fileStore.writes() > 0) {
+							files.set(`${OUTPUTS}/c.txt`, "x".repeat(size))
+						}
+					})
+					yield* saveOutputs({ session_id: SessionId.make(session.id), turn: 1 })
+					expect(outputReads.map(({ paths }) => paths)).toEqual([
+						["a.txt"],
+						["b.txt"],
+						["c.txt"],
+						["d.txt"],
+						["c.txt"],
+						["d.txt"],
+					])
+					expect(yield* outputs(session.id)).toMatchObject({
+						status: "saved",
+						files: ["a", "b", "d"].map((name) =>
+							saved(session.id, 1, `${name}.txt`, name.repeat(size), "text/plain"),
+						),
+						skipped: [{ path: "c.txt", reason: "Changed while it was being read." }],
+					})
+				}),
+		))
+
+	it.each(["preflight", "stream"])(
+		"never records a partial output list when superseded during %s",
+		(phase) =>
+			withSessions((_apiFetch, { createSession, workspaceFiles, fileStore, outputs }) =>
+				Effect.gen(function* () {
+					const session = yield* createSession
+					const workspaces = yield* SessionWorkspaces
+					for (const name of ["a", "b", "c"]) {
+						workspaceFiles(session.id).set(`${OUTPUTS}/${name}.txt`, name.repeat(2 * 1024 * 1024))
+					}
+					const saver = yield* makeOutputsSaver.pipe(
+						Effect.provideService(SessionWorkspaces, {
+							...workspaces,
+							readOutputs: (id, turn, files) =>
+								files[0]?.path === "c.txt" &&
+								(phase === "preflight" || files[0]?.offset !== undefined)
+									? Effect.succeed(null)
+									: workspaces.readOutputs(id, turn, files),
+						}),
+					)
+					yield* saver.save({ session_id: SessionId.make(session.id), turn: 1 })
+					expect(yield* outputs(session.id)).toMatchObject({
+						status: "skipped",
+						reason: "A later turn started before the outputs were read.",
+						files: [],
+					})
+					if (phase === "preflight") {
+						expect(fileStore.writes()).toBe(0)
+					}
+				}),
+			),
+	)
 
 	it("saves a reply's outputs before an archive right after it discards the workspace", () =>
 		withSessions(
