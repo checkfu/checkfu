@@ -7,6 +7,9 @@ import { dashboardFetch } from "../dashboard-fetch.ts"
 import { valueOf } from "./query-result.ts"
 
 const Verified = Schema.Struct({
+	permissions: Schema.optionalKey(
+		Schema.Struct({ workspace_default_models_write: Schema.Boolean }),
+	),
 	role: Schema.optionalKey(Schema.Literals(["viewer", "member", "admin", "owner"])),
 })
 const decodeVerified = Schema.decodeUnknownSync(Verified)
@@ -47,6 +50,11 @@ export const mayWrite = (role: RoleResult) => AsyncResult.isSuccess(role) && !is
 /** Whether the role may change what only an admin or owner may. False until the role is known. */
 export const mayAdminister = (role: RoleResult) =>
 	mayWrite(role) && valueOf(role)?.role !== "member"
+
+/** Older deployments omit both the permission and, for root keys, the role. */
+export const mayChangeDefaultModels = (role: RoleResult) =>
+	AsyncResult.isSuccess(role) &&
+	(role.value.permissions?.workspace_default_models_write ?? role.value.role === undefined)
 
 export const accessFailure = <M>(h: Html.H<M>, role: RoleResult, retry: M) =>
 	AsyncResult.isFailure(role)
