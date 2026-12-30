@@ -97,13 +97,6 @@ const checkIdempotencyKey = (key: string | undefined) => {
 		: Effect.fail(toolError("invalid_request_error", `idempotency_key ${invalid}`))
 }
 
-const parseCanonicalApiPath = (raw: string) =>
-	Effect.try({
-		try: () => normalizeApiPath(raw),
-		catch: (error) =>
-			toolError("invalid_request_error", error instanceof Error ? error.message : String(error)),
-	})
-
 const decodeMessageBody = Schema.decodeUnknownOption(MessageAgentBody)
 const decodeSessionRunBody = Schema.decodeUnknownOption(CreateSessionRunBody)
 const decodeStatelessRunBody = Schema.decodeUnknownOption(CreateStatelessRunBody)
@@ -502,10 +495,29 @@ const makeCodeMode = (
 	const searchableCatalog =
 		includesOperation === undefined ? catalog : catalog.filter(includesOperation)
 
+	const modelHint = searchableCatalog.some(({ name }) => name === "models_listModels")
+		? " For IDs containing a slash, use GET /v1/models with query.search set to the full provider/model ID. Set query.include_unusable to true to include unavailable models. Check the returned provider and ID because search matches substrings."
+		: ""
+	const modelPathHint = (path: string) => (path.startsWith("/v1/models/") ? modelHint : "")
+	const parseCanonicalApiPath = (raw: string) =>
+		Effect.try({
+			try: () => normalizeApiPath(raw),
+			catch: (error) =>
+				toolError(
+					"invalid_request_error",
+					(error instanceof Error ? error.message : String(error)) + modelPathHint(raw),
+				),
+		})
+
 	const resolveOperation = (method: HttpMethod.HttpMethod, path: string) => {
 		const matched = findMatchingOperation(catalog, method, path)
 		if (matched === undefined) {
 			const excluded = findMatchingOperation(EXCLUDED_OPERATIONS, method, path)
+			if (method === "GET" && excluded === undefined && modelPathHint(path) !== "") {
+				return Effect.fail(
+					toolError("not_found_error", `MCP has no endpoint GET ${path}.${modelHint}`),
+				)
+			}
 			const offered = [...HttpMethod.all].flatMap((other) => {
 				const operation = findMatchingOperation(searchableCatalog, other, path)
 				return operation === undefined ? [] : [`${other} (${operation.title})`]
@@ -604,7 +616,8 @@ const makeCodeMode = (
 							method: tool.method,
 							path: tool.path,
 							title: tool.title,
-							description: tool.description,
+							description:
+								tool.name === "models_getModel" ? tool.description + modelHint : tool.description,
 							readOnly: tool.readOnly,
 							...(tool.query === undefined ? {} : { query: tool.query }),
 							...(exact && tool.queryFields !== undefined ? { queryFields: tool.queryFields } : {}),
