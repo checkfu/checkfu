@@ -817,7 +817,12 @@ it("delivers a run's model usage again from its alarm when the workspace did not
 					false,
 				),
 			),
-		).toEqual({ spent_micro_usd: 2500, unpriced_requests: 0, stored: false })
+		).toEqual({
+			spent_micro_usd: 2500,
+			unpriced_requests: 0,
+			stored: false,
+			previous: { input_tokens: 8, output_tokens: 3, cost_micro_usd: 2500 },
+		})
 		expect(delivered).toEqual(["arun_1/call_1"])
 	} finally {
 		db.close()

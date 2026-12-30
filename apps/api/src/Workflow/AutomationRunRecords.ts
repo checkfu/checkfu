@@ -265,7 +265,26 @@ const StoredScriptResultSchema = Schema.Struct({
 	}),
 })
 
+const ConsolidationCheckpoint = Schema.Struct({
+	step: Schema.String,
+	requests: Schema.Int,
+	chunks: Schema.Int,
+	sessions: Schema.Array(Schema.String),
+	cost_micro_usd: Schema.Int,
+	input_tokens: Schema.Int,
+	output_tokens: Schema.Int,
+	pending: Schema.optionalKey(
+		Schema.Struct({
+			commit_id: Schema.NullOr(Schema.String),
+			content_sha256: Schema.String,
+			version: Schema.Int,
+		}),
+	),
+})
+export type ConsolidationCheckpoint = typeof ConsolidationCheckpoint.Type
+
 export const StoredRunPositionSchema = Schema.Struct({
+	consolidation: Schema.optionalKey(ConsolidationCheckpoint),
 	public_status: Schema.optionalKey(PublicRunStatusSchema),
 	execution_deadline: Schema.optionalKey(Schema.Finite),
 	active_wait: Schema.optionalKey(Schema.NullOr(StoredActiveWaitSchema)),
@@ -529,6 +548,7 @@ export interface StoredDecision {
 }
 
 export interface StoredRunPosition {
+	readonly consolidation?: ConsolidationCheckpoint
 	readonly public_status?: PublicRunStatus
 	readonly execution_deadline?: number
 	readonly active_wait?: StoredActiveWait | null
@@ -820,6 +840,7 @@ export const withoutRunContents = (
 	const progress = parseRunProgress(details.progress_json)
 	const {
 		script_result: _script,
+		consolidation: _checkpoint,
 		active_wait,
 		pending_join,
 		...position

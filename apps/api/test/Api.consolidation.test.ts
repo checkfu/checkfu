@@ -41,8 +41,8 @@ it(
 		const notesNow = { read: (): string => "" }
 		let hang = false
 		let free = false
-		// where the next drive is cut: once a request's usage is stored, or before a refusal is
-		let cutAt: "usage stored" | "refusal" | undefined
+		let previousObject = false
+		let cutAt: "usage stored" | "committed" | "ack" | "refusal" | undefined
 		const { layer, closeAll, tenantClient, automationClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "Noted.", 1, 1),
 			{
@@ -53,17 +53,31 @@ it(
 						return {
 							...run,
 							recordModelUsage: (usage, priced) =>
-								Effect.tap(run.recordModelUsage(usage, priced), () => {
-									if (cutAt !== "usage stored") {
-										return Effect.void
-									}
-									cutAt = undefined
-									return Effect.never
-								}),
+								Effect.tap(
+									run
+										.recordModelUsage(usage, priced)
+										.pipe(
+											Effect.map(({ previous, ...receipt }) =>
+												previousObject || previous === undefined
+													? receipt
+													: { ...receipt, previous },
+											),
+										),
+									() => {
+										if (cutAt !== "usage stored") {
+											return Effect.void
+										}
+										cutAt = undefined
+										return Effect.never
+									},
+								),
 							patchDetails: (patch) => {
 								if (
-									cutAt !== "refusal" ||
-									patch.progress_json?.includes("budget_reached") !== true
+									(cutAt !== "ack" ||
+										!patch.position_json?.includes('"consolidation"') ||
+										patch.position_json.includes('"pending":{')) &&
+									(cutAt !== "refusal" || !patch.progress_json?.includes("budget_reached")) &&
+									(cutAt !== "committed" || !patch.progress_json?.includes('"stopped":"budget"'))
 								) {
 									return run.patchDetails(patch)
 								}
@@ -299,7 +313,34 @@ it(
 					expect(yield* archiveAgent).toMatchObject(inUse)
 
 					// The budget stops the first run after its first chunk of twenty sessions commits.
-					const first = yield* runOnce(automation.body.id)
+					const until = (done: () => boolean) =>
+						Effect.sync(done).pipe(
+							Effect.repeat({
+								until: (reached) => reached,
+								schedule: Schedule.spaced("20 millis"),
+								times: 250,
+							}),
+						)
+					const executor = yield* AutomationRunExecutor
+					const cutAndTakeUp = (automationId: string, at: NonNullable<typeof cutAt>) =>
+						Effect.gen(function* () {
+							cutAt = at
+							const { id } = (yield* call<RunBody>("POST", `/v1/automations/${automationId}/run`))
+								.body
+							yield* until(() => cutAt === undefined)
+							const runStore = automationClient.runStoreFor(id)
+							const run = runStore.getRun()
+							if (cutAt !== undefined || run === null) {
+								throw new Error("Expected the run to be cut")
+							}
+							yield* executor.drivePiece({ runId: id, meta: run, recovering: true })
+							yield* until(() => runStore.getRun()?.status !== "running")
+							return { id, status: runStore.getRun()?.status, spend: runStore.getModelSpend() }
+						})
+					const interrupted = yield* cutAndTakeUp(automation.body.id, "committed")
+					expect(interrupted.spend).toEqual({ spent_micro_usd: 1000, unpriced_requests: 0 })
+					expect(prompts).toHaveLength(1)
+					const first = (yield* call<RunBody>("GET", `/v1/automation_runs/${interrupted.id}`)).body
 					expect(first).toMatchObject({ status: "succeeded", result: "folded" })
 					expect(foldStep(first)).toMatchObject({
 						exit: "out",
@@ -307,7 +348,9 @@ it(
 						input_tokens: 100,
 						output_tokens: 20,
 					})
-					const second = yield* runOnce(automation.body.id)
+					const recovered = yield* cutAndTakeUp(automation.body.id, "ack")
+					expect(recovered.spend).toEqual({ spent_micro_usd: 1000, unpriced_requests: 0 })
+					const second = (yield* call<RunBody>("GET", `/v1/automation_runs/${recovered.id}`)).body
 					expect(foldStep(second)).toMatchObject({
 						exit: "out",
 						output: { chunks: 1, sessions: 8, stopped: "budget" },
@@ -400,16 +443,8 @@ it(
 					hang = true
 					const cutRun = (yield* call<RunBody>("POST", `/v1/automations/${automation.body.id}/run`))
 						.body.id
-					const until = (done: () => boolean) =>
-						Effect.sync(done).pipe(
-							Effect.repeat({
-								until: (reached) => reached,
-								schedule: Schedule.spaced("20 millis"),
-								times: 250,
-							}),
-						)
 					yield* until(() => prompts.length > sentBefore)
-					const executor = yield* AutomationRunExecutor
+
 					const cutStore = automationClient.runStoreFor(cutRun)
 					const meta = cutStore.getRun()
 					if (meta === null) {
@@ -436,27 +471,13 @@ it(
 							hard_limit,
 							action: "block",
 						})
-					const cutAndTakeUp = (automationId: string, at: NonNullable<typeof cutAt>) =>
-						Effect.gen(function* () {
-							cutAt = at
-							const { id } = (yield* call<RunBody>("POST", `/v1/automations/${automationId}/run`))
-								.body
-							yield* until(() => cutAt === undefined)
-							const runStore = automationClient.runStoreFor(id)
-							const run = runStore.getRun()
-							if (cutAt !== undefined || run === null) {
-								throw new Error("Expected the run to be cut")
-							}
-							yield* executor.drivePiece({ runId: id, meta: run, recovering: true })
-							yield* until(() => runStore.getRun()?.status !== "running")
-							return { status: runStore.getRun()?.status, spend: runStore.getModelSpend() }
-						})
 					const open = yield* budget(1_000_000)
 					expect(open.status).toBe(201)
 					free = true
 					yield* laterTurn(sessions[4] ?? "", "Later: fact free")
 					const known = { spent_micro_usd: 0, unpriced_requests: 0 }
 					expect(yield* cutAndTakeUp(automation.body.id, "usage stored")).toEqual({
+						id: expect.any(String),
 						status: "completed",
 						spend: known,
 					})
@@ -478,6 +499,7 @@ it(
 					})
 					expect(ask.status).toBe(201)
 					expect(yield* cutAndTakeUp(ask.body.id, "usage stored")).toEqual({
+						id: expect.any(String),
 						status: "completed",
 						spend: known,
 					})
@@ -494,6 +516,41 @@ it(
 					expect(yield* cutAndTakeUp(automation.body.id, "refusal")).toMatchObject({ spend: known })
 					expect((yield* call("POST", `/v1/budgets/${spentOut.body.id}/archive`)).status).toBe(200)
 
+					const count = prompts.length
+					const paid = yield* cutAndTakeUp(automation.body.id, "usage stored")
+					expect(paid.spend).toEqual({ spent_micro_usd: 1000, unpriced_requests: 0 })
+					expect(
+						foldStep((yield* call<RunBody>("GET", `/v1/automation_runs/${paid.id}`)).body),
+					).toMatchObject({
+						input_tokens: 100,
+						output_tokens: 20,
+						output: { cost_micro_usd: 1000, chunks: 0, sessions: 0, stopped: "budget" },
+					})
+					expect(prompts).toHaveLength(count + 1)
+					previousObject = true
+					const old = yield* cutAndTakeUp(automation.body.id, "usage stored")
+					expect(
+						foldStep((yield* call<RunBody>("GET", `/v1/automation_runs/${old.id}`)).body),
+					).toMatchObject({ error: { type: "workflow_model_outcome_unconfirmed" } })
+					expect(prompts).toHaveLength(count + 2)
+					previousObject = false
+					yield* runOnce(automation.body.id)
+					yield* laterTurn(sessions[6] ?? "", "fact first " + "🚀".repeat(4000) + " fact last")
+					writeByHand("# Notes\n" + "a".repeat(52_000))
+					const beforeLong = prompts.length
+					const tooLong = yield* runOnce(automation.body.id)
+					expect(foldStep(tooLong)).toMatchObject({
+						exit: "error",
+						error: { type: "workflow_consolidation_message_too_large" },
+					})
+					expect(prompts).toHaveLength(beforeLong)
+					writeByHand("# Notes")
+					expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({
+						exit: "out",
+						output: { sessions: 1 },
+					})
+					expect(prompts.at(-1)).toContain("fact first " + "🚀".repeat(4000) + " fact last")
+					expect(foldStep(yield* runOnce(automation.body.id))).toMatchObject({ exit: "none" })
 					const askedBefore = prompts.length
 					const reserved = yield* call<{ readonly id: string }>(
 						"POST",

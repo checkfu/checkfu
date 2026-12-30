@@ -567,3 +567,123 @@ it(
 		}
 	},
 )
+
+it(
+	"keeps the entire message for consolidation after a notes edit and a Worker restart",
+	{ tags: ["acceptance"], timeout: 120_000 },
+	async ({ signal }) => {
+		const text = "first fact " + "🚀".repeat(4000) + " last fact"
+		const prompts: Array<string> = []
+		const provider = await startJudgmentProvider((body) => {
+			if (body === "") {
+				return { data: [] }
+			}
+			const request = JSON.parse(body) as { messages?: Array<{ content: string }> }
+			const prompt = request.messages?.[0]?.content
+			if (prompt !== undefined) {
+				prompts.push(prompt)
+			}
+			return {
+				choices: [{ finish_reason: "stop", message: { content: "Both facts" } }],
+				usage: { prompt_tokens: 101, completion_tokens: 12, cost: 0.001, is_byok: false },
+			}
+		})
+		const model = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Noted." }))
+		let worker: Awaited<ReturnType<typeof startJudgmentWorker>> | undefined
+		const stages = new Set<string>()
+		const start = (stage?: string) =>
+			startJudgmentWorker(provider.url, model.baseUrl, signal, stage, "https://openrouter.ai")
+		try {
+			worker = await start()
+			stages.add(worker.stage)
+			const { apiJson, createResource, pollResourceReady, waitForSession } = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const credential = await createResource("/v1/provider_credentials", {
+				provider: "openrouter",
+				display_name: "Fold",
+				key: "sk-or-fixture",
+			})
+			const agent = await createResource("/v1/agents", { name: "Review", model: TEST_MODEL })
+			const environment = await createResource("/v1/environments", { name: "Review" })
+			const session = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [userMessage(text)],
+			})
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 30_000, signal)
+			const store = await createResource("/v1/memory_stores", { name: "Team notes" })
+			const memories = `/v1/memory_stores/${store.id}/memories`
+			const notes = await createResource(memories, {
+				path: "/notes.md",
+				content: "a".repeat(52_000),
+			})
+			const automation = await createResource("/v1/automations", {
+				name: "Fold Session",
+				start: "fold",
+				nodes: {
+					fold: {
+						type: "consolidate",
+						agent_id: agent.id,
+						memory_store_id: store.id,
+						path: "/notes.md",
+						model: "lab/small",
+						provider_credential_id: credential.id,
+						max_cost_micro_usd: 1000,
+						then: { out: "done", none: "idle", conflict: null, error: null },
+					},
+					done: { type: "end", result: "folded" },
+					idle: { type: "end", result: "idle" },
+				},
+			})
+			const run = async () => {
+				const queued = await apiJson<{ id: string }>(`/v1/automations/${automation.id}/run`, {
+					method: "POST",
+					signal,
+				})
+				expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+				return pollResourceReady<typeof AutomationRunResource.Encoded>(
+					`/v1/automation_runs/${queued.body.id}`,
+					(r) => r.status === "failed" || r.status === "succeeded",
+					30_000,
+					signal,
+				)
+			}
+			expect((await run()).steps?.[0]).toMatchObject({
+				exit: "error",
+				error: { type: "workflow_consolidation_message_too_large" },
+			})
+			expect(prompts).toHaveLength(0)
+			const entry = `${memories}/${notes.id}`
+			expect(
+				(await apiJson(entry, { method: "POST", body: { content: "# Notes" }, signal })).status,
+			).toBe(200)
+			const stage = worker.stage
+			await worker.crash()
+			worker = await start(stage)
+			expect(await run()).toMatchObject({
+				result: "folded",
+				steps: [
+					{
+						node: "fold",
+						input_tokens: 101,
+						output_tokens: 12,
+						output: { chunks: 1, sessions: 1, cost_micro_usd: 1000, stopped: "budget" },
+					},
+					{ node: "done" },
+				],
+			})
+			expect(prompts[0]).toContain(text)
+			expect((await run()).result).toBe("idle")
+			expect(prompts).toHaveLength(1)
+		} finally {
+			try {
+				await worker?.stop()
+			} finally {
+				await Promise.all([provider.close(), model.close(), removeCrashedRuntimes(stages)])
+			}
+		}
+	},
+)
