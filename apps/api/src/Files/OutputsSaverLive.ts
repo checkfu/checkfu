@@ -22,7 +22,8 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { HarnessLimits } from "../HarnessCall.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
+import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { OutputFile } from "../Workspace/SessionOutputs.ts"
 import { FileStoreError } from "./FileStore.ts"
@@ -224,18 +225,30 @@ export const makeOutputsSaver = Effect.gen(function* () {
 						{ type: "output", path: file.path },
 						file.sha256,
 					)
-					const held = yield* tenants.getFileById(id)
-					return { file, owner: { id, held } }
+					return { file, owner: { id, workspace: yield* tenants.resolveFileWorkspace(id) } }
 				}),
 			{ concurrency: OUTPUT_FILE_LOOKUP_CONCURRENCY },
 		)
+		const owners = candidates.flatMap(({ owner }) => (owner === undefined ? [] : [owner]))
+		const records = new Map<string, ReadonlyMap<string, TenantFileRecord>>()
+		for (const [workspace, group] of Map.groupBy(owners, ({ workspace }) => workspace)) {
+			const files = yield* readFiles(
+				tenants.forTenant(workspace),
+				group.map(({ id }) => id),
+			)
+			records.set(workspace, files)
+		}
 		for (const { file, owner } of candidates) {
 			if (owner === undefined) {
 				skipped.push({ path: file.path, reason: "Its name is too long for a file." })
 				continue
 			}
-			const { id, held } = owner
-			if (held !== null && held.status === "ready") {
+			const { id, workspace } = owner
+			const held = records.get(workspace)?.get(id)
+			if (held !== undefined && held.workspace_id !== workspace) {
+				return skippedTurn(FAILED)
+			}
+			if (held?.status === "ready") {
 				saved.push({
 					path: file.path,
 					file_id: id,
@@ -244,7 +257,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 					content_type: held.content_type,
 					turn: held.origin_turn,
 				})
-			} else if (held !== null && held.status === "deleted") {
+			} else if (held?.status === "deleted") {
 				skipped.push({ path: file.path, reason: "Its saved file was deleted." })
 			} else {
 				wanted.push({ ...file, id })
