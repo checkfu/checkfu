@@ -111,7 +111,9 @@ In `read_write` mounts, file edits sync back to the store on command exit and id
 
 An Automation with one `consolidate` step reads what an Agent's Sessions said and folds it into a notes file. Mount the same store on the Agent, as above, and its next Session reads the notes. Each run reads only messages that no earlier run has read, and a run that finds none makes no model call.
 
-Replace the example IDs. The model runs on the provider credential you name, whose provider must serve Chat Completions. OpenAI and OpenRouter do; Anthropic does not, so a credential for it is refused. `max_cost_micro_usd` is optional: the step stops after the part that brings its spend to that amount, and the next run goes on from there.
+Replace the example IDs. The model runs on the provider credential you name, whose provider must serve Chat Completions. OpenAI and OpenRouter do; Anthropic does not, so a credential for it is refused. Set the optional `max_cost_micro_usd` to stop after the chunk that reaches the cap. If merging a concurrent edit would require another model call at that point, the step takes the `conflict` exit and leaves the chunk for the next run.
+
+With a cap, an unknown request cost stops the step with `budget_unavailable`, even on recovery. A reported zero is free. If a message cannot fit alongside the notes, it stays unread. For `workflow_consolidation_message_too_large`, shorten the notes and retry. Earlier saved chunks remain in the store.
 
 To update the notes every night:
 

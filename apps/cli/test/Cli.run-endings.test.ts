@@ -97,6 +97,8 @@ const world = Effect.gen(function* () {
 			},
 		)
 	return {
+		cli,
+		agent,
 		run,
 		session,
 		channelTest,
@@ -171,6 +173,81 @@ it.live("ends a channel test as its run ended", () =>
 			expect(answered.exitCode, answered.stderr).toBe(0)
 			expect((yield* channelTest("be rejected")).exitCode).toBe(AUTH_EXIT_CODE)
 			expect((yield* channelTest("refuse")).exitCode).toBe(FAILURE_EXIT_CODE)
+		}),
+	),
+)
+
+it.live.each([
+	"refusal",
+	"budget_reached",
+	"budget_unavailable",
+	"unreadable",
+	"queued",
+	"running",
+	"no-wait",
+] as const)("keeps the compact agent message receipt when checking a %s run", (reason) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const { cli, agent } = yield* world
+			const requests: Array<string> = []
+			const status = reason === "running" ? "running" : "queued"
+			const result = yield* cli.run(
+				[
+					"agents",
+					"message",
+					"--agent-id",
+					agent,
+					"--key",
+					"review",
+					"--input",
+					"hello",
+					...(reason === "no-wait" ? ["--no-wait"] : []),
+				],
+				{
+					env,
+					interceptFetch: async (next, request) => {
+						const path = new URL(request.url).pathname
+						requests.push(request.method + " " + path)
+						if (request.method === "GET" && reason === "unreadable") {
+							return Response.json(
+								{ error: { type: "permission_error", message: "Forbidden" } },
+								{ status: 403 },
+							)
+						}
+						const response = await next(request)
+						const body = (await response.json()) as { readonly session_id: string }
+						return Response.json(
+							{
+								...body,
+								status,
+								text: null,
+								stop_reason: null,
+								...(request.method === "GET"
+									? { held_by: reason === "queued" ? null : { type: reason } }
+									: {}),
+							},
+							{ status: response.status },
+						)
+					},
+				},
+			)
+			const receipt = JSON.parse(result.stdout) as { session_id: string; run_id: string }
+			expect(receipt).toMatchObject({ type: "agent_message", status, run_id: expect.any(String) })
+			expect(receipt).not.toHaveProperty("held_by")
+			const held =
+				reason === "refusal" || reason === "budget_reached" || reason === "budget_unavailable"
+			expect(result.exitCode, result.stderr).toBe(
+				held ? FAILURE_EXIT_CODE : reason === "no-wait" ? 0 : RETRY_EXIT_CODE,
+			)
+			if (held) {
+				expect(result.stderr).toContain(reason)
+			}
+			expect(requests).toEqual([
+				"POST /v1/agents/" + agent + "/message",
+				...(reason === "no-wait" || reason === "running"
+					? []
+					: [`GET /v1/sessions/${receipt.session_id}/runs/${receipt.run_id}`]),
+			])
 		}),
 	),
 )

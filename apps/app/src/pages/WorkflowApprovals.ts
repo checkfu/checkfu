@@ -1,3 +1,4 @@
+import { ReadRole, mayWrite, RetryRole, accessFailure } from "../effect-ui/WorkspaceRole.ts"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -50,6 +51,7 @@ const AnswerLink = Schema.Struct({
 	label: Schema.String,
 })
 const Message = UiSchema.TaggedEnum({
+	RetryAccess: {},
 	Navigate: { href: Schema.String },
 	Refresh: {},
 	More: {},
@@ -130,6 +132,7 @@ export const WorkflowApprovals = Html.component({
 		refused: Schema.NullOr(Schema.Struct({ ...AnswerLink.fields, error: Schema.String })),
 	}),
 	queries: {
+		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
 		approvals: {
 			query: ListWorkspaceWorkflowRuns,
 			args: () => ({ wait_kind: "approval" as const }),
@@ -151,12 +154,17 @@ export const WorkflowApprovals = Html.component({
 			),
 		],
 		update: {
+			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 			Refresh: ($) => $.evolve({ refused: null }).run(RefreshWorkspaceWorkflowRuns.make({})),
 			More: ($) => $.loadMore("approvals"),
 			Answer: ($, { href, label, ...answer }) => {
 				const scopeId = visitKey(answer.runId, answer.node, answer.visit, answer.branchId)
-				if ($.model.pending !== null || $.model.confirmed.includes(scopeId)) {
+				if (
+					!mayWrite($.queries.role) ||
+					$.model.pending !== null ||
+					$.model.confirmed.includes(scopeId)
+				) {
 					return $.model
 				}
 				return $.evolve({
@@ -226,6 +234,7 @@ export const WorkflowApprovals = Html.component({
 						Button(h, { variant: "outline" }).on("click", Message.Refresh()).children("Refresh"),
 					],
 				}),
+				accessFailure(h, h.queries.role, Message.RetryAccess()),
 				h.p.children(
 					"Approval steps of your workflows. When an Agent asks before using a tool, the request waits in its Session: ",
 					routeLink(h, WAITING_SESSIONS, Message.Navigate({ href: WAITING_SESSIONS }))
@@ -308,6 +317,9 @@ export const WorkflowApprovals = Html.component({
 										) {
 											return "Expired"
 										}
+										if (!mayWrite(h.queries.role)) {
+											return null
+										}
 										const { id, automation_id, run } = row
 										const name = labelFor(row)
 										const label =
@@ -354,6 +366,8 @@ export const WorkflowApprovals = Html.component({
 	})
 	.pipe(
 		Component.provide([
+			ReadRole.layer,
+			RetryRole.layer,
 			ListWorkspaceWorkflowRuns.layer,
 			AnswerApproval.layer,
 			RefreshWorkspaceWorkflowRuns.layer,

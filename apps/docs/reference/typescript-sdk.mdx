@@ -301,7 +301,7 @@ Each call holds an open event stream. Bun sends at most 256 requests at once, op
 
 ### Answer a tool call in the Effect client
 
-Read the turn until it stops. When it stops with `requires_action`, send a `user.custom_tool_result` for each call and go on after the `seq` of that stop:
+Keep the local calls as you read the turn. After each result, resume from the pause’s `seq` and wait for the updated list of calls. This example returns when only approvals or other tools remain.
 
 ```ts effect-tools.ts
 import { CheckfuClient } from "@checkfu/sdk/effect"
@@ -317,41 +317,53 @@ export const followTurn = (
 ): Effect.Effect<void, CheckfuSdkError, CheckfuClient> =>
 	Effect.gen(function* () {
 		const client = yield* CheckfuClient
-		const events = yield* client.sessions.events.stream(sessionId, { after }).pipe(
-			Stream.takeUntil(
-				(event) =>
-					event.type === "session.status_idle" || event.type === "session.status_terminated",
-			),
-			Stream.runCollect,
-		)
-		for (const event of events) {
-			if (event.type === "agent.message") {
-				yield* Effect.log(event.content.map((block) => block.text).join(""))
+		const calls = new Map<string, unknown>()
+		let cursor = after
+		let answered: string | undefined
+		while (true) {
+			const events = yield* client.sessions.events.stream(sessionId, { after: cursor }).pipe(
+				Stream.takeUntil(
+					(event) =>
+						event.type === "session.status_idle" || event.type === "session.status_terminated",
+				),
+				Stream.runCollect,
+			)
+			for (const event of events) {
+				if (event.type === "agent.message") {
+					yield* Effect.log(event.content.map((block) => block.text).join(""))
+				} else if (
+					event.type === "agent.custom_tool_use" &&
+					event.name === "lookup_order" &&
+					event.mcp_server_name === undefined
+				) {
+					calls.set(event.id, event.input)
+				}
 			}
-		}
-		const end = events.at(-1)
-		if (end?.type !== "session.status_idle" || end.stop_reason.type !== "requires_action") {
-			return
-		}
-		const waiting = new Set<string>(end.stop_reason.event_ids)
-		for (const event of events) {
-			if (event.type === "agent.custom_tool_use" && waiting.has(event.id)) {
-				const answer = yield* lookupOrder(event.input)
-				yield* client.sessions.events.send(sessionId, {
-					events: [
-						{
-							type: "user.custom_tool_result",
-							custom_tool_use_id: event.id,
-							content: [{ type: "text", text: JSON.stringify(answer) }],
-						},
-					],
-				})
-				waiting.delete(event.id)
+			const end = events.at(-1)
+			if (end?.type !== "session.status_idle" || end.stop_reason.type !== "requires_action") {
+				return
 			}
-		}
-		// What is left waits for something else, such as an approval.
-		if (waiting.size === 0) {
-			yield* followTurn(sessionId, end.seq)
+			cursor = end.seq
+			const waiting = end.stop_reason.event_ids
+			if (answered !== undefined && waiting.includes(answered)) {
+				continue
+			}
+			const id = waiting.find((id) => calls.has(id))
+			if (id === undefined) {
+				return
+			}
+			const answer = yield* lookupOrder(calls.get(id))
+			yield* client.sessions.events.send(sessionId, {
+				events: [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: id,
+						content: [{ type: "text", text: JSON.stringify(answer) }],
+					},
+				],
+			})
+			calls.delete(id)
+			answered = id
 		}
 	})
 ```

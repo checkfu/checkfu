@@ -1046,6 +1046,10 @@ describe("sending a message from a session's page", () => {
 		const queue = [
 			input("evt_3", "Use the blue one.", { queue_reason: "running_turn" }),
 			input("evt_4", "Held.", { queue_reason: "held" }),
+			{
+				...input("evt_7", "At capacity.", { queue_reason: "running_session_limit" }),
+				queue_position: 2,
+			},
 			input("evt_5", "Look.", {
 				queue_reason: "running_turn",
 				content: [
@@ -1095,6 +1099,12 @@ describe("sending a message from a session's page", () => {
 			const waiting = () =>
 				within(page.container).findByRole("region", { name: "Waiting messages" })
 			await within(page.container).findByText("Held.")
+			expect(
+				within(await waiting()).getByText("Waiting for another message to continue."),
+			).toBeDefined()
+			expect(
+				within(await waiting()).getByText("Waiting for a running slot · Position 2"),
+			).toBeDefined()
 			const sendNow = { name: /^Send now: / }
 			expect(
 				within(await waiting())

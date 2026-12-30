@@ -28,6 +28,7 @@ const Waiting = Schema.Struct({
 	id: Schema.String,
 	text: Schema.String,
 	images: Schema.Int,
+	reason: Schema.NullOr(Schema.String),
 	/** Whether the running turn can still take it: it waits for that turn alone and has no images. */
 	steerable: Schema.Boolean,
 })
@@ -46,7 +47,7 @@ class ReadSessionQueue extends Query.Service<ReadSessionQueue>()("dashboard/Read
 					path: { session_id: sessionId },
 					...withSignal(signal),
 				})
-				return data.flatMap(({ id, content, scheduled_for, queue_reason }) => {
+				return data.flatMap(({ id, content, scheduled_for, queue_reason, queue_position }) => {
 					if (scheduled_for !== null) {
 						return []
 					}
@@ -56,6 +57,15 @@ class ReadSessionQueue extends Query.Service<ReadSessionQueue>()("dashboard/Read
 							id,
 							text: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
 							images,
+							reason:
+								queue_reason === "held"
+									? "Waiting for another message to continue."
+									: queue_reason === "running_session_limit"
+										? "Waiting for a running slot" +
+											(queue_position === null || queue_position === undefined
+												? ""
+												: " · Position " + queue_position)
+										: null,
 							steerable: queue_reason === "running_turn" && images === 0,
 						},
 					]
@@ -166,7 +176,7 @@ export const SessionQueue = Html.component({
 			return h.section.attrs({ "aria-label": "Waiting messages", ...sx(styles.queue) }).children(
 				h.p.attrs(sx(ui.eyebrow)).children("Waiting"),
 				h.ul.attrs(sx(styles.queue)).children(
-					waiting.map(({ id, text, images, steerable }) => {
+					waiting.map(({ id, text, images, reason, steerable }) => {
 						const sender = h.props.senders[id]
 						const pictures = images === 0 ? [] : [images === 1 ? "1 image" : `${images} images`]
 						const from = sender === undefined ? [] : [`Sent by ${sender}`]
@@ -186,6 +196,7 @@ export const SessionQueue = Html.component({
 									.attrs(sx(styles.text))
 									.children(
 										text,
+										reason === null ? null : h.p.attrs(sx(ui.controlHint)).children(reason),
 										details === "" ? null : h.p.attrs(sx(ui.controlHint)).children(details),
 									),
 								!h.props.writable

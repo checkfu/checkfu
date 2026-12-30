@@ -1,3 +1,4 @@
+import { ReadRole, mayAdminister } from "../effect-ui/WorkspaceRole.ts"
 import { catalog, catalogByKind } from "@checkfu/integrations/catalog"
 import type { CatalogCapability, CatalogEntry, CatalogKind } from "@checkfu/integrations/catalog"
 import { PageHeader } from "@checkfu/ui/collection"
@@ -235,6 +236,7 @@ export const IntegrationCatalog = Html.component({
 		channel_id: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Null,
+	queries: { role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false } },
 	message: Message,
 	restore: false,
 })
@@ -336,7 +338,11 @@ export const IntegrationCatalog = Html.component({
 						.filter((capability) => kind === "all" || capability.kind === kind)
 						.map((capability) => ({
 							surface: capability.surface,
-							action: capability.supported ? setupAction(entry, capability, h.props) : undefined,
+							action:
+								capability.supported &&
+								(capability.surface !== "inference" || mayAdminister(h.queries.role))
+									? setupAction(entry, capability, h.props)
+									: undefined,
 						}))
 					return { ...entry, rows, hasSetup: rows.some(({ action }) => action !== undefined) }
 				})
@@ -463,4 +469,4 @@ export const IntegrationCatalog = Html.component({
 			)
 		},
 	})
-	.pipe(Component.provide(Router.PatchSearch.layer))
+	.pipe(Component.provide([Router.PatchSearch.layer, ReadRole.layer]))

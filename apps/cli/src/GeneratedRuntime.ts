@@ -671,6 +671,20 @@ export const invokeGeneratedOperation = (
 			yield* endWithCheck(spec.cliLabel, request.payload, result)
 			const run = waitedRun(spec.cliLabel, request.payload, result)
 			if (run !== undefined) {
+				// The compact message receipt omits holds. A missed read must not lose the accepted message.
+				if (spec.cliLabel === "agents message" && run.status === "queued") {
+					const held = yield* client.api.sessions
+						.getRun({ params: { session_id: run.session_id, run_id: run.id } })
+						.pipe(
+							Effect.match({
+								onFailure: () => null,
+								onSuccess: (current) => current.held_by ?? null,
+							}),
+						)
+					if (held) {
+						return yield* endWithRun({ ...run, held_by: held }, { sessionKept: true })
+					}
+				}
 				yield* endWithRun(run, { sessionKept: spec.cliLabel !== "runs create" })
 			}
 		}

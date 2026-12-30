@@ -1,3 +1,4 @@
+import { ReadRole, mayAdminister } from "../effect-ui/WorkspaceRole.ts"
 import { agentWrites, environmentWrites } from "../resource-writes-api.ts"
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
@@ -220,6 +221,11 @@ export const SessionResourceSetup = Html.component({
 	events: Events,
 	restore: false,
 	queries: {
+		role: {
+			query: ReadRole,
+			args: ({ props }) => (props.kind === "agent" ? { visit: 0 } : undefined),
+			restore: false,
+		},
 		keys: {
 			query: AgentCredentials,
 			args: ({ props }) => (props.kind === "agent" ? {} : undefined),
@@ -380,7 +386,9 @@ export const SessionResourceSetup = Html.component({
 			const emptyModels =
 				!starter && modelSearch !== ""
 					? "No matching models."
-					: "No models to suggest. Add a provider key on the Models page."
+					: mayAdminister(h.queries.role)
+						? "No models to suggest. Add a provider key on the Models page."
+						: "No models to suggest. Enter a model ID."
 			const retryModels = Button(h, { variant: "outline", size: "sm" })
 				.on("click", Message.RetryModels())
 				.children("Retry model suggestions")
@@ -508,7 +516,9 @@ export const SessionResourceSetup = Html.component({
 												: "Provider credentials could not be loaded.",
 										change: (credential) => Message.ChangedCredential({ credential }),
 										refresh: Message.RefreshModelKeys(),
-										keyAction: addProviderKey(h, Message.AddCredential()),
+										keyAction: mayAdminister(h.queries.role)
+											? addProviderKey(h, Message.AddCredential())
+											: null,
 									})
 								: null,
 							agent
@@ -557,6 +567,7 @@ export const SessionResourceSetup = Html.component({
 	})
 	.pipe(
 		Component.provide([
+			ReadRole.layer,
 			CreateChoice.layer,
 			AgentCredentials.layer,
 			ListModels.layer,
