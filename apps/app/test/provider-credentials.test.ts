@@ -67,6 +67,9 @@ const useSavedCredential = async ({
 	}
 	const scope = "fixture-dashboard-scope"
 	const sent = stubApi(({ method, path, body, headers }) => {
+		if (method === "GET" && path === "/v1/auth/verify") {
+			return { body: { role: "admin" } }
+		}
 		if (method === "GET" && path === "/auth/session") {
 			expect(headers.get(DASHBOARD_SCOPE_HEADER)).toBe(DASHBOARD_SCOPE_REQUEST)
 			return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: scope } }
@@ -255,7 +258,7 @@ describe("replacing a saved key", () => {
 		const page = await mountView("/models", (container) =>
 			BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
 		)
-		await page.findByRole("button", { name: "Revoke Research · OpenAI" })
+		await page.findByText("Research · OpenAI")
 		const changes = () =>
 			sent
 				.filter(({ method }) => method !== "GET")
@@ -344,7 +347,11 @@ describe("replacing a saved key", () => {
 		const { page, changes } = await open("admin", [], { failAccessOnce: true })
 		const retry = await page.findByRole("button", { name: "Retry access check" })
 		expect(page.queryByRole("button", { name: /Replace key/u })).toBeNull()
+		expect(page.queryByRole("button", { name: /Revoke/u })).toBeNull()
+		expect(page.queryByLabelText("API key")).toBeNull()
 		await click(retry)
+		await page.findByLabelText("API key")
+		await page.findByRole("button", { name: "Revoke Research · OpenAI" })
 		await page.findByRole("button", { name: "Replace key of Research · OpenAI" })
 		expect(changes()).toEqual([])
 	})
@@ -353,6 +360,8 @@ describe("replacing a saved key", () => {
 		const { page } = await open(role, [])
 		await settle()
 		expect(page.queryByRole("button", { name: /Replace key/u })).toBeNull()
+		expect(page.queryByRole("button", { name: /Revoke/u })).toBeNull()
+		expect(page.queryByLabelText("API key")).toBeNull()
 	})
 })
 
@@ -429,6 +438,9 @@ it("lists curated, indexed, described and unknown credentials together", async (
 		archived_at: null,
 	}
 	const sent = stubApi(({ method, path }) => {
+		if (method === "GET" && path === "/v1/auth/verify") {
+			return { body: { role: "admin" } }
+		}
 		if (method === "GET" && path === "/auth/session") {
 			return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-scope" } }
 		}

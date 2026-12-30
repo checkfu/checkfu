@@ -167,7 +167,7 @@ export const ProviderCredentialsPanel = Html.component({
 			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			ClickedRefresh: ($) => $.run(Refresh.make()),
 			RequestedRevoke: ($, { credential }) =>
-				$.model.revoking || $.model.savingKey
+				!mayAdminister($.queries.role) || $.model.revoking || $.model.savingKey
 					? $.model
 					: $.evolve({
 							target: credential,
@@ -190,7 +190,8 @@ export const ProviderCredentialsPanel = Html.component({
 			ConfirmedRevoke: ($) => {
 				const { target, revoking } = $.model
 				const inventory = $.queries.credentials
-				return target === null ||
+				return !mayAdminister($.queries.role) ||
+					target === null ||
 					revoking ||
 					!AsyncResult.isSuccess(inventory) ||
 					inventory.waiting ||
@@ -201,7 +202,7 @@ export const ProviderCredentialsPanel = Html.component({
 			Revoked: ($) =>
 				$.evolve({ target: null, revoking: false }).run(HtmlCommand.focus(Title, silent)),
 			RequestedReplace: ($, { credential }) =>
-				$.model.revoking || $.model.savingKey
+				!mayAdminister($.queries.role) || $.model.revoking || $.model.savingKey
 					? $.model
 					: $.evolve({ replacing: credential, replaced: null, target: null, revokeProblem: null }),
 			CanceledReplace: ($) => {
@@ -230,7 +231,7 @@ export const ProviderCredentialsPanel = Html.component({
 		},
 		view: (h, model) => {
 			const { target, revoking, revokeProblem, replacing, savingKey, replaced } = model
-			const mayReplace = mayAdminister(h.queries.role)
+			const canManage = mayAdminister(h.queries.role)
 			const credentials = listOf(h.queries.credentials, (rows) => rows)
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
 			const labelForCredential = credentialLabels(credentials ?? [])
@@ -246,13 +247,15 @@ export const ProviderCredentialsPanel = Html.component({
 						.onMount(FocusFragmentTarget({ anchor: "provider-credentials" }))
 						.children("Model provider credentials"),
 					accessFailure(h, h.queries.role, Message.RetryAccess()),
-					h.p
-						.attrs(sx(ui.hint))
-						.children(
-							"Save a named key, then select it under Model credential below or in the ",
-							h.a.attr("href", "/agents").attrs(sx(ui.link)).children("agent’s settings"),
-							".",
-						),
+					canManage
+						? h.p
+								.attrs(sx(ui.hint))
+								.children(
+									"Save a named key, then select it under Model credential below or in the ",
+									h.a.attr("href", "/agents").attrs(sx(ui.link)).children("agent’s settings"),
+									".",
+								)
+						: null,
 					error === undefined
 						? null
 						: Callout(h, "error", [
@@ -283,7 +286,7 @@ export const ProviderCredentialsPanel = Html.component({
 										.children(labelForCredential(credential)),
 								),
 								h.div.attrs(sx(styles.actions)).children(
-									mayReplace
+									canManage
 										? Button(h, { variant: "ghost", size: "sm" })
 												.ref(ReplaceTrigger.at(credential.id))
 												.attr("aria-label", `Replace key of ${labelForCredential(credential)}`)
@@ -291,7 +294,9 @@ export const ProviderCredentialsPanel = Html.component({
 												.on("click", Message.RequestedReplace({ credential }))
 												.children("Replace key")
 										: null,
-									trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
+									canManage
+										? trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke")
+										: null,
 								),
 							)
 						return [
@@ -302,7 +307,7 @@ export const ProviderCredentialsPanel = Html.component({
 										.attr("role", "status")
 										.children(`The key of ${replaced.display_name} was replaced.`)
 								: null,
-							replacing?.id === credential.id
+							canManage && replacing?.id === credential.id
 								? KeyReplacement(h, {
 										key: `replace-${credential.id}`,
 										props: { credential: replacing },
@@ -320,7 +325,7 @@ export const ProviderCredentialsPanel = Html.component({
 								: null,
 						]
 					}),
-					target === null
+					!canManage || target === null
 						? null
 						: Callout(h, "info", [
 								h.p
@@ -354,14 +359,16 @@ export const ProviderCredentialsPanel = Html.component({
 										.children("Cancel"),
 								),
 							]).attrs({ role: "group", "aria-labelledby": "revoke-provider-description" }),
-					CredentialForm(h, {
-						props: h.props,
-						onEmit: { Saved: () => Message.ClickedRefresh(), Canceled: () => undefined },
-						fallback: (result) =>
-							result._tag === "Failure"
-								? Callout(h, "error", ["Could not load the credential form."])
-								: PendingBlock(h, "Loading credential form", 3),
-					}),
+					canManage
+						? CredentialForm(h, {
+								props: h.props,
+								onEmit: { Saved: () => Message.ClickedRefresh(), Canceled: () => undefined },
+								fallback: (result) =>
+									result._tag === "Failure"
+										? Callout(h, "error", ["Could not load the credential form."])
+										: PendingBlock(h, "Loading credential form", 3),
+							})
+						: null,
 				)
 		},
 	})
