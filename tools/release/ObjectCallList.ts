@@ -16,4 +16,9 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.getFile answer.pending_creation_origin is new and optional",
 		],
 	},
+	{
+		reason:
+			"Only the new guarded delete endpoint calls this method. A previous Worker has no such route. A previous Tenant lacks the method, so the Worker answers 503 without falling back to unconditional deletion. Previous callers keep using deleteUnusedArtifact.",
+		changes: ["TenantDO.deleteUnusedArtifactIfVersion is new"],
+	},
 ]

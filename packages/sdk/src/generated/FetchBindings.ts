@@ -704,6 +704,26 @@ export class ArtifactsResource {
 		)
 	}
 
+	/** Permanently delete an artifact and all of its versions only if expected_version is still the latest version. Returns 409 if the version changed or the artifact is in use. Review the latest version before trying again. Never retry with an unconditional delete. */
+	deleteIfVersion(
+		artifactId: PromiseOperationTypes["artifacts.deleteIfVersion"]["path"]["artifact_id"],
+		params: PromiseOperationTypes["artifacts.deleteIfVersion"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["artifacts.deleteIfVersion"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "artifacts.deleteIfVersion",
+				method: "DELETE",
+				path: "/v1/artifacts/{artifact_id}/delete_if_version",
+				safety: "idempotent",
+				query: ["expected_version"],
+			},
+			{ path: { artifact_id: artifactId }, query: params },
+			options,
+		)
+	}
+
 	/** Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
 	inspectSkill(
 		artifactId: PromiseOperationTypes["artifacts.inspectSkill"]["path"]["artifact_id"],
@@ -11710,6 +11730,12 @@ export interface PromiseOperationTypes {
 	"artifacts.delete": {
 		readonly path: { readonly artifact_id: string }
 		readonly query: never
+		readonly body: never
+		readonly result: JsonArtifactDeleted
+	}
+	"artifacts.deleteIfVersion": {
+		readonly path: { readonly artifact_id: string }
+		readonly query: { readonly expected_version: number }
 		readonly body: never
 		readonly result: JsonArtifactDeleted
 	}

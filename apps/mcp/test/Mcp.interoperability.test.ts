@@ -101,6 +101,25 @@ describe("Code Mode MCP interoperability with @modelcontextprotocol/client", () 
 						)
 						expect(downloaded.status).toBe(200)
 						expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(original)
+						const endpoint = {
+							method: "DELETE",
+							path: `/v1/artifacts/${artifact.id}/delete_if_version`,
+						}
+						const remove = (version: string) =>
+							client.callTool({
+								name: "execute_write",
+								arguments: {
+									endpoints: [endpoint],
+									calls: [{ ...endpoint, query: { expected_version: version } }],
+								},
+							})
+						const stale = await remove("1")
+						expect(stale.isError).toBe(true)
+						expect(JSON.stringify(stale.content)).toContain("conflict_error")
+						expect((await owner.artifacts.retrieve(artifact.id)).version).toBe(2)
+						expect((await remove("2")).structuredContent).toMatchObject({
+							results: [{ status: 200, body: { id: artifact.id, type: "artifact_deleted" } }],
+						})
 					} finally {
 						await client.close()
 						await owner.close()

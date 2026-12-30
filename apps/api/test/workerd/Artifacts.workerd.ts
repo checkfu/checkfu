@@ -291,6 +291,15 @@ it(
 				})
 			).status,
 		).toBe(409)
+		const guarded = `/v1/artifacts/${artifact.id}/delete_if_version`
+		expect((await call("DELETE", guarded)).status).toBe(400)
+		expect((await call("DELETE", guarded + "?expected_version=1")).status).toBe(409)
+		expect(
+			(await json<ArtifactBody>(await call("GET", `/v1/artifacts/${artifact.id}`))).version,
+		).toBe(2)
+		expect((await call("DELETE", guarded + "?expected_version=2")).status).toBe(200)
+		expect((await call("DELETE", guarded + "?expected_version=2")).status).toBe(200)
+		expect((await call("GET", `/v1/artifacts/${artifact.id}`)).status).toBe(404)
 	},
 )
 

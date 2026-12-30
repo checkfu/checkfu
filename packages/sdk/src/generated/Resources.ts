@@ -286,6 +286,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"artifacts", "delete">,
 		EndpointJsonBody<"artifacts", "delete">
 	>
+	readonly "artifacts.deleteIfVersion": OperationShape<
+		EndpointParams<"artifacts", "deleteIfVersion">,
+		RelaxOptionalProps<EndpointQuery<"artifacts", "deleteIfVersion">>,
+		RequestBody<"artifacts", "deleteIfVersion">,
+		EndpointSuccess<"artifacts", "deleteIfVersion">,
+		EndpointJsonSuccess<"artifacts", "deleteIfVersion">,
+		EndpointJsonBody<"artifacts", "deleteIfVersion">
+	>
 	readonly "artifacts.inspectSkill": OperationShape<
 		EndpointParams<"artifacts", "inspectSkill">,
 		RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">>,
@@ -3905,6 +3913,52 @@ export class EffectArtifactsResource {
 							() =>
 								this.#runtime.raw.artifacts.delete({
 									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Permanently delete an artifact and all of its versions only if expected_version is still the latest version. Returns 409 if the version changed or the artifact is in use. Review the latest version before trying again. Never retry with an unconditional delete. */
+	deleteIfVersion(
+		artifactId: PathParam<"artifacts", "deleteIfVersion", "artifact_id">,
+		params: RelaxOptionalProps<EndpointQuery<"artifacts", "deleteIfVersion">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"artifacts", "deleteIfVersion">>, CheckfuSdkError>
+	deleteIfVersion(
+		artifactId: PathParam<"artifacts", "deleteIfVersion", "artifact_id">,
+		params: RelaxOptionalProps<EndpointQuery<"artifacts", "deleteIfVersion">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"artifacts", "deleteIfVersion">, CheckfuSdkError>
+	deleteIfVersion(
+		artifactId: PathParam<"artifacts", "deleteIfVersion", "artifact_id">,
+		params: RelaxOptionalProps<EndpointQuery<"artifacts", "deleteIfVersion">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"artifacts", "deleteIfVersion">
+		| WithResponse<EndpointSuccess<"artifacts", "deleteIfVersion">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("artifacts", "deleteIfVersion", { artifact_id: artifactId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("artifacts.deleteIfVersion", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.artifacts.deleteIfVersion",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.artifacts.deleteIfVersion({
+									params: pathParams,
+									query: {
+										expected_version: params["expected_version"],
+									},
 									responseMode: "decoded-and-response",
 								}),
 						),

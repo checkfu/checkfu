@@ -51,6 +51,73 @@ const upload = async (
 }
 
 describe("files.upload / files.content (hand-written: Forge skips byte bodies)", () => {
+	it.each([17, 16 * 1024 * 1024 + 1])(
+		"keeps upload options from the instant a %i-byte upload starts",
+		async (size) => {
+			const paths: Array<string> = []
+			const requests: Array<[string | null, string | null]> = []
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async (input, init) => {
+					const request = new Request(input, init)
+					const path = new URL(request.url).pathname
+					paths.push(path.replace(file.id, "ID"))
+					requests.push([
+						request.headers.get("x-checkfu-workspace"),
+						request.headers.get("idempotency-key"),
+					])
+					if (path === "/v1/files/uploads") {
+						return Response.json(
+							{
+								id: file.id,
+								type: "file_upload",
+								filename: file.filename,
+								content_type: file.content_type,
+								size,
+								part_size: FILE_PART_BYTES,
+								parts: 3,
+								uploaded_parts: [],
+								expires_at: "2026-11-29T00:00:00.000Z",
+							},
+							{ status: 201 },
+						)
+					}
+					return Response.json({ ...file, size }, { status: 201 })
+				},
+			})
+			const options = {
+				headers: { "x-checkfu-workspace": "original" },
+				idempotencyKey: "original-key",
+				timeout: 30_000,
+			}
+			try {
+				const upload = client.files.upload(
+					{ filename: file.filename, body: new Uint8Array(size) },
+					options,
+				)
+				options.headers["x-checkfu-workspace"] = "changed"
+				options.idempotencyKey = "changed-key"
+				options.timeout = 0
+				await upload
+				expect(paths).toEqual(
+					size === 17
+						? ["/v1/files"]
+						: [
+								"/v1/files/uploads",
+								"/v1/files/ID/parts/1",
+								"/v1/files/ID/parts/2",
+								"/v1/files/ID/parts/3",
+								"/v1/files/ID/complete",
+							],
+				)
+				expect(requests).toEqual(paths.map(() => ["original", size === 17 ? "original-key" : null]))
+			} finally {
+				await client.close()
+			}
+		},
+	)
+
 	it.each(["abort", "closed", "pre-aborted", "response", "effect"])(
 		"releases a pending upload without dispatch on %s",
 		async (mode) => {

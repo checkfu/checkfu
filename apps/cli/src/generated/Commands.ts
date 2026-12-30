@@ -2503,6 +2503,49 @@ const artifactsDeleteCommand = CommandMake(
 	),
 )
 
+const artifactsDeleteIfVersionCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "artifacts delete-if-version",
+	apiGroup: "artifacts",
+	apiEndpoint: "deleteIfVersion",
+	hasBody: false,
+	flags: [
+		{
+			propName: "artifactId",
+			flagName: "artifact-id",
+			wireName: "artifact_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "expectedVersion",
+			flagName: "expected-version",
+			wireName: "expected_version",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const artifactsDeleteIfVersionCommand = CommandMake(
+	"delete-if-version",
+	{
+		artifactId: FlagString("artifact-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Artifact ID"),
+		),
+		expectedVersion: FlagString("expected-version").pipe(
+			FlagWithDescription("Required. Artifact version number"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(artifactsDeleteIfVersionCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Permanently delete an artifact and all of its versions only if expected_version is still the latest version. Returns 409 if the version changed or the artifact is in use. Review the latest version before trying again. Never retry with an unconditional delete.",
+	),
+)
+
 const artifactsInspectSkillCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "artifacts inspect-skill",
 	apiGroup: "artifacts",
@@ -19317,6 +19360,7 @@ export const buildGeneratedResourceCommands = <
 				artifactsCreateCommand,
 				artifactsCreateLinkCommand,
 				artifactsDeleteCommand,
+				artifactsDeleteIfVersionCommand,
 				artifactsInspectSkillCommand,
 				artifactsListCommand,
 				artifactsRetrieveCommand,

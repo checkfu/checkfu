@@ -58,6 +58,7 @@ import type {
 	TenantAuditChainRow,
 	AutomationMemoryStoreRef,
 	TenantArtifactDeletion,
+	TenantConditionalArtifactDeletion,
 	TenantSkillUser,
 	TenantAutomationResourceClaimResult,
 	TenantBudgetCreateResult,
@@ -1090,6 +1091,11 @@ export type TenantObjectShape = {
 		workspaceId: string,
 		id: string,
 	) => Effect.Effect<TenantArtifactDeletion>
+	readonly deleteUnusedArtifactIfVersion: (
+		workspaceId: string,
+		id: string,
+		expectedVersion: number,
+	) => Effect.Effect<TenantConditionalArtifactDeletion>
 	readonly listArtifactsV2: (options: {
 		readonly workspace_id: string
 		readonly name_contains?: string
@@ -1498,6 +1504,10 @@ export const TenantDOLive = TenantDO.make(
 				deleteArtifactV2: (id) => withPurgeAlarm((nowMs) => store().deleteArtifactV2(id, nowMs)),
 				deleteUnusedArtifact: (workspaceId, id) =>
 					withPurgeAlarm((nowMs) => store().deleteUnusedArtifact(workspaceId, id, nowMs)),
+				deleteUnusedArtifactIfVersion: (workspaceId, id, expectedVersion) =>
+					withPurgeAlarm((nowMs) =>
+						store().deleteUnusedArtifactIfVersion(workspaceId, id, expectedVersion, nowMs),
+					),
 				createMemoryStoreV2: (input) =>
 					withRetentionAlarm(
 						(nowMs) => store().createMemoryStoreV2({ ...input, now_ms: nowMs }),

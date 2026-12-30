@@ -23,11 +23,11 @@ const listening = async () => {
 
 it("tells a cut connection and a server's 500 with the state of the connection, and no secret", async () => {
 	const { server, url } = await listening()
+	const logs = ["before\n"]
+	const output: WorkerOutput = { stage: "unit", logs, running: true, url }
+	const notes = makeRequestNotes(new Set([output]))
+	const stop = notes.watch()
 	try {
-		const logs = ["before\n"]
-		const output: WorkerOutput = { stage: "unit", logs, running: true, url }
-		const notes = makeRequestNotes(new Set([output]))
-		notes.watch()
 		const headers = { authorization: "Bearer secret-key" }
 		await (await fetch(url + "/v1/agents", { headers })).text()
 		await pause(120)
@@ -56,6 +56,7 @@ it("tells a cut connection and a server's 500 with the state of the connection, 
 		notes.report("the next test", (message) => written.push(message))
 		expect(written).toHaveLength(1)
 	} finally {
+		stop()
 		server.closeAllConnections()
 		server.close()
 	}
@@ -69,4 +70,28 @@ it("writes nothing for a test that passed and keeps only plain words of a path",
 	notes.report("later", (message) => written.push(message))
 	expect(written).toEqual([])
 	expect(pathWords("/v1/inbound_bindings/ibnd_12?secret=x")).toBe("/v1/inbound_bindings/*")
+})
+
+it("reports requests only inside each suite and counts a reused connection from zero", async () => {
+	const { server, url } = await listening()
+	const notes = makeRequestNotes(new Set())
+	const broken = async () => (await fetch(url + "/v1/broken")).text()
+	try {
+		for (let round = 0; round < 2; round++) {
+			const stop = notes.watch()
+			try {
+				await broken()
+			} finally {
+				stop()
+			}
+			await broken()
+			const written: Array<string> = []
+			notes.report("failure", (message) => written.push(message))
+			expect(written.join("").match(/the server answered 500/gu)).toHaveLength(1)
+			expect(written.join("")).toContain("after 0 earlier requests")
+		}
+	} finally {
+		server.closeAllConnections()
+		server.close()
+	}
 })

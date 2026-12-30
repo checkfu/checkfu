@@ -12677,6 +12677,25 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.delete("deleteIfVersion", "/v1/artifacts/:artifact_id/delete_if_version", {
+			params: artifactParams,
+			query: { expected_version: ArtifactVersionFromString },
+			success: ArtifactDeleted,
+			error: GuardedArchiveErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete an artifact only at the reviewed version")
+			.annotate(
+				OpenApi.Description,
+				"Permanently delete an artifact and all of its versions only if expected_version is still the latest version. Returns 409 if the version changed or the artifact is in use. Review the latest version before trying again. Never retry with an unconditional delete.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "artifacts",
+				"x-forge-method-name": "deleteIfVersion",
+				"x-checkfu-endpoint": { group: "artifacts", endpoint: "deleteIfVersion" },
+				"x-checkfu-mcp": { name: "artifacts_deleteArtifactIfVersion", destructive: true },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.post("createVersion", "/v1/artifacts/:artifact_id/versions", {
 			params: artifactParams,
 			payload: CreateArtifactVersionBody,

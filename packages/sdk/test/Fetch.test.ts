@@ -522,6 +522,7 @@ describe("the fetch client", () => {
 				(binding) => [binding.operationId, binding.requiredQueryParams],
 			),
 		).toEqual([
+			["artifacts.deleteIfVersion", ["expected_version"]],
 			["artifacts.versions.file", ["file"]],
 			["codingTasks.taskArtifacts", ["kind"]],
 			["evalRuns.compare", ["with"]],

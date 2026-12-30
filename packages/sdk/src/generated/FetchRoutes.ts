@@ -57,6 +57,8 @@ export const artifactsCreateLink =
 	"artifacts.createLink POST /v1/artifacts/{artifact_id}/links 24" as SdkFetchRoute<"artifacts.createLink">
 export const artifactsDelete =
 	"artifacts.delete DELETE /v1/artifacts/{artifact_id} 0" as SdkFetchRoute<"artifacts.delete">
+export const artifactsDeleteIfVersion =
+	"artifacts.deleteIfVersion DELETE /v1/artifacts/{artifact_id}/delete_if_version 0 expected_version!" as SdkFetchRoute<"artifacts.deleteIfVersion">
 export const artifactsInspectSkill =
 	"artifacts.inspectSkill GET /v1/artifacts/{artifact_id}/skill 0 version" as SdkFetchRoute<"artifacts.inspectSkill">
 export const artifactsList =

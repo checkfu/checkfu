@@ -299,6 +299,11 @@ export type TenantArtifactDeletion =
 	| { readonly status: "has_skill_users"; readonly users: ReadonlyArray<TenantSkillUser> }
 	| null
 
+/** A version conflict leaves all bytes and references intact and reports the latest version. */
+export type TenantConditionalArtifactDeletion =
+	| TenantArtifactDeletion
+	| { readonly status: "version_conflict"; readonly version: number }
+
 /** A memory store that an Automation names, as its claim records it. */
 export interface AutomationMemoryStoreRef {
 	readonly id: string
@@ -2127,6 +2132,23 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return findLiveAutomationUsing("artifact", id) ?? deleteArtifactV2(id, nowMs)
 		})
 
+	const deleteUnusedArtifactIfVersion = (
+		workspaceId: string,
+		id: string,
+		expectedVersion: number,
+		nowMs?: number,
+	): TenantConditionalArtifactDeletion =>
+		sql.transaction(() => {
+			const current = getArtifactV2(id)
+			if (current === null || current.status === "" || current.workspace_id !== workspaceId) {
+				return null
+			}
+			if (current.version !== expectedVersion) {
+				return { status: "version_conflict", version: current.version }
+			}
+			return deleteUnusedArtifact(workspaceId, id, nowMs)
+		})
+
 	const ownedBytePurge = (jobId: string, workspaceJson: string) => {
 		const kind: ByteKind = jobId.startsWith("byte_purge:file:") ? "file" : "artifact"
 		const id = jobId.slice(`byte_purge:${kind}:`.length)
@@ -2942,6 +2964,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		deleteArtifactV2,
 		skillUsers,
 		deleteUnusedArtifact,
+		deleteUnusedArtifactIfVersion,
 		listArtifactsV2,
 		listArtifactVersionsV2,
 		// Memory Stores & Memories
