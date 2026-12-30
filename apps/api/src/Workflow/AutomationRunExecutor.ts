@@ -158,6 +158,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	// Webhook endpoints hear about the automations and runs they subscribe to; a failed
 	// publication never changes the run.
 	const publishWebhook = (event: {
+		readonly occurred_at?: number
 		readonly event_id: string
 		readonly event_type: WebhookPublicationEventType
 		readonly resource_type: "automation" | "automation_run"
@@ -167,14 +168,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	}) =>
 		webhookEvents === undefined
 			? Effect.void
-			: Effect.flatMap(Clock.currentTimeMillis, (occurred_at) =>
+			: Effect.gen(function* () {
 					// A delivery ID cannot contain a dot, and node IDs may.
-					webhookEvents.publish({
+					return yield* webhookEvents.publish({
 						...event,
 						event_id: event.event_id.replaceAll(".", "_"),
-						occurred_at,
-					}),
-				)
+						occurred_at: event.occurred_at ?? (yield* Clock.currentTimeMillis),
+					})
+				})
 	const publishWebhookEvent = (event: Parameters<typeof publishWebhook>[0]) =>
 		publishWebhook(event).pipe(
 			Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
