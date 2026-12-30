@@ -729,9 +729,14 @@ export const executeChannels = <R>(
 					lock.pendingCreates[file] = request
 					yield* lock.save
 				}
-				const clear = Effect.suspend(() => {
+				const clear = Effect.gen(function* () {
+					// A lost revoke reply can leave only the pending entry to authorize replacement
+					// and carry the old channel's update policy into the next apply.
+					if (planned.lock !== undefined && (yield* readChannel(api, planned.lock.id)) === null) {
+						return
+					}
 					delete lock.pendingCreates[file]
-					return lock.save
+					yield* lock.save
 				})
 				const settings = definition.settings ?? {}
 				const credentialSettings = Object.fromEntries(

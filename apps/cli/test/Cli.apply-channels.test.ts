@@ -865,6 +865,101 @@ describe("checkfu apply with channel files", () => {
 		),
 	)
 
+	for (const cut of ["lost revoke reply", "old credential cleanup", "replacement refusal"]) {
+		it.live(`resumes rotation with the previous update policy after ${cut}`, () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fake = fakeChannels()
+					const files = yield* project
+					const file = "./channels/support.yaml"
+					const fs = yield* FileSystem.FileSystem
+					const yaml = yield* fs.readFileString(files.root + "/channels/support.yaml")
+					yield* files.write("channels/support.yaml", yaml + "agent_updates: keep\n")
+					const prior = row(
+						yield* cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
+							fileSystem: NodeFileSystem.layer,
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+							interceptFetch: fake.intercept,
+						}),
+						file,
+					)?.id
+					const oldCredential = fake.channels.get(prior ?? "")?.credential?.credential_id
+					expect(oldCredential).toBeDefined()
+					yield* files.write("channels/support.yaml", yaml)
+					let inUse = false
+					const apply = (failing = false) =>
+						cli.run(
+							[
+								"apply",
+								"--lock-file",
+								files.lockFile,
+								"--yes",
+								...(failing ? ["--rotate-secrets"] : []),
+								files.root,
+							],
+							{
+								fileSystem: NodeFileSystem.layer,
+								env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+								interceptFetch: async (next, request) => {
+									const path = new URL(request.url).pathname
+									if (request.method === "DELETE" && path.includes("/credentials/")) {
+										for (const channel of fake.channels.values()) {
+											if (channel.credential && path.endsWith(channel.credential.credential_id)) {
+												inUse = true
+											}
+										}
+										if (
+											failing &&
+											cut === "old credential cleanup" &&
+											oldCredential &&
+											path.endsWith(oldCredential)
+										) {
+											return errorEnvelope("conflict_error", "Cleanup paused.", 409)
+										}
+									}
+									if (
+										failing &&
+										cut === "replacement refusal" &&
+										request.method === "POST" &&
+										path === "/v1/inbound_channels"
+									) {
+										return errorEnvelope("invalid_request_error", "Replacement rejected.", 400)
+									}
+									const response = await fake.intercept(next, request)
+									if (
+										failing &&
+										cut === "lost revoke reply" &&
+										request.method === "DELETE" &&
+										path.startsWith("/v1/inbound_channels/")
+									) {
+										return new Response("lost reply", { status: 502 })
+									}
+									return response
+								},
+							},
+						)
+					expect((yield* apply(true)).exitCode).not.toBe(0)
+					expect(fake.channels.size).toBe(0)
+					const interrupted = yield* files.lock
+					expectNoSecrets(interrupted)
+					expect((JSON.parse(interrupted) as Lock).resources[file]?.id).toBe(prior)
+					const recovered = row(yield* apply(), file)
+					expect(recovered?.id).not.toBe(prior)
+					expect(fake.channels.get(recovered?.id ?? "")?.agent_updates).toBe("keep")
+					expect(fake.channels.size).toBe(1)
+					expect(inUse).toBe(false)
+					expect(
+						fake
+							.calls("DELETE", /\/credentials\//u)
+							.some(({ path }) => path.endsWith("/" + oldCredential)),
+					).toBe(true)
+					expect(yield* files.lock).not.toContain("pending_creates")
+					expect(row(yield* apply(), file)?.action).toBe("unchanged")
+				}).pipe(Effect.provide(layer)),
+			),
+		)
+	}
 	it.live("removes the unattached replacement when revocation is interrupted", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
