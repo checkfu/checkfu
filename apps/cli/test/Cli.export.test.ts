@@ -29,14 +29,18 @@ const rows = (result: CliRunResult) => {
 
 const secret = "s3cret-token-never-in-a-file"
 
-const createCredential = (cli: Effect.Success<typeof makeProjectTestServer>, vaultId: string) =>
+const createCredential = (
+	cli: Effect.Success<typeof makeProjectTestServer>,
+	vaultId: string,
+	scope = { match: "exact", targets: ["https://status.example.com/mcp"] },
+) =>
 	Effect.gen(function* () {
 		const credential = yield* cli.run(["vaults:credentials", "create", "--vault-id", vaultId], {
 			stdin: JSON.stringify({
 				display_name: "Status",
 				auth: {
 					type: "static_secret",
-					scope: { match: "exact", targets: ["https://status.example.com/mcp"] },
+					scope,
 					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 					token: secret,
 				},
@@ -75,6 +79,10 @@ describe("checkfu export (KIR-876)", () => {
 					const vault = yield* create(["vaults"], { display_name: "Shop keys" })
 					const vaultId = (JSON.parse(vault.stdout) as { readonly id: string }).id
 					const credentialId = yield* createCredential(cli, vaultId)
+					const machineId = yield* createCredential(cli, vaultId, {
+						match: "prefix",
+						targets: ["https://api.example.com/"],
+					})
 					const office = yield* create(["environments"], {
 						name: "Office",
 						config: {
@@ -103,9 +111,15 @@ describe("checkfu export (KIR-876)", () => {
 					expect(failed.stderr).toContain("Could not write")
 					expect(failed.stderr).toContain("./environments/office.yaml (REGION, MODE)")
 					expect(failed.stderr).not.toContain("value-of-")
-					const agent = yield* create(["agents"], { name: "Helper", model: "fixture-model" })
+					const agent = yield* create(["agents"], {
+						name: "Helper",
+						model: "fixture-model",
+						mcp_servers: [{ type: "url", name: "status", url: "https://status.example.com/mcp" }],
+					})
 					const nightly = yield* create(["automations"], {
 						name: "Nightly report",
+						vault_ids: [vaultId],
+						mcp_server_credentials: [{ mcp_server_name: "status", credential_id: credentialId }],
 						agent: JSON.parse(agent.stdout).id,
 						environment_id: JSON.parse(office.stdout).id,
 						schedule: { type: "cron", expression: "0 2 * * *", timezone: "UTC" },
@@ -137,10 +151,30 @@ describe("checkfu export (KIR-876)", () => {
 							},
 						},
 					})
+					yield* create(["automations"], {
+						name: "Worker",
+						agent: JSON.parse(agent.stdout).id,
+						environment_id: JSON.parse(office.stdout).id,
+						start: "run",
+						nodes: {
+							run: {
+								type: "agent",
+								prompt: "Report",
+								vault_ids: [vaultId],
+								machine_credentials: [{ env: "REPORT_TOKEN", credential_id: machineId }],
+								then: { done: null, error: null, needs_action: null },
+							},
+						},
+					})
 					const all = yield* notes()
+					const credentialNote =
+						all.split("\n").find((line) => line.includes("Vault and credential IDs")) ?? ""
+					expect(credentialNote.split("./automations/worker.yaml")).toHaveLength(2)
+					expect(credentialNote.split("./automations/nightly-report.yaml")).toHaveLength(2)
 					expect(all).toContain("Vault and credential IDs")
 					expect(all).toContain("./automations/publish.yaml")
 					expect(all).not.toContain(credentialId)
+					expect(all).not.toContain(machineId)
 					expect(all).not.toContain(secret)
 					expect(all).toContain("Memory Stores are written without their memories: Customer notes.")
 					expect(all).toContain("checkfu memory-stores:memories create")

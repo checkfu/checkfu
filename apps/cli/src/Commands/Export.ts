@@ -3,6 +3,7 @@ import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import type { LockEntry } from "@checkfu/authoring/lockfile"
 import { resourceKinds } from "@checkfu/authoring/project"
 import type { ResourceKind } from "@checkfu/authoring/project"
+import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -285,6 +286,12 @@ interface ExportedResource {
 	readonly resource: Resource
 }
 
+const hasCredentialBindings = ({
+	mcp_server_credentials,
+	machine_credentials,
+}: Partial<Pick<AutomationSessionInputs, "mcp_server_credentials" | "machine_credentials">>) =>
+	(mcp_server_credentials?.length ?? 0) > 0 || (machine_credentials?.length ?? 0) > 0
+
 /** What the files cannot carry, or carry in plain text. Names only: a variable's value may be a secret. */
 const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<string> => {
 	const names = (kept: (resource: Resource) => boolean) =>
@@ -305,11 +312,13 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 			profiles.push(`./${file}`)
 		}
 		if (
+			hasCredentialBindings(resource) ||
 			resource.polling?.credential !== undefined ||
 			Object.values(resource.nodes).some((node) => {
 				const action = node.type === "each" ? node.do : node
 				return (
 					action.type === "tool" ||
+					(action.type === "agent" && hasCredentialBindings(action)) ||
 					(action.type === "http" && action.credential !== undefined) ||
 					(action.type === "code" && Object.keys(action.tools ?? {}).length > 0)
 				)
@@ -359,7 +368,7 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 		...(credentials.length === 0
 			? []
 			: [
-					`These Automations keep this workspace's Vault and credential IDs. Replace them with the destination IDs before applying ${credentials.join(", ")}.`,
+					`Before applying to another workspace, replace literal Vault and credential IDs with destination IDs in ${credentials.join(", ")}.`,
 				]),
 		...(variables.length === 0
 			? []
