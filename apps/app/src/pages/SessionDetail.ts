@@ -5,10 +5,19 @@ import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Mount, Router, Subscription, UiSchema } from "effect/ui"
+import {
+	Command,
+	Component,
+	Head,
+	Mount,
+	Renderer,
+	Router,
+	Subscription,
+	UiSchema,
+} from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema, Stream } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
@@ -183,19 +192,37 @@ const KeepReadingPlace = Mount.make("dashboard/KeepReadingPlace", {}, (element: 
 	).pipe(Effect.as(Component.noop)),
 )
 
+const measureComposer = (form: HTMLElement) => {
+	form.parentElement?.style.setProperty("--reply-height", `${form.offsetHeight}px`)
+}
+
+const JumpToLatest = Command.make(
+	"dashboard/JumpToLatest",
+	{},
+	Effect.fnUntraced(function* () {
+		const refs = yield* Renderer.Refs
+		const latest = yield* refs.lookup(LatestTranscriptMessage)
+		if (Option.isNone(latest)) {
+			return
+		}
+		// A jump can reach the host before ResizeObserver reports a growing draft.
+		const form = Option.getOrUndefined(yield* refs.lookup(Composer))?.form ?? null
+		if (form !== null) {
+			measureComposer(form)
+		}
+		const host = yield* Html.Host
+		host.scrollIntoView(latest.value, { block: "end" })
+		host.focus(latest.value, { preventScroll: true })
+	}),
+)
+
 const MeasureComposer = Mount.make("dashboard/MeasureComposer", {}, (element: HTMLElement) =>
 	Effect.acquireUseRelease(
 		Effect.sync(() => {
 			const conversation = element.parentElement
-			const measure = () => {
-				conversation?.style.setProperty("--reply-height", `${element.offsetHeight}px`)
-			}
-			const observer = new ResizeObserver(measure)
+			const observer = new ResizeObserver(() => measureComposer(element))
 			observer.observe(element, { box: "border-box" })
-			// A keyboard click can reach Jump to latest before the next resize notification.
-			element.addEventListener("click", measure, true)
 			return () => {
-				element.removeEventListener("click", measure, true)
 				observer.disconnect()
 				conversation?.style.removeProperty("--reply-height")
 			}
@@ -807,14 +834,7 @@ export const SessionDetail = Html.component({
 				case "ShowFiles":
 					return $.run(HtmlCommand.focus(FilesPanel, () => Component.noop))
 				case "JumpToLatest":
-					return $.run(
-						HtmlCommand.scrollIntoView(LatestTranscriptMessage, () => Component.noop, {
-							block: "end",
-						}),
-						HtmlCommand.focus(LatestTranscriptMessage, () => Component.noop, {
-							preventScroll: true,
-						}),
-					)
+					return $.run(JumpToLatest.make().pipe(Command.asNoop))
 				case "ReviewTool": {
 					if (
 						!open ||
