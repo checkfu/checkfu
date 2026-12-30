@@ -51,11 +51,6 @@ export const mayWrite = (role: RoleResult) => AsyncResult.isSuccess(role) && !is
 export const mayAdminister = (role: RoleResult) =>
 	mayWrite(role) && valueOf(role)?.role !== "member"
 
-/** Older deployments omit both the permission and, for root keys, the role. */
-export const mayChangeDefaultModels = (role: RoleResult) =>
-	AsyncResult.isSuccess(role) &&
-	(role.value.permissions?.workspace_default_models_write ?? role.value.role === undefined)
-
 export const accessFailure = <M>(h: Html.H<M>, role: RoleResult, retry: M) =>
 	AsyncResult.isFailure(role)
 		? Callout(h, "error", [

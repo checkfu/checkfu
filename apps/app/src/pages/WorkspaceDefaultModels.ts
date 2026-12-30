@@ -18,7 +18,8 @@ import {
 	WorkspaceModels,
 	workspaceModelChoices,
 } from "../effect-ui/AgentData.ts"
-import { ReadRole, mayChangeDefaultModels } from "../effect-ui/WorkspaceRole.ts"
+import { AsyncResult } from "effect/reactivity"
+import { ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
 import { FocusFragmentTarget, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -309,6 +310,11 @@ export const WorkspaceDefaultModels = Html.component({
 		update: {},
 		view: (h) => {
 			const models = valueOf(h.queries.models)
+			const { role } = h.queries
+			// Older deployments omit both the permission and, for root keys, the role.
+			const writable =
+				AsyncResult.isSuccess(role) &&
+				(role.value.permissions?.workspace_default_models_write ?? role.value.role === undefined)
 			return h.section
 				.attrs({ "aria-labelledby": "workspace-default-models", ...sx(styles.panel) })
 				.children(
@@ -338,7 +344,7 @@ export const WorkspaceDefaultModels = Html.component({
 									props: {
 										alias,
 										current: models[alias],
-										writable: mayChangeDefaultModels(h.queries.role),
+										writable,
 									},
 								}),
 							)),
