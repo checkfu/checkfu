@@ -60,6 +60,7 @@ import {
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
+	parseRunTrigger,
 	readAutomationStats,
 	readAutomationUserState,
 } from "../src/Workflow/AutomationRunRecords.ts"
@@ -4626,6 +4627,65 @@ describe("Automation run recovery after its driver goes silent", () => {
 				const started = yield* start(slot)
 				expect(started).toMatchObject({ status: "started", run_number: 1 })
 				expect(yield* start(slot)).toMatchObject({ status: "duplicate" })
+			}),
+		)
+	})
+
+	it("starts from one revision when a new one is published during the workspace check", async () => {
+		const now = () => 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(now)
+		const automationId = AutomationId.make("auto_revision_during_start")
+		const store = cluster.getAutomationStore(automationId)
+		const definition = (name: string) => ({
+			name,
+			text: `Prompt for ${name}`,
+			graph_json: JSON.stringify({
+				start: "done",
+				nodes: { done: { type: "end", result: name } },
+			} satisfies AutomationGraph),
+			agent_id: "",
+			agent_version: 0,
+			environment_id: "",
+			description: null,
+			schedule_json: null,
+			polling_json: null,
+			platform_config_json: null,
+			session_inputs_json: "{}",
+		})
+		store.create({
+			automationId,
+			workspace: WORKSPACE_ID,
+			parentSessionId: null,
+			scheduleCron: null,
+			metadata: "{}",
+			definition: definition("First"),
+			marks: {},
+		})
+		await withExecutor(cluster, now, ({ executor, tenantMem }) =>
+			Effect.gen(function* () {
+				vi.spyOn(tenantMem.service, "workspacePaused").mockImplementationOnce(() => {
+					store.publishRevision({
+						workspace: WORKSPACE_ID,
+						revision: 1,
+						scheduleCron: null,
+						allowArchived: false,
+						definition: definition("Second"),
+					})
+					return Effect.succeed(false)
+				})
+				const started = yield* startByHand(executor, automationId)
+				expect(store.getDetails().revision).toBe(2)
+				const run = cluster.getRunEntry(started.run_id).controller.store
+				const meta = run.getRun()
+				const revision = run.getDetails().automation_version
+				const saved = store.getVersion(revision)
+				expect(saved).not.toBeNull()
+				expect(parseRunTrigger(meta?.triggerJson ?? "")).toMatchObject({
+					automation_revision: revision,
+					automation_name: saved?.name,
+					text: saved?.text,
+				})
+				expect(meta?.graphJson).toBe(saved?.graph_json)
 			}),
 		)
 	})

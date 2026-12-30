@@ -113,7 +113,7 @@ export const makeRunStart = ({
 		// initRun may commit before its reply is lost. Check the run before giving its slot back.
 		let pendingRunId: string | undefined
 		return Effect.gen(function* () {
-			const config = yield* autoStub.getConfig()
+			const { config, details: current } = yield* autoStub.getRecord([])
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
 			}
@@ -143,7 +143,6 @@ export const makeRunStart = ({
 					? { status: "duplicate" as const, run_id: held }
 					: refusal
 			}
-			const current = yield* autoStub.getDetails()
 			const source = extra?.source
 			const saved = source === undefined ? current : detailsAtStart(current, source.trigger)
 			const pin = saved.agent_profile
