@@ -63,9 +63,7 @@ const MIN_TRANSCRIPT_BYTES = 4096
 const MESSAGE_TYPES = ["user.message", "agent.message"]
 
 const utf8 = new TextEncoder()
-const decoder = new TextDecoder()
 const bytesOf = (text: string) => utf8.encode(text).byteLength
-const cut = (text: string, bytes: number) => decoder.decode(utf8.encode(text).slice(0, bytes))
 
 const refuse = (error_type: string, message: string) =>
 	WorkflowResourceRefused.make({ error_type, message, unrecoverable: false })
@@ -315,8 +313,10 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 			marks: ReadonlyArray<TenantConsolidationMark>,
 		) =>
 			Effect.gen(function* () {
-				const text = cut(content, MAX_MEMORY_CONTENT_BYTES)
-				const measured = yield* measureContent(digest, text)
+				const measured = yield* measureContent(digest, content)
+				if (measured.content_size_bytes > MAX_MEMORY_CONTENT_BYTES) {
+					return "oversized" as const
+				}
 				const precondition: TenantMemoryWritePrecondition =
 					current === null
 						? { type: "if_not_exists" }
@@ -331,7 +331,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				const version = yield* (
 					versionsOf(store)?.writeMemory({
 						path: node.path,
-						content: text,
+						content,
 						author: automationRunAuthor(run_id),
 					}) ?? Effect.succeed(null)
 				)
@@ -353,7 +353,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 						workspace_id,
 						memory_store_id: storeId,
 						path: node.path,
-						content: text,
+						content,
 						content_sha256: measured.content_sha256,
 						content_size_bytes: measured.content_size_bytes,
 						precondition,
@@ -413,7 +413,16 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 				continue
 			}
 			const ours = yield* ask(foldPrompt(base, chunk.transcripts))
-			if ((yield* write(ours, current, chunk.marks)) === "changed") {
+			const written = yield* write(ours, current, chunk.marks)
+			if (written === "oversized") {
+				return yield* Effect.fail(
+					refuse(
+						"workflow_consolidation_result_too_large",
+						`The updated notes exceed ${MAX_MEMORY_CONTENT_BYTES} UTF-8 bytes. Shorten the notes or try another model, then rerun. This chunk was not saved.`,
+					),
+				)
+			}
+			if (written === "changed") {
 				const latest = yield* tenant.getMemoryByPathV2(storeId, node.path)
 				const theirs = latest?.content ?? ""
 				const merged = mergeThreeWay(base, ours, theirs)
@@ -424,7 +433,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 						: unknown() || capped() || bytesOf(prompt) > MAX_AUTOMATION_DECISION_INPUT_BYTES
 							? null
 							: yield* ask(prompt)
-				if (text === null || (yield* write(text, latest, chunk.marks)) === "changed") {
+				if (text === null || (yield* write(text, latest, chunk.marks)) !== "written") {
 					if (unknown()) {
 						return yield* Effect.fail(unavailablePrice)
 					}

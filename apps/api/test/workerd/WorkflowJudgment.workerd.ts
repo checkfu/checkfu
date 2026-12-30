@@ -574,6 +574,7 @@ it(
 	async ({ signal }) => {
 		const text = "first fact " + "🚀".repeat(4000) + " last fact"
 		let price: number | undefined = 0.001
+		let replacement = "Both facts"
 		const prompts: Array<string> = []
 		const provider = await startJudgmentProvider((body) => {
 			if (body === "") {
@@ -585,7 +586,7 @@ it(
 				prompts.push(prompt)
 			}
 			return {
-				choices: [{ finish_reason: "stop", message: { content: "Both facts" } }],
+				choices: [{ finish_reason: "stop", message: { content: replacement } }],
 				usage: {
 					prompt_tokens: 101,
 					completion_tokens: 12,
@@ -755,6 +756,25 @@ it(
 			expect((await apiJson(entry, { signal })).body).toMatchObject({
 				version: current.body.version + 2,
 				content: "Both facts",
+			})
+			price = 0.001
+			await publish("Keep the complete tail")
+			replacement = "a".repeat(99_998) + "🚀"
+			expect((await run()).steps?.[0]).toMatchObject({
+				exit: "error",
+				error: { type: "workflow_consolidation_result_too_large" },
+			})
+			expect((await apiJson(entry, { signal })).body).toMatchObject({
+				version: current.body.version + 2,
+				content: "Both facts",
+			})
+			replacement = "a".repeat(99_996) + "🚀"
+			expect((await run()).result).toBe("folded")
+			expect(prompts[5]).toContain("Keep the complete tail")
+			expect(prompts[6]).toBe(prompts[5])
+			expect((await apiJson(entry, { signal })).body).toMatchObject({
+				version: current.body.version + 3,
+				content: replacement,
 			})
 		} finally {
 			try {
