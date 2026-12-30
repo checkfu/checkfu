@@ -81,6 +81,18 @@ const microUsd = (value: BigDecimal.BigDecimal): number | null => {
 	return BigDecimal.isGreaterThan(rounded, maxCost) ? null : BigDecimal.toNumberUnsafe(rounded)
 }
 
+/** Sums token counts times their per-million dollar rates in decimal, then rounds up once to micro-USD. */
+export const listedTokenCost = (factors: ReadonlyArray<ReadonlyArray<number>>): number | null => {
+	if (!factors.every((term) => term.every(validPrice))) {
+		return null
+	}
+	return microUsd(
+		BigDecimal.sumAll(
+			factors.map((term) => BigDecimal.multiplyAll(term.map(BigDecimal.fromNumberUnsafe))),
+		),
+	)
+}
+
 /** Converts a provider-reported dollar cost into an integer micro-USD `ModelRequestCost`. */
 export const providerReportedCost = (reported: number): ModelRequestCost => {
 	const amount = validPrice(reported)
@@ -185,14 +197,7 @@ export const requestCost = (
 		[rates.cache_write, usage.cacheWrite - longWrite],
 		[rates.input, pricing.long_cache_write_input_multiplier, longWrite],
 	]
-	if (!factors.every((term) => term.every(validPrice))) {
-		return unknown
-	}
-	const amount = microUsd(
-		BigDecimal.sumAll(
-			factors.map((term) => BigDecimal.multiplyAll(term.map(BigDecimal.fromNumberUnsafe))),
-		),
-	)
+	const amount = listedTokenCost(factors)
 	return amount === null ? unknown : { type: "catalog_estimate", micro_usd: amount }
 }
 

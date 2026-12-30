@@ -8,7 +8,7 @@ export type {
 export { catalogModelFacts } from "../Pi/PiModelFacts.ts"
 
 export { isRefusedUncharged } from "../Pi/PiModelUsage.ts"
-export { openRouterReplyCost } from "../Pi/PiRequestPricing.ts"
+export { listedTokenCost, openRouterReplyCost } from "../Pi/PiRequestPricing.ts"
 export { RefreshedPriceTable } from "../Protocol/Pricing.ts"
 export { catalogPricesBehind } from "../Providers/Pricing.ts"
 export { emptyTokenCounts } from "../Protocol/Usage.ts"
