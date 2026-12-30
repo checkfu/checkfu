@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
-import { ResourceEvents, announceSaved } from "../ResourceEvents.ts"
+import { ResourceEvents, announceSaved, artifactNotifications } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { workflowText } from "./WorkflowFiles.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
@@ -57,7 +57,9 @@ export const checkWorkflowArtifact = (digest: Digest.Digest["Service"], node: Ar
 export const makeWorkflowArtifacts = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* ArtifactStore
-	const publishEvent = announceSaved(yield* ResourceEvents)
+	const events = yield* ResourceEvents
+	const publishEvent = announceSaved(events)
+	const { beforeVersion } = artifactNotifications(tenants, events)
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		workspace: WorkspaceId,
@@ -122,6 +124,9 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 		}
 		const built = yield* buildWorkflowArtifact(digest, node.files)
 		yield* store.stage(id, built, null).pipe(Effect.mapError(() => unavailable))
+		yield* beforeVersion(workspace, artifact).pipe(
+			Effect.catchDefect(() => Effect.fail(unavailable)),
+		)
 		const added = yield* tenant.addArtifactVersionV2({
 			id,
 			expected_version: expected,

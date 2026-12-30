@@ -2026,7 +2026,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing === null || existing.status !== "active") {
 				return { status: "not_found" as const }
 			}
-			if (existing.version !== input.expected_version) {
+			if (
+				existing.version !== input.expected_version ||
+				existing.pending_version_at !== undefined
+			) {
 				return { status: "version_conflict" as const }
 			}
 			const ts = input.now_ms ?? now()

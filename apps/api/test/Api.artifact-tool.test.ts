@@ -12,7 +12,7 @@ import { FileStore } from "../src/Files/FileStore.ts"
 import { SessionArtifactSaves } from "../src/SessionArtifactSaves.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { ResourceEvents } from "../src/ResourceEvents.ts"
+import { RepeatsPlatformEvent, ResourceEvents } from "../src/ResourceEvents.ts"
 import { makeWorkflowArtifacts } from "../src/Workflow/WorkflowArtifacts.ts"
 import { makeWorkflowFiles } from "../src/Workflow/WorkflowFiles.ts"
 import {
@@ -1088,6 +1088,99 @@ describe("saving the next version of a mounted artifact", () => {
 			Effect.flatMap(request(apiFetch, "GET", `/v1/artifacts/${id}`), json<ArtifactBody>),
 			({ version, files }) => ({ version, files: files.map(({ path, size }) => [path, size]) }),
 		)
+
+	it.each(["workflow", "mount", "named save"] as const)(
+		"hands off a pending HTTP version before a %s can save another",
+		(writer) =>
+			withSessions((apiFetch, { createSession, createSessionWith, workspaceFiles, save }) =>
+				Effect.gen(function* () {
+					const owner = yield* createSession
+					workspaceFiles(owner.id).set("/workspace/report/a.txt", "first")
+					const id = idIn(yield* save(owner.id, "Report", "/workspace/report"))
+					const sent: Array<{
+						event: Parameters<ResourceEvents["Service"]>[0]
+						origin: unknown
+						repeats: boolean
+					}> = []
+					const recording = Effect.provideService(ResourceEvents, (event, origin) =>
+						Effect.flatMap(RepeatsPlatformEvent, (repeats) => {
+							if (event.event_type !== "artifact.version_added") {
+								return Effect.void
+							}
+							sent.push({ event, origin, repeats })
+							return sent.length <= 2 ? Effect.die(new Error("offline")) : Effect.void
+						}),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(recording)
+					const add = request(fetch, "POST", `/v1/artifacts/${id}/versions`, {
+						version: 1,
+						files: [{ path: "a.txt", content: "second" }],
+					})
+					expect((yield* add).status).toBe(500)
+					const session = writer === "mount" ? yield* createSessionWith([writable(id)]) : owner
+					const saves = yield* SessionArtifactSaves.pipe(recording)
+					const file = yield* saves.sessionFileSave(
+						session.id,
+						1,
+						captured("b.txt"),
+						new TextEncoder().encode("third"),
+					)
+					if (!file.ok) {
+						throw new Error(file.message)
+					}
+					const files = [{ path: "b.txt", file_id: file.file_id }]
+					const workflow = yield* makeWorkflowArtifacts.pipe(recording)
+					const automation = AutomationId.make("auto_pending")
+					const write =
+						writer === "workflow"
+							? workflow(DEFAULT_WORKSPACE_ID, automation, "arun_pending", "save", {
+									type: "artifact",
+									action: "save",
+									artifact_id: id,
+									expected_version: "2",
+									files: [{ path: "b.txt", content: "third" }],
+									then: { out: null, error: null, conflict: null },
+								}).pipe(
+									Effect.map(({ exit }) => exit === "out"),
+									Effect.orElseSucceed(() => false),
+								)
+							: Effect.map(
+									writer === "mount"
+										? saves.sessionArtifactUpdate(session.id, 1, FOLDER, files, [])
+										: saves.sessionArtifactSave(session.id, 1, "Report", files, ""),
+									(result) => result.ok,
+								)
+					expect(yield* write).toBe(false)
+					expect(yield* readFolder(apiFetch, id)).toEqual({ version: 2, files: [["a.txt", 6]] })
+					expect(yield* write).toBe(true)
+					expect(yield* readFolder(apiFetch, id)).toEqual({
+						version: 3,
+						files:
+							writer === "mount"
+								? [
+										["a.txt", 6],
+										["b.txt", 5],
+									]
+								: [["b.txt", 5]],
+					})
+					expect((yield* add).status).toBe(409)
+					const original = sent[0]?.event
+					expect(original?.event_id).toBe(`evt_artifact_${id}_2`)
+					expect(sent.slice(1)).toEqual([
+						{ event: original, origin: null, repeats: true },
+						{ event: original, origin: null, repeats: true },
+						{
+							event: expect.objectContaining({ event_id: `evt_artifact_${id}_3` }),
+							repeats: false,
+							origin:
+								writer === "workflow"
+									? { automation_id: automation, run_id: "arun_pending" }
+									: { session_id: session.id, turn: 1 },
+						},
+					])
+				}),
+			),
+	)
 
 	it("keeps a folder of any files from one session to the next", () =>
 		withSessions(

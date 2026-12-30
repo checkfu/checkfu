@@ -970,7 +970,7 @@ describe("TenantDO SQLite store", () => {
 				creation_request: "first",
 				pending_creation: true,
 			})
-			for (const version of [2, 3]) {
+			const append = (version: number) =>
 				store.addArtifactVersionV2({
 					...contents,
 					expected_version: version - 1,
@@ -978,7 +978,11 @@ describe("TenantDO SQLite store", () => {
 					publish_version: true,
 					now_ms: version * 10,
 				})
-			}
+			expect(append(2).status).toBe("ok")
+			expect(append(3).status).toBe("version_conflict")
+			expect(store.getArtifactV2(id)).toMatchObject({ version: 2, pending_version_at: 20 })
+			store.confirmResourceEvent(id, "artifact.version_added", 2)
+			expect(append(3).status).toBe("ok")
 			sql.exec("UPDATE artifacts_v2 SET updated_at = 40 WHERE id = ?", id)
 			store.confirmResourceEvent(id, "artifact.version_added", 2)
 			expect(store.getArtifactV2(id)).toMatchObject({

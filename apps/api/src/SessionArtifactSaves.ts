@@ -32,7 +32,7 @@ import {
 } from "./Http/ArtifactsHandlers.ts"
 import type { ResolvedFiles } from "./Http/ArtifactsHandlers.ts"
 import { reject } from "./Http/HttpHelpers.ts"
-import { ResourceEvents } from "./ResourceEvents.ts"
+import { ResourceEvents, artifactNotifications } from "./ResourceEvents.ts"
 import { ResourceInputError } from "./ResourceInputError.ts"
 import { SessionClient } from "./Session/SessionClient.ts"
 import { SessionResources } from "./SessionResources.ts"
@@ -135,6 +135,13 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
 	const publishEvent = yield* ResourceEvents
+	const { beforeVersion } = artifactNotifications(tenants, publishEvent)
+	const publishPending = (workspace: WorkspaceId, state: TenantArtifactRecord) =>
+		beforeVersion(workspace, state).pipe(
+			Effect.catchDefect(() =>
+				reject(500, "The previous artifact notification could not be sent. Try saving again."),
+			),
+		)
 
 	const workspaceOf = (sessionId: string): Effect.Effect<WorkspaceId> =>
 		Effect.gen(function* () {
@@ -392,6 +399,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						}
 						yield* copyIn(id, own, null)
 						yield* stage(id, built, null)
+						yield* publishPending(workspaceId, current)
 						const ended = yield* stopped(sessionId, turn)
 						if (ended !== undefined) {
 							return ended
@@ -609,6 +617,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							}
 							yield* copyIn(id, resolved, null)
 							yield* stage(id, built, null)
+							yield* publishPending(workspaceId, state)
 							const ended = yield* stopped(sessionId, turn)
 							if (ended !== undefined) {
 								return ended
