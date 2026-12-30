@@ -6194,6 +6194,11 @@ const Auth = HttpApiGroup.make("auth")
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
 			success: Schema.Struct({
 				type: Schema.Literal("authentication_verified"),
+				workspace_id: Schema.optionalKey(
+					WorkspaceId.annotate({
+						description: "Effective workspace selected by this credential and request.",
+					}),
+				),
 				role: Schema.optionalKey(
 					MemberRole.annotate({
 						description:

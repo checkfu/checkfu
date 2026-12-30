@@ -83,7 +83,7 @@ export const channelHash = (channel: InboundChannel): string => hashJson(channel
 const same = (left: unknown, right: unknown) =>
 	canonicalProjectJson(left) === canonicalProjectJson(right)
 
-const readChannel = (api: Api, id: string) =>
+export const readChannel = (api: Api, id: string) =>
 	api.inbound_channels
 		.get({ params: { channel_id: id } })
 		.pipe(

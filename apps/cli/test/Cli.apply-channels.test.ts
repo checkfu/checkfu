@@ -543,7 +543,7 @@ describe("checkfu apply with channel files", () => {
 					},
 				})
 				const lock = JSON.parse(yield* files.lock) as Lock
-				expect(lock.version).toBe(2)
+				expect(lock.version).toBe(3)
 				expect(lock.resources[file]).toMatchObject({
 					kind: "channel",
 					id: created?.id,

@@ -19,6 +19,8 @@ import { AUTH_EXIT_CODE, CliFailure, isApiErrorEnvelope, usageError } from "../E
 import { executePlan } from "../Project/Execute.ts"
 import {
 	inheritedLockfileNote,
+	lockConflict,
+	projectTarget,
 	locateLockfile,
 	projectFolder,
 	readLockfile,
@@ -413,19 +415,30 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			)
 		}
 		const client = yield* getClient
-		const state: ProjectLockfile = locked ?? { version: 1, base_url: client.baseUrl, resources: {} }
-		if (state.base_url !== client.baseUrl) {
+		if (locked !== undefined && locked.base_url !== client.baseUrl) {
 			return yield* usageError(
-				`${lockFile} belongs to ${state.base_url}, and this command uses ${client.baseUrl}. To apply there, add --base-url ${state.base_url}. If that deployment now answers at ${client.baseUrl}, change base_url in the file. To apply to another deployment, pass --lock-file with a new name.`,
+				`${lockFile} belongs to ${locked.base_url}, and this command uses ${client.baseUrl}. To apply there, add --base-url ${locked.base_url}. If that deployment now answers at ${client.baseUrl}, change base_url in the file. To apply to another deployment, pass --lock-file with a new name.`,
 			)
 		}
-		const planned = yield* planProject(
-			client,
-			project,
-			state,
-			options,
-			path.join(path.relative(path.resolve(), root), "checkfu-lock.second.json"),
-		)
+		const secondLock = path.join(path.relative(path.resolve(), root), "checkfu-lock.second.json")
+		const target = yield* projectTarget(client)
+		const conflict = yield* lockConflict(client, locked, target, lockFile, secondLock)
+		if (conflict !== undefined) {
+			if (options.dryRun) {
+				const keys = [...project.resources, ...project.channels].map(({ key }) => key)
+				return yield* renderOutput(
+					[...keys, ...project.missing].map((file) => ({
+						file,
+						action: "blocked",
+						id: locked?.resources[file]?.id,
+						reason: conflict,
+					})),
+				)
+			}
+			return yield* usageError(conflict)
+		}
+		const state: ProjectLockfile = { resources: {}, ...locked, ...target }
+		const planned = yield* planProject(client, project, state, options, secondLock)
 		const models = yield* checkModels(client.api, planned)
 		for (const line of models.lines) {
 			yield* writeStderrLine(line)

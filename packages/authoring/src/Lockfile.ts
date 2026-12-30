@@ -1,5 +1,5 @@
 import { AgentProfileName, InboundChannelId } from "@checkfu/sdk/Api"
-import { CredentialId, PositiveInt, ResourceId, VaultId } from "@checkfu/sdk/Schemas"
+import { CredentialId, PositiveInt, ResourceId, VaultId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { ChannelDefinition } from "./Channel.ts"
 import { duplicateJsonMember } from "./JsonMembers.ts"
@@ -174,15 +174,21 @@ export const ProjectLockfile = Schema.String.check(
 	Schema.decodeTo(
 		Schema.fromJsonString(
 			Schema.Struct({
-				// Version 2 adds channel entries.
-				version: Schema.Literals([1, 2]),
+				// A CLI that predates workspace binding must refuse a bound lock.
+				version: Schema.Literals([1, 2, 3]),
+				workspace_id: Schema.optionalKey(WorkspaceId),
 				base_url: Schema.String,
 				resources: settledResources,
 				pending_creates: Schema.optionalKey(pendingCreates),
 			}).check(
 				Schema.makeFilter(
+					({ version, workspace_id }) =>
+						(version === 3) === (workspace_id !== undefined) ||
+						"Only a version 3 project lock can name a workspace, and it must name one.",
+				),
+				Schema.makeFilter(
 					({ version, resources }) =>
-						version === 2 ||
+						version !== 1 ||
 						!Object.values(resources).some(({ kind }) => kind === "channel") ||
 						"A version 1 project lock cannot record channels.",
 				),
@@ -200,9 +206,15 @@ const sorted = <A>(entries: Readonly<Record<string, A>>) =>
 	)
 
 export const formatProjectLockfile = (state: ProjectLockfile): string => {
-	const { version: _version, pending_creates, resources, base_url } = state
+	const { workspace_id, pending_creates, resources, base_url } = state
 	const body = {
-		version: Object.values(resources).some(({ kind }) => kind === "channel") ? 2 : 1,
+		version:
+			workspace_id !== undefined
+				? 3
+				: Object.values(resources).some(({ kind }) => kind === "channel")
+					? 2
+					: 1,
+		workspace_id,
 		base_url,
 		resources: sorted(resources),
 		...(pending_creates === undefined || Object.keys(pending_creates).length === 0

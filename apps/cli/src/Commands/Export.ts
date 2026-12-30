@@ -16,7 +16,7 @@ import { listAll } from "../ChannelSetup.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { channelHash, channelRequirements } from "../Project/Channels.ts"
-import { withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
+import { projectTarget, withProjectLock, writeLockfile } from "../Project/Lockfile.ts"
 import { hashOf } from "../Project/Plan.ts"
 import {
 	automationDependencyIds,
@@ -374,7 +374,8 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 		}
 		const kinds = resourceKinds.filter((kind) => named.includes(directories[kind]))
 		const client = yield* getClient
-		const { api, baseUrl } = client
+		const { api } = client
+		const binding = yield* projectTarget(client)
 		const files = new Map<string, Exported>()
 		const taken = new Set<string>()
 		const resources: Array<ExportedResource> = []
@@ -543,7 +544,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					lock[`./${file}`] = entry
 					rows.push({ file: `./${file}`, kind: entry.kind, id: entry.id })
 				}
-				yield* writeLockfile(physicalFile, { version: 1, base_url: baseUrl, resources: lock })
+				yield* writeLockfile(physicalFile, { ...binding, resources: lock })
 				return rows
 			}),
 		)

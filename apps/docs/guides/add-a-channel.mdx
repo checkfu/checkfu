@@ -100,7 +100,7 @@ Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels 
 - Updating `agent`, `environment`, `senders`, `agent_updates`, `sender_vaults`, or `connection_requests` patches the channel in place.
 - Changing `channel`, a non-secret binding input, or a secret's variable name replaces the channel. The new channel has another receiver URL, and the links of its senders and its open pairing codes are gone: link those people again. The plan row says how many senders are linked.
 - `--rotate-secrets` re-reads every channel's secrets and replaces each channel, with the same loss; `--prune` revokes removed files.
-- Tracking a channel upgrades `checkfu-lock.json` to version 2 (storing the channel ID, Vault credential reference, and variable names—never secret values). Older CLIs refuse v2 lockfiles.
+- Tracking a channel saves its ID, Vault credential reference and variable names in `checkfu-lock.json`. Secret values stay out of the lockfile. Version 3 records the workspace ID. Older servers that omit it use version 2 for projects with channels. Update the CLI on each machine that uses the lockfile.
 
 ## What remains at the vendor
 

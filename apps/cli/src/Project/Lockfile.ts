@@ -9,11 +9,60 @@ import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
-import { configError, usageError } from "../Errors.ts"
+import type { CheckfuClient } from "../Client.ts"
+import { configError, formatClientError, usageError } from "../Errors.ts"
 import { decodeUtf8Strict } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { writePrivate } from "../PrivateFile.ts"
+import { readChannel } from "./Channels.ts"
+import { readRemote } from "./Resources.ts"
 import { fileType } from "./Source.ts"
+
+export const projectTarget = ({ api, baseUrl }: CheckfuClient) =>
+	Effect.mapBoth(api.auth.verify(), {
+		onFailure: formatClientError,
+		onSuccess: ({ workspace_id }) =>
+			workspace_id === undefined
+				? { version: 1 as const, base_url: baseUrl }
+				: { version: 3 as const, base_url: baseUrl, workspace_id },
+	})
+
+export const lockConflict = (
+	client: CheckfuClient,
+	state: ProjectLockfile | undefined,
+	target: Effect.Success<ReturnType<typeof projectTarget>>,
+	lockFile: string,
+	secondLock: string,
+) =>
+	Effect.gen(function* () {
+		if (state === undefined) {
+			return undefined
+		}
+		if (target.version !== 3) {
+			return state.workspace_id === undefined
+				? undefined
+				: `This deployment did not identify its workspace. Upgrade the server before using ${lockFile}.`
+		}
+		if (state.workspace_id !== undefined) {
+			return state.workspace_id === target.workspace_id
+				? undefined
+				: `This lock file belongs to another workspace, pass --lock-file ${JSON.stringify(secondLock)} to give this one its own.`
+		}
+		if (Object.keys(state.pending_creates ?? {}).length > 0) {
+			return `${lockFile} has unconfirmed creates and no workspace ID. Confirm which workspace received them before setting version to 3 and workspace_id to that workspace's ID. Keep the pending creates and their keys.`
+		}
+		// Selected files cannot vouch for the other IDs that will be saved under the new binding.
+		for (const [file, entry] of Object.entries(state.resources)) {
+			const resource =
+				entry.kind === "channel"
+					? yield* readChannel(client.api, entry.id)
+					: yield* readRemote(client.api, entry.kind, entry.id)
+			if (resource === null) {
+				return `Cannot verify ${file} from ${lockFile} in this workspace. Check the workspace and API key before upgrading this lock file.`
+			}
+		}
+		return undefined
+	})
 
 const mutexDirectoryName = ".checkfu-apply-locks"
 

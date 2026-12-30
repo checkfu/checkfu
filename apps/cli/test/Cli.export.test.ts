@@ -259,6 +259,7 @@ describe("checkfu export (KIR-876)", () => {
 					expect(requests.sort()).toEqual([
 						"/v1/agents",
 						"/v1/agents",
+						"/v1/auth/verify",
 						"/v1/automations",
 						"/v1/budgets",
 						"/v1/environments",
@@ -281,6 +282,81 @@ describe("checkfu export (KIR-876)", () => {
 					expect(fresh.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
 						exported.map(({ file }) => `create ${file}`).sort(),
 					)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("refuses a new selected file under another workspace's lock on the same host", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const first = path.join(root, "first.yaml")
+					const next = path.join(root, "next.yaml")
+					const fileSystem = NodeFileSystem.layer
+					const create = yield* cli.run(["workspaces", "create", "--name", "second"])
+					expect(create.exitCode, create.stderr).toBe(0)
+					const workspace = (JSON.parse(create.stdout) as { readonly id: string }).id
+					const issued = yield* cli.run(["api-keys", "create"], {
+						stdin: JSON.stringify({ name: "Scoped", workspace_id: workspace }),
+					})
+					expect(issued.exitCode, issued.stderr).toBe(0)
+					const key = (JSON.parse(issued.stdout) as { readonly secret: string }).secret
+					expect(key).toBeDefined()
+					const scoped = { fileSystem, env: { CHECKFU_API_KEY: key } }
+					yield* fs.writeFileString(first, "type: environment\nname: Original\n")
+					yield* fs.writeFileString(next, "type: environment\nname: Another\n")
+					const apply = ["apply", "--lock-file", lock]
+					rows(yield* cli.run([...apply, "--yes", first], scoped))
+					const before = yield* fs.readFileString(lock)
+					const refused = yield* cli.run([...apply, "--yes", "--force", next], { fileSystem })
+					expect(refused.exitCode, refused.stderr).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("another workspace")
+					expect(yield* fs.readFileString(lock)).toBe(before)
+					expect(JSON.parse(before)).toMatchObject({ version: 3, workspace_id: workspace })
+					expect(before).not.toContain(key)
+					expect(
+						rows(yield* cli.run([...apply, "--dry-run", "--force", next], { fileSystem })),
+					).toMatchObject([{ action: "blocked" }])
+					expect(JSON.parse((yield* cli.run(["environments", "list"])).stdout)).toMatchObject({
+						data: [],
+					})
+					const oldServer = {
+						...scoped,
+						interceptFetch: (
+							nextRequest: (request: Request) => Promise<Response>,
+							request: Request,
+						) =>
+							new URL(request.url).pathname === "/v1/auth/verify"
+								? Promise.resolve(Response.json({ type: "authentication_verified" }))
+								: nextRequest(request),
+					}
+					const unknown = yield* cli.run([...apply, "--yes", next], oldServer)
+					expect(unknown.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(unknown.stderr).toContain("did not identify its workspace")
+					expect(yield* fs.readFileString(lock)).toBe(before)
+					const legacy = JSON.stringify({
+						...JSON.parse(before),
+						version: 1,
+						workspace_id: undefined,
+					})
+					yield* fs.writeFileString(lock, legacy)
+					const wrong = yield* cli.run([...apply, "--yes", "--force", next], { fileSystem })
+					expect(wrong.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(wrong.stderr).toContain("Cannot verify")
+					expect(yield* fs.readFileString(lock)).toBe(legacy)
+					expect(rows(yield* cli.run([...apply, "--dry-run", first], oldServer))).toMatchObject([
+						{ action: "unchanged" },
+					])
+					rows(yield* cli.run([...apply, "--yes", next], scoped))
+					expect(JSON.parse(yield* fs.readFileString(lock))).toMatchObject({
+						version: 3,
+						workspace_id: workspace,
+					})
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))
@@ -464,8 +540,10 @@ describe("checkfu export (KIR-876)", () => {
 					const fileSystem = NodeFileSystem.layer
 					const incomplete = yield* cli.run(args, {
 						fileSystem,
-						interceptFetch: () =>
-							Promise.resolve(Response.json({ type: "list", data: [], next_page: "1:more" })),
+						interceptFetch: (next, request) =>
+							new URL(request.url).pathname === "/v1/agents"
+								? Promise.resolve(Response.json({ type: "list", data: [], next_page: "1:more" }))
+								: next(request),
 					})
 					expect(incomplete.exitCode, incomplete.stderr).toBe(USAGE_EXIT_CODE)
 					expect(incomplete.stderr).toContain("Listing exceeded")

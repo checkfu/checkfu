@@ -2310,7 +2310,7 @@ it.each([
 					const replayed = yield* apply([source], ["--yes"], {
 						interceptFetch: async (next, request) => {
 							if (!readsModel(request)) {
-								methods.push(request.method)
+								methods.push(`${request.method} ${new URL(request.url).pathname}`)
 							}
 							const response = await next(request)
 							if (request.method === "POST") {
@@ -2319,7 +2319,11 @@ it.each([
 							return response
 						},
 					})
-					expect(methods).toEqual(["POST", "GET"])
+					expect(methods).toEqual([
+						"GET /v1/auth/verify",
+						`POST /v1/${group}`,
+						`GET /v1/${group}/${id}`,
+					])
 					expect(replayed.exitCode).toBe(replayExitCode)
 					const saved = yield* readLock
 					expect(saved).not.toHaveProperty("pending_creates")

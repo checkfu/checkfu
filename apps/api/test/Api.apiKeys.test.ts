@@ -155,6 +155,7 @@ describe("Named API keys", () => {
 				const headers = bearer(token)
 				expect((yield* call("GET", "/v1/auth/verify", undefined, headers)).body).toEqual({
 					type: "authentication_verified",
+					workspace_id: "ws_default",
 					role: "viewer",
 				})
 				expect(yield* open(token)).toBeNull()
