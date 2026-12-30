@@ -305,13 +305,14 @@ const Model = Schema.Struct({
 	errorCode: Schema.NullOr(Schema.String),
 })
 type Model = typeof Model.Type
+export const DraftAccess = Schema.Literals(["blocked", "draft", "write"])
 const Props = Schema.Struct({
 	search: NewSessionSearch,
 	reused: Schema.NullOr(Schema.Struct({ spendLimit: Schema.String, workspace: Workspace })),
 	pin: Schema.NullOr(Pin),
 	artifact: Schema.NullOr(Pin),
 	testAccounts: SessionTestAccounts,
-	writable: Schema.Boolean,
+	access: DraftAccess,
 	agents: ListState,
 	environments: ListState,
 })
@@ -1131,7 +1132,7 @@ const SessionForm = Html.component({
 				),
 			Submit: ($) => {
 				const { model, props, queries } = $
-				if (!props.writable || model.saving || model.signInRequired) {
+				if (props.access !== "write" || model.saving || model.signInRequired) {
 					return model
 				}
 				const info = sessionState(model, props, queries)
@@ -1303,7 +1304,7 @@ const SessionForm = Html.component({
 			}
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const workspaceError = selectedError === undefined ? model.error : null
-			const blocked = !props.writable || model.saving
+			const blocked = props.access === "blocked" || model.saving
 			const issue = blocked || info.rulesFailed ? null : info.issue
 			const contextOpen =
 				model.contextOpen ??
@@ -1400,7 +1401,7 @@ const SessionForm = Html.component({
 			const attachmentSignIn = model.attachmentRecovery?.phase === "sign-in"
 			const editorAttrs = attachmentSignIn
 				? { hidden: "", inert: "" }
-				: { ...sx(styles.form), inert: props.writable ? undefined : "" }
+				: { ...sx(styles.form), inert: props.access === "blocked" ? "" : undefined }
 			const draftRegion = h.div.key("session-draft")
 			const editor = draftRegion.attrs({ ...editorAttrs, "data-session-draft": "" }).children(
 				revision === undefined ? null : SessionPinnedAgent(h, { props: revision }),
@@ -1486,7 +1487,9 @@ const SessionForm = Html.component({
 						),
 				),
 				setup !== null
-					? setupChoice(setup)
+					? h.div
+							.attrs({ inert: props.access !== "write" ? "" : undefined })
+							.children(setupChoice(setup))
 					: form.on("submit", Message.Submit()).children(
 							h.fieldset
 								.attrs(sx(styles.fields, styles.surface))
@@ -1542,6 +1545,7 @@ const SessionForm = Html.component({
 														checks: [...mounts.checks],
 														errors: [...mounts.errors],
 														attachmentRecovery: model.attachmentRecovery,
+														canUpload: props.access === "write",
 													},
 													onEmit: {
 														Added: Message.AddedResource,
@@ -1653,7 +1657,7 @@ const SessionForm = Html.component({
 										Button(h, { type: "submit" })
 											.ref(StartTrigger)
 											.attr("aria-describedby", issue === null ? undefined : "session-start-hint")
-											.disabled(blocked || !info.canStart)
+											.disabled(props.access !== "write" || model.saving || !info.canStart)
 											.children(model.saving ? "Starting session…" : "Start session"),
 									),
 								),
@@ -1701,7 +1705,7 @@ export const SessionDraftAction = UiSchema.TaggedEnum({
 	Retry: { kind: Kind },
 })
 type DraftAction = typeof SessionDraftAction.Type
-type DraftLists = Pick<Props, "agents" | "environments" | "writable">
+type DraftLists = Pick<Props, "agents" | "environments" | "access">
 
 export function renderSessionDraft<Message>(
 	h: Html.H<Message>,
@@ -1808,8 +1812,8 @@ export const NewSession = Html.component({
 			}
 			const role = h.queries.role
 			const writable = mayWrite(role) && !role.waiting
-			const lists = {
-				writable,
+			const lists: DraftLists = {
+				access: writable ? "write" : mayWrite(role) ? "draft" : "blocked",
 				agents: list(h.queries.agents),
 				environments: list(h.queries.environments),
 			}
