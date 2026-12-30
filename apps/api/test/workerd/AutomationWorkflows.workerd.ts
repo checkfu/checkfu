@@ -2039,7 +2039,7 @@ describe("automation workflows through native Workers", () => {
 				},
 				signal,
 			)
-			for (const expected of [sessionId, "none"]) {
+			for (const [index, expected] of [sessionId, "none"].entries()) {
 				const run = await apiJson<{ readonly id: string }>(`/v1/automations/${id}/run`, {
 					method: "POST",
 					signal,
@@ -2052,15 +2052,92 @@ describe("automation workflows through native Workers", () => {
 						status: "succeeded",
 						result: "handled",
 					})
+				await expect
+					.poll(() => runAt(`/v1/automations/${child}/runs/${index + 1}`, signal), {
+						timeout: 20_000,
+					})
+					.toMatchObject({ status: "cancelled", parent_run_id: run.body.id })
 				expect((await runAt(path, signal)).steps).toMatchObject([
 					{
 						node: "fork",
 						exit: "error",
+						error: { type: "workflow_child_timeout" },
 						branch_exits: { slow: "error", read: "out" },
 						output: { read: { status: "succeeded", result: expected } },
 					},
 					{ node: "handled" },
 				])
+			}
+		},
+	)
+
+	it(
+		"keeps completed branches through consecutive parallel child timeouts",
+		{ timeout: 90_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const slow = (name: string) =>
+				createWorkflow(
+					{
+						name,
+						start: "hold",
+						nodes: { hold: { type: "wait", for: 600, then: { out: null } } },
+					},
+					signal,
+				)
+			const first = await slow("First deadline")
+			const second = await slow("Second deadline")
+			const parent = await createWorkflow(
+				{
+					name: "Keep waiting after two child timeouts",
+					start: "fork",
+					nodes: {
+						fork: {
+							type: "parallel",
+							branches: {
+								first: { automation_id: first, timeout: 1 },
+								second: { automation_id: second, timeout: 3 },
+								early: { type: "inline", start: "ready" },
+								late: { type: "inline", start: "pause" },
+							},
+							then: { out: null, error: "handled" },
+						},
+						ready: { type: "end", result: "ready" },
+						pause: { type: "wait", for: 5, then: { out: "last" } },
+						last: { type: "end", result: "last" },
+						handled: { type: "end", result: "both handled" },
+					},
+				},
+				signal,
+			)
+			const run = await apiJson<{ readonly id: string }>(`/v1/automations/${parent}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(run.status, JSON.stringify(run.body)).toBe(201)
+			const path = `/v1/automation_runs/${run.body.id}`
+			await expect
+				.poll(() => runAt(path, signal), { timeout: 30_000 })
+				.toMatchObject({
+					status: "succeeded",
+					result: "both handled",
+					steps: [
+						{
+							node: "fork",
+							exit: "error",
+							error: { type: "workflow_child_timeout" },
+							branch_exits: { first: "error", second: "error", early: "out", late: "out" },
+							output: {
+								early: { status: "succeeded", result: "ready" },
+								late: { status: "succeeded", result: "last" },
+							},
+						},
+						{ node: "handled" },
+					],
+				})
+			for (const child of [first, second]) {
+				await expect
+					.poll(() => runHistory(`/v1/automations/${child}/runs`, signal), { timeout: 20_000 })
+					.toMatchObject([{ status: "cancelled", parent_run_id: run.body.id }])
 			}
 		},
 	)
