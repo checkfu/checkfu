@@ -1775,7 +1775,8 @@ export const NewSession = Html.component({
 	.make({
 		init: () => ({ opened: false }),
 		update: {
-			RoleObserved: ($) => (mayWrite($.queries.role) ? $.evolve({ opened: true }) : $.model),
+			RoleObserved: ($) =>
+				!$.queries.role.waiting && mayWrite($.queries.role) ? $.evolve({ opened: true }) : $.model,
 			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			Open: ($, { href }) => $.run(Navigate.make({ href })),
 			More: ($, { kind }) => $.loadMore(kind === "agent" ? "agents" : "environments"),
