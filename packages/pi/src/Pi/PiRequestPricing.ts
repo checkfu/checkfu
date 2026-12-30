@@ -93,10 +93,15 @@ export const listedTokenCost = (factors: ReadonlyArray<ReadonlyArray<number>>): 
 	)
 }
 
-/** Converts a provider-reported dollar cost into an integer micro-USD `ModelRequestCost`. */
-export const providerReportedCost = (reported: number): ModelRequestCost => {
-	const amount = validPrice(reported)
-		? microUsd(BigDecimal.multiply(BigDecimal.fromNumberUnsafe(reported), microPerDollar))
+/** Sums provider-reported dollar charges before rounding to an integer micro-USD `ModelRequestCost`. */
+export const providerReportedCost = (...charges: [number, ...Array<number>]): ModelRequestCost => {
+	const amount = charges.every(validPrice)
+		? microUsd(
+				BigDecimal.multiply(
+					BigDecimal.sumAll(charges.map(BigDecimal.fromNumberUnsafe)),
+					microPerDollar,
+				),
+			)
 		: null
 	return amount === null
 		? { type: "unknown", micro_usd: null }
@@ -131,15 +136,19 @@ export const openRouterReplyCost = (usage: unknown): ModelRequestCost => {
 		return providerReportedCost(accounting.cost)
 	}
 	const details = Option.getOrUndefined(decodeUpstreamCost(accounting.cost_details))
-	const upstream =
-		details === undefined
-			? undefined
-			: (details.upstream_inference_cost ??
-				(details.upstream_inference_prompt_cost === undefined ||
-				details.upstream_inference_completions_cost === undefined
-					? undefined
-					: details.upstream_inference_prompt_cost + details.upstream_inference_completions_cost))
-	return upstream === undefined ? UNKNOWN_COST : providerReportedCost(accounting.cost + upstream)
+	if (details === undefined) {
+		return UNKNOWN_COST
+	}
+	if (details.upstream_inference_cost !== null) {
+		return providerReportedCost(accounting.cost, details.upstream_inference_cost)
+	}
+	const {
+		upstream_inference_prompt_cost: prompt,
+		upstream_inference_completions_cost: completion,
+	} = details
+	return prompt === undefined || completion === undefined
+		? UNKNOWN_COST
+		: providerReportedCost(accounting.cost, prompt, completion)
 }
 
 const ratesFor = (pricing: Extract<ModelPricingSnapshot, { type: "catalog" }>, input: number) => {
