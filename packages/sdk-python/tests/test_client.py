@@ -551,6 +551,39 @@ class Calls(BothClients):
                 self.assertEqual(result, {"id": "agent_1"})
                 self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
 
+    async def test_retries_an_unreadable_receipt_with_the_original_key(self):
+        create = lambda api: api.sessions.create(body={})
+        lost = [dict(status_code=201, headers={"Retry-After": "2"}), dict(status_code=201, content=b'{"id":"private')]
+        done = dict(status_code=201, json={"id": "ses_1"})
+        for result, sent, waits in await self.both([*lost, done], create):
+            self.assertEqual(result, {"id": "ses_1"})
+            self.assertEqual(waits[0], 2)
+            self.assertEqual(len(sent), 3)
+            self.assertEqual(len({request.headers["Idempotency-Key"] for request in sent}), 1)
+        for result, sent, _ in await self.both(lost, create, max_retries=1):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual(len(sent), 2)
+            self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+            self.assertNotIn("private", str(result))
+
+    async def test_does_not_repeat_an_unsafe_or_refused_retry_after_receipt_loss(self):
+        update = lambda api: api.agents.update("agent_1", body={})
+        for result, sent, waits in await self.both([dict(status_code=200)], update):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual((len(sent), waits), (1, []))
+            self.assertIn("Check before you send it again", result.__notes__[0])
+        stopped = dict(status_code=201, headers={"x-should-retry": "false"})
+        for result, sent, waits in await self.both([stopped], lambda api: api.sessions.create(body={})):
+            self.assertIsInstance(result, httpx.ReadError)
+            self.assertEqual((len(sent), waits), (1, []))
+
+    async def test_allows_no_content_and_empty_downloads(self):
+        for status in (204, 205):
+            for result, _, _ in await self.both([dict(status_code=status)], lambda api: api.agents.list()):
+                self.assertIsNone(result)
+        for result, _, _ in await self.both([dict(status_code=200)], lambda api: api.files.download("file_1")):
+            self.assertEqual(result, b"")
+
     async def test_repeats_any_write_the_server_did_not_take(self):
         def limited(**more):
             error = {"type": "rate_limit_error", "message": "slow down"}
@@ -855,13 +888,13 @@ class Calls(BothClients):
 
     async def test_a_lost_completion_says_how_to_recover_the_same_file(self):
         begun = dict(status_code=201, json={"id": "file_1", "part_size": 4})
-        lost = httpx.ReadError("receipt lost")
         upload = lambda api: api.files.upload(b"ABC", filename="a.txt")
         digest = hashlib.sha256(b"ABC").hexdigest()
-        for result, sent, _ in await self.both([begun, dict(status_code=200), lost], upload, max_retries=0):
-            self.assertIsInstance(result, httpx.ReadError)
-            self.assertEqual(sent[-1].url.path, "/v1/files/file_1/complete")
-            self.assertIn(f"files.complete_upload('file_1', body={{'sha256': '{digest}'}})", result.__notes__[0])
+        for lost in (httpx.ReadError("receipt lost"), dict(status_code=201, content=b"{")):
+            for result, sent, _ in await self.both([begun, dict(status_code=200), lost], upload, max_retries=0):
+                self.assertIsInstance(result, httpx.ReadError)
+                self.assertEqual(sent[-1].url.path, "/v1/files/file_1/complete")
+                self.assertIn(f"files.complete_upload('file_1', body={{'sha256': '{digest}'}})", result.__notes__[0])
 
     async def test_starts_an_upload_again_when_the_first_answer_is_lost(self):
         begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})

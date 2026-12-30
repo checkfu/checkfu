@@ -205,8 +205,19 @@ def _check(response):
         raise error
 
 
+class _LostReceipt(httpx.ReadError):
+    def __init__(self, response):
+        super().__init__(f"Expected a JSON response (HTTP {response.status_code}).", request=response.request)
+        self.response = response
+
+
 def _decode(response):
-    return response.json() if response.content else None
+    if response.status_code in (204, 205):
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        raise _LostReceipt(response) from None
 
 
 def _query_params(params):
@@ -299,12 +310,15 @@ def _retry_wait(attempt, outcome, repeatable=True):
     """Seconds to wait before sending a request again, or None when its outcome stands."""
     if not repeatable and not _untaken(outcome):
         return None
-    if isinstance(outcome, httpx.Response):
-        advice = outcome.headers.get("x-should-retry")
-        status = outcome.status_code
-        if advice == "false" or not (advice == "true" or status in (408, 429) or status >= 500):
+    if isinstance(outcome, (httpx.Response, _LostReceipt)):
+        response = outcome.response if isinstance(outcome, _LostReceipt) else outcome
+        advice = response.headers.get("x-should-retry")
+        status = response.status_code
+        if advice == "false":
             return None
-        told = _retry_after(outcome)
+        if isinstance(outcome, httpx.Response) and not (advice == "true" or status in (408, 429) or status >= 500):
+            return None
+        told = _retry_after(response)
         if told is not None:
             return min(told, 60)
     return min(0.5 * 2**attempt, 8) * random.uniform(0.75, 1)
@@ -317,13 +331,13 @@ def _uncertain(outcome):
     return outcome.status_code == 408 or outcome.status_code >= 500
 
 
-def _settle(outcome, request, repeatable, unknown):
-    """The successful response, or the failure with what to do about a change that may have been made."""
+def _settle(outcome, result, request, repeatable, unknown):
+    """The decoded result, or the failure with what to do about a change that may have been made."""
     try:
         if isinstance(outcome, Exception):
             raise _named(outcome)
         _check(outcome)
-        return outcome
+        return result
     except (APIError, httpx.TransportError) as error:
         # `upload` takes no key: a call without bytes makes its own, for its own tries.
         upload = request["method"] == "POST" and request["url"] == _FILES
@@ -872,22 +886,23 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
             return _without_body(response)
         return response
 
-    def _send(self, request, repeatable=True):
+    def _send(self, request, repeatable=True, *, raw=False):
         unknown = False
         for attempt in count():
             try:
                 with self._http.stream(**request) as response:
                     outcome = self._read(response)
+                    result = _decode(outcome) if outcome.is_success and not raw else outcome
             except httpx.TransportError as error:
-                outcome = error
+                outcome, result = error, None
             unknown = unknown or _uncertain(outcome)
             wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                return _settle(outcome, request, repeatable, unknown)
+                return _settle(outcome, result, request, repeatable, unknown)
             time.sleep(wait)
 
     def _call(self, *args, **kwargs):
-        return _decode(self._send(_request(*args, **kwargs), _repeatable(args[0])))
+        return self._send(_request(*args, **kwargs), _repeatable(args[0]))
 
     def pages(
         self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
@@ -945,20 +960,20 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         """
         file, start, size, version = _upload_source(data)
         if size == 0:
-            return _decode(self._send(_empty_upload(fields)))
+            return self._send(_empty_upload(fields))
         digest = hashlib.sha256()
         try:
             upload = self.files.create_upload(body={**fields, "size": size})
             for part in _upload_parts(upload, file, size, digest, version):
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
-                self._send(part).stream = None
+                self._send(part, raw=True).stream = None
             return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
         except BaseException as error:
             _put_back(file, start, error)
             raise
 
     def _download(self, *args, **kwargs):
-        return self._send(_request(*args, **kwargs)).content
+        return self._send(_request(*args, **kwargs), raw=True).content
 
     def _stream(self, *args, **kwargs):
         follower = _Follower(*args, **kwargs)
@@ -1008,22 +1023,23 @@ class AsyncCheckfu(
             return _without_body(response)
         return response
 
-    async def _send(self, request, repeatable=True):
+    async def _send(self, request, repeatable=True, *, raw=False):
         unknown = False
         for attempt in count():
             try:
                 async with self._http.stream(**request) as response:
                     outcome = await self._read(response)
+                    result = _decode(outcome) if outcome.is_success and not raw else outcome
             except httpx.TransportError as error:
-                outcome = error
+                outcome, result = error, None
             unknown = unknown or _uncertain(outcome)
             wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                return _settle(outcome, request, repeatable, unknown)
+                return _settle(outcome, result, request, repeatable, unknown)
             await asyncio.sleep(wait)
 
     async def _call(self, *args, **kwargs):
-        return _decode(await self._send(_request(*args, **kwargs), _repeatable(args[0])))
+        return await self._send(_request(*args, **kwargs), _repeatable(args[0]))
 
     async def pages(
         self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
@@ -1074,20 +1090,20 @@ class AsyncCheckfu(
         """
         file, start, size, version = _upload_source(data)
         if size == 0:
-            return _decode(await self._send(_empty_upload(fields)))
+            return await self._send(_empty_upload(fields))
         digest = hashlib.sha256()
         try:
             upload = await self.files.create_upload(body={**fields, "size": size})
             for part in _upload_parts(upload, file, size, digest, version):
                 # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
-                (await self._send(part)).stream = None
+                (await self._send(part, raw=True)).stream = None
             return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
         except BaseException as error:
             _put_back(file, start, error)
             raise
 
     async def _download(self, *args, **kwargs):
-        return (await self._send(_request(*args, **kwargs))).content
+        return (await self._send(_request(*args, **kwargs), raw=True)).content
 
     async def _stream(self, *args, **kwargs):
         follower = _Follower(*args, **kwargs)
