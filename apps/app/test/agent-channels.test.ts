@@ -31,6 +31,10 @@ afterEach(() => {
 
 const wait = { timeout: 5000 }
 const at = "2026-12-14T00:00:00.000Z"
+const deletedToken = (id: string) => ({
+	status: 200,
+	body: { id, type: "vault_credential_deleted" },
+})
 const agent = "agt_channel"
 const channelId = "inc_" + "a".repeat(24)
 const receiver = `https://api.test/v1/incoming/${channelId}`
@@ -306,7 +310,7 @@ describe("adding a channel", () => {
 					},
 				}
 			}
-			return { status: 204, body: null }
+			return deletedToken("vcr_slack")
 		})
 		const view = await mountAdd({
 			agent,
@@ -347,7 +351,10 @@ describe("adding a channel", () => {
 
 	const catalogCredentials = "/v1/vaults/vlt_channel/catalog_credentials"
 
-	const mountTelegram = async (create: () => Promise<{ status?: number; body: unknown }>) => {
+	const mountTelegram = async (
+		create: () => Promise<{ status?: number; body: unknown }>,
+		remove?: () => { status: number; body: unknown },
+	) => {
 		const sent = stubApi((request) => {
 			const path = pathOf(request)
 			if (path.startsWith("/v1/catalog_entries/")) {
@@ -363,6 +370,9 @@ describe("adding a channel", () => {
 			}
 			if (path === "/v1/vaults/vlt_channel/catalog_credentials") {
 				return { status: 201, body: { id: "vcr_token" } }
+			}
+			if (request.method === "DELETE") {
+				return remove?.() ?? deletedToken("vcr_token")
 			}
 			return path === "/v1/inbound_channels" ? create() : { status: 204, body: null }
 		})
@@ -418,6 +428,37 @@ describe("adding a channel", () => {
 		const edited = await keys(3)
 		expect(edited[0]).not.toBe(first[0])
 		expect(edited[1]).not.toBe(first[1])
+	})
+
+	it("retries only token removal after a refused create and accepts a missing token", async () => {
+		let deletes = 0
+		const { sent, view } = await mountTelegram(
+			() =>
+				Promise.resolve({
+					status: 400,
+					body: { error: { type: "invalid_request_error", message: "Not a bot." } },
+				}),
+			() => ({
+				status: ++deletes === 1 ? 503 : 404,
+				body: { error: { type: "api_error", message: "123456:telegram-fixture-token" } },
+			}),
+		)
+		await view.findByText("Not a bot.", undefined, wait)
+		expect(
+			view.getByRole("link", { name: "Open credential in Vault (new tab)" }).getAttribute("href"),
+		).toBe("/vaults/vlt_channel?credential=vcr_token")
+		expect(view.container.textContent).toContain("The token may still be in the vault")
+		expect(view.container.innerHTML).not.toContain("123456:telegram-fixture-token")
+		expect(button(view.container, "Connect").disabled).toBe(true)
+		await submit(view.container.querySelector("form"))
+		await click(button(view.container, "Retry removal"))
+		await waitFor(() => expect(button(view.container, "Connect").disabled).toBe(false), wait)
+		expect(view.container.textContent).not.toContain("Retry removal")
+		expect(sent.filter(({ method }) => method === "DELETE").map(pathOf)).toEqual(
+			Array(2).fill("/v1/vaults/vlt_channel/credentials/vcr_token"),
+		)
+		expect(posts(sent, catalogCredentials)).toHaveLength(1)
+		expect(posts(sent, "/v1/inbound_channels")).toHaveLength(1)
 	})
 
 	it("makes a new request after a refusal, whose stored token is gone", async () => {
@@ -784,6 +825,7 @@ describe("a pending channel", () => {
 	const stubPending = (
 		finish: () => { readonly status?: number; readonly body: unknown },
 		store?: (attempt: number) => { status: number; body: unknown },
+		remove?: () => { status: number; body: unknown },
 	) => {
 		let writes = 0
 		let done = false
@@ -809,7 +851,7 @@ describe("a pending channel", () => {
 				return store?.(++writes) ?? { status: 201, body: { id: "vcr_slack" } }
 			}
 			if (request.method === "DELETE") {
-				return { status: 204, body: null }
+				return remove?.() ?? deletedToken("vcr_slack")
 			}
 			return { body: slack }
 		})
@@ -977,6 +1019,43 @@ describe("a pending channel", () => {
 		await fillFinish(view)
 		await view.findByText(/The channel may have been finished/u, undefined, wait)
 		expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
+	})
+
+	it.each([
+		deletedToken("vcr_slack"),
+		{ status: 404, body: { error: { type: "not_found_error", message: "Credential not found." } } },
+	])("retries only token removal after a refused finish ($status)", async (reply) => {
+		let deletes = 0
+		const sent = stubPending(
+			() => ({
+				status: 400,
+				body: { error: { type: "invalid_request_error", message: "Signing secret refused." } },
+			}),
+			undefined,
+			() =>
+				++deletes === 1
+					? { status: 403, body: { error: { type: "api_error", message: token + secret } } }
+					: reply,
+		)
+		const view = await mountPending()
+		await fillFinish(view)
+		await view.findByText("Signing secret refused.", undefined, wait)
+		expect(
+			view.getByRole("link", { name: "Open credential in Vault (new tab)" }).getAttribute("href"),
+		).toBe("/vaults/vlt_channel?credential=vcr_slack")
+		expect(view.container.textContent).toContain("The token may still be in the vault")
+		expect(view.container.innerHTML).not.toContain(token)
+		expect(view.container.innerHTML).not.toContain(secret)
+		expect(button(view.container, "Finish").disabled).toBe(true)
+		await submit(view.getByRole("form", { name: "Finish the channel" }))
+		await click(button(view.container, "Retry removal"))
+		await waitFor(() => expect(button(view.container, "Finish").disabled).toBe(false), wait)
+		expect(view.container.textContent).not.toContain("Retry removal")
+		expect(sent.filter(({ method }) => method === "DELETE").map(pathOf)).toEqual(
+			Array(2).fill("/v1/vaults/vlt_channel/credentials/vcr_slack"),
+		)
+		expect(posts(sent, "/v1/vaults/vlt_channel/catalog_credentials")).toHaveLength(1)
+		expect(posts(sent, `/v1/inbound_channels/${channelId}`)).toHaveLength(1)
 	})
 
 	it("shows a refused finish next to its field and removes the stored token", async () => {
