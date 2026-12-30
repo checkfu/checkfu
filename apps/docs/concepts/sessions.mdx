@@ -200,7 +200,7 @@ The Session logs [`session.agent_updated`](/reference/events#session-and-span-ev
 
 `POST /v1/sessions/{session_id}/runs` submits a prompt and tracks one turn as a Run object. Pass `wait: true` to hold the request until the run settles or `timeout_ms` elapses (default `30,000`, max `120,000`). Pass `Idempotency-Key` for safe retries.
 
-An ordinary follow-up joins the last queued turn if it comes from the same sender. A [replay](#replay-a-turn) or a run with `output_schema`, `verify` or `model_spend_limit_micro_usd` starts a separate turn, even for the same sender.
+Consecutive ordinary messages from the same sender share a queued turn. A [replay](#replay-a-turn) or a run with `output_schema`, `verify` or `model_spend_limit_micro_usd` starts a separate turn. The next ordinary message, including a scheduled message that comes due, starts another turn. [Late steering messages](#steer-with-a-waiting-message) can still join the next waiting turn.
 
 A message can leave the queue before its run starts. The request then answers at once with `409`: `message_cancelled` when the message was [taken back](/reference/events#input-events), and `admission_timeout` when it waited an hour for a [running slot](/concepts/workspaces#pause-stop-running-work-archive-and-delete).
 
