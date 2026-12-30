@@ -1,4 +1,4 @@
-import { ReadRole, mayWrite } from "../effect-ui/WorkspaceRole.ts"
+import { accessFailure, RetryRole, ReadRole, mayWrite } from "../effect-ui/WorkspaceRole.ts"
 import { isInheritedSessionEnd } from "@checkfu/domain/Session"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { Chip, PageHeader } from "@checkfu/ui/collection"
@@ -358,6 +358,7 @@ const Message = UiSchema.TaggedEnum({
 	HistoryObserved: {},
 	Authenticated: {},
 	Live: { activity: SessionActivity },
+	RetryAccess: {},
 	RetrySession: {},
 	RetryHistory: {},
 	LoadEarlier: {},
@@ -816,6 +817,8 @@ export const SessionDetail = Html.component({
 					}).run(RefreshSessionOutputs.make())
 				case "SignedOut":
 					return requestSignIn()
+				case "RetryAccess":
+					return $.run(RetryRole.make({ visit: 0 }))
 				case "RetrySession":
 					return $.run(refresh)
 				case "RetryHistory":
@@ -1319,6 +1322,7 @@ export const SessionDetail = Html.component({
 							showingEvents ? reviewTool : null,
 						],
 					}),
+					accessFailure(h, h.queries.role, Message.RetryAccess()),
 					SessionInspectorSummary(h, {
 						props: { session, environmentName: environmentName ?? null },
 						onEmit: { Link: ({ href }) => to(href) },
@@ -1768,6 +1772,7 @@ export const SessionDetail = Html.component({
 	.pipe(
 		Component.provide([
 			ReadRole.layer,
+			RetryRole.layer,
 			ReadSession.layer,
 			ReadSessionEnvironmentName.layer,
 			ReadSessionHistory.layer,

@@ -1,4 +1,10 @@
-import { ReadRole, mayWrite, mayAdminister } from "../effect-ui/WorkspaceRole.ts"
+import {
+	accessFailure,
+	RetryRole,
+	ReadRole,
+	mayWrite,
+	mayAdminister,
+} from "../effect-ui/WorkspaceRole.ts"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
@@ -73,6 +79,7 @@ function facts<M>(h: Html.H<M>, fields: ReadonlyArray<readonly [string, View.Inp
 const Message = UiSchema.TaggedEnum({
 	Back: {},
 	OpenDraft: { href: Schema.String },
+	RetryAccess: {},
 	Retry: {},
 	RecoverSession: { signedOut: Schema.Boolean, returnTo: Schema.optionalKey(Schema.String) },
 	AskDelete: { version: Schema.Finite },
@@ -135,6 +142,7 @@ const ArtifactDetail = Html.component({
 		update: {
 			Back: ($) => $.run(Navigate.make({ href: backToArtifacts($.props) })),
 			OpenDraft: ($, { href }) => $.run(Navigate.make({ href })),
+			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			Retry: ($) => $.run(RefreshArtifact.make({ id: $.props.id })),
 			RecoverSession: ($, { signedOut, returnTo }) => {
 				const { id, version, path, from } = $.props
@@ -222,6 +230,7 @@ const ArtifactDetail = Html.component({
 								],
 							}),
 				}),
+				accessFailure(h, h.queries.role, Message.RetryAccess()),
 				writable && reviewedVersion !== null
 					? ConfirmAction(h, {
 							id: "artifact-delete",
@@ -261,6 +270,7 @@ const ArtifactDetail = Html.component({
 	.pipe(
 		Component.provide([
 			ReadRole.layer,
+			RetryRole.layer,
 			AfterSave.layer,
 			GetArtifact.layer,
 			RefreshArtifact.layer,

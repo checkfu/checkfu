@@ -786,16 +786,20 @@ it.each(["viewer", "failed", "member", "root"])(
 it("keeps a reply guarded and readable when a member becomes a viewer", async () => {
 	vi.stubGlobal("EventSource", LiveSource)
 	let role = "member"
-	stubApi(({ path }) => ({
-		body:
-			path === "/v1/auth/verify"
-				? { type: "authentication_verified", role }
-				: path.startsWith(eventsPath)
-					? { data: [], next_page: null }
-					: path.endsWith("/outputs")
-						? noOutputs
-						: session,
-	}))
+	stubApi(({ path }) =>
+		path === "/v1/auth/verify" && role === "failed"
+			? { status: 503, body: { error: { message: "Unavailable" } } }
+			: {
+					body:
+						path === "/v1/auth/verify"
+							? { type: "authentication_verified", role }
+							: path.startsWith(eventsPath)
+								? { data: [], next_page: null }
+								: path.endsWith("/outputs")
+									? noOutputs
+									: session,
+				},
+	)
 	const page = await open()
 	try {
 		const field = await page.findByRole("textbox", { name: "Message" })
@@ -809,8 +813,13 @@ it("keeps a reply guarded and readable when a member becomes a viewer", async ()
 		)
 		expect(page.queryByRole("button", { name: "Send" })).toBeNull()
 		expect(holds.has("session-reply")).toBe(true)
-		role = "member"
+		expect(page.queryByRole("button", { name: "Retry access check" })).toBeNull()
+		role = "failed"
 		await refreshFromVisibility()
+		const retry = await page.findByRole("button", { name: "Retry access check" })
+		expect(page.queryByRole("button", { name: "Send" })).toBeNull()
+		role = "member"
+		await click(retry)
 		expect(await page.findByRole("textbox", { name: "Message" })).toHaveProperty(
 			"value",
 			"My unsent reply",

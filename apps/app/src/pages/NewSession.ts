@@ -1,4 +1,10 @@
-import { isViewer, mayWrite, ReadRole, RetryRole } from "../effect-ui/WorkspaceRole.ts"
+import {
+	accessFailure,
+	isViewer,
+	mayWrite,
+	ReadRole,
+	RetryRole,
+} from "../effect-ui/WorkspaceRole.ts"
 import { GetRunningExperiment } from "../effect-ui/AgentExperimentRead.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { credentialErrorFor } from "../session-errors.ts"
@@ -1823,24 +1829,16 @@ export const NewSession = Html.component({
 								}),
 					],
 				}),
-				writable
-					? null
-					: errorOf(role) !== undefined && !role.waiting
-						? h.div
-								.attrs({ role: "alert", ...sx(ui.body) })
-								.children(
-									h.p.children("Could not verify workspace access."),
-									Button(h, { size: "sm", variant: "outline" })
-										.on("click", PageMessage.RetryAccess())
-										.children("Retry access check"),
-								)
+				accessFailure(h, role, PageMessage.RetryAccess()) ??
+					(writable
+						? null
 						: h.p
 								.attrs({ role: "status", ...sx(ui.body) })
 								.children(
 									isViewer(role)
 										? "You have read-only access. To start a session, ask a workspace administrator for member access."
 										: "Checking workspace access…",
-								),
+								)),
 				!writable && !model.opened
 					? null
 					: source

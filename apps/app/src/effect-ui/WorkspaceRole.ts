@@ -1,3 +1,5 @@
+import { Button, Callout } from "@checkfu/ui/controls"
+import type { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { Command, Query } from "effect/ui"
 import { AsyncResult } from "effect/reactivity"
@@ -45,3 +47,14 @@ export const mayWrite = (role: RoleResult) => AsyncResult.isSuccess(role) && !is
 /** Whether the role may change what only an admin or owner may. False until the role is known. */
 export const mayAdminister = (role: RoleResult) =>
 	mayWrite(role) && valueOf(role)?.role !== "member"
+
+export const accessFailure = <M>(h: Html.H<M>, role: RoleResult, retry: M) =>
+	AsyncResult.isFailure(role)
+		? Callout(h, "error", [
+				"Could not verify workspace access. ",
+				Button(h, { size: "sm", variant: "outline" })
+					.disabled(role.waiting)
+					.on("click", retry)
+					.children(role.waiting ? "Checking workspace access…" : "Retry access check"),
+			])
+		: null

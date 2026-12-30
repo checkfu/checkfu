@@ -111,14 +111,17 @@ it("keeps the active version draft when an admin becomes a member", async () => 
 		content_type: "application/octet-stream",
 	}
 	const saved = { ...artifact, files: [file], total_bytes: 1, file_count: 1 }
-	stubApi(({ path }) => ({
-		body:
-			path === "/v1/auth/verify"
-				? { type: "authentication_verified", role }
-				: path.endsWith(artifact.id)
-					? saved
-					: { data: [], next_page: null },
-	}))
+	stubApi(({ path }) => {
+		if (path === "/v1/auth/verify") {
+			return role === "failed"
+				? { status: 503, body: { error: { message: "Unavailable" } } }
+				: { body: { type: "authentication_verified", role } }
+		}
+		if (path.includes("file=notes.bin")) {
+			return { body: { ...file, type: "artifact_file", encoding: "base64", content: "AA==" } }
+		}
+		return { body: path.endsWith(artifact.id) ? saved : { data: [], next_page: null } }
+	})
 	const page = await mountRoute("/artifacts/art_report?path=notes.bin")
 	try {
 		await click(await page.findByRole("button", { name: "New version" }))
@@ -134,8 +137,13 @@ it("keeps the active version draft when an admin becomes a member", async () => 
 			"disabled",
 			true,
 		)
-		role = "admin"
+		expect(page.queryByRole("button", { name: "Retry access check" })).toBeNull()
+		role = "failed"
 		await refreshFromVisibility()
+		const retry = await page.findByRole("button", { name: "Retry access check" })
+		expect(page.queryByRole("button", { name: "Save v2" })).toBeNull()
+		role = "admin"
+		await click(retry)
 		await page.findByRole("button", { name: "Save v2" })
 		expect(page.getByRole("button", { name: "Undo change to notes.bin" })).toHaveProperty(
 			"disabled",
