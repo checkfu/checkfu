@@ -2,6 +2,11 @@ import type { Context } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "vitest"
 import { createProviderModels } from "../src/Providers/ProviderRegistry.ts"
 import type { SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
+import * as Effect from "effect/Effect"
+import { possibleRequestCost, snapshotRequestPricing } from "../src/Pi/PiRequestPricing.ts"
+import { staticPiProviderRuntime } from "../src/Pi/Providers.ts"
+import { withStreamLoopGuard } from "../src/Pi/RunValidation.ts"
+import { MODEL_RETRY_POLICY, retryTransientModelFailures } from "../src/Pi/PiModelRetry.ts"
 import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import { BUILTIN_PROVIDERS } from "../src/Providers/Providers.ts"
 
@@ -153,6 +158,141 @@ describe("what each built-in provider sends", () => {
 		expect(sent[0]).toMatchSnapshot()
 	})
 })
+
+it.each([
+	{ provider: "anthropic", id: "claude-sonnet-5-5", sent: 32_000 },
+	{ provider: "anthropic", id: "claude-sonnet-5-6", sent: 32_000 },
+	{ provider: "anthropic", id: "claude-sonnet-5-6", explicit: 1024, sent: 1024 },
+	{ provider: "anthropic", id: "claude-sonnet-5-6", explicit: 32_000, fallback: 4096, sent: 4096 },
+	{ provider: "openrouter", id: "openai/gpt-6.2-sol", sent: 32_000 },
+	{ provider: "openrouter", id: "openai/gpt-6.2-sol", sent: undefined, raw: true },
+	{ provider: "openai", id: "gpt-6.2-sol", sent: 32_000 },
+	{ provider: "openai", id: "gpt-6.2-sol", managed: "operation", deployment: false, sent: 32_000 },
+	{ provider: "openai", id: "gpt-6.2-sol", managed: "operation", deployment: true, sent: 32_000 },
+	{ provider: "openai", id: "gpt-6.2-sol", managed: "config", override: true, sent: 32_000 },
+	{
+		provider: "openai",
+		id: "gpt-6.2-sol",
+		managed: "operation",
+		unsupported: true,
+		sent: undefined,
+	},
+	{ provider: "openai", id: "gpt-6.2-sol", raw: true, sent: undefined },
+	{ provider: "openai", id: "gpt-6.2-sol", explicit: 1, sent: 16 },
+	{ provider: "openai", id: "gpt-6.2-sol", override: true, sent: undefined },
+	{ provider: "openai", id: "gpt-6.2-sol", unsupported: true, explicit: 1024, sent: undefined },
+	{ provider: "openai", id: "gpt-6.2-sol", signIn: true, sent: undefined },
+])(
+	"reserves the serialized output ceiling or the model maximum %o",
+	async ({
+		provider,
+		id,
+		sent,
+		explicit,
+		fallback,
+		raw,
+		unsupported,
+		signIn,
+		override,
+		managed,
+		deployment,
+	}) => {
+		const bodies: Array<unknown> = []
+		const capture: typeof fetch = async (input, init) => {
+			bodies.push(await new Request(input, init).json())
+			return refused()
+		}
+		const managedProviderFetch = (id: string) => (id === "openai" ? capture : undefined)
+		const configured = {
+			...env,
+			OPENAI_API_KEY:
+				deployment === false ? undefined : signIn ? "fixture-sign-in" : env.OPENAI_API_KEY,
+		}
+		const runtime = staticPiProviderRuntime({
+			env: configured,
+			...(managed === "config" ? { managedProviderFetch } : {}),
+		})
+		const session = await Effect.runPromise(runtime.forSession({ sessionId: "sess_price" }))
+		const registry = session.createModels(
+			managed === "operation"
+				? { currentOperationId: () => "op", managedProviderFetch }
+				: undefined,
+		)
+		const original = registry.getModel(provider, id)
+		if (!original) {
+			throw new Error("Missing model")
+		}
+		const model = {
+			...original,
+			...(unsupported ? { compat: { ...original.compat, supportsMaxOutputTokens: false } } : {}),
+		}
+		const reserved: Array<number | undefined> = []
+		const begins: Array<string> = []
+		const settlements: Array<string> = []
+		const recorded = recordModelRequests(
+			withStreamLoopGuard(registry),
+			"sess_price",
+			() => 1,
+			session.pricingFor,
+			{
+				begin: async (input) => {
+					reserved.push(input.max_cost_micro_usd)
+					begins.push(input.request_id)
+					configured.OPENAI_API_KEY = "new-sign-in"
+					return undefined
+				},
+				settle: async ({ request_id }) => {
+					settlements.push(request_id)
+					return undefined
+				},
+			},
+			session,
+		)
+		const models = retryTransientModelFailures(
+			recorded,
+			"sess_price",
+			{ ...MODEL_RETRY_POLICY, maxRetries: 0 },
+			{
+				current: (from) => (fallback === undefined ? from : { ...from, maxTokens: fallback }),
+				after: () => undefined,
+				moved: () => {},
+			},
+		)
+		const options = {
+			...(explicit === undefined ? {} : { maxTokens: explicit }),
+			...(override ? { apiKey: "fixture-sign-in" } : {}),
+			maxRetries: 0,
+			fetch: managed
+				? async () => {
+						throw new Error("Bypassed managed transport")
+					}
+				: capture,
+		}
+		const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 1 }] }
+		if (raw) {
+			await models.complete(model, context, options)
+		} else {
+			await models.completeSimple(model, context, options)
+		}
+		expect(bodies).toHaveLength(1)
+		const field =
+			provider === "anthropic"
+				? "max_tokens"
+				: provider === "openrouter"
+					? "max_completion_tokens"
+					: "max_output_tokens"
+		if (sent === undefined) {
+			expect(bodies[0]).not.toHaveProperty(field)
+		} else {
+			expect(bodies[0]).toHaveProperty(field, sent)
+		}
+		const pricing = snapshotRequestPricing(model, session.pricingFor(model))
+		const expected = possibleRequestCost(pricing, 3, sent ?? model.maxTokens, model.api)
+		expect(expected).toBeDefined()
+		expect(reserved).toEqual([expected])
+		expect(settlements).toEqual(begins)
+	},
+)
 
 const metered = (provider: ReturnType<typeof createProviderModels>) => {
 	const settled: Array<SettleUsageInput> = []
