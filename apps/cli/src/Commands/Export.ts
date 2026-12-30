@@ -331,7 +331,7 @@ const exportNotes = (resources: ReadonlyArray<ExportedResource>): ReadonlyArray<
 		...(variables.length === 0
 			? []
 			: [
-					`These files hold the values of environment variables in plain text: ${variables.join(", ")}. Check them before you commit. Keep secrets in a Vault instead.`,
+					`Export writes environment variable values in plain text to these files: ${variables.join(", ")}. Check them before you commit. Keep secrets in a Vault instead.`,
 				]),
 	]
 }
@@ -528,6 +528,7 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 						return yield* usageError(`${target} already exists. Export into an empty folder.`)
 					}
 				}
+				yield* Effect.forEach(exportNotes(resources), writeStderrLine)
 				for (const { file, contents, entry } of planned) {
 					const target = path.join(root, file)
 					yield* fs
@@ -554,7 +555,6 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				"Not exported: Artifacts, Files, Eval Sets, Goals and incoming integrations. References to them keep this workspace's IDs.",
 			)
 		}
-		yield* Effect.forEach(exportNotes(resources), writeStderrLine)
 		return yield* renderOutput(written)
 	})
 

@@ -66,6 +66,24 @@ describe("checkfu export (KIR-876)", () => {
 							},
 						},
 					})
+					const failed = yield* cli.run(
+						["export", yield* fs.makeTempDirectoryScoped(), "--include", "environments"],
+						{
+							fileSystem: Layer.succeed(FileSystem.FileSystem, {
+								...fs,
+								writeFileString: (file, contents, options) =>
+									fs.writeFileString(
+										file.endsWith(".yaml") ? file + "/missing" : file,
+										contents,
+										options,
+									),
+							}),
+						},
+					)
+					expect(failed.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(failed.stderr).toContain("Could not write")
+					expect(failed.stderr).toContain("./environments/office.yaml (REGION, MODE)")
+					expect(failed.stderr).not.toContain("value-of-")
 					const agent = yield* create(["agents"], { name: "Helper", model: "fixture-model" })
 					const nightly = yield* create(["automations"], {
 						name: "Nightly report",
@@ -89,7 +107,7 @@ describe("checkfu export (KIR-876)", () => {
 					expect(all).toContain("checkfu memory-stores:memories create")
 					expect(all).toContain("Vaults are written without their credentials: Shop keys.")
 					expect(all).toContain("checkfu vaults:credentials create")
-					expect(all).toContain("./environments/office.yaml (REGION, MODE)")
+					expect(all.split("./environments/office.yaml (REGION, MODE)")).toHaveLength(2)
 					expect(all).toContain("Paused Automations are written without the pause: Nightly report.")
 					expect(all).toContain("creates them active")
 					expect(all).not.toContain("plain.yaml")
