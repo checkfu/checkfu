@@ -243,6 +243,43 @@ describe(
 				{ turn: 6, status: "completed" },
 			])
 		})
+		it("takes a queued message back or hands it to the active turn, never both", async () => {
+			const session = await created("/v1/sessions", { agent, environment_id })
+			const prompt = "Hold for concurrent requests"
+			const follow = "Add the second page"
+			const hold = holdOn(prompt)
+			const headers = { [WORKSPACE_HEADER]: workspace }
+			const path = `/v1/sessions/${session}/inputs`
+			let handed = false
+			try {
+				expect((await send(session, userMessage(prompt))).status).toBe(200)
+				await model.waitForRequest((request) => request.lastUserText === prompt, 120_000)
+				expect((await send(session, userMessage(follow))).status).toBe(200)
+				const waiting = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+					path,
+					{ headers },
+				)
+				const item = waiting.body.data[0]
+				expect(item).toBeDefined()
+				const input = `${path}/${item?.id}`
+				const [steer, cancel] = await Promise.all([
+					apiJson(input + "/steer", { method: "POST", headers }),
+					apiJson(input, { method: "DELETE", headers }),
+				])
+				expect([
+					[200, 404],
+					[404, 200],
+				]).toContainEqual([steer.status, cancel.status])
+				handed = steer.status === 200
+			} finally {
+				hold.resolve()
+			}
+			// A late steer leaves turn 2 and queues again after the model answers turn 1.
+			await settled(session, handed ? 3 : 1)
+			expect(model.requests.filter((request) => request.lastUserText === follow)).toHaveLength(
+				handed ? 1 : 0,
+			)
+		})
 		it("lists waiting messages at capacity, refuses overflow and reuses a cancelled slot", async () => {
 			const session = await created("/v1/sessions", { agent, environment_id })
 			const headers = { [WORKSPACE_HEADER]: workspace }

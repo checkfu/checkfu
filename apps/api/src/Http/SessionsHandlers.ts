@@ -6267,9 +6267,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("cancelInput", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					const cancelled = yield* sessions
-						.forSession(params.session_id)
-						.cancelPendingInput(params.input_id)
+					const cancelled = yield* runner.cancelQueuedMessage(params.session_id, params.input_id)
 					if (cancelled.type === "gone") {
 						return yield* reject(404, noWaitingMessage(params.session_id, params.input_id))
 					}

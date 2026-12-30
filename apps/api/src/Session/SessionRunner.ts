@@ -156,6 +156,7 @@ import {
 } from "./SessionStore.ts"
 import type {
 	EndTurnSegmentInput,
+	PendingInputCancellation,
 	SessionEventRow,
 	SessionRunBudgetReport,
 	SessionSnapshot,
@@ -382,6 +383,10 @@ export interface SessionRunnerService {
 				readonly queue_length?: number
 		  }
 	>
+	readonly cancelQueuedMessage: (
+		sessionId: SessionId,
+		inputId: string,
+	) => Effect.Effect<PendingInputCancellation>
 	/** Hands a message waiting for a later turn to the running turn, when that turn is its sender's. */
 	readonly steerQueuedMessage: (
 		input: RunnerSteerQueuedMessageInput,
@@ -3542,6 +3547,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 		appendAndPublish,
 		sendInitialMessages,
 		sendUserMessage,
+		cancelQueuedMessage: (sessionId: SessionId, inputId: string) =>
+			withSessionLock(sessionId, sessions.forSession(sessionId).cancelPendingInput(inputId)),
 		steerQueuedMessage,
 		sendSystemMessage,
 		sendUserInterrupt,
@@ -3916,6 +3923,8 @@ export const makeSessionRunnerRemote = (
 		sendInitialMessages: (input) =>
 			sessions.forSession(input.session_id).runnerSendInitialMessages(input),
 		sendUserMessage: (input) => sessions.forSession(input.session_id).runnerSendUserMessage(input),
+		cancelQueuedMessage: (sessionId, inputId) =>
+			sessions.forSession(sessionId).cancelPendingInput(inputId),
 		steerQueuedMessage: (input) =>
 			sessions.forSession(input.session_id).runnerSteerQueuedMessage(input),
 		sendSystemMessage: (input) =>

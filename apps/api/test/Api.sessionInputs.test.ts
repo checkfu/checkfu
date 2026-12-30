@@ -124,6 +124,8 @@ it(
 	async () => {
 		const entered = Promise.withResolvers<void>()
 		const resume = Promise.withResolvers<void>()
+		const accepted = Promise.withResolvers<void>()
+		const record = Promise.withResolvers<void>()
 		const asked: Array<ReadonlyArray<string>> = []
 		const world = makePiDurableTestLayer(
 			async (model, context) => {
@@ -148,7 +150,23 @@ it(
 					content: [{ type: "toolCall" as const, id: "call_1", name: "look", arguments: {} }],
 				}
 			},
-			{ steer: "pi" },
+			{
+				steer: "pi",
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const session = client.forSession(id)
+						return {
+							...session,
+							steerPendingInput: (inputId, turn) =>
+								Effect.gen(function* () {
+									accepted.resolve()
+									yield* Effect.promise(() => record.promise)
+									return yield* session.steerPendingInput(inputId, turn)
+								}),
+						}
+					},
+				}),
+			},
 		)
 		try {
 			await Effect.runPromise(
@@ -211,7 +229,19 @@ it(
 					])
 					const train = yield* send("By train", "alice")
 					expect((yield* waiting()).data).toMatchObject([{ id: train, turn: 2, can_steer: true }])
-					const steered = yield* steer(train)
+					const cancel = (id: string) =>
+						sendRequest(fetch, {
+							method: "DELETE",
+							path: `/v1/sessions/${session.id}/inputs/${id}`,
+							headers: AUTH_HEADERS,
+						})
+					const steering = yield* steer(train).pipe(Effect.forkChild)
+					yield* Effect.promise(() => accepted.promise)
+					const cancelling = yield* cancel(train).pipe(Effect.forkChild)
+					yield* Fiber.join(cancelling).pipe(Effect.timeoutOption("250 millis"))
+					record.resolve()
+					const steered = yield* Fiber.join(steering)
+					expect((yield* Fiber.join(cancelling)).status).toBe(404)
 					expect(steered.status).toBe(200)
 					expect(yield* json(steered)).toEqual({
 						type: "session_input_steered",
@@ -223,6 +253,9 @@ it(
 
 					const bob = yield* send("What about me?", "bob")
 					const later = yield* send("Pack light", "alice")
+					const removed = yield* send("Not this one", "alice")
+					expect((yield* cancel(removed)).status).toBe(200)
+					expect((yield* steer(removed)).status).toBe(404)
 					expect((yield* waiting()).data).toMatchObject([
 						{ id: bob, can_steer: false },
 						{ id: later, can_steer: true },
@@ -290,6 +323,7 @@ it(
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {
+			record.resolve()
 			resume.resolve()
 			await world.closeAll()
 		}

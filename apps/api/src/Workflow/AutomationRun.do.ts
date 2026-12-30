@@ -636,13 +636,14 @@ export const makeAutomationRunObjectController = (
 		claimDispatch: (marker) => Effect.sync(() => store().claimDispatch(marker)),
 		isDispatchClaimed: (marker) => Effect.sync(() => store().isDispatchClaimed(marker)),
 		recordModelUsage: (usage, priced) =>
-			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
-				Effect.promise(async () => {
-					const spend = store().recordModelRequest(usage, priced)
-					await flushUsage(nowMs)
-					return spend
-				}),
-			),
+			Effect.gen(function* () {
+				const spend = store().recordModelRequest(usage, priced)
+				// The row's due time is assigned by the insert. A clock read before it can miss that row.
+				const nowMs = yield* readNow(Clock.currentTimeMillis)
+				yield* Effect.promise(() => flushUsage(nowMs))
+				const pending_delivery = store().pendingModelDebit(usage.id)
+				return pending_delivery === undefined ? spend : { ...spend, pending_delivery }
+			}),
 		getModelSpend: () => Effect.sync(() => store().getWorkspaceModelSpend()),
 		reportBudgetSpend: (report) => Effect.sync(() => store().reportBudgetSpend(report)),
 		getBudgetUse: () => Effect.sync(() => store().getBudgetUse()),

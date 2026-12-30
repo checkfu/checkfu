@@ -90,7 +90,7 @@ export const stopStepTurn = Effect.fnUntraced(function* (
 	const session = sessions.forSession(sessionId)
 	for (const { inputId } of yield* session.listPendingInputs()) {
 		if (isStepMessage(sessionId, inputId)) {
-			yield* session.cancelPendingInput(inputId)
+			yield* sessionRunner.cancelQueuedMessage(sessionId, inputId)
 		}
 	}
 	// The turn can end as it is stopped, and the step's own revision can start the next one.

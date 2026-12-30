@@ -5,6 +5,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 }> = [
 	{
 		reason:
+			"Previous callers ignore the optional debit awaiting workspace delivery. A new caller with a previous run object checks the workspace for settled overspend and leaves delivery to its alarm as before. A current object also supplies the original debit for an immediate check while delivery is pending.",
+		changes: ["RecordedModelRequest.pending_delivery is new and optional"],
+	},
+	{
+		reason:
 			"Previous callers check all unpriced requests and ignore the optional delivery state. With a previous AutomationRun object the new caller keeps that conservative check. With a current one it asks the workspace about the active window after accounting for any unconfirmed price.",
 		changes: ["RunModelSpend.pending_unpriced is new and optional"],
 	},
