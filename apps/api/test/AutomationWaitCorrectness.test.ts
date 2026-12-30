@@ -397,6 +397,7 @@ const registerAutomation = (
 	automationId: AutomationId,
 	name: string,
 	graph: AutomationGraph,
+	maxConcurrency = 4,
 ) => {
 	store.upsertConfig({
 		automationId,
@@ -404,7 +405,7 @@ const registerAutomation = (
 		name,
 		status: "active",
 		graphJson: JSON.stringify(graph),
-		maxConcurrency: 4,
+		maxConcurrency,
 	})
 	store.patchDetails({ revision: 1 })
 }
@@ -4628,6 +4629,64 @@ describe("Automation run recovery after its driver goes silent", () => {
 			}),
 		)
 	})
+
+	it.each([true, false])(
+		"keeps the slot when the run was stored but its reply was lost (readable: %s)",
+		async (readable) => {
+			const now = () => 1_700_020_000_000
+			const cluster = makeSharedAutomationCluster(now)
+			const automationId = AutomationId.make("auto_lost_init")
+			const store = cluster.getAutomationStore(automationId)
+			registerAutomation(
+				store,
+				automationId,
+				"Lost reply",
+				{
+					start: "done",
+					nodes: { done: { type: "end", result: "ok" } },
+				},
+				1,
+			)
+			const runId = automationRunId(automationId, 1)
+			const lostReply = new Error("lost reply")
+			const client: AutomationClientService = {
+				...cluster.client,
+				forRun: (id) => {
+					const run = cluster.client.forRun(id)
+					return {
+						...run,
+						initRun: (input) => Effect.andThen(run.initRun(input), Effect.die(lostReply)),
+						getRun: () => (readable ? run.getRun() : Effect.die(new Error("unreachable"))),
+					}
+				},
+			}
+			await withExecutor(
+				cluster,
+				now,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const start = (scheduled_at: number) =>
+							executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "schedule",
+								scheduled_at,
+							})
+						const first = yield* Effect.exit(start(now()))
+						expect(first).toEqual(Exit.die(lostReply))
+						const entry = cluster.getRunEntry(runId)
+						expect(entry.controller.store.getRun()?.status).toBe("running")
+						expect(entry.scheduledAlarmAt()).not.toBeNull()
+						expect(store.activeRunCount()).toBe(1)
+						expect(yield* start(now() + 60_000)).toMatchObject({ status: "at_capacity" })
+						if (readable) {
+							expect(yield* start(now())).toEqual({ status: "duplicate", run_id: runId })
+						}
+					}),
+				{ client },
+			)
+		},
+	)
 
 	it.each([
 		{ object: "stores a run with its details", old: false },
