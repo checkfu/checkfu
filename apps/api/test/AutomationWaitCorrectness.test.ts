@@ -15,6 +15,7 @@ import {
 	WorkflowOutputRefused,
 	WorkflowOutputs,
 	automationRunId,
+	graphProblems,
 	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
 import { Harness, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
@@ -701,6 +702,95 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		} finally {
 			cluster.close()
 		}
+	})
+
+	it("keeps both sessions cursors when inline branches stage from the same root snapshot", async () => {
+		const clockMs = 1_700_003_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const autoId = AutomationId.make("auto_inline_sessions")
+		const store = cluster.getAutomationStore(autoId)
+		const sessions = (agent_id: string) => ({
+			type: "sessions" as const,
+			agent_id,
+			limit: 1,
+			then: { out: agent_id, none: null, error: null },
+		})
+		const graph: AutomationGraph = {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: {
+						left: { type: "inline", start: "left" },
+						right: { type: "inline", start: "right" },
+					},
+					then: { out: "joined", error: null },
+				},
+				left: sessions("agent_left"),
+				right: sessions("agent_right"),
+				agent_left: { type: "end", result: "left" },
+				agent_right: { type: "end", result: "right" },
+				joined: {
+					type: "end",
+					result: "{{nodes.fork.output.left.result}} / {{nodes.fork.output.right.result}}",
+				},
+			},
+		}
+		expect(graphProblems(graph)).toEqual([])
+		registerAutomation(store, autoId, "Inline sessions", graph)
+		let staged = 0
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const run = cluster.client.forRun(id)
+				return {
+					...run,
+					patchDetails: (patch) =>
+						Effect.gen(function* () {
+							if (patch.position_json?.includes('"session_cursors"') && staged < 2) {
+								staged++
+								yield* waitUntil(() => staged === 2, "both branches to send a cursor update")
+							}
+							return yield* run.patchDetails(patch)
+						}),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, autoId)
+					const { controller } = cluster.getRunEntry(run_id)
+					yield* waitUntil(
+						() => controller.store.getRun()?.status === "completed",
+						"both sessions branches to join",
+					)
+					expect(staged).toBe(2)
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "left / right",
+					})
+					for (const node of ["left", "right"]) {
+						const agent = `agent_${node}`
+						expect(store.getSessionCursor(JSON.stringify([node, agent, null]))).toBe(
+							JSON.stringify({ after: agent, pending: [] }),
+						)
+					}
+				}),
+			{
+				client,
+				resources: {
+					execute: ({ request }) =>
+						Effect.succeed({
+							exit: "out" as const,
+							output: { count: 1 },
+							position: { after: request.type === "sessions" ? request.agent_id : "", pending: [] },
+						}),
+				},
+			},
+		)
 	})
 
 	it("resumes parent inline parallel fork across isolates when a branch wait resolves on Isolate B", async () => {

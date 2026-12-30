@@ -644,6 +644,7 @@ export type RunStepInput = {
 }
 
 export type RunDetailsPatch = Partial<AutomationRunDetailsRecord> & {
+	readonly expectedPosition?: string
 	readonly completedWait?: { readonly expectedPosition: string; readonly step: RunStepInput }
 }
 
@@ -692,6 +693,12 @@ export const makeAutomationRunRuntimeStore = (
 				sql.exec("INSERT INTO run_details (id) VALUES (1)")
 			}
 			const current = stored ?? DEFAULT_RUN_DETAILS
+			if (
+				patch.expectedPosition !== undefined &&
+				(current.cancel_requested || current.position_json !== patch.expectedPosition)
+			) {
+				return getDetails()
+			}
 			if (patch.completedWait !== undefined) {
 				if (
 					current.cancel_requested ||
