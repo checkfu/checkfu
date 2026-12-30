@@ -263,7 +263,10 @@ jobs:
       CHECKFU_MACHINE_CACHE_WRITE: ${{ matrix.leg.name == 'machines' }}
     strategy:
       fail-fast: false
-      max-parallel: 5
+      # These legs used 153–161 runner-minutes per main run on 2026-12-30, up from 84 when we
+      # chose five runners (#1544). Using eight leaves 12 of 20 slots for PRs and other jobs.
+      # Start the longest legs first by median job duration across the three measured runs.
+      max-parallel: 8
       # Limits come from measured durations: `bun tools/release/LegDurations.ts` prints each leg's
       # median and 95th percentile on main. A step limit is about 1.5x the 95th percentile and the
       # job limit 15 minutes more. The leg-durations workflow opens an issue weekly when a leg's
@@ -272,69 +275,68 @@ jobs:
       # 13, so it has its own leg; harness-automations ran 21, and its recipe files moved out.
       # 2026-12-13: workerd-rest passed its 22 minutes with four new files, so crash-recovery has its own leg.
       # 2026-12-24: four new OutboxCrash tests take crash-recovery to about 17 minutes.
-      # Longest first: five legs run at a time, in this order, and a long leg that starts last runs on alone.
       matrix:
         leg:
           - name: workerd-rest
             group: workerd-rest
             mode: --full
             timeout: 22
+          - name: workflow-workerd
+            group: workflow-workerd
+            timeout: 16
           - name: crash-recovery
             group: crash-recovery
             mode: --full
             timeout: 26
             jobTimeout: 41
-          - name: workflow-tools
-            group: workflow-tools
-            timeout: 20
-            jobTimeout: 35
-          - name: project
-            group: project
-            mode: --full
-            timeout: 20
-            jobTimeout: 35
           # One ten-minute wait that only the run's own alarms may finish.
           - name: workflow-long-delay
             group: workflow-long-delay
             timeout: 24
             jobTimeout: 40
-          - name: workflow-workerd
-            group: workflow-workerd
-            timeout: 16
-          - name: provider-turns
-            group: provider-turns
-            timeout: 16
-          - name: workflow-restarts
-            group: workflow-restarts
-          - name: tool-contract
-            group: tool-contract
-            timeout: 30
-            jobTimeout: 45
           - name: harness-automations
             group: harness-automations
             timeout: 20
             jobTimeout: 35
-          - name: machines
-            group: machines
+          - name: workflow-tools
+            group: workflow-tools
+            timeout: 20
+            jobTimeout: 35
+          - name: workflow-restarts
+            group: workflow-restarts
+          - name: project
+            group: project
             mode: --full
+            timeout: 20
+            jobTimeout: 35
+          - name: provider-turns
+            group: provider-turns
+            timeout: 16
           - name: harness-recipes
             group: harness-recipes
             timeout: 14
+          - name: tool-contract
+            group: tool-contract
+            timeout: 30
+            jobTimeout: 45
+          - name: machines
+            group: machines
+            mode: --full
+          - name: examples
+            group: examples
           - name: coding-sdk-mcp
             group: coding-sdk-mcp
             timeout: 16
-          - name: examples
-            group: examples
           - name: sandboxes
             group: sandboxes
+          - name: coding-cli-yaml
+            group: coding-cli-yaml
           - name: harness-connections
             group: harness-connections
           - name: self-hosted
             group: self-hosted
             timeout: 20
             jobTimeout: 40
-          - name: coding-cli-yaml
-            group: coding-cli-yaml
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
