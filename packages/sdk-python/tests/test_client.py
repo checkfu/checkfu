@@ -1508,13 +1508,32 @@ class LocalTools(BothClients):
             self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])
             self.assertEqual((result.stop_reason, result.pending_ids), ("requires_action", ("approval", "form", "lost")))
 
+    async def test_surfaces_a_coded_tool_result_conflict_without_following_later_events(self):
+        history = [
+            running(2), custom_call("mine"), idle(2, "requires_action", "mine"),
+            {"type": "session.archived"},
+        ]
+        for code in ("resource_archived", "workspace_paused", "idempotency_key_reused"):
+            calls = []
+            body = {"type": "error", "request_id": "req_1",
+                    "error": {"type": "conflict_error", "message": "Write refused.", "code": code}}
+            refusal = dict(status_code=409, headers={"request-id": "req_1"}, json=body)
+            for result, sent in await self.follow(history, {"add": calls.append}, 1, refusal):
+                self.assertIsInstance(result, checkfu.ConflictError)
+                self.assertEqual((result.code, result.request_id), (code, "req_1"))
+                self.assertEqual([answer["custom_tool_use_id"] for answer in sent], ["mine"])
+            self.assertEqual(len(calls), 2)
+
     async def test_goes_on_when_another_client_answered_first(self):
         history = [
             running(2), custom_call("mine"), idle(2, "requires_action", "mine"),
             {"type": "session.added_later"}, running(2), says("Theirs."), idle(2),
         ]
-        for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1, dict(status_code=409, json={})):
-            self.assertEqual((result.text, result.stop_reason, len(sent)), ("Theirs.", "end_turn", 1))
+        body = {"type": "error", "request_id": "req_1",
+                "error": {"type": "conflict_error", "message": "Call does not wait for an answer."}}
+        for reply in (dict(status_code=409, json={}), dict(status_code=409, headers={"request-id": "req_1"}, json=body)):
+            for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1, reply):
+                self.assertEqual((result.text, result.stop_reason, len(sent)), ("Theirs.", "end_turn", 1))
 
     async def test_sends_a_result_again_under_its_own_key(self):
         history = [running(2), custom_call("mine"), idle(2, "requires_action", "mine"), running(2), idle(2)]
