@@ -14,7 +14,14 @@ const { packageManager } = Schema.decodeSync(
 )(readFileSync(new URL("../../package.json", import.meta.url), "utf8"))
 const decodeTasks = Schema.decodeSync(
 	Schema.fromJsonString(
-		Schema.Struct({ tasks: Schema.Array(Schema.Struct({ taskId: Schema.String })) }),
+		Schema.Struct({
+			tasks: Schema.Array(
+				Schema.Struct({
+					taskId: Schema.String,
+					inputs: Schema.Record(Schema.String, Schema.String),
+				}),
+			),
+		}),
 	),
 )
 
@@ -24,6 +31,7 @@ it.for([
 		task: "test:docs",
 		files: [
 			["apps/app/README.md", false],
+			["examples/assistant/src/Assistant.ts", true],
 			["README.md", true],
 			["apps/docs/concepts/files.mdx", true],
 			["apps/docs/guides/agents-as-code.mdx", true],
@@ -60,6 +68,9 @@ it.for([
 		task: "test",
 		files: [
 			["apps/api/test/Example.test.ts", ["@checkfu/api#test", "@checkfu/release#test"]],
+			["apps/app/src/App.tsx", ["@checkfu/app#test", "@checkfu/release#test"]],
+			["packages/ui/src/theme.ts", ["@checkfu/release#test"]],
+			["examples/assistant/src/Assistant.ts", ["@checkfu/cli#test", "@checkfu/release#test"]],
 			[
 				"apps/api/src/Example.ts",
 				["@checkfu/api#test", "@checkfu/app#test", "@checkfu/cli#test", "@checkfu/release#test"],
@@ -131,6 +142,10 @@ it.for([
 				)
 			}
 			writeFileSync(join(root, "turbo.json"), config)
+			update(".gitignore", "node_modules/\n")
+			for (const directory of ["apps/app", "packages/ui", "examples/assistant"]) {
+				update(`${directory}/node_modules/installed/index.js`, "export {}")
+			}
 			run("bun", "install", "--ignore-scripts")
 			run("git", "init", "-q")
 			commit("Create fixture")
@@ -159,7 +174,12 @@ it.for([
 							},
 						},
 					)
-					const selected = decodeTasks(stdout).tasks.map(({ taskId }) => taskId)
+					const selected = decodeTasks(stdout).tasks.map(({ taskId, inputs }) => {
+						expect(Object.keys(inputs).filter((path) => path.includes("/node_modules/"))).toEqual(
+							[],
+						)
+						return taskId
+					})
 					return [file, selected.filter((taskId) => !taskId.endsWith("#transit")).toSorted()]
 				}),
 			)

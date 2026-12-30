@@ -116,7 +116,8 @@
 				"$TURBO_ROOT$/apps/docs/guides/automation-workflow-recipes.mdx",
 				"$TURBO_ROOT$/apps/docs/guides/gate-incoming-automation.mdx",
 				"$TURBO_ROOT$/apps/docs/guides/wake-agent-on-ci-change.mdx",
-				"$TURBO_ROOT$/examples/**"
+				"$TURBO_ROOT$/examples/**",
+				"!$TURBO_ROOT$/examples/**/node_modules/**"
 			]
 		},
 		"@checkfu/app#test": {
@@ -169,7 +170,8 @@
 				"$TURBO_ROOT$/packages/domain/src/Mcp/McpServers.ts",
 				"$TURBO_ROOT$/packages/pi/src/**",
 				"$TURBO_ROOT$/packages/sdk/src/**",
-				"$TURBO_ROOT$/examples/**"
+				"$TURBO_ROOT$/examples/**",
+				"!$TURBO_ROOT$/examples/**/node_modules/**"
 			]
 		},
 		"@checkfu/release#test:package": {
@@ -193,14 +195,17 @@
 				"$TURBO_ROOT$/apps/api/test/**",
 				"$TURBO_ROOT$/apps/docs/**",
 				"$TURBO_ROOT$/apps/app/**",
+				"!$TURBO_ROOT$/apps/app/node_modules/**",
 				"$TURBO_ROOT$/checkfu.deployment.json",
 				"$TURBO_ROOT$/packages/downstream-surface/package.json",
 				"$TURBO_ROOT$/packages/downstream-surface/tsconfig.json",
 				"$TURBO_ROOT$/packages/sdk-python/pyproject.toml",
 				"$TURBO_ROOT$/packages/ui/**",
+				"!$TURBO_ROOT$/packages/ui/node_modules/**",
 				"$TURBO_ROOT$/tools/forge/public-surface.snapshot.json",
 				"$TURBO_ROOT$/LICENSE",
 				"$TURBO_ROOT$/examples/**",
+				"!$TURBO_ROOT$/examples/**/node_modules/**",
 				"$TURBO_ROOT$/openapi.json",
 				"$TURBO_ROOT$/release-notes/**"
 			],

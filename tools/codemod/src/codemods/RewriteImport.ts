@@ -4,7 +4,7 @@ import { parseSync } from "oxc-parser"
 export interface RewriteImportOptions {
 	readonly from: string
 	readonly to: string
-	/** Only declarations that name something, and only listed names, are rewritten. */
+	/** Match every imported name before aliasing. Use "default" for default imports. */
 	readonly names?: ReadonlyArray<string>
 }
 
@@ -18,7 +18,7 @@ interface Declaration {
 	readonly start: number
 	readonly end: number
 	readonly request: { readonly value: string; readonly start: number; readonly end: number }
-	readonly names: ReadonlyArray<string>
+	readonly names: ReadonlyArray<string | null>
 }
 
 /** Points `import` and `export … from` declarations of one module specifier at another. */
@@ -33,8 +33,8 @@ export const rewriteImport = (
 			start: declaration.start,
 			end: declaration.end,
 			request: declaration.moduleRequest,
-			names: declaration.entries.flatMap((entry) =>
-				entry.importName.name === null ? [] : [entry.importName.name],
+			names: declaration.entries.map(({ importName }) =>
+				importName.kind === "Default" ? "default" : importName.name,
 			),
 		})),
 		...module.staticExports.flatMap((declaration) => {
@@ -46,26 +46,25 @@ export const rewriteImport = (
 							start: declaration.start,
 							end: declaration.end,
 							request,
-							names: declaration.entries.flatMap((entry) =>
-								entry.importName.name === null ? [] : [entry.importName.name],
-							),
+							names: declaration.entries.map(({ importName }) => importName.name),
 						},
 					]
 		}),
 	]
 	const edit = new MagicString(source)
 	const skipped: Array<string> = []
+	const listed = options.names
+	const matches = (name: string | null) => name !== null && listed?.includes(name)
 	let rewrote = false
 	for (const declaration of declarations) {
 		if (declaration.request.value !== options.from) {
 			continue
 		}
-		const listed = options.names
 		if (
 			listed !== undefined &&
-			(declaration.names.length === 0 || !declaration.names.every((name) => listed.includes(name)))
+			(declaration.names.length === 0 || !declaration.names.every(matches))
 		) {
-			if (declaration.names.some((name) => listed.includes(name))) {
+			if (declaration.names.some(matches)) {
 				skipped.push(`${path}: ${source.slice(declaration.start, declaration.end)}`)
 			}
 			continue
@@ -83,11 +82,17 @@ export const rewriteImport = (
 
 /** Joins the named imports of one module, values into the first value import and types into the first type import. */
 const mergeImports = (path: string, source: string, request: string): string => {
-	const imports = parseSync(path, source).program.body.flatMap((statement) =>
+	const { program, comments } = parseSync(path, source)
+	const imports = program.body.flatMap((statement, index) =>
 		statement.type === "ImportDeclaration" &&
 		statement.source.value === request &&
 		statement.specifiers.length > 0 &&
-		statement.specifiers.every((specifier) => specifier.type === "ImportSpecifier")
+		statement.specifiers.every((specifier) => specifier.type === "ImportSpecifier") &&
+		!comments.some(
+			({ start }) =>
+				start >= (program.body[index - 1]?.end ?? 0) &&
+				(start < statement.end || /^[ \t]*$/u.test(source.slice(statement.end, start))),
+		)
 			? [statement]
 			: [],
 	)
