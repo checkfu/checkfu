@@ -1,15 +1,20 @@
 import { writeFileSync } from "node:fs"
+import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
 import { makeDatabaseSampler } from "../src/Sqlite/DatabasePressure.ts"
 import { describe, expect, it } from "vitest"
 import { MAX_PROCESS_WAKES } from "../src/Session/ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
-import { decodeSessionRuntimeJson } from "../src/Session/SessionSnapshotCodec.ts"
+import {
+	decodeSessionRuntimeJson,
+	decodeSessionExtendedContext,
+} from "../src/Session/SessionSnapshotCodec.ts"
 import {
 	decodeSessionTimeUsageOutboxPayload,
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	WORKSPACE_COMMIT_STEP,
 	makeSessionStore,
+	queuedInputEventId,
 } from "../src/Session/SessionStore.ts"
 import type { SubmitUserInputRequest } from "../src/Session/SessionStore.ts"
 import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
@@ -1486,7 +1491,7 @@ const waitingStore = (parentSessionId: string | null = null) => {
 		actor: string,
 		more: Pick<
 			SubmitUserInputRequest,
-			"steeredTurn" | "awaitingAdmission" | "verify" | "replay"
+			"steeredTurn" | "awaitingAdmission" | "verify" | "replay" | "run_spend_limit_micro_usd"
 		> = {},
 	) =>
 		store.submitUserInput({
@@ -1503,6 +1508,127 @@ const waitingStore = (parentSessionId: string | null = null) => {
 	const logged = () => store.listEvents().data.map(({ eventId, turn }) => [eventId, turn])
 	return { store, send, waiting, logged, close, sql }
 }
+
+const configuredRun = { verify: { command: "true" }, run_spend_limit_micro_usd: 7 }
+
+it("keeps ordinary messages after a configured run on their own turn across cancellation and restart", async () => {
+	const { store, sql, send, waiting, close } = waitingStore()
+	try {
+		await send("active", "alice")
+		await send("checked", "alice", configuredRun)
+		await send("plain", "alice")
+		expect(waiting()).toEqual([
+			["checked", 2],
+			["plain", 3],
+		])
+		await store.cancelPendingInput("checked")
+		await send("followup", "alice")
+		expect(waiting()).toEqual([
+			["plain", 3],
+			["followup", 3],
+		])
+		const reopened = makeSessionStore(sql, { now: () => 2000 })
+		reopened.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(reopened.drainPendingInputs({ runId: "run_plain" })).toMatchObject({
+			turn: 3,
+			inputs: [{ text: "plain" }, { text: "followup" }],
+		})
+		const context = decodeSessionExtendedContext(reopened.getDetails().system_context_json)
+		expect(context.verify_steps?.["2"]).toBeUndefined()
+		expect(context.run_spend_limits?.["2"]).toBeUndefined()
+	} finally {
+		close()
+	}
+})
+
+it.each(["late", "checked"])(
+	"keeps settings only with their owner when cancelling %s after a late steer",
+	async (cancel) => {
+		const { store, send, waiting, sql, close } = waitingStore()
+		try {
+			await send("active", "alice")
+			await send("late", "alice", { steeredTurn: 1 })
+			await send("checked", "alice", configuredRun)
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn", lateInputs: ["late"] })
+			expect(waiting()).toEqual([
+				["late", 2],
+				["checked", 2],
+			])
+			const reopened = makeSessionStore(sql, { now: () => 2000 })
+			await reopened.cancelPendingInput(cancel)
+			const context = decodeSessionExtendedContext(reopened.getDetails().system_context_json)
+			expect(context.verify_steps?.["2"]).toEqual(
+				cancel === "checked" ? undefined : configuredRun.verify,
+			)
+			expect(context.run_spend_limits?.["2"]).toEqual(cancel === "checked" ? undefined : 7)
+		} finally {
+			close()
+		}
+	},
+)
+
+it.each(["first", "second", "expire"])(
+	"preserves a legacy mixed turn's cap while an original message remains (%s)",
+	async (action) => {
+		const { send, sql, close } = waitingStore()
+		try {
+			await send("first", "alice", { run_spend_limit_micro_usd: 7, awaitingAdmission: true })
+			await send("second", "alice", { awaitingAdmission: true })
+			// Older rows named only the turn. Either message could have supplied the cap.
+			sql.exec(
+				"UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 1) WHERE input_id = 'second'",
+			)
+			sql.exec("UPDATE events SET turn = 1 WHERE event_id = 'second'")
+			const reopened = makeSessionStore(sql, { now: () => 2000 })
+			if (action === "expire") {
+				await reopened.appendEvent({
+					eventId: queuedInputEventId("sess_waiting", "first"),
+					turn: 0,
+					type: "session.status_queued",
+					payload: {},
+				})
+				expect(reopened.dropLateInputs(1000 + ADMISSION_WAIT_MS)).not.toBeNull()
+			} else {
+				await reopened.cancelPendingInput(action)
+			}
+			const remaining = action === "second" ? "first" : "second"
+			expect(reopened.listPendingInputs().map(({ inputId }) => inputId)).toEqual([remaining])
+			const cap = () =>
+				decodeSessionExtendedContext(reopened.getDetails().system_context_json).run_spend_limits?.[
+					"1"
+				]
+			expect(cap()).toEqual(7)
+			await reopened.cancelPendingInput(remaining)
+			expect(cap()).toBeUndefined()
+		} finally {
+			close()
+		}
+	},
+)
+
+it("releases scheduled messages after a configured turn", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("active", "alice")
+		await send("checked", "alice", configuredRun)
+		store.scheduleUserMessage({
+			inputId: "due",
+			text: "due",
+			images: [],
+			eventPayload: { type: "user.message", content: [], actor: "alice" },
+			scheduledFor: 2000,
+			maxScheduled: 5,
+			atMs: 1000,
+		})
+		store.releaseScheduledInput("due", 2000)
+		expect(waiting()).toEqual([
+			["checked", 2],
+			["due", 3],
+		])
+	} finally {
+		close()
+	}
+})
 
 it.each([
 	{ verify: { command: "true" } },
