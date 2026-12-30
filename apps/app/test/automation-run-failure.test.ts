@@ -91,6 +91,7 @@ const openRun = async (
 		nodes = { agent: { type: "agent" } },
 		status = "active",
 		role = "member",
+		failAccessOnce = false,
 		rerun = () => ({ status: 201, body: { ...started, id: "arun_auto_sweep_5", run: 5 } }),
 	}: {
 		readonly error?: { readonly type: string; readonly message: string } | null
@@ -98,6 +99,7 @@ const openRun = async (
 		readonly nodes?: JsonAutomation["nodes"]
 		readonly status?: "active" | "archived"
 		readonly role?: string
+		readonly failAccessOnce?: boolean
 		readonly rerun?: () => { readonly status?: number; readonly body: unknown }
 	} = {},
 ) => {
@@ -110,6 +112,10 @@ const openRun = async (
 			case "/auth/session":
 				return { body: {}, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-scope" } }
 			case "/v1/auth/verify":
+				if (failAccessOnce) {
+					failAccessOnce = false
+					return { status: 503, body: { error: { message: "Unavailable" } } }
+				}
 				return { body: { role } }
 			case `/v1/automations/${AUTOMATION}`:
 				return {
@@ -282,6 +288,15 @@ it("reruns a failed run from the workflow's entry and repeats a lost request wit
 	expect(reruns.map(({ search }) => search)).toEqual(["?start=register", "?start=register"])
 	expect(new Set(reruns.map(({ key }) => key)).size).toBe(1)
 	expect(reruns[0]?.key).toBeTruthy()
+})
+
+it("offers a rerun after retrying a failed access check", async () => {
+	const { page, reruns } = await openRun(failedStep, { nodes: register, failAccessOnce: true })
+	const retry = await page.findByRole("button", { name: "Retry access check" })
+	expect(control(page.container, "Rerun")).toBeUndefined()
+	retry.click()
+	await waitFor(() => expect(control(page.container, "Rerun")).toBeDefined())
+	expect(reruns).toEqual([])
 })
 
 it.each([

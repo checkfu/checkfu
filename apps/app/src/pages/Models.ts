@@ -14,7 +14,7 @@ import { apiRequest, errorMessage } from "../api.ts"
 import { refuseOtherKey } from "../other-key.ts"
 import { AgentCredentials, ListModels, ModelRetirement } from "../effect-ui/AgentData.ts"
 import { listOf } from "../effect-ui/query-result.ts"
-import { mayAdminister, ReadRole } from "../effect-ui/WorkspaceRole.ts"
+import { mayAdminister, ReadRole, RetryRole, accessFailure } from "../effect-ui/WorkspaceRole.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import {
 	Credential,
@@ -84,6 +84,7 @@ class ListCredentials extends Query.Service<ListCredentials>()(
 const providerCredentialReads = [ListCredentials, AgentCredentials, ListModels, ModelRetirement]
 
 const Message = UiSchema.TaggedEnum({
+	RetryAccess: {},
 	ClickedRefresh: {},
 	RequestedRevoke: { credential: Credential },
 	CanceledRevoke: {},
@@ -163,6 +164,7 @@ export const ProviderCredentialsPanel = Html.component({
 			replaced: null,
 		}),
 		update: {
+			RetryAccess: ($) => $.run(RetryRole.make({ visit: 0 })),
 			ClickedRefresh: ($) => $.run(Refresh.make()),
 			RequestedRevoke: ($, { credential }) =>
 				$.model.revoking || $.model.savingKey
@@ -243,6 +245,7 @@ export const ProviderCredentialsPanel = Html.component({
 						.attrs({ id: "provider-credentials", tabindex: "-1", ...sx(ui.label, styles.title) })
 						.onMount(FocusFragmentTarget({ anchor: "provider-credentials" }))
 						.children("Model provider credentials"),
+					accessFailure(h, h.queries.role, Message.RetryAccess()),
 					h.p
 						.attrs(sx(ui.hint))
 						.children(
@@ -362,7 +365,15 @@ export const ProviderCredentialsPanel = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ListCredentials.layer, ReadRole.layer, Revoke.layer, Refresh.layer]))
+	.pipe(
+		Component.provide([
+			ListCredentials.layer,
+			ReadRole.layer,
+			RetryRole.layer,
+			Revoke.layer,
+			Refresh.layer,
+		]),
+	)
 
 /** Whether the server lets a workspace name default models: it lists what it can do. */
 class OffersDefaultModels extends Query.Service<OffersDefaultModels>()(

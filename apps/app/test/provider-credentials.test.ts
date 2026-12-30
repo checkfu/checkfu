@@ -233,9 +233,14 @@ describe("replacing a saved key", () => {
 	const open = async (
 		role: string | undefined,
 		answers: Array<Answer | Promise<Answer> | Error>,
+		{ failAccessOnce = false } = {},
 	) => {
 		const sent = stubApi((request) => {
 			if (request.path === "/v1/auth/verify") {
+				if (failAccessOnce) {
+					failAccessOnce = false
+					return { status: 503, body: { error: { message: "Unavailable" } } }
+				}
 				return { body: role === undefined ? {} : { role } }
 			}
 			if (request.method === "GET") {
@@ -333,6 +338,15 @@ describe("replacing a saved key", () => {
 		await submit(field.closest("form"))
 		await page.findByText(text)
 		expect(field.isConnected).toBe(true)
+	})
+
+	it("restores key replacement when an admin retries a failed access check", async () => {
+		const { page, changes } = await open("admin", [], { failAccessOnce: true })
+		const retry = await page.findByRole("button", { name: "Retry access check" })
+		expect(page.queryByRole("button", { name: /Replace key/u })).toBeNull()
+		await click(retry)
+		await page.findByRole("button", { name: "Replace key of Research · OpenAI" })
+		expect(changes()).toEqual([])
 	})
 
 	it.each(["viewer", "member"])("offers it to no %s", async (role) => {
