@@ -7,9 +7,22 @@ pre-commit:
   commands:
     lint:
       files: git diff --cached --name-only --diff-filter=ACMRT
-      glob: "*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
-      run: bun tools/forge/src/CheckDirectives.ts {files} && bun run effect-tsgo oxlint --disable-nested-config --type-aware --deny-warnings --report-unused-disable-directives --no-error-on-unmatched-pattern -- {files}
+      glob: &source "*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      run: &lint bun tools/forge/src/CheckDirectives.ts {files} && bun run effect-tsgo oxlint --disable-nested-config --type-aware --deny-warnings --report-unused-disable-directives --no-error-on-unmatched-pattern -- {files}
     format:
       files: git diff --cached --name-only --diff-filter=ACMRT
-      run: bun run oxfmt --check --no-error-on-unmatched-pattern -- {files}
+      run: &format bun run oxfmt --check --no-error-on-unmatched-pattern -- {files}
       fail_text: run 'bun run format' and stage the result
+
+quick:
+  parallel: true
+  commands:
+    lint:
+      files: &changed git -c core.quotePath=false diff --merge-base origin/main --name-only --diff-filter=ACMRT -- && git -c core.quotePath=false ls-files --others --exclude-standard
+      glob: *source
+      run: *lint
+    format:
+      files: *changed
+      run: *format
+    metrics:
+      run: bun run bench:metrics:check
