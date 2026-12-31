@@ -76,6 +76,7 @@
 		"format:check": "oxfmt --check .",
 		"prepare": "bun .githooks/install.mjs",
 		"codemod": "bun tools/codemod/src/Run.ts",
+		"check:quick": "lefthook run quick",
 		"check": "bun run generate:check && bun run surface:check && bun run format:check && bun run lint --type-check",
 		"release:build": "bun tools/release/Build.ts",
 		"release:pack-workspace": "bun tools/release/PackWorkspace.ts",

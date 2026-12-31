@@ -16,7 +16,11 @@ bun run dev
 
 ## Check a change
 
-Run these from the repository root, in this order:
+While editing, run `bun run check:quick` from the root for optional feedback. It runs the pre-commit lint and format commands on working tree files changed since the merge base with your local `origin/main`, including untracked files. It also runs `bench:metrics:check` across the repository. Metrics read working tree contents for paths from `git ls-files`, so stage additions, moves and deletions first. Otherwise new files are missing from the counts and deleted files can cause read errors.
+
+To find tests that import a changed source file, try `bun x vitest related src/Connection/ToolUrlCall.ts --run --pool=threads --no-allowOnly` from `apps/api`. Run fixture tests directly. Vitest can miss files read from disk, such as `test/workerd/turn-budget.json` in `TurnBudgetFile.test.ts`.
+
+Run the full checks from the repository root, in this order:
 
 1. `bun run generate`, after changing `packages/sdk/src/Api.ts` or its schemas. It regenerates the SDK, CLI commands, MCP tools, OpenAPI document and docs snippets. Then run `bun run surface:update` if the public surface changed.
 2. `bun run check`: generated files, public surface, formatting and lint.
