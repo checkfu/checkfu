@@ -335,7 +335,13 @@ function answerForm<M>(h: Html.H<M>, call: ToolCall, answer: AnswerView<M>): Vie
 function answerReceipt<M>(h: Html.H<M>, answer: ToolCall["answer"]): View.Content<M> | null {
 	switch (answer?.kind) {
 		case "allow":
-			return h.p.attrs(sx(ui.controlHint)).children("You allowed this call.")
+			return answer.editedInput === undefined
+				? h.p.attrs(sx(ui.controlHint)).children("You allowed this call.")
+				: block(
+						h,
+						"You changed the input and allowed this call. It ran with",
+						showArguments(answer.editedInput).text,
+					)
 		case "deny":
 			return h.p
 				.attrs(sx(ui.controlHint))
