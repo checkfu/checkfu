@@ -426,28 +426,6 @@ await client.sessions.events.send(sessionId, {
 })
 ```
 
-### Correct a call before it runs
-
-Send `edited_input` with `result: "allow"` to run a waiting call with a corrected input. Send the whole input, not only the fields that changed:
-
-```ts
-await client.sessions.events.send(sessionId, {
-	events: [
-		{
-			type: "user.tool_confirmation",
-			tool_use_id: mcpCallId,
-			result: "allow",
-			edited_input: { ...call.input, body: "Thanks, we ship on Tuesday." },
-		},
-	],
-})
-```
-
-- Only tools of MCP servers and OpenAPI toolsets take an `edited_input`. A built-in tool or a browser step is allowed or denied as it is.
-- The input must fit the tool's own input schema. One that does not is refused with `400`, and the call goes on waiting.
-- The tool runs with `edited_input` alone, under the same permission rules and credentials. The recorded event holds `edited_input` and the agent's `original_input`, and the agent is told that its input was changed.
-- Sending `edited_input` needs an API key. A [session token](/concepts/sessions#session-tokens) can allow or deny a call but is refused with `403` when it changes one.
-
 ### Ask a person a question
 
 Turn on the `ask_user` built-in tool with `{ "name": "ask_user", "enabled": true }` in the Agent's `agent_toolset`. Then the model can ask `{question, options?, multi_select?, allow_text?}`, where each option is a `{label, value}` pair. The turn pauses with `requires_action` on the call's `agent.custom_tool_use` event, the same as a custom tool. Answer it with a `user.answer` event:

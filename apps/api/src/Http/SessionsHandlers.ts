@@ -48,7 +48,7 @@ import {
 	conversationName,
 } from "@checkfu/pi/session-protocol"
 import type { ContextChange } from "@checkfu/pi/session-protocol"
-import { inputFault, isJsonObject } from "@checkfu/pi/openapi"
+import { isJsonObject } from "@checkfu/pi/openapi"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
@@ -289,7 +289,7 @@ import type { SummaryRefusal } from "../Session/SessionRunner.ts"
 import { SUBAGENT_PARENT_KEY } from "../Session/SubagentIds.ts"
 import { archiveWithSubagents, deleteWithSubagents } from "../Session/SubagentArchive.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
-import { CustomToolFaults } from "./ToolSchemas.ts"
+import { CustomToolFaults, JsonReplyGrader } from "./ToolSchemas.ts"
 import { makeSessionConfiguration, withConfiguration } from "./SessionConfiguration.ts"
 import type { SessionSettings } from "./SessionConfiguration.ts"
 import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
@@ -512,6 +512,7 @@ const decodeStoredObject = Schema.decodeSync(Schema.fromJsonString(Schema.JsonOb
 /** The input a person changed a waiting call to, or `undefined` when it is the one the agent sent. */
 const checkEditedInput = Effect.fnUntraced(function* (
 	stub: ReturnType<SessionClient["Service"]["forSession"]>,
+	grade: (typeof JsonReplyGrader)["Service"],
 	sessionId: SessionId,
 	toolUseId: string,
 	edited: Schema.JsonObject,
@@ -533,11 +534,19 @@ const checkEditedInput = Effect.fnUntraced(function* (
 			`events[${index}].edited_input is more than ${MAX_ACTION_INPUT_JSON_LENGTH} characters of JSON.`,
 		)
 	}
-	const fault = inputFault(decodeStoredObject(asked.input_schema_json), edited)
-	if (fault !== null) {
+	// The grader takes JSON out of a fenced block when a reply has one. An input is JSON whole, so its backticks are escaped.
+	const checked = yield* grade(
+		JSON.stringify(edited).replaceAll("`", String.raw`\u0060`),
+		decodeStoredObject(asked.input_schema_json),
+	).pipe(
+		Effect.catchTag("JsonReplyUngradable", () =>
+			reject(503, `events[${index}].edited_input could not be checked. Try again.`),
+		),
+	)
+	if (checked.status === "invalid") {
 		return yield* reject(
 			400,
-			`events[${index}].edited_input does not fit the input schema of ${asked.tool_name}: ${fault}`,
+			`events[${index}].edited_input does not fit the input schema of ${asked.tool_name}: ${checked.errors.join("; ")}`,
 		)
 	}
 	return Equal.equals(edited, decodeStoredObject(asked.input_json)) ? undefined : edited
@@ -2195,6 +2204,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const tokenSigning = yield* Effect.serviceOption(TokenSigning)
 		const customProviders = yield* configuredApiCustomProviders
 		const harness = yield* Harness
+		const gradeJson = yield* JsonReplyGrader
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		// The id names the event, so a retried request announces it once.
@@ -4817,6 +4827,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									? undefined
 									: yield* checkEditedInput(
 											sessions.forSession(id),
+											gradeJson,
 											id,
 											toolUseId,
 											event.edited_input,

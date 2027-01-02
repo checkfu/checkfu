@@ -1363,6 +1363,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			server: "billing",
 			tool: "getInvoice",
 			permissionSource: "default",
+			inputSchema: toolset().operations[0]!.input_schema,
 		})
 		const allowing = session({
 			tools: [toolset({ default_config: { permission_policy: { type: "always_allow" } } })],
@@ -1438,6 +1439,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			server: "billing",
 			tool: "voidInvoice",
 			permissionSource: "method",
+			inputSchema: post.input_schema,
 		})
 	})
 

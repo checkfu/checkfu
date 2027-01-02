@@ -1036,6 +1036,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							)
 							sql.exec("DELETE FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
 							sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
+							sql.exec("ALTER TABLE tool_confirmations DROP COLUMN input_schema_json")
 							sql.exec("DROP TABLE subagent_model_requests")
 							sql.exec("ALTER TABLE session_meta DROP COLUMN unreported_micro_usd")
 							for (const column of [

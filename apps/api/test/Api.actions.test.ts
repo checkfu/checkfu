@@ -1230,6 +1230,8 @@ describe("tool calls that wait on an answer", () => {
 	}, 30_000)
 
 	it("runs a call with the input a person changed it to, and records and tells both", async () => {
+		// Its words hold a fenced block of their own: the input is checked and sent whole.
+		const target = "staging, as in\n```\ndeploy staging\n```"
 		await world((call) =>
 			Effect.gen(function* () {
 				const id = yield* session(call)
@@ -1239,25 +1241,25 @@ describe("tool calls that wait on an answer", () => {
 				const answer = {
 					id: "changed",
 					...confirm(use.tool_use_id, "allow"),
-					edited_input: { target: "staging" },
+					edited_input: { target },
 				}
 				const sent = yield* send(call, id, [answer])
 				expect(sent).toMatchObject({
 					status: 200,
-					body: { data: [{ result: "allow", edited_input: { target: "staging" } }] },
+					body: { data: [{ result: "allow", edited_input: { target } }] },
 				})
 				const all = yield* until(call, id, ended, "turn did not end")
-				expect(ran).toEqual(["staging"])
+				expect(ran).toEqual([target])
 				expect(find(all, "agent.mcp_tool_use").input).toEqual({ target: "prod" })
 				expect(find(all, "user.tool_confirmation")).toMatchObject({
 					result: "allow",
-					edited_input: { target: "staging" },
+					edited_input: { target },
 					original_input: { target: "prod" },
 				})
 				expect(lastMessage(all)).toContain(
-					'The user approved this call with a changed input, used in place of the one you sent: {"target":"staging"}',
+					`The user approved this call with a changed input, used in place of the one you sent: ${JSON.stringify({ target })}`,
 				)
-				expect(lastMessage(all)).toContain("deployed staging")
+				expect(lastMessage(all)).toContain(`deployed ${target}`)
 
 				expect(yield* send(call, id, [answer])).toEqual(sent)
 				expect(
@@ -1266,7 +1268,7 @@ describe("tool calls that wait on an answer", () => {
 				expect(
 					(yield* events(call, id)).filter((e) => e.type === "user.tool_confirmation"),
 				).toHaveLength(1)
-				expect(ran).toEqual(["staging"])
+				expect(ran).toEqual([target])
 			}),
 		)
 	}, 30_000)
