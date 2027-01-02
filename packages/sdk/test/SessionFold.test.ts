@@ -458,6 +458,29 @@ describe("the session fold", () => {
 		expect(call?.answer).toEqual({ kind: "deny", message: "no" })
 	})
 
+	it("keeps the input a person changed a call to, beside the one the agent sent", () => {
+		const call = fold([
+			{ type: "session.status_running", turn: 1 },
+			{
+				type: "agent.mcp_tool_use",
+				tool_use_id: "tu_1",
+				mcp_server_name: "social",
+				name: "post",
+				input: { text: "draft" },
+				evaluated_permission: "ask",
+			},
+			{
+				type: "user.tool_confirmation",
+				tool_use_id: "tu_1",
+				result: "allow",
+				edited_input: { text: "corrected" },
+				original_input: { text: "draft" },
+			},
+		]).calls.get("tu_1")
+		expect(call?.input).toEqual({ text: "draft" })
+		expect(call?.answer).toEqual({ kind: "allow", editedInput: { text: "corrected" } })
+	})
+
 	it("says a call did not run when its result is a rejection, never that it ran or failed", () => {
 		const calls = fold([
 			{ type: "session.status_running", turn: 1 },

@@ -126,18 +126,14 @@ import {
 	tenantAgentVersionToSnapshot,
 } from "../Tenant/TenantResourceHelpers.ts"
 
-const DenyMessageSchema = Schema.Struct({
-	deny_message: Schema.String,
-})
-const decodeDenyMessageJson = Schema.decodeUnknownOption(Schema.fromJsonString(DenyMessageSchema))
-
-const parseDenyMessageJson = (raw: string | null): string | null => {
-	if (raw === null) {
-		return null
-	}
-	const decoded = decodeDenyMessageJson(raw)
-	return Option.isSome(decoded) ? decoded.value.deny_message : null
-}
+const decodeConfirmationJson = Schema.decodeSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			deny_message: Schema.optionalKey(Schema.String),
+			edited_input: Schema.optionalKey(Schema.JsonObject),
+		}),
+	),
+)
 
 const ParsedCustomToolResultSchema = Schema.Struct({
 	text: Schema.optionalKey(Schema.String),
@@ -923,6 +919,9 @@ export const SessionHarnessLive = boundedHarness(
 								tool_name: call.name,
 								server_name: call.mcp_server_name ?? null,
 								input_json: JSON.stringify(call.input),
+								...(call.input_schema === undefined
+									? {}
+									: { input_schema_json: JSON.stringify(call.input_schema) }),
 								kind,
 								...(expiresAt === undefined ? {} : { expires_at: expiresAt }),
 							}),
@@ -1003,13 +1002,15 @@ export const SessionHarnessLive = boundedHarness(
 									: { type: "confirmation", allow: false, deny_message: "", unanswered: true },
 						})
 					} else if (state !== null && (state.status === "approved" || state.status === "denied")) {
-						const denyMessage = parseDenyMessageJson(state.result_json)
+						const { deny_message = "", edited_input } =
+							state.result_json === null ? {} : decodeConfirmationJson(state.result_json)
 						answers.push({
 							tool_use_id: call.tool_use_id,
 							answer: {
 								type: "confirmation",
 								allow: state.status === "approved",
-								deny_message: denyMessage ?? "",
+								deny_message,
+								...(edited_input === undefined ? {} : { edited_input }),
 							},
 						})
 					} else if (state !== null && state.status === "returned" && state.result_json !== null) {

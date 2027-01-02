@@ -37,6 +37,8 @@ export interface SessionToolConfirmationRecord {
 	readonly tool_name: string
 	readonly server_name: string | null
 	readonly input_json: string
+	/** What a changed input is checked against. Absent for a call whose input cannot be changed. */
+	readonly input_schema_json?: string
 	readonly kind: "confirmation" | "custom_tool"
 	readonly status: "pending" | "approved" | "denied" | "returned" | "cancelled" | "expired"
 	readonly approved: boolean | null
@@ -165,6 +167,7 @@ const decodeToolConfirmation = (row: SqlRow): SessionToolConfirmationRecord => {
 	const kindRaw = rowString(row, "kind")
 	const statusRaw = rowString(row, "status")
 	const approvedRaw = rowNullableNumber(row, "approved")
+	const inputSchema = rowNullableString(row, "input_schema_json")
 	return {
 		id: rowString(row, "id"),
 		turn: rowNumber(row, "turn"),
@@ -172,6 +175,7 @@ const decodeToolConfirmation = (row: SqlRow): SessionToolConfirmationRecord => {
 		tool_name: rowString(row, "tool_name"),
 		server_name: rowNullableString(row, "server_name"),
 		input_json: rowString(row, "input_json"),
+		...(inputSchema === null ? {} : { input_schema_json: inputSchema }),
 		kind: kindRaw === "custom_tool" ? "custom_tool" : "confirmation",
 		status:
 			statusRaw === "approved" ||
@@ -301,6 +305,7 @@ export const makeSessionRuntimeStore = (
 		readonly tool_name: string
 		readonly server_name?: string | null
 		readonly input_json: string
+		readonly input_schema_json?: string
 		readonly kind: "confirmation" | "custom_tool"
 		readonly expires_at?: number
 	}): SessionToolConfirmationRecord => {
@@ -309,7 +314,7 @@ export const makeSessionRuntimeStore = (
 		const expiresAt = input.expires_at ?? null
 		const inserted = sqlOne(
 			sql,
-			"INSERT INTO tool_confirmations (id, turn, tool_use_id, tool_name, server_name, input_json, kind, status, approved, result_json, created_at, resolved_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, NULL, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
+			"INSERT INTO tool_confirmations (id, turn, tool_use_id, tool_name, server_name, input_json, kind, status, approved, result_json, created_at, resolved_at, expires_at, input_schema_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, NULL, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
 			input.id,
 			input.turn,
 			input.tool_use_id,
@@ -319,6 +324,7 @@ export const makeSessionRuntimeStore = (
 			input.kind,
 			ts,
 			expiresAt,
+			input.input_schema_json ?? null,
 		)
 		if (inserted !== undefined) {
 			return {
@@ -328,6 +334,9 @@ export const makeSessionRuntimeStore = (
 				tool_name: input.tool_name,
 				server_name: serverName,
 				input_json: input.input_json,
+				...(input.input_schema_json === undefined
+					? {}
+					: { input_schema_json: input.input_schema_json }),
 				kind: input.kind,
 				status: "pending",
 				approved: null,

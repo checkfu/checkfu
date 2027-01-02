@@ -20,6 +20,21 @@ export const compilePiSchema = (schema: Schema.JsonObject): Result.Result<Valida
 	return result
 }
 
+/** What is wrong with `input` under `schema`, with no value coerced, or `null` when it is valid. */
+export const inputFault = (schema: Schema.JsonObject, input: Schema.JsonObject): string | null =>
+	Result.match(compilePiSchema(schema), {
+		onSuccess: (validator) => {
+			const errors = validator.errors(input)
+			return errors.length === 0
+				? null
+				: errors
+						.slice(0, 5)
+						.map(({ path, message }) => `${path === "" ? "input" : path}: ${message}`)
+						.join("; ")
+		},
+		onFailure: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+	})
+
 /** Returns the compilation error message for an unusable JSON Schema, or `null` if valid. */
 export const schemaFault = (schema: Schema.JsonObject): string | null =>
 	Result.match(compilePiSchema(schema), {

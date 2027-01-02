@@ -1439,6 +1439,7 @@ it("takes a message an earlier release dropped out of the next turn, and leaves 
 		sql.exec("UPDATE events SET turn = 1")
 		sql.exec("UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 1)")
 		sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
+		sql.exec("ALTER TABLE tool_confirmations DROP COLUMN input_schema_json")
 		sql.exec("DROP TABLE subagent_model_requests")
 		sql.exec("ALTER TABLE session_meta DROP COLUMN unreported_micro_usd")
 		for (const column of [
@@ -1994,6 +1995,7 @@ it("leaves the turns of a fork that is still being copied where they are", async
 			await store.appendEvent({ eventId, turn, type, payload: { type, ...payload } })
 		}
 		sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
+		sql.exec("ALTER TABLE tool_confirmations DROP COLUMN input_schema_json")
 		sql.exec("DROP TABLE subagent_model_requests")
 		sql.exec("ALTER TABLE session_meta DROP COLUMN unreported_micro_usd")
 		for (const column of [

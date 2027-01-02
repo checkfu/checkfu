@@ -231,6 +231,8 @@ export const HarnessParkedCall = Schema.Struct({
 	permission_source: Schema.optionalKey(PermissionSource),
 	permission_rule: Schema.optionalKey(PermissionRule),
 	input: Schema.JsonObject,
+	/** What a person's changed input is checked against. Absent for a call whose input cannot be changed. */
+	input_schema: Schema.optionalKey(Schema.JsonObject),
 	subagent_id: Schema.optionalKey(ResourceId),
 })
 export type HarnessParkedCall = typeof HarnessParkedCall.Type
@@ -281,6 +283,8 @@ export const HarnessActionAnswer = Schema.Union([
 		allow: Schema.Boolean,
 		deny_message: Schema.String,
 		unanswered: Schema.optionalKey(Schema.Literal(true)),
+		/** With `allow`: the input the call runs with, in place of the model's. */
+		edited_input: Schema.optionalKey(Schema.JsonObject),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("result"),

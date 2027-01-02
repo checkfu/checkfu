@@ -2115,6 +2115,17 @@ export const SessionEventFields = {
 		tool_use_id: ResourceId,
 		result: ToolConfirmationResult,
 		deny_message: Schema.optionalKey(DenyMessage),
+		edited_input: Schema.optionalKey(
+			Schema.JsonObject.annotate({
+				description:
+					"The input the call ran with, when the person changed it before allowing the call.",
+			}),
+		),
+		original_input: Schema.optionalKey(
+			Schema.JsonObject.annotate({
+				description: "With edited_input: the input the agent asked to run the call with.",
+			}),
+		),
 	},
 	"user.custom_tool_result": {
 		actor: Schema.optionalKey(RecordedActor),

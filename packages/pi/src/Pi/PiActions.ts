@@ -4,6 +4,7 @@ import { toolUseDisplay, toolUseId, toolUseOf, turnCalls } from "../Protocol/Too
 import type { ToolDisplay, TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import {
 	MAX_ACTION_INPUT_JSON_LENGTH,
+	MAX_TOOL_INPUT_JSON_LENGTH,
 	PermissionRule,
 	PermissionSource,
 	ResourceId,
@@ -14,6 +15,7 @@ import {
 	UNATTENDED_RESULT_REFUSAL,
 } from "../Protocol/SessionFields.ts"
 import type { Unattended } from "../Protocol/SessionFields.ts"
+import { truncateText } from "../Protocol/TextBounds.ts"
 import { toolEffect } from "@checkfu/integrations/connectors"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { isJsonValue } from "@earendil-works/chord/json"
@@ -36,7 +38,7 @@ import type {
 	ToolHookCall,
 	ToolRegistration,
 } from "@earendil-works/pi-durable"
-import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema"
+import { arr, bool, map, obj, opt, str, unknown, unsafe } from "@earendil-works/pi-schema"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { ToolAuthorization } from "../Protocol/ToolAuthorization.ts"
@@ -57,7 +59,12 @@ import { contentWithImages, hasImages } from "./PiImages.ts"
 const ToolConfirmationSignal = defineSignal({
 	name: "checkfu.tool_confirmation",
 	version: 1,
-	schema: obj({ allow: bool(), deny_message: str(), unanswered: opt(bool()) }),
+	schema: obj({
+		allow: bool(),
+		deny_message: str(),
+		unanswered: opt(bool()),
+		edited_input: opt(unsafe<JsonObject>(map(unknown()))),
+	}),
 })
 
 const CustomToolResultSignal = defineSignal({
@@ -123,6 +130,7 @@ export const ActionMemo = Schema.Struct({
 	permission_rule: Schema.optionalKey(PermissionRule),
 	authorization: Schema.optionalKey(ToolAuthorization),
 	input: Schema.JsonObject,
+	input_schema: Schema.optionalKey(Schema.JsonObject),
 })
 /** Decoded memo payload for a parked tool task awaiting confirmation or a result. */
 export type ActionMemo = typeof ActionMemo.Type
@@ -227,6 +235,7 @@ export type GateDecision =
 			readonly server: string
 			readonly tool: string
 			readonly authorization?: ToolAuthorization | null
+			readonly inputSchema?: Schema.JsonObject
 	  })
 	| { readonly kind: "refuse"; readonly message: string }
 
@@ -239,6 +248,7 @@ export const gateDecision = (
 				readonly tool: string
 				readonly permission?: Permission
 				readonly authorization?: ToolAuthorization | null
+				readonly inputSchema?: Schema.JsonObject
 		  })
 		| undefined,
 	attendance?: Unattended,
@@ -274,6 +284,7 @@ export const gateDecision = (
 		...(mcp.permissionRule === undefined ? {} : { permissionRule: mcp.permissionRule }),
 		...(mcp.permissionSource === undefined ? {} : { permissionSource: mcp.permissionSource }),
 		...(mcp.authorization === undefined ? {} : { authorization: mcp.authorization }),
+		...(mcp.inputSchema === undefined ? {} : { inputSchema: mcp.inputSchema }),
 	}
 }
 
@@ -290,6 +301,11 @@ const tooLarge = (name: string) =>
 
 const denial = (message: string) =>
 	message.length === 0 ? "The user denied this call." : `The user denied this call: ${message}`
+
+const changedInput = (input: JsonObject) => ({
+	type: "text" as const,
+	text: `The user approved this call with a changed input, used in place of the one you sent: ${truncateText(JSON.stringify(input), MAX_TOOL_INPUT_JSON_LENGTH)}`,
+})
 
 const NOBODY_ANSWERS = UNATTENDED_RESULT_REFUSAL
 
@@ -334,7 +350,9 @@ export const actionsExtension = (
 					}
 					const attendance = unattended()
 					const decision = gateDecision(call, toolOf, attendance)
-					if (decision.kind === "run") {
+					// A call someone was asked about keeps to their answer, even once its tool no longer asks.
+					const asked = (await api.memo(ACTION_MEMO, context)) !== undefined
+					if (decision.kind === "run" && !asked) {
 						const unaskable = questionFault(call.name, call.arguments)
 						if (unaskable !== undefined) {
 							return blockAtGate(api, unaskable, context)
@@ -358,13 +376,14 @@ export const actionsExtension = (
 						return blockAtGate(api, decision.message, context)
 					}
 					const input = jsonObjectOf(call.arguments) ?? {}
-					if (!fitsAnAction(input)) {
-						return blockAtGate(api, tooLarge(decision.tool), context)
+					if (!asked && !fitsAnAction(input)) {
+						return blockAtGate(api, tooLarge(call.name), context)
 					}
 					if (!placed()) {
 						return exhausted()
 					}
-					if ((await api.memo(ACTION_MEMO, context)) === undefined) {
+					if (!asked && decision.kind === "ask") {
+						const schema = jsonObjectOf(decision.inputSchema)
 						await api.memo(
 							ACTION_MEMO,
 							{
@@ -373,6 +392,7 @@ export const actionsExtension = (
 								mcp_server_name: decision.server,
 								...toolUseDisplay(decision),
 								input,
+								...(schema !== undefined && fitsAnAction(schema) ? { input_schema: schema } : {}),
 								...(!decision.authorization ? {} : { authorization: decision.authorization }),
 							},
 							context,
@@ -383,7 +403,9 @@ export const actionsExtension = (
 						return { sleep: { signals: [ToolConfirmationSignal.key(ANSWER)] } }
 					}
 					return answer.kind === "value" && answer.value.allow
-						? undefined
+						? answer.value.edited_input === undefined
+							? undefined
+							: { arguments: answer.value.edited_input }
 						: blockAtGate(
 								api,
 								answer.kind !== "value"
@@ -410,6 +432,10 @@ export const actionsExtension = (
 					if (!waited && !interrupted) {
 						return undefined
 					}
+					const answer = waited
+						? await api.readSignal(ToolConfirmationSignal, ANSWER, context)
+						: undefined
+					const edited = answer?.kind === "value" ? answer.value.edited_input : undefined
 					const details =
 						typeof result.details === "object" &&
 						result.details !== null &&
@@ -423,16 +449,22 @@ export const actionsExtension = (
 							...(waited ? { checkfu_action: true } : {}),
 							...(interrupted ? { [MCP_UNCONFIRMED_KEY]: true } : {}),
 						},
-						...(interrupted
+						...(interrupted || edited !== undefined
 							? {
 									output: [
-										{
-											type: "text" as const,
-											text: mcpFailureText({
-												unconfirmed: true,
-												message: "Execution was interrupted before a tool result was recorded.",
-											}),
-										},
+										...(edited === undefined ? [] : [changedInput(edited)]),
+										...(interrupted
+											? [
+													{
+														type: "text" as const,
+														text: mcpFailureText({
+															unconfirmed: true,
+															message:
+																"Execution was interrupted before a tool result was recorded.",
+														}),
+													},
+												]
+											: []),
 										...(result.output ?? []),
 									],
 								}
@@ -596,6 +628,7 @@ export type ActionAnswer =
 			readonly allow: boolean
 			readonly deny_message: string
 			readonly unanswered?: true
+			readonly edited_input?: Schema.JsonObject
 	  }
 	| {
 			readonly type: "result"
@@ -633,6 +666,7 @@ export const deliverAnswer = async (
 					allow: answer.allow,
 					deny_message: answer.deny_message,
 					...(answer.unanswered === true ? { unanswered: true } : {}),
+					...(answer.edited_input === undefined ? {} : { edited_input: answer.edited_input }),
 				})
 			: signal(task, CustomToolResultSignal, ANSWER, {
 					text: answer.text,

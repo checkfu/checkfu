@@ -18861,7 +18861,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "a1dcfb79aba4d4137fbb5215c0011426f4081462427af473744eed852aaca31e"
+					"schemaHash": "e316b6f2548e1308731b670de29b3f9dd7a553acea10492ac4e34ebb0846aa71"
 				},
 				"responses": {
 					"200": {
@@ -23560,6 +23560,7 @@
 					"content",
 					"custom_tool_use_id",
 					"deny_message",
+					"edited_input",
 					"id",
 					"is_error",
 					"processed_at",
@@ -23584,7 +23585,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "c325eb1f53824abd5ed862616959a299d162aa0620ad0f0df24200b53bd45afb"
+				"schemaHash": "9cd55b666dd71250e4cba0c840525a06847b1b5b18452b0b8e4208bf92509bd8"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -23599,6 +23600,7 @@
 					"created_at",
 					"custom_tool_use_id",
 					"deny_message",
+					"edited_input",
 					"error",
 					"error_type",
 					"evaluated_permission",
@@ -23616,6 +23618,7 @@
 					"model_request_start_id",
 					"model_usage",
 					"name",
+					"original_input",
 					"output_grade",
 					"permission_rule",
 					"permission_source",
@@ -23685,7 +23688,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "452099f8a264bd9b00378698237771b3c4ed80affe28e1f63a10a05ea787a5e5"
+				"schemaHash": "9ab6dfe72b6bfa26c2c8ea37f465ae4f0b2399146c27ee4c1c6d2b98b1719609"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -24245,7 +24248,9 @@
 					"actor",
 					"created_at",
 					"deny_message",
+					"edited_input",
 					"id",
+					"original_input",
 					"processed_at",
 					"result",
 					"seq",
@@ -24253,7 +24258,7 @@
 					"type"
 				],
 				"required": ["created_at", "id", "processed_at", "result", "seq", "tool_use_id", "type"],
-				"schemaHash": "075303123b34d74c5a275761fa1c21785cefff04e01bbe8c7798ce47ad23d5e8"
+				"schemaHash": "9ac79bf2238e9f19016ad9fd1078984216c2f5d8680bc652a70e28b7287652a5"
 			}
 		},
 		"sessionEventPreviews": {
@@ -24305,9 +24310,9 @@
 				"schemaHash": "458d78ab303d1299a9f7a1300d44b00d74a5f94f7c9583d552dac265ee66b8fe"
 			},
 			"user.tool_confirmation": {
-				"fields": ["actor", "deny_message", "id", "result", "tool_use_id", "type"],
+				"fields": ["actor", "deny_message", "edited_input", "id", "result", "tool_use_id", "type"],
 				"required": ["result", "tool_use_id", "type"],
-				"schemaHash": "0b89ce07268ff031ae301b172e31a1339652f66cb9d07b9678a62e420855831c"
+				"schemaHash": "7cb42023b7e0c3a90b898f430ab57672a803f37d71cbae3c15ca1c682bd66715"
 			}
 		},
 		"webhookEvents": {

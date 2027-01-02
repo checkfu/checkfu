@@ -42,11 +42,13 @@ import {
 	outputGrade,
 	ASK_USER_TOOL,
 	AskUserInput,
+	MAX_ACTION_INPUT_JSON_LENGTH,
 	MachineTime,
 	askUserAnswerFault,
 	conversationName,
 } from "@checkfu/pi/session-protocol"
 import type { ContextChange } from "@checkfu/pi/session-protocol"
+import { inputFault, isJsonObject } from "@checkfu/pi/openapi"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
@@ -126,6 +128,7 @@ import * as Sse from "effect/encoding/Sse"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Equal from "effect/Equal"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
@@ -439,6 +442,7 @@ type PreparedEvent =
 			readonly tool_use_id: string
 			readonly result: "allow" | "deny"
 			readonly deny_message: string
+			readonly edited_input?: Schema.JsonObject
 	  }
 	| {
 			readonly type: "user.custom_tool_result"
@@ -503,6 +507,42 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 	}
 })
 
+const decodeStoredObject = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))
+
+/** The input a person changed a waiting call to, or `undefined` when it is the one the agent sent. */
+const checkEditedInput = Effect.fnUntraced(function* (
+	stub: ReturnType<SessionClient["Service"]["forSession"]>,
+	sessionId: SessionId,
+	toolUseId: string,
+	edited: Schema.JsonObject,
+	index: number,
+) {
+	const asked = yield* stub.getToolConfirmation(toolConfirmationId(sessionId, toolUseId))
+	if (asked === null || asked.kind !== "confirmation") {
+		return yield* rejectNotWaiting(sessionId, toolUseId)
+	}
+	if (asked.input_schema_json === undefined) {
+		return yield* reject(
+			400,
+			`events[${index}] has an edited_input, but the input of ${asked.tool_name} cannot be changed. Only a tool of an MCP server or OpenAPI toolset with a usable input schema takes one. Allow the call as it is, or deny it with a deny_message.`,
+		)
+	}
+	if (JSON.stringify(edited).length > MAX_ACTION_INPUT_JSON_LENGTH) {
+		return yield* reject(
+			400,
+			`events[${index}].edited_input is more than ${MAX_ACTION_INPUT_JSON_LENGTH} characters of JSON.`,
+		)
+	}
+	const fault = inputFault(decodeStoredObject(asked.input_schema_json), edited)
+	if (fault !== null) {
+		return yield* reject(
+			400,
+			`events[${index}].edited_input does not fit the input schema of ${asked.tool_name}: ${fault}`,
+		)
+	}
+	return Equal.equals(edited, decodeStoredObject(asked.input_json)) ? undefined : edited
+})
+
 const eventFields = (item: PreparedEvent) => {
 	switch (item.type) {
 		case "user.interrupt":
@@ -525,6 +565,7 @@ const eventFields = (item: PreparedEvent) => {
 				tool_use_id: item.tool_use_id,
 				result: item.result,
 				deny_message: item.deny_message,
+				...(item.edited_input === undefined ? {} : { edited_input: item.edited_input }),
 			}
 		case "user.custom_tool_result":
 			return {
@@ -963,6 +1004,8 @@ export type DomainSessionEvent = {
 	readonly display?: unknown
 	readonly result?: unknown
 	readonly deny_message?: unknown
+	readonly edited_input?: unknown
+	readonly original_input?: unknown
 	readonly error?: unknown
 }
 
@@ -1369,6 +1412,8 @@ const storedEventOf = (
 				...(typeof parsed.deny_message === "string" && parsed.deny_message !== ""
 					? { deny_message: parsed.deny_message }
 					: {}),
+				...(isJsonObject(parsed.edited_input) ? { edited_input: parsed.edited_input } : {}),
+				...(isJsonObject(parsed.original_input) ? { original_input: parsed.original_input } : {}),
 			}
 		}
 		case "user.custom_tool_result": {
@@ -4760,14 +4805,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									`events[${index}] has a deny_message but allows the call.`,
 								)
 							}
+							if (event.result === "deny" && event.edited_input !== undefined) {
+								return yield* reject(
+									400,
+									`events[${index}] has an edited_input but denies the call.`,
+								)
+							}
+							const toolUseId = yield* readToolUseId(id, event.tool_use_id)
+							const edited =
+								event.edited_input === undefined
+									? undefined
+									: yield* checkEditedInput(
+											sessions.forSession(id),
+											id,
+											toolUseId,
+											event.edited_input,
+											index,
+										)
 							prepared.push({
 								type: "user.tool_confirmation",
 								eventId: event.id,
 								...(event.actor === undefined ? {} : { actor: event.actor }),
 								commandId,
-								tool_use_id: yield* readToolUseId(id, event.tool_use_id),
+								tool_use_id: toolUseId,
 								result: event.result,
 								deny_message: event.deny_message ?? "",
+								...(edited === undefined ? {} : { edited_input: edited }),
 							})
 							continue
 						}
@@ -5031,6 +5094,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									tool_use_id: item.tool_use_id,
 									allow: item.result === "allow",
 									deny_message: item.deny_message === "" ? null : item.deny_message,
+									...(item.edited_input === undefined ? {} : { edited_input: item.edited_input }),
 									event_id: eventId,
 								})
 								if (res.status === "not_found") {
@@ -5050,6 +5114,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									tool_use_id: toolUseEventId(id, item.tool_use_id),
 									result: item.result,
 									...(item.deny_message === "" ? {} : { deny_message: item.deny_message }),
+									...(item.edited_input === undefined ? {} : { edited_input: item.edited_input }),
 								})
 							}
 

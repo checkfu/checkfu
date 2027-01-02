@@ -3715,6 +3715,12 @@ export const SendSessionEventsBody = Schema.Struct({
 						description: "Why the call was denied. Null is equivalent to omitting the message.",
 					}),
 				),
+				edited_input: Schema.optionalKey(
+					Schema.JsonObject.annotate({
+						description:
+							"With result allow: the whole input to run the call with, in place of the agent's. Only for a tool of an MCP server or OpenAPI toolset, and checked against that tool's input schema. The agent is told the input was changed. A session token cannot send it.",
+					}),
+				),
 				actor: Schema.optionalKey(
 					Actor.annotate({
 						description:
@@ -5324,6 +5330,7 @@ export const UserToolConfirmationEventReceipt = Schema.Struct({
 	tool_use_id: ToolUseEventId,
 	result: ToolConfirmationResult,
 	deny_message: Schema.optionalKey(DenyMessage),
+	edited_input: Schema.optionalKey(Schema.JsonObject),
 })
 /** Decoded receipt type for an accepted `user.tool_confirmation` session event. */
 export type UserToolConfirmationEventReceipt = typeof UserToolConfirmationEventReceipt.Type
