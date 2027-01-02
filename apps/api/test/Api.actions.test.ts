@@ -1229,6 +1229,89 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("runs a call with the input a person changed it to, and records and tells both", async () => {
+		// Its words hold a fenced block of their own: the input is checked and sent whole.
+		const target = "staging, as in\n```\ndeploy staging\n```"
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("deploy")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const use = find(paused, "agent.mcp_tool_use")
+				const answer = {
+					id: "changed",
+					...confirm(use.tool_use_id, "allow"),
+					edited_input: { target },
+				}
+				const sent = yield* send(call, id, [answer])
+				expect(sent).toMatchObject({
+					status: 200,
+					body: { data: [{ result: "allow", edited_input: { target } }] },
+				})
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(ran).toEqual([target])
+				expect(find(all, "agent.mcp_tool_use").input).toEqual({ target: "prod" })
+				expect(find(all, "user.tool_confirmation")).toMatchObject({
+					result: "allow",
+					edited_input: { target },
+					original_input: { target: "prod" },
+				})
+				expect(lastMessage(all)).toContain(
+					`The user approved this call with a changed input, used in place of the one you sent: ${JSON.stringify({ target })}`,
+				)
+				expect(lastMessage(all)).toContain(`deployed ${target}`)
+
+				expect(yield* send(call, id, [answer])).toEqual(sent)
+				expect(
+					(yield* send(call, id, [{ ...answer, edited_input: { target: "other" } }])).status,
+				).toBe(409)
+				expect(
+					(yield* events(call, id)).filter((e) => e.type === "user.tool_confirmation"),
+				).toHaveLength(1)
+				expect(ran).toEqual([target])
+			}),
+		)
+	}, 30_000)
+
+	it("refuses a changed input the tool would not take, and the call goes on waiting", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("deploy")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const { tool_use_id } = find(paused, "agent.mcp_tool_use")
+				const allow = confirm(tool_use_id, "allow")
+				for (const [event, why] of [
+					[{ ...allow, edited_input: { target: 1 } }, "does not fit the input schema of deploy"],
+					[{ ...allow, edited_input: {} }, "does not fit the input schema of deploy"],
+					[{ ...allow, edited_input: { target: "x".repeat(70_000) } }, "more than 65536"],
+					[
+						{ ...confirm(tool_use_id, "deny"), edited_input: { target: "staging" } },
+						"has an edited_input but denies the call",
+					],
+				] as const) {
+					const refused = yield* send(call, id, [event])
+					expect(refused.status).toBe(400)
+					expect(JSON.stringify(refused.body)).toContain(why)
+				}
+				expect(
+					(yield* send(call, id, [
+						{ ...confirm(`sevt_${id}_tool_tu_1_999`, "allow"), edited_input: { target: "x" } },
+					])).status,
+				).toBe(409)
+				expect(ran).toEqual([])
+
+				expect(
+					(yield* send(call, id, [{ ...allow, edited_input: { target: "prod" } }])).status,
+				).toBe(200)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(ran).toEqual(["prod"])
+				expect(find(all, "user.tool_confirmation")).not.toHaveProperty("edited_input")
+				expect(lastMessage(all)).not.toContain("changed input")
+			}),
+		)
+	}, 30_000)
+
 	it("answers calls nobody answered within the agent's timeout as unanswered, and the turn goes on", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -1503,6 +1586,11 @@ describe("tool calls that wait on an answer", () => {
 						evaluated_permission: "ask",
 					})
 					expect(ran).toEqual([])
+					const changed = yield* send(call, id, [
+						{ ...confirm(use.id, "allow"), edited_input: { path: "/etc/passwd" } },
+					])
+					expect(changed.status).toBe(400)
+					expect(JSON.stringify(changed.body)).toContain("the input of write cannot be changed")
 					expect((yield* send(call, id, [confirm(use.id, "allow")])).status).toBe(200)
 					const allowed = yield* until(
 						call,

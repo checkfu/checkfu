@@ -29,6 +29,7 @@ import type {
 } from "@checkfu/pi/session-protocol"
 import type { BeginUsageInput, ModelUsageCalls, SettleUsageInput } from "@checkfu/pi/usage"
 import type { MessageRepeat, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
@@ -238,6 +239,7 @@ interface RunnerAnswerToolConfirmationInput {
 	readonly actor?: string
 	readonly allow: boolean
 	readonly deny_message?: string | null
+	readonly edited_input?: Schema.JsonObject
 	readonly event_id?: string
 }
 
@@ -514,6 +516,7 @@ export type SessionObjectShape = {
 		readonly tool_name: string
 		readonly server_name?: string | null
 		readonly input_json: string
+		readonly input_schema_json?: string
 		readonly kind: "confirmation" | "custom_tool"
 		readonly expires_at?: number
 	}) => Effect.Effect<SessionToolConfirmationRecord>

@@ -51,7 +51,7 @@ export interface ToolCallOutcome {
 }
 
 export type ToolCallAnswer =
-	| { readonly kind: "allow" }
+	| { readonly kind: "allow"; readonly editedInput?: Use["input"] }
 	| { readonly kind: "deny"; readonly message: string }
 	| { readonly kind: "result"; readonly text: string; readonly isError: boolean }
 
@@ -321,7 +321,10 @@ export const foldSessionEvents = (
 					event.tool_use_id,
 					() => ({
 						answer: allowed
-							? { kind: "allow" }
+							? {
+									kind: "allow",
+									...(event.edited_input === undefined ? {} : { editedInput: event.edited_input }),
+								}
 							: { kind: "deny", message: event.deny_message ?? "" },
 					}),
 					allowed,

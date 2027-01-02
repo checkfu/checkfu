@@ -279,6 +279,9 @@ export const mcpRegistry = (
 					tool: registered.names.public,
 					permission: registered.permission,
 					...toolDisplay(registered.tool),
+					...(schemaFault(registered.tool.inputSchema) === null
+						? { inputSchema: registered.tool.inputSchema }
+						: {}),
 					...(registered.authorization === undefined
 						? {}
 						: { authorization: registered.authorization }),

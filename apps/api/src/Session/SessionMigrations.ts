@@ -225,4 +225,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE subagent_model_requests (request_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn INTEGER NOT NULL, status TEXT NOT NULL, micro_usd INTEGER, started_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 30,
+		name: "session_action_input_schema",
+		statements: ["ALTER TABLE tool_confirmations ADD COLUMN input_schema_json TEXT"],
+	},
 ]

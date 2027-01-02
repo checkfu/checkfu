@@ -10035,6 +10035,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly tool_use_id: string
 				readonly result: JsonToolConfirmationResultInput
 				readonly deny_message?: string | null | undefined
+				readonly edited_input?: { readonly [key: string]: JsonValue } | undefined
 				readonly actor?: string | undefined
 		  }
 		| {
@@ -10493,6 +10494,8 @@ export type JsonUserToolConfirmationSessionEvent = {
 	readonly tool_use_id: string
 	readonly result: JsonToolConfirmationResult
 	readonly deny_message?: string
+	readonly edited_input?: { readonly [key: string]: JsonValue }
+	readonly original_input?: { readonly [key: string]: JsonValue }
 }
 export type JsonUserCustomToolResultSessionEvent = {
 	readonly id: string
@@ -17223,6 +17226,8 @@ export interface PromiseOperationTypes {
 						readonly tool_use_id: string
 						readonly result: JsonToolConfirmationResult
 						readonly deny_message?: string
+						readonly edited_input?: { readonly [key: string]: JsonValue }
+						readonly original_input?: { readonly [key: string]: JsonValue }
 				  }
 				| {
 						readonly id: string
@@ -17547,6 +17552,7 @@ export interface PromiseOperationTypes {
 						readonly tool_use_id: string
 						readonly result: JsonToolConfirmationResult
 						readonly deny_message?: string
+						readonly edited_input?: { readonly [key: string]: JsonValue }
 				  }
 				| {
 						readonly actor?: string

@@ -231,6 +231,7 @@ const SentMessage = Schema.Struct({
 	images: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 	actor: Schema.optionalKey(Schema.String),
 })
+const decodeJsonObject = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))
 const decodeSentMessage = Schema.decodeUnknownOption(Schema.fromJsonString(SentMessage))
 /** An image's own ID differs between the two, so images only count. */
 const sameMessage = (a: typeof SentMessage.Type, b: typeof SentMessage.Type) =>
@@ -441,6 +442,8 @@ export interface SessionRunnerService {
 		readonly actor?: string
 		readonly allow: boolean
 		readonly deny_message?: string | null
+		/** With `allow`: what the call runs with. The caller has checked it against the tool's input schema. */
+		readonly edited_input?: Schema.JsonObject
 		readonly event_id?: string
 	}) => Effect.Effect<
 		| { readonly status: "ok"; readonly event: SessionEventRow; readonly resumed: boolean }
@@ -3031,7 +3034,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 		},
 		kind: "confirmation" | "custom_tool",
 		answerTo: (
-			pending: { readonly id: string; readonly turn: number; readonly tool_name: string },
+			pending: {
+				readonly id: string
+				readonly turn: number
+				readonly tool_name: string
+				readonly input_json: string
+			},
 			nowMs: number,
 		) => Pick<Parameters<typeof commitAnswer>[2], "decision" | "event"> | Refusal,
 	) =>
@@ -3118,9 +3126,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				status: input.allow ? "approved" : "denied",
 				approved: input.allow,
 				result_json:
-					input.deny_message === undefined || input.deny_message === null
-						? null
-						: JSON.stringify({ deny_message: input.deny_message }),
+					input.edited_input !== undefined
+						? JSON.stringify({ edited_input: input.edited_input })
+						: input.deny_message === undefined || input.deny_message === null
+							? null
+							: JSON.stringify({ deny_message: input.deny_message }),
 			},
 			event: {
 				eventId:
@@ -3138,6 +3148,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 					input.deny_message === ""
 						? {}
 						: { deny_message: input.deny_message }),
+					...(input.edited_input === undefined
+						? {}
+						: {
+								edited_input: input.edited_input,
+								original_input: decodeJsonObject(existing.input_json),
+							}),
 				},
 			},
 		}))

@@ -226,6 +226,11 @@ describe("Session tokens", () => {
 					const answered = yield* call(apiFetch, responder, "POST", `${base}/events`, confirmation)
 					expect(answered.status).not.toBe(403)
 					expect(answered.status).toBeGreaterThanOrEqual(400)
+					const changed = yield* call(apiFetch, responder, "POST", `${base}/events`, {
+						events: confirmation.events.map((event) => ({ ...event, edited_input: {} })),
+					})
+					expect(changed.status).toBe(403)
+					expect(JSON.stringify(changed.body)).toContain("edited_input")
 
 					const nowSec = Math.floor((yield* Clock.currentTimeMillis) / 1000)
 					const claims = {
