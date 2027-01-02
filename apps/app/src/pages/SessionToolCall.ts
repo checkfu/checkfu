@@ -340,7 +340,7 @@ function answerReceipt<M>(h: Html.H<M>, answer: ToolCall["answer"]): View.Conten
 				: block(
 						h,
 						"You changed the input and allowed this call. It ran with",
-						showArguments(answer.editedInput),
+						showArguments(answer.editedInput).text,
 					)
 		case "deny":
 			return h.p
